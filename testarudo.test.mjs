@@ -1,0 +1,92 @@
+// node --test
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { informe } from './informe.mjs';
+import { cuaderno, ofrece, sirve, web } from './testarudo.mjs';
+
+const P = (en) => ({ accion: 'pulsa', en });
+let casa, url;
+before(async () => { casa = await sirve(fileURLToPath(new URL('prueba', import.meta.url))); url = `http://127.0.0.1:${casa.address().port}/`; });
+after(() => { casa.close(); casa.closeAllConnections(); });
+
+describe('Testarudo', { concurrency: 4 }, () => {
+  it('cuenta justo lo que cambia, sin el reloj que cambia solo', async () => {
+    const { texto } = await cuaderno(url).usar({ pasos: [P('sumar uno'), P('No hace nada'), P('Suma tarde'), { accion: 'escribe', en: 'Nombre', texto: 'Ana' }] });
+    assert.match(texto, /1\. Pulsa «sumar uno» →[^2]*Llevas 0 → Llevas 1/);
+    assert.match(texto, /2\. Pulsa «No hace nada» → NO CAMBIA NADA/);
+    assert.match(texto, /3\. Pulsa «Suma tarde» →[^4]*Llevas 1 → Llevas 2/);
+    assert.match(texto, /4\. En «Nombre» escribe «Ana» →[^5]*vacío → Ana/);
+    assert.doesNotMatch(texto, /Quedan/);
+  });
+
+  it('no deja que la web mande nada fuera de este PC', async () => {
+    const { texto } = await cuaderno(url).usar({ pasos: [P('Escribir'), P('Enviar')] }), otra = await cuaderno(url).usar({ pasos: [P('Salir')] });
+    assert.match(texto, /Abriría otro programa: mailto:a@example\.com/);
+    assert.match(texto, /BLOQUEADO por Testarudo: la página quería ir a https:\/\/example\.com/);
+    assert.match(otra.texto, /BLOQUEADO/);
+  });
+
+  it('enseña lo que se descarga', async () => {
+    assert.match((await cuaderno(url).usar({ pasos: [{ accion: 'escribe', en: 'Nombre', texto: 'Ana' }, P('Bajar')] })).texto, /DESCARGA «datos\.csv» con: "nombre;Ana"/);
+  });
+
+  it('explica por qué no puede: repetidos, desactivados y nombres que no están', async () => {
+    const c = cuaderno(url), dice = async (en) => (await c.usar({ pasos: [P(en)] })).texto;
+    assert.match(await dice('Quitar'), /Hay 2 «Quitar»: #1 button en region "Izquierda"; #2 button en region "Derecha"/);
+    assert.match(await dice('Quitar #1'), /− button "Quitar"/);
+    assert.match(await dice('Cerrado'), /está desactivado/);
+    assert.match(await dice('Sumar dos'), /No está «Sumar dos» en la pantalla\. Parecidos: button "Sumar uno"/);
+  });
+
+  it('solo apunta lo que se repite, y corta en el paso donde se ve', async () => {
+    const c = cuaderno(url), apunta = async (mas) => (await c.apuntar({ titulo: 'x', esperado: 'a', obtenido: 'b', ...mas })).texto;
+    await c.usar({ pasos: [P('Crear')] });
+    await c.usar({ pasos: [P('Al azar')] });
+    await c.usar({ desde: 1, pasos: [P('No hace nada'), P('Sumar uno')] });
+    assert.match(await apunta({ pasada: 1, paso: 1 }), /Se repite siempre/, 'un código inventado distinto cada vez no es otro resultado');
+    assert.match(await apunta({ pasada: 2, paso: 1 }), /NO SE REPITE/);
+    assert.match(await apunta({ pasada: 3, paso: 1, titulo: 'El botón no hace nada' }), /Van 2/);
+    assert.deepEqual(c.fallos[1].hechos.map((h) => h.paso.en), ['Crear', 'No hace nada']);
+    assert.match(await apunta({ pasada: 3, paso: 1, titulo: 'Mejor explicado', sustituye: 2 }), /en lugar del 2\. Van 2/);
+    assert.equal(c.fallos[1].titulo, 'Mejor explicado');
+    assert.match(await apunta({ pasada: 3, paso: 3 }), /van del 1 al 2/);
+    assert.match(await apunta({ pasada: 9, paso: 1 }), /no existe/);
+  });
+
+  it('pide otra pasada si son demasiados pasos, y cede si insiste', async () => {
+    const c = cuaderno(url), a = { titulo: 'x', pasada: 1, paso: 26, esperado: 'a', obtenido: 'b' };
+    await c.usar({ pasos: Array.from({ length: 26 }, () => P('Sumar uno')) });
+    assert.match((await c.apuntar(a)).texto, /Todavía no lo apunto/);
+    assert.match((await c.apuntar(a)).texto, /Se repite siempre/);
+  });
+
+  it('atiende a Hermes y no a una página web', async (t) => {
+    const mcp = await ofrece(cuaderno(url), undefined, 0);
+    t.after(() => { mcp.close(); mcp.closeAllConnections(); });
+    const pide = (headers) => fetch(`http://127.0.0.1:${mcp.address().port}/mcp`, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
+    assert.deepEqual((await (await pide()).json()).result.tools.map((t) => t.name), ['usar', 'apuntar']);
+    assert.equal((await pide({ origin: 'https://malo.example' })).status, 405);
+  });
+
+  it('hace el informe con un vídeo por fallo y sin colar código de los títulos', async () => {
+    const c = cuaderno(url), destino = await mkdtemp(join(tmpdir(), 'testarudo-'));
+    await c.usar({ pasos: [P('Sumar uno'), P('No hace nada')] });
+    await c.apuntar({ titulo: '<img src=x onerror=alert(1)>', pasada: 1, paso: 2, esperado: 'a', obtenido: 'b' });
+    const [f] = await informe({ c, destino, nombre: 'Prueba', url, minutos: 1 }), html = await readFile(join(destino, 'index.html'), 'utf8');
+    assert.ok(f.igual, 'el vídeo acaba igual que la pasada');
+    assert.equal(f.tiempos.length, 3);
+    assert.ok((await stat(join(destino, 'fallo-1.webm'))).size > 20000);
+    assert.doesNotMatch(html, /<img src=x|undefined|NaN/);
+  });
+
+  it('avisa si la web no está compilada y no enseña archivos de fuera', async () => {
+    const d = await mkdtemp(join(tmpdir(), 'testarudo-'));
+    await writeFile(join(d, 'package.json'), '{}'); await writeFile(join(d, 'index.html'), '');
+    await assert.rejects(web(d), /npm run build/);
+    assert.equal((await fetch(`${url}..%2ftestarudo.mjs`)).status, 404);
+  });
+});

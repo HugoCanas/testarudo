@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="es"><meta charset="utf-8"><title>Página de prueba</title>
+<main><h1>Página de prueba</h1>
+<section aria-label="Contador"><p id="n">Llevas 0</p><button id="sumar">Sumar uno</button> <button>No hace nada</button> <button id="tarde">Suma tarde</button></section>
+<section aria-label="Reloj"><p id="reloj">Quedan 900 segundos</p></section>
+<section aria-label="Avisos"><button id="crear">Crear</button> <button id="azar">Al azar</button><p id="aviso" role="status"></p></section>
+<section aria-label="Datos"><label>Nombre <input id="nombre"></label> <button id="bajar">Bajar</button> <button disabled>Cerrado</button></section>
+<section aria-label="Fuera"><a href="https://example.com/">Salir</a> <a href="mailto:a@example.com">Escribir</a><form action="https://example.com/" method="post"><button>Enviar</button></form></section>
+<section aria-label="Izquierda"><button id="izquierda">Quitar</button></section><section aria-label="Derecha"><button>Quitar</button></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let n = 0, quedan = 900;
+const suma = () => { $('n').textContent = `Llevas ${++n}`; };
+$('sumar').onclick = suma;
+$('tarde').onclick = () => setTimeout(suma, 450);
+setInterval(() => { $('reloj').textContent = `Quedan ${--quedan} segundos`; }, 1000);
+$('crear').onclick = () => { $('aviso').textContent = `Creada card-${Date.now()}-x`; };
+$('azar').onclick = () => { $('aviso').textContent = `Sale el ${Math.random()}`; };
+$('izquierda').onclick = (e) => e.target.remove();
+$('bajar').onclick = () => { const a = document.createElement('a'); a.download = 'datos.csv'; a.href = URL.createObjectURL(new Blob([`nombre;${$('nombre').value}`])); a.click(); };
+</script></html>

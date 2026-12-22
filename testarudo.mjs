@@ -108,7 +108,7 @@ export const HERRAMIENTAS = [
 ];
 
 /** Le da las herramientas a Hermes (protocolo MCP por HTTP, solo en este PC). */
-export function ofrece(c, avisa = () => {}) {
+export function ofrece(c, avisa = () => {}, puerto = PUERTO) {
   let cola = Promise.resolve();
   const atiende = async ({ name, arguments: a = {} }) => {
     if (!['usar', 'apuntar'].includes(name)) return { content: [{ type: 'text', text: `No existe ${name}` }], isError: true };
@@ -128,7 +128,7 @@ export function ofrece(c, avisa = () => {}) {
     if (m.method === 'tools/call') return responde({ result: await (cola = cola.then(() => atiende(m.params))) }); // de una en una
     return responde(m.method === 'ping' ? { result: {} } : { error: { code: -32601, message: 'no existe' } });
   });
-  return new Promise((listo, mal) => s.on('error', mal).listen(PUERTO, '127.0.0.1', () => listo(s)));
+  return new Promise((listo, mal) => s.on('error', mal).listen(puerto, '127.0.0.1', () => listo(s)));
 }
 
 const corre = (args, salida, cwd) => new Promise((listo) => {
