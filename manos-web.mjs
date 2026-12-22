@@ -114,22 +114,33 @@ const porque = (error) => {
   return t.split('\n')[0].replace(/^(locator|page|keyboard)\.\w+: /, '');
 };
 
+const tecla = (t) => TECLAS[t.trim().toLowerCase()] ?? t.trim();
+const conTecla = (texto = '') => texto.split('+').map(tecla).filter((t) => ['Shift', 'Control', 'Alt'].includes(t));
+const distancia = (a = '') => /^\s*([+-]?\d+)\s*[,;]\s*([+-]?\d+)\s*$/.exec(a)?.slice(1).map(Number);
+const hacia = ([x, y]) => [x && `${Math.abs(x)} px a la ${x > 0 ? 'derecha' : 'izquierda'}`, y && `${Math.abs(y)} px hacia ${y > 0 ? 'abajo' : 'arriba'}`].filter(Boolean).join(' y ');
+
 export const ACCIONES = {
-  pulsa: (p, l) => l.click(),
+  pulsa: (p, l, { texto }) => l.click({ modifiers: conTecla(texto) }),
   doble: (p, l) => l.dblclick(),
+  menu: (p, l) => l.click({ button: 'right' }),
+  pasa: (p, l) => l.hover(),
+  async rueda(p, l, { texto = '' }) { await l?.hover(); await p.mouse.wheel(0, (/\d+/.exec(texto)?.[0] ?? 300) * (/arriba/i.test(texto) ? -1 : 1)); },
   async escribe(p, l, { texto = '' }) {
     if (/^(date|time|month|week|datetime-local|color|range)$/.test(await l.evaluate((e) => e.type ?? ''))) return l.fill(texto);
     await l.click(); await p.keyboard.press('Control+a');
     await (texto ? p.keyboard.type(texto) : p.keyboard.press('Delete'));
   },
   teclea: (p, _, { texto = '' }) => p.keyboard.type(texto),
-  tecla: (p, _, { texto = '' }) => p.keyboard.press(texto.split('+').map((t) => TECLAS[t.trim().toLowerCase()] ?? (/\+/.test(texto) && t.trim().length === 1 ? t.trim().toLowerCase() : t.trim())).join('+')),
+  tecla: (p, _, { texto = '' }) => p.keyboard.press(texto.split('+').map((t) => (/\+/.test(texto) && t.trim().length === 1 ? t.trim().toLowerCase() : tecla(t))).join('+')),
   elige: (p, l, { texto = '' }) => l.selectOption({ label: texto }).catch((e) => { if (/not a <select>/.test(e.message)) throw new Error('no es una lista desplegable: usa pulsa'); throw new Error(`no tiene la opción «${texto}»`); }),
-  async arrastra(p, l, { a }, encuentra) {
-    const b = await l.boundingBox(), [destino] = await encuentra(a), d = await destino.boundingBox();
-    await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await p.mouse.down();
-    await p.mouse.move(b.x + b.width / 2 + 12, b.y + b.height / 2 + 8, { steps: 4 });
-    await p.mouse.move(d.x + d.width / 2, d.y + d.height / 2, { steps: 15 }); await p.waitForTimeout(200); await p.mouse.up();
+  async arrastra(p, l, { a, texto }, encuentra) {
+    const centro = async (x) => { const b = await x.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+    const [x, y] = await centro(l), d = distancia(a), [hx, hy] = d ? [x + d[0], y + d[1]] : await centro((await encuentra(a))[0]), teclas = conTecla(texto);
+    for (const t of teclas) await p.keyboard.down(t);
+    await p.mouse.move(x, y); await p.mouse.down();
+    await p.mouse.move(x + Math.sign(hx - x) * 12, y + Math.sign(hy - y) * 8, { steps: 4 });
+    await p.mouse.move(hx, hy, { steps: 15 }); await p.waitForTimeout(200); await p.mouse.up();
+    for (const t of teclas) await p.keyboard.up(t);
   },
   async sube(p, l, { texto = '', archivo = 'datos.csv' }) {
     const [caja] = await Promise.all([p.waitForEvent('filechooser', { timeout: 2000 }), l.click()]).catch(() => { throw new Error('no se ha abierto la ventana para elegir archivo'); });
@@ -143,15 +154,21 @@ export const ACCIONES = {
 };
 const SIN_SITIO = new Set(['teclea', 'tecla', 'recarga', 'atras', 'espera', 'ventana']);
 
-/** Lo que quería decir: la tecla puesta en «en», o escribir sin decir dónde (va a donde esté el foco). */
-const derecho = (p) => (SIN_SITIO.has(p.accion) && !p.texto && p.en ? { accion: p.accion, texto: p.en } : p.accion === 'escribe' && !p.en ? { accion: 'teclea', texto: p.texto } : p);
+/** Lo que quería decir: la tecla puesta en «en», el botón puesto en «texto», o escribir sin decir dónde (va a donde esté el foco). */
+const derecho = (p) => {
+  if (SIN_SITIO.has(p.accion) && !p.texto && p.en) return { accion: p.accion, texto: p.en };
+  if (p.accion === 'escribe' && !p.en) return { accion: 'teclea', texto: p.texto };
+  if (['pulsa', 'doble', 'menu', 'pasa', 'lee'].includes(p.accion) && !p.en && p.texto) return { accion: p.accion, en: p.texto };
+  return p;
+};
 
 /** El paso, dicho para una persona. */
 export function dicho({ accion, en = '', texto = '', a = '', archivo }) {
   const limpio = (t) => t.replace(/^[a-z]+\s+(?=")/, '').replace(/^"(.*)"/s, '$1');
   const e = `«${limpio(en)}»`, t = `«${texto}»`;
-  return { pulsa: `Pulsa ${e}`, doble: `Haz doble clic en ${e}`, escribe: texto ? `En ${e} escribe ${t}` : `Borra lo que pone en ${e}`, teclea: `Teclea ${t}`, tecla: `Pulsa la tecla ${texto}`, elige: `En ${e} elige ${t}`,
-    arrastra: `Arrastra ${e} hasta «${limpio(a)}»`, sube: `Pulsa ${e} y elige un archivo ${archivo ?? 'datos.csv'} con ${t}`, recarga: 'Recarga la página', atras: 'Vuelve atrás en el navegador', espera: `Espera ${texto || 1} s`, ventana: `Pon la ventana a ${texto}`, lee: `Mira ${e}` }[accion] ?? accion;
+  const con = conTecla(texto).length ? ` con ${texto} pulsada` : '', d = distancia(a);
+  return { pulsa: `Pulsa ${e}${con}`, menu: `Haz clic derecho en ${e}`, pasa: `Pasa el ratón por encima de ${e}`, rueda: `Gira la rueda hacia ${/arriba/i.test(texto) ? 'arriba' : 'abajo'}${en ? ` sobre ${e}` : ''}`, doble: `Haz doble clic en ${e}`, escribe: texto ? `En ${e} escribe ${t}` : `Borra lo que pone en ${e}`, teclea: `Teclea ${t}`, tecla: `Pulsa la tecla ${texto}`, elige: `En ${e} elige ${t}`,
+    arrastra: `Arrastra ${e} ${d ? hacia(d) : `hasta «${limpio(a)}»`}${con}`, sube: `Pulsa ${e} y elige un archivo ${archivo ?? 'datos.csv'} con ${t}`, recarga: 'Recarga la página', atras: 'Vuelve atrás en el navegador', espera: `Espera ${texto || 1} s`, ventana: `Pon la ventana a ${texto}`, lee: `Mira ${e}` }[accion] ?? accion;
 }
 
 const sinCifras = (t) => t.replace(/\d+/g, '#'), molde = (e) => `${e.lugar}|${e.rol}|${sinCifras(e.nombre)}|${sinCifras(e.valor)}`;
@@ -175,9 +192,9 @@ async function vivos(p) {
 export const huella = (r) => JSON.stringify([r.texto, ...['error', 'cambios', 'sucesos', 'leido'].map((k) => r.hechos.at(-1)?.[k])]).replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, 'hora').replace(/\b(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{8,}\b/gi, 'código');
 /** Dónde está quien usa la página: dirección, altura y dónde caería lo que teclee. */
 const donde = (p) => p.evaluate(() => {
-  const a = document.activeElement, n = a?.getAttribute('aria-label') || a?.labels?.[0]?.textContent || a?.textContent || '';
-  return { ruta: location.pathname + location.search + location.hash, y: scrollY, foco: !a || a === document.body ? 'en ningún control' : `en ${a.getAttribute('role') ?? a.tagName.toLowerCase()} "${n.trim().slice(0, 60)}"` };
-}).catch(() => ({ ruta: '', y: 0, foco: '' }));
+  const a = document.activeElement, c = a?.getBoundingClientRect() ?? { x: 0, y: 0 }, n = a?.getAttribute('aria-label') || a?.labels?.[0]?.textContent || a?.textContent || '';
+  return { ruta: location.pathname + location.search + location.hash, y: scrollY, caja: [c.x + scrollX, c.y + scrollY], foco: !a || a === document.body ? 'en ningún control' : `en ${a.getAttribute('role') ?? a.tagName.toLowerCase()} "${n.trim().slice(0, 60)}"` };
+}).catch(() => ({ ruta: '', y: 0, foco: '', caja: [0, 0] }));
 const retrato = (p, mas) => p.screenshot({ animations: 'disabled', caret: 'hide', ...mas }).catch(() => null);
 /** Parte de la imagen que cambia, de 0 a 1. */
 function distinta(a, b) {
@@ -234,7 +251,8 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos } = {}) {
       try {
         const hazlo = ACCIONES[paso.accion];
         if (!hazlo) throw new Error(`no conozco la acción «${paso.accion}». Hay: ${Object.keys(ACCIONES).join(', ')}`);
-        if (!SIN_SITIO.has(paso.accion) && !paso.en) throw new Error('falta decir dónde, en «en»');
+        if (!SIN_SITIO.has(paso.accion) && paso.accion !== 'rueda' && !paso.en) throw new Error('falta decir dónde, en «en»');
+        if (paso.accion === 'arrastra' && !paso.a) throw new Error('falta decir hasta dónde, en «a»: otro control, o una distancia como +200,-50');
         const encuentra = async (en) => { try { return await busca(p, en, antes); } catch { return busca(p, en, (antes = await quieta(p, solos))); } };
         const [l, e] = paso.en && !SIN_SITIO.has(paso.accion) ? await encuentra(paso.en) : [];
         if (e) hecho.control = control(e, escrito);
@@ -246,7 +264,9 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos } = {}) {
         await mira?.(p, 'antes', { i, paso, hecho });
         if (paso.accion === 'lee') hecho.leido = (await l.ariaSnapshot()).slice(0, 1500);
         const sitio = await donde(p), fuera = paso.accion === 'pulsa' && (await l.evaluate((n) => /^(mailto|tel|sms|whatsapp):/.exec(n.closest('a')?.href ?? '') && n.closest('a').href));
+        const lugar = async () => { const b = await l.boundingBox({ timeout: 500 }).catch(() => null); return b && [b.x, b.y]; }, estaba = paso.accion === 'arrastra' && (await lugar());
         await hazlo(p, l, paso, encuentra);
+        if (estaba) hecho.movido = [estaba, lugar];
         if (fuera) hecho.sucesos.push(`Abriría otro programa: ${corta(fuera, 120)}`);
         hecho.sitio = sitio;
       } catch (e) { hecho.error = porque(e); }
@@ -257,7 +277,10 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos } = {}) {
       if (!deprisa) {
         // Antes de decir que no pasa nada, medio segundo más por si la página contesta tarde.
         if (!hecho.cambios.length && !hecho.sucesos.length && !hecho.error && !['espera', 'lee'].includes(paso.accion)) { await p.waitForTimeout(500); await Promise.all(esperando); ahora = await quieta(p, solos); visto(); }
-        const ya = await donde(p);
+        const ya = await donde(p), va = (a, b) => { const d = [Math.round(b[0] - a[0]), Math.round(b[1] - a[1])]; return Math.hypot(...d) > 2 && hacia(d); };
+        // En un lienzo el texto no dice dónde está cada cosa: si algo se mueve, se cuenta cuánto.
+        if (hecho.movido) { const [antes, lugar] = hecho.movido, ahora = await lugar(), d = ahora && va(antes, ahora); if (d) hecho.sucesos.push(`Lo arrastrado queda ${d}`); delete hecho.movido; }
+        if (paso.accion === 'tecla' && hecho.sitio?.foco === ya.foco && !/ningún/.test(ya.foco)) { const d = va(hecho.sitio.caja, ya.caja); if (d) hecho.sucesos.push(`Lo que tiene el foco se mueve ${d}`); }
         if (hecho.sitio && ya.ruta !== hecho.sitio.ruta) hecho.sucesos.push(`La dirección pasa a ser ${ya.ruta}`);
         if (hecho.sitio && Math.abs(ya.y - hecho.sitio.y) > 40) hecho.sucesos.push(`La página se desplaza hacia ${ya.y > hecho.sitio.y ? 'abajo' : 'arriba'}`);
         hecho.foco = ya.foco;

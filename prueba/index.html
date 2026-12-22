@@ -6,6 +6,7 @@
 <section aria-label="Avisos"><button id="crear">Crear</button> <button id="azar">Al azar</button><p id="aviso" role="status"></p></section>
 <section aria-label="Datos"><label>Nombre <input id="nombre"></label> <button id="bajar">Bajar</button> <button disabled>Cerrado</button></section>
 <section aria-label="Fuera"><a href="https://example.com/">Salir</a> <a href="mailto:a@example.com">Escribir</a><form action="https://example.com/" method="post"><button>Enviar</button></form></section>
+<section aria-label="Mesa" style="position:relative;height:200px"><p id="mesa">Mesa quieta</p><div id="ficha" role="button" tabindex="0" aria-label="Ficha" style="position:absolute;left:40px;top:60px;width:60px;height:40px;background:#07c"></div></section>
 <section aria-label="Izquierda"><button id="izquierda">Quitar</button></section><section aria-label="Derecha"><button>Quitar</button></section>
 </main>
 <script>
@@ -17,6 +18,13 @@ $('tarde').onclick = () => setTimeout(suma, 450);
 setInterval(() => { $('reloj').textContent = `Quedan ${--quedan} segundos`; }, 1000);
 $('crear').onclick = () => { $('aviso').textContent = `Creada card-${Date.now()}-x`; };
 $('azar').onclick = () => { $('aviso').textContent = `Sale el ${Math.random()}`; };
+const ficha = $('ficha'), di = (t) => { $('mesa').textContent = t; }, sitio = [40, 60], mueve = (x, y) => { ficha.style.left = `${sitio[0] += x}px`; ficha.style.top = `${sitio[1] += y}px`; };
+ficha.onpointerdown = (e) => { let [x, y] = [e.clientX, e.clientY]; const sigue = (m) => { mueve(m.clientX - x, m.clientY - y); [x, y] = [m.clientX, m.clientY]; }; addEventListener('pointermove', sigue); addEventListener('pointerup', () => removeEventListener('pointermove', sigue), { once: true }); };
+ficha.onkeydown = (e) => { if (e.key === 'ArrowRight') mueve(10, 0); };
+ficha.onclick = (e) => { if (e.shiftKey) di('Con Mayús'); };
+ficha.oncontextmenu = (e) => { e.preventDefault(); di('Menú abierto'); };
+ficha.onwheel = (e) => di(e.deltaY < 0 ? 'Rueda arriba' : 'Rueda abajo');
+ficha.onmouseenter = () => di('Encima');
 $('izquierda').onclick = (e) => e.target.remove();
 $('bajar').onclick = () => { const a = document.createElement('a'); a.download = 'datos.csv'; a.href = URL.createObjectURL(new Blob([`nombre;${$('nombre').value}`])); a.click(); };
 </script></html>

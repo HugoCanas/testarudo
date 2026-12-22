@@ -23,6 +23,15 @@ describe('Testarudo', { concurrency: 4 }, () => {
     assert.doesNotMatch(texto, /Quedan/);
   });
 
+  it('hace los gestos del ratón y dice cuánto se mueve lo que arrastra', async () => {
+    const F = (accion, mas) => ({ accion, en: 'Ficha', ...mas });
+    const { texto } = await cuaderno(url).usar({ pasos: [F('pasa'), F('menu'), F('pulsa', { texto: 'Mayús' }), F('rueda', { texto: 'arriba' }), F('arrastra', { a: '+120,-30' }), { accion: 'tecla', texto: 'ArrowRight' }, F('arrastra')] });
+    for (const t of [/Mesa quieta → Encima/, /Encima → Menú abierto/, /Menú abierto → Con Mayús/, /Con Mayús → Rueda arriba/]) assert.match(texto, t);
+    assert.match(texto, /5\. Arrastra «Ficha» 120 px a la derecha y 30 px hacia arriba →[^6]*Lo arrastrado queda 120 px a la derecha y 30 px hacia arriba/);
+    assert.match(texto, /6\. Pulsa la tecla ArrowRight → Lo que tiene el foco se mueve 10 px a la derecha/);
+    assert.match(texto, /7\.[^]*falta decir hasta dónde/);
+  });
+
   it('no deja que la web mande nada fuera de este PC', async () => {
     const { texto } = await cuaderno(url).usar({ pasos: [P('Escribir'), P('Enviar')] }), otra = await cuaderno(url).usar({ pasos: [P('Salir')] });
     assert.match(texto, /Abriría otro programa: mailto:a@example\.com/);
