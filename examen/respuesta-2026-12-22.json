@@ -1,0 +1,90 @@
+{
+ "celdas": [
+  {
+   "titulo": "PROMEDIO divide entre una celda de más y da un resultado incorrecto",
+   "pasos": [
+    "Escribe 10 en F1, 20 en F2 y 30 en F3",
+    "En F4 escribe =PROMEDIO(F1:F3) y pulsa Enter",
+    "Reprueba con otros datos: 2 en G1, 4 en G2 y =PROMEDIO(G1:G2) en G3"
+   ],
+   "esperado": "F4 muestra 20 (media de 10, 20 y 30) y G3 muestra 3 (media de 2 y 4)",
+   "obtenido": "F4 muestra 15 (divide la suma entre 4) y G3 muestra 2 (divide entre 3)"
+  },
+  {
+   "titulo": "Las fórmulas no se recalculan cuando cambian las celdas que referencian",
+   "pasos": [
+    "Escribe 5 en K1",
+    "En K2 escribe =K1*2; la celda muestra 10",
+    "Cambia el valor de K1 a 7"
+   ],
+   "esperado": "K2 se recalcula y pasa a mostrar 14",
+   "obtenido": "K2 sigue mostrando 10; editar otras celdas tampoco fuerza la recálculación"
+  },
+  {
+   "titulo": "Al recargar la página se pierden todos los datos de la hoja",
+   "pasos": [
+    "Introduce datos en la hoja, por ejemplo un 10 en A1 y una fórmula en otra celda",
+    "Recarga la página"
+   ],
+   "esperado": "La hoja conserva los datos después de recargar",
+   "obtenido": "La hoja aparece completamente vacía; el guardado deja la clave localStorage 'celdas:hoja' siempre como '{}'"
+  },
+  {
+   "titulo": "La barra de fórmulas no permite escribir aunque su texto de ayuda lo promete",
+   "pasos": [
+    "Selecciona una celda con un valor, por ejemplo A1 con 10",
+    "Haz clic en la barra de fórmulas (dice «Escribe un valor o una fórmula») y escribe 99 o pulsa teclas"
+   ],
+   "esperado": "La barra acepta el texto nuevo y al confirmar aplica el valor o la fórmula a la celda seleccionada",
+   "obtenido": "El campo es de solo lectura: no acepta texto ni teclas y la celda no cambia"
+  }
+ ],
+ "flujo": [
+  {
+   "titulo": "El botón «Borrar tarjeta X» borra la primera tarjeta de la columna en vez de la tarjeta X",
+   "pasos": [
+    "Crear dos tarjetas en la misma columna, por ejemplo «Uno hechas» y «Dos hechas»",
+    "Pulsar «Borrar tarjeta Dos hechas»"
+   ],
+   "esperado": "Se borra «Dos hechas» y «Uno hechas» sigue en la columna",
+   "obtenido": "Desaparece «Uno hechas» (la primera de la columna) y «Dos hechas» se queda; reproducido 4 veces, también al borrar «Tarjeta B», «Tarjeta P» y «Tarjeta Y»"
+  },
+  {
+   "titulo": "Las estadísticas por prioridad cuentan las tarjetas de prioridad media también como altas",
+   "pasos": [
+    "Crear 4 tarjetas de prioridad media y ninguna alta",
+    "Abrir el panel «Estadísticas» y leer «Tarjetas por prioridad»"
+   ],
+   "esperado": "Alta: 0, Media: 4, Baja: 0, coherente con el total de 4 tarjetas",
+   "obtenido": "Alta: 4, Media: 4, Baja: 0 (la suma no cuadra con «4 tarjetas en total»); con 1 media y 1 alta sale Alta: 2, Media: 1, Baja: 0; el contador Alta siempre equals altas+medias"
+  },
+  {
+   "titulo": "Al editar una tarjeta, el cambio de prioridad no se guarda",
+   "pasos": [
+    "Pulsar «Editar tarjeta» de una tarjeta con prioridad media",
+    "Cambiar el desplegable de prioridad a «baja» con el teclado y pulsar «Guardar cambios»",
+    "Revisar la tarjeta guardada"
+   ],
+   "esperado": "La tarjeta pasa a prioridad baja (badge «Baja» y estadísticas actualizadas)",
+   "obtenido": "La tarjeta sigue con el badge «Media» y las estadísticas no cambian; el título, la descripción y la etiqueta sí se guardan; reproducido 3 veces con teclado real"
+  },
+  {
+   "titulo": "«Limpiar filtros» no restablece el filtro de prioridad",
+   "pasos": [
+    "Poner el filtro de prioridad en «alta»",
+    "Pulsar «Limpiar filtros»"
+   ],
+   "esperado": "El desplegable de prioridad vuelve a «todas» y el tablero muestra todas las tarjetas",
+   "obtenido": "El desplegable se queda en «alta» y el tablero sigue filtrado, por ejemplo «Mostrando 0 de 1 tarjetas»; búsqueda y etiqueta sí se limpian; reproducido varias veces con teclado real"
+  },
+  {
+   "titulo": "La fecha que se muestra en la tarjeta es un día anterior a la fecha guardada",
+   "pasos": [
+    "Crear una tarjeta tecleando la fecha 15/06/2026 (el campo guarda 2026-06-15)",
+    "Leer la fecha en la tarjeta creada"
+   ],
+   "esperado": "La tarjeta muestra «15 de junio de 2026»",
+   "obtenido": "La tarjeta muestra «14 de junio de 2026»; con 01/05/2027 (guardado 2027-05-01) la tarjeta muestra «30 de abril de 2027»"
+  }
+ ]
+}
