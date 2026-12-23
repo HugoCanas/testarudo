@@ -87,7 +87,7 @@ export function cuaderno(donde, manos = web, promesas = '') {
       if (entera && palabras(entera) > palabras(promesa) + 2 && !dudas.has(n)) { dudas.set(n, promesa); return { texto: `Todavía no lo apunto. La frase entera es: «${entera}». Léela otra vez: si así ya no es un fallo, déjalo. Si lo sigue siendo, vuelve a apuntarlo igual.` }; }
       if (!entera && !dudas.has(n)) { dudas.set(n, promesa); return { texto: `Todavía no lo apunto: «${promesa}» no está ni en el encargo ni en la pantalla. Copia tal cual la frase que lo promete. Si no hay ninguna, piensa si es un fallo o solo algo que a ti te gustaría: vale si cualquiera lo daría por roto (se cierra, sale un error, se pierde lo que habías hecho, algo no se puede leer o usar). En ese caso, vuelve a apuntarlo igual.` }; }
       // En el informe sale la frase entera del encargo; si es muy larga, el trozo que citó antes de pedirle que la leyera toda.
-      const antes = dudas.get(n), cita = entera.length < 200 && promesas.includes(entera) ? entera.replace(/^[-*\s]+/, '') : (antes && consta(antes) ? antes : promesa).replace(/^[«"\s]+|[»"\s]+$/g, '');
+      const antes = dudas.get(n), cita = entera.length < 200 && promesas.includes(entera) ? entera.replace(/^[-*\s]+/, '') : (antes && consta(antes) ? antes : promesa).trim().replace(/^[«"]([^«»"]*)[»"]$/, '$1');
       const veces = await Promise.all([pasada(donde, pasos, { solos }), pasada(donde, pasos, { solos })]), ultimo = ({ hechos: { [hasta - 1]: h } }) => JSON.stringify([h?.error, h?.cambios, h?.sucesos]);
       // La pantalla entera solo se tiene del final de la pasada; si se corta antes, vale lo que contó ese paso.
       if (!mismo(...veces) || !mismo(veces[0], p, hasta === p.hechos.length ? huella : ultimo)) return { texto: `NO SE REPITE. He hecho los mismos ${pasos.length} pasos dos veces y no siempre sale lo mismo, así que no lo apunto. Puede depender del tiempo de espera o del azar.` };
@@ -161,7 +161,7 @@ export function acaba(registro) {
   return { medias: '', corte: 'Hermes no llegó a terminar' };
 }
 
-export const encargo = (c, foco, promesas, nota, medias = '') => `Pruebas ${c.manos.COSA.nombre} usándola como una persona, hasta encontrar lo que falla. Tienes dos herramientas: usar (abre ${c.manos.COSA.la} desde cero, hace los pasos y te cuenta qué cambia en cada uno) y apuntar (guarda un fallo).
+export const encargo = (c, foco, promesas, nota, medias = '') => `Pruebas ${c.manos.COSA.nombre} usándola como una persona, hasta encontrar lo que falla. Tienes dos herramientas: usar (abre ${c.manos.COSA.la} desde cero, hace los pasos y te cuenta qué cambia en cada uno) y apuntar (guarda un fallo). Sus nombres enteros son mcp__testarudo__usar y mcp__testarudo__apuntar.
 
 ${promesas ? `Esto es lo que pidió su dueño. Lo que habla de código no te toca; lo que promete a quien la usa, sí:\n<<<\n${promesas}\n>>>` : 'No hay encargo escrito: fíjate en lo que prometen sus propios textos.'}
 
