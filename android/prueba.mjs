@@ -46,11 +46,11 @@ describe('Manos de Android', () => {
   });
 
   it('ve las ventanas que se ponen encima, las otras pantallas y cuándo se sale de la app', async () => {
-    const t = await usa(P('Preguntar'), P('Sí'), P('Otra pantalla'), A('atras'), P('Ajustes'));
+    const t = await usa(P('Preguntar'), P('Sí'), P('Otra pantalla'), A('atras'), P('Ajustes'), A('atras'));
     assert.match(t, /1\. [^2]*¿Seguro\?/);
     assert.match(t, /2\. [^3]*Ha dicho que sí/);
     assert.match(t, /3\. [^4]*Se abre la pantalla \.Principal\$?\w*/);
-    assert.match(t, /5\. [^]*Se sale de la app: ahora se ve com\.android\.settings/);
+    assert.match(t, /5\. [^]*Se sale de la app: ahora se ve com\.android\.settings[^]*6\. [^]*Se vuelve a la app/);
   });
 
   it('nota lo que se pierde al girar y al volver después de un rato', async () => {

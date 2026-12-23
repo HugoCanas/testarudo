@@ -167,7 +167,7 @@ Cuando no se te ocurra nada más que probar en esta vuelta, responde solo FIN.`;
 export async function sesion(carpeta, vueltas, avisa = console.log) {
   carpeta = resolve(carpeta);
   const manos = android.esApp(carpeta) ? android : web, focos = manos.FOCOS.slice(0, vueltas);
-  const nombre = basename(carpeta), dia = new Date().toLocaleString('sv-SE').replace(/[ :]/g, '-').slice(0, 16), destino = join(AQUI, 'sesiones', `${nombre}-${dia}`);
+  const nombre = basename(carpeta).replace(/\.apk$/i, ''), dia = new Date().toLocaleString('sv-SE').replace(/[ :]/g, '-').slice(0, 16), destino = join(AQUI, 'sesiones', `${nombre}-${dia}`);
   const { donde, promesas, nota, cierra } = await manos.prepara(carpeta, join(destino, 'copia'));
   await mkdir(destino, { recursive: true });
   const c = cuaderno(donde, manos, promesas), empieza = Date.now();

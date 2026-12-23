@@ -209,7 +209,7 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}) {
   apunta(antes);
   await mira?.(m, 'abierta', {});
   for (const [i, paso] of (roto ? [] : pasos).entries()) {
-    const deprisa = i < sabidos, hecho = { paso, cambios: [], sucesos: [], zona: zona(sitio, antes, escrito) };
+    const deprisa = i < sabidos, estaba = fuera, hecho = { paso, cambios: [], sucesos: [], zona: zona(sitio, antes, escrito) };
     hechos.push(hecho);
     const busca = async (en) => { for (const otra of [false, true]) { if (otra) antes = await ve(); const { e, nada } = localiza(en, antes.filter((x) => !x.tapado)); if (e) return e; if (otra) throw nada; } };
     try {
@@ -234,14 +234,15 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}) {
     }
     const roto = await error(), otro = await actividad();
     if (roto) hecho.sucesos.push(roto);
-    else if (fuera) hecho.sucesos.push(`Se sale de la app: ahora se ve ${fuera}`);
+    else if (fuera) { if (fuera !== estaba) hecho.sucesos.push(`Se sale de la app: ahora se ve ${fuera}. Con atras se vuelve`); }
+    else if (estaba) hecho.sucesos.push('Se vuelve a la app');
     else if (otro !== sitio) hecho.sucesos.push(`Se abre la pantalla ${otro}`);
     antes = ahora; sitio = otro;
     apunta(antes);
     const z = zona(sitio, antes, escrito);
     if (!zonas.has(z)) zonas.set(z, await retrato('jpeg'));
     await mira?.(m, 'despues', { i, paso, hecho });
-    if (hecho.error || roto || fuera) break; // después de cerrarse, los pasos que quedan ya no dicen nada
+    if (hecho.error || roto) break; // después de cerrarse, los pasos que quedan ya no dicen nada
   }
   const final = { hechos, alAbrir, pantalla: antes.filter((e) => !e.tapado), foto: await retrato('png'), zonas, zona: zona(sitio, antes, escrito), tocables, escrito, texto: firma(antes), solos: new Set(), vaiven: 0, invisibles: [] };
   await mira?.(m, 'fin', final);
@@ -299,7 +300,7 @@ export async function prepara(carpeta) {
   }
   const t = (await corre(join(ultimo(join(SDK, 'build-tools')), 'aapt2.exe'), ['dump', 'badging', apk])).stdout, paquete = /^package: name='([^']+)'/m.exec(t)?.[1], actividad = /^launchable-activity: name='([^']+)'/m.exec(t)?.[1];
   if (!actividad) throw new Error(`${apk} no tiene ninguna pantalla que se pueda abrir`);
-  const promesas = await readFile(join(carpeta, '.agentes', 'TAREA.md'), 'utf8').catch(() => readFile(join(carpeta, 'README.md'), 'utf8')).catch(() => '');
+  const suya = apk === carpeta ? dirname(apk) : carpeta, promesas = await readFile(join(suya, '.agentes', 'TAREA.md'), 'utf8').catch(() => readFile(join(suya, 'README.md'), 'utf8')).catch(() => '');
   const pide = t.includes("name='android.permission.INTERNET'"), internet = process.argv.includes('--internet');
   if (pide && !internet) console.warn('Esta app usa Internet y la pruebo sin él, para que no mande nada a ningún sitio. Si quieres dejárselo, añade --internet');
   return { donde: { apk, paquete, actividad, internet }, promesas: promesas.slice(0, 7000), nota: pide && !internet ? 'El móvil está sin Internet a propósito. Que no carguen fotos o datos de Internet no es un fallo; que por eso la app se cierre o no avise de nada, sí.' : '', cierra() {} };

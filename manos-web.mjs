@@ -283,9 +283,9 @@ export const COSA = {
 export const FOCOS = [
   'Recorre la web entera como quien la abre por primera vez: usa cada cosa al menos una vez, con datos normales.',
   'Coge una por una las promesas de la web (las de su encargo y las de sus propios textos) y comprueba cada una con números o datos que puedas calcular tú.',
+  'Usa solo el teclado un rato. Después pon la ventana de un móvil (accion ventana, texto 390x800) y mira fotos de cada pantalla: textos cortados, cosas montadas unas encima de otras, botones que se salen.',
   'Eres una persona descuidada: te equivocas y deshaces, cancelas a medias, recargas, vuelves atrás, dejas campos vacíos, escribes textos larguísimos, tildes, números negativos y decimales con coma.',
   'Mezcla cosas: haz seguidas dos o tres acciones que se puedan estorbar (filtrar y luego crear, editar y luego borrar, copiar y luego cambiar el original, repetir lo mismo dos veces).',
-  'Usa solo el teclado un rato. Después pon la ventana de un móvil (accion ventana, texto 390x800) y mira fotos de cada pantalla: textos cortados, cosas montadas unas encima de otras, botones que se salen.',
 ];
 
 /** Sirve una carpeta ya compilada, solo en este PC. */
