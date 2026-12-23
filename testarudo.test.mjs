@@ -69,6 +69,14 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.doesNotMatch(texto.split('6. ')[1], /varias partes/);
   });
 
+  it('desliza de lado como con el dedo, mide de verdad y nota si un enlace lleva a algo que ya se ve', async () => {
+    const { texto } = await cuaderno(url).usar({ pasos: [{ accion: 'ventana', texto: '390x800' }, { accion: 'rueda', en: 'Uno', texto: 'derecha' }, P('Dos'), { accion: 'lee', en: 'Dos' }] }), t = texto.split(/\n(?=\d\. )/);
+    assert.match(t[1], /Se desliza de lado, como con el dedo: «Uno ?Dos»/);
+    assert.match(t[2], /^2\. Desliza de lado «Uno» para ver lo de la derecha → [^]*Se mueve 300 px a la izquierda: «Uno», «Dos»/);
+    assert.match(t[3], /La dirección pasa a ser \/#dos, y a lo que lleva ya estaba a la vista/);
+    assert.match(t[4], /\[mide 250x\d+ px\]/);
+  });
+
   it('avisa cuando la página no cabe de ancho', async () => {
     const V = (texto) => ({ accion: 'ventana', texto }), { texto } = await cuaderno(url).usar({ pasos: [V('390x800'), P('Sumar uno'), V('1000x800'), V('400x800')] });
     assert.doesNotMatch(texto, /Al abrir la web/);

@@ -64,12 +64,13 @@ const porque = (error) => {
 const tecla = (t) => TECLAS[t.trim().toLowerCase()] ?? t.trim();
 const conTecla = (texto = '') => texto.split('+').map(tecla).filter((t) => ['Shift', 'Control', 'Alt'].includes(t));
 
+const DE_LADO = /izquierda|derecha/i;
 export const ACCIONES = {
   pulsa: (p, l, { texto }) => l.click({ modifiers: conTecla(texto) }),
   doble: (p, l) => l.dblclick(),
   menu: (p, l) => l.click({ button: 'right' }),
   pasa: (p, l) => l.hover(),
-  async rueda(p, l, { texto = '' }) { await l?.hover(); await p.mouse.wheel(0, (/\d+/.exec(texto)?.[0] ?? 300) * (/arriba/i.test(texto) ? -1 : 1)); },
+  async rueda(p, l, { texto = '' }) { const n = (/\d+/.exec(texto)?.[0] ?? 300) * (/arriba|izquierda/i.test(texto) ? -1 : 1); await l?.hover(); await p.mouse.wheel(...(DE_LADO.test(texto) ? [n, 0] : [0, n])); },
   async escribe(p, l, { texto = '' }) {
     if (/^(date|time|month|week|datetime-local|color|range)$/.test(await l.evaluate((e) => e.type ?? ''))) return l.fill(texto);
     await l.click(); await p.keyboard.press('Control+a');
@@ -113,7 +114,7 @@ const derecho = (p) => {
 export function dicho({ accion, en = '', texto = '', a = '', archivo }) {
   const e = llamado(en), t = `«${texto}»`;
   const con = conTecla(texto).length ? ` con ${texto} pulsada` : '', d = distancia(a);
-  return { pulsa: `Pulsa ${e}${con}`, menu: `Haz clic derecho en ${e}`, pasa: `Pasa el ratón por encima de ${e}`, rueda: `Gira la rueda hacia ${/arriba/i.test(texto) ? 'arriba' : 'abajo'}${en ? ` sobre ${e}` : ''}`, doble: `Haz doble clic en ${e}`, escribe: texto ? `En ${e} escribe ${t}` : `Borra lo que pone en ${e}`, teclea: `Teclea ${t}`, tecla: `Pulsa la tecla ${texto}`, elige: `En ${e} elige ${t}`,
+  return { pulsa: `Pulsa ${e}${con}`, menu: `Haz clic derecho en ${e}`, pasa: `Pasa el ratón por encima de ${e}`, rueda: DE_LADO.test(texto) ? `Desliza de lado${en ? ` ${e}` : ''} para ver lo de la ${DE_LADO.exec(texto)[0].toLowerCase()}` : `Gira la rueda hacia ${/arriba/i.test(texto) ? 'arriba' : 'abajo'}${en ? ` sobre ${e}` : ''}`, doble: `Haz doble clic en ${e}`, escribe: texto ? `En ${e} escribe ${t}` : `Borra lo que pone en ${e}`, teclea: `Teclea ${t}`, tecla: `Pulsa la tecla ${texto}`, elige: `En ${e} elige ${t}`,
     arrastra: `Arrastra ${e} ${d ? hacia(d) : `hasta ${llamado(a)}`}${con}`, sube: `Pulsa ${e} y elige un archivo ${archivo ?? 'datos.csv'} con ${t}`, recarga: 'Recarga la página', atras: 'Vuelve atrás en el navegador', espera: `Espera ${texto || 1} s`, ventana: `Pon la ventana a ${texto}`, lee: `Mira ${e}` }[accion] ?? accion;
 }
 
@@ -142,8 +143,10 @@ const donde = (p) => p.evaluate((MAL) => {
   const nombre = (e) => (e?.getAttribute('aria-label') || e?.labels?.[0]?.textContent || e?.textContent || '').trim().slice(0, 60);
   const a = document.activeElement, c = a?.getBoundingClientRect() ?? { x: 0, y: 0, width: 0, height: 0 }, n = nombre(a);
   const r = document.documentElement, tapado = [r, document.body].some((e) => /hidden|clip/.test(getComputedStyle(e).overflowX)); // si lo que sobra se recorta, no hay que mover nada
-  return { ruta: location.pathname + location.search + location.hash, hueco: !/^(#(top)?)?$/i.test(location.hash) && !document.querySelector(':target') && !document.getElementById(location.hash.slice(1)), y: scrollY, sobra: tapado ? 0 : r.scrollWidth - r.clientWidth, caja: [c.x + scrollX, c.y + scrollY, c.width, c.height], foco: !a || a === document.body ? 'en ningún control' : `en ${a.getAttribute('role') ?? a.tagName.toLowerCase()} "${n}"${/^(date|time|month|week|datetime-local)$/.test(a.type) ? ', que tiene varias partes (día, mes, año, calendario): Tab pasa por todas antes de salir' : ''}`, malos: [...document.querySelectorAll(MAL)].map(nombre) };
+  return { ruta: location.pathname + location.search + location.hash, hueco: !/^(#(top)?)?$/i.test(location.hash) && !document.querySelector(':target') && !document.getElementById(location.hash.slice(1)), aqui: ((b) => !!b && b.top > -1 && b.top < innerHeight)((document.querySelector(':target') ?? document.getElementById(location.hash.slice(1)))?.getBoundingClientRect()), y: scrollY, sobra: tapado ? 0 : r.scrollWidth - r.clientWidth, caja: [c.x + scrollX, c.y + scrollY, c.width, c.height], foco: !a || a === document.body ? 'en ningún control' : `en ${a.getAttribute('role') ?? a.tagName.toLowerCase()} "${n}"${/^(date|time|month|week|datetime-local)$/.test(a.type) ? ', que tiene varias partes (día, mes, año, calendario): Tab pasa por todas antes de salir' : ''}`, malos: [...document.querySelectorAll(MAL)].map(nombre) };
 }, MAL).catch(() => ({ ruta: '', y: 0, sobra: 0, foco: '', caja: [0, 0, 0, 0], malos: [] }));
+/** Lo que no cabe de ancho pero se desliza con el dedo: menús, pestañas, tablas. En la foto parece cortado, y arrastrando con el ratón no se mueve. */
+const deLado = async (p) => (await p.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.scrollWidth - e.clientWidth > 8 && e.clientWidth > 40 && /auto|scroll/.test(getComputedStyle(e).overflowX) && e.checkVisibility({ visibilityProperty: true })).map((e) => e.innerText.trim() || e.getAttribute('aria-label') || e.tagName)).catch(() => [])).slice(0, 4).map((t) => `Se desliza de lado, como con el dedo: «${corta(t.replace(/\s+/g, ' '), 60)}». Usa rueda con texto derecha sobre algo de ahí`);
 /** El sitio de cada control con nombre, contado desde el principio de la página. */
 const sitios = async (p) => new Map(await p.evaluate(() => { const veces = {}; return [...document.querySelectorAll('[aria-label],button,a[href],[role]')].slice(0, 500).map((e) => { const c = e.getBoundingClientRect(), n = (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 60); veces[n] = (veces[n] ?? 0) + 1; return [`${n}#${veces[n]}`, [c.x + scrollX, c.y + scrollY]]; }); }).catch(() => []));
 /** Qué se ha movido entre dos momentos: lo que se mueve igual va junto. */
@@ -219,6 +222,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = 
     const hechos = [], zonas = new Map([[zona(pagina(p), antes, escrito), await retrato(p, { fullPage: true, type: 'jpeg', quality: 60 })]]), alAbrir = sucesos.splice(0), tocables = new Map();
     let sobraba = (await donde(p)).sobra > 1;
     if (sobraba) alAbrir.push(noCabe(await donde(p)));
+    alAbrir.push(...(await deLado(p)));
     const apunta = (l) => l.filter((e) => TOCABLES.has(e.rol)).forEach((e) => tocables.set(control(e, escrito), e));
     apunta(antes);
     await mira?.(p, 'abierta', {});
@@ -243,7 +247,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = 
           if (c) hecho.toque = { x: c.x + s[0], y: c.y + s[1], w: c.width, h: c.height, vx: c.x + c.width / 2, vy: c.y + c.height / 2 };
         }
         await mira?.(p, 'antes', { i, paso, hecho });
-        if (paso.accion === 'lee') hecho.leido = (await l.ariaSnapshot()).slice(0, 1500) + ((await l.evaluate((e, MAL) => e.matches(MAL), MAL)) ? ' [marcado como no válido]' : '');
+        if (paso.accion === 'lee') hecho.leido = (await l.ariaSnapshot()).slice(0, 1500) + ((await l.evaluate((e, MAL) => e.matches(MAL), MAL)) ? ' [marcado como no válido]' : '') + (hecho.toque ? ` [mide ${Math.round(hecho.toque.w)}x${Math.round(hecho.toque.h)} px]` : '');
         const sitio = await donde(p), fuera = paso.accion === 'pulsa' && (await l.evaluate((n) => /^(mailto|tel|sms|whatsapp):/.exec(n.closest('a')?.href ?? '') && n.closest('a').href));
         const lugar = async () => { const b = await l.boundingBox({ timeout: 500 }).catch(() => null); return b && [b.x, b.y]; }, estaba = paso.accion === 'arrastra' && (await lugar());
         await hazlo(p, l, paso, encuentra);
@@ -262,9 +266,10 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = 
         // En un lienzo el texto no dice dónde está cada cosa: si algo se mueve, se cuenta cuánto.
         if (hecho.movido) { const [antes, lugar] = hecho.movido, ahora = await lugar(), d = ahora && va(antes, ahora); if (d) hecho.sucesos.push(`Lo arrastrado queda ${d}`); delete hecho.movido; }
         if (paso.accion === 'tecla' && hecho.sitio?.foco === ya.foco && !/ningún/.test(ya.foco)) { const d = va(hecho.sitio.caja, ya.caja); if (d) hecho.sucesos.push(`Lo que tiene el foco se mueve ${d}`); }
-        if (hecho.sitio && ya.ruta !== hecho.sitio.ruta) hecho.sucesos.push(`La dirección pasa a ser ${ya.ruta}${ya.hueco && !hecho.cambios.length && Math.abs(ya.y - hecho.sitio.y) <= 40 ? ', pero en la página no hay nada que se llame así: ese enlace no lleva a ningún sitio' : ''}`);
+        if (hecho.sitio && ya.ruta !== hecho.sitio.ruta) hecho.sucesos.push(`La dirección pasa a ser ${ya.ruta}${hecho.cambios.length || Math.abs(ya.y - hecho.sitio.y) > 40 ? '' : ya.hueco ? ', pero en la página no hay nada que se llame así: ese enlace no lleva a ningún sitio' : ya.aqui ? ', y a lo que lleva ya estaba a la vista' : ''}`);
         if (hecho.sitio && Math.abs(ya.y - hecho.sitio.y) > 40) hecho.sucesos.push(`La página se desplaza hacia ${ya.y > hecho.sitio.y ? 'abajo' : 'arriba'}`);
         if (ya.sobra > 1 && !sobraba) hecho.sucesos.push(noCabe(ya));
+        if (paso.accion === 'ventana') hecho.sucesos.push(...(await deLado(p)));
         const malos = hecho.sitio?.malos ?? ya.malos;
         for (const x of ya.malos.filter((x) => !malos.includes(x))) hecho.sucesos.push(`«${x}» queda marcado como no válido`);
         for (const x of malos.filter((x) => !ya.malos.includes(x))) hecho.sucesos.push(`«${x}» ya no está marcado como no válido`);
@@ -296,15 +301,15 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = 
 export const COSA = {
   nombre: 'una web', la: 'la web', vuelve: 'recarga',
   raros: 'Antes de empezar, un programa ha tocado una vez cada botón y cada enlace que sale al abrir la web. Estos no responden. Empieza por ellos: si uno promete algo y no lo hace, compruébalo con usar y apúntalo.',
-  usar: 'Abre la web desde cero en un navegador limpio, hace los pasos en orden como una persona y cuenta qué ha cambiado en cada uno. Sin pasos, enseña la pantalla entera. pulsa y doble son clics, menu es clic derecho y pasa es dejar el ratón encima; escribe cambia lo que pone en una caja; teclea y tecla van a donde esté el foco; lee enseña cómo está una cosa.',
-  texto: 'escribe/teclea: lo que se escribe (las fechas, 2027-03-15). tecla: Enter, Ctrl+Z, Flecha abajo como ArrowDown. elige: la opción. sube: el contenido del archivo. espera: segundos. ventana: 390x800. rueda: arriba o abajo. pulsa/arrastra: una tecla que se mantiene pulsada, como Mayús o Ctrl',
+  usar: 'Abre la web desde cero en un navegador limpio, hace los pasos en orden como una persona y cuenta qué ha cambiado en cada uno. Sin pasos, enseña la pantalla entera. pulsa y doble son clics, menu es clic derecho y pasa es dejar el ratón encima; escribe cambia lo que pone en una caja; teclea y tecla van a donde esté el foco; lee enseña cómo está una cosa y cuánto mide.',
+  texto: 'escribe/teclea: lo que se escribe (las fechas, 2027-03-15). tecla: Enter, Ctrl+Z, Flecha abajo como ArrowDown. elige: la opción. sube: el contenido del archivo. espera: segundos. ventana: 390x800. rueda: arriba o abajo; derecha o izquierda es deslizar de lado con el dedo una tira o una tabla que no cabe. pulsa/arrastra: una tecla que se mantiene pulsada, como Mayús o Ctrl',
   a: 'arrastra: hasta dónde. Otro control, o una distancia en píxeles: +200,-50 es 200 a la derecha y 50 hacia arriba',
   archivo: true,
 };
 export const FOCOS = [
   'Recorre la web entera como quien la abre por primera vez: usa cada cosa al menos una vez, con datos normales.',
   'Coge una por una las promesas de la web (las de su encargo y las de sus propios textos) y comprueba cada una con números o datos que puedas calcular tú.',
-  'Usa solo el teclado un rato. Después pon la ventana de un móvil (accion ventana, texto 390x800) y mira fotos de cada pantalla: textos cortados, cosas montadas unas encima de otras, botones que se salen.',
+  'Usa solo el teclado un rato. Después pon la ventana de un móvil (accion ventana, texto 390x800) y mira fotos de cada pantalla: textos cortados, cosas montadas unas encima de otras, botones que se salen. Si algo sigue hacia un lado, deslízalo antes de darlo por cortado, y para saber cuánto mide un botón usa lee, no la foto.',
   'Eres una persona descuidada: te equivocas y deshaces, cancelas a medias, recargas, vuelves atrás, dejas campos vacíos, escribes textos larguísimos, tildes, números negativos y decimales con coma.',
   'Mezcla cosas: haz seguidas dos o tres acciones que se puedan estorbar (filtrar y luego crear, editar y luego borrar, copiar y luego cambiar el original, repetir lo mismo dos veces).',
 ];
