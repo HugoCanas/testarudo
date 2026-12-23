@@ -136,7 +136,7 @@ const pagina = (p) => { const u = new URL(p.url()); return u.pathname + (u.hash.
 const donde = (p) => p.evaluate(() => {
   const a = document.activeElement, c = a?.getBoundingClientRect() ?? { x: 0, y: 0 }, n = a?.getAttribute('aria-label') || a?.labels?.[0]?.textContent || a?.textContent || '';
   const r = document.documentElement, tapado = [r, document.body].some((e) => /hidden|clip/.test(getComputedStyle(e).overflowX)); // si lo que sobra se recorta, no hay que mover nada
-  return { ruta: location.pathname + location.search + location.hash, y: scrollY, sobra: tapado ? 0 : r.scrollWidth - r.clientWidth, caja: [c.x + scrollX, c.y + scrollY], foco: !a || a === document.body ? 'en ningún control' : `en ${a.getAttribute('role') ?? a.tagName.toLowerCase()} "${n.trim().slice(0, 60)}"` };
+  return { ruta: location.pathname + location.search + location.hash, y: scrollY, sobra: tapado ? 0 : r.scrollWidth - r.clientWidth, caja: [c.x + scrollX, c.y + scrollY], foco: !a || a === document.body ? 'en ningún control' : `en ${a.getAttribute('role') ?? a.tagName.toLowerCase()} "${n.trim().slice(0, 60)}"${/^(date|time|month|week|datetime-local)$/.test(a.type) ? ', que tiene varias partes (día, mes, año, calendario): Tab pasa por todas antes de salir' : ''}` };
 }).catch(() => ({ ruta: '', y: 0, sobra: 0, foco: '', caja: [0, 0] }));
 const noCabe = ({ sobra }) => `La página no cabe de ancho: hay que moverla de lado para verla entera (sobran ${sobra} px)`;
 const retrato = (p, mas) => p.screenshot({ animations: 'disabled', caret: 'hide', ...mas }).catch(() => null);

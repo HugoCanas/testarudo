@@ -44,6 +44,12 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.doesNotMatch((await c.usar({ pasos: [P('Sumar uno')] })).texto, /NO SE VE/);
   });
 
+  it('explica que una fecha tiene varias partes, para que no parezca que el tabulador se atasca', async () => {
+    const tab = { accion: 'tecla', texto: 'Tab' }, { texto } = await cuaderno(url).usar({ pasos: [{ accion: 'escribe', en: 'Día', texto: '2027-03-15' }, tab, tab, tab, tab, tab] });
+    assert.match(texto, /2\. Pulsa la tecla Tab[^3]*varias partes/);
+    assert.doesNotMatch(texto.split('6. ')[1], /varias partes/);
+  });
+
   it('avisa cuando la página no cabe de ancho', async () => {
     const V = (texto) => ({ accion: 'ventana', texto }), { texto } = await cuaderno(url).usar({ pasos: [V('390x800'), P('Sumar uno'), V('1000x800'), V('400x800')] });
     assert.doesNotMatch(texto, /Al abrir la web/);

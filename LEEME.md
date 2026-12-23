@@ -17,7 +17,7 @@ Si al revisar un aviso ves que no es un fallo, ponle `"descartado": "por qué"` 
 
 ## Cómo funciona
 
-- **Hermes y Qwen4 deciden** qué probar, en cinco vueltas con cinco maneras de mirar (`FOCOS` en `testarudo.mjs`). Leen el encargo
+- **Hermes y Qwen4 deciden** qué probar, en cinco vueltas con cinco maneras de mirar (`FOCOS` en `manos-web.mjs`). Leen el encargo
   original de la web (`.agentes/TAREA.md` o `README.md`) para saber qué promete.
 - **El código hace los pasos y dice qué ha cambiado** (`manos-web.mjs`): el texto de la pantalla, la imagen, lo que se descarga, los
   errores. También avisa si la página no cabe de ancho o si hay textos que están pero no se ven. Cada pasada empieza en un navegador
