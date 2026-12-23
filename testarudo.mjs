@@ -7,7 +7,8 @@ import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { informe, portada } from './informe.mjs';
-import { ACCIONES, dicho, huella, pasada, resumen } from './manos-web.mjs';
+import { ACCIONES, dicho, pasada } from './manos-web.mjs';
+import { huella, resumen } from './pantalla.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const HERMES = 'D:/IA/hermes/hermes-agent/.hermes/bin/hermes.exe', ENTORNO = { ...process.env, HERMES_HOME: 'D:\\IA\\hermes\\datos' };

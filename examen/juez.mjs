@@ -3,7 +3,8 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { sirve } from '../testarudo.mjs';
-import { dicho, huella, pasada } from '../manos-web.mjs';
+import { dicho, pasada } from '../manos-web.mjs';
+import { huella } from '../pantalla.mjs';
 import { PUESTOS } from './fallos.mjs';
 
 const [app, archivo] = process.argv.slice(2), suyos = PUESTOS.filter((f) => f.app === app), avisos = JSON.parse(await readFile(archivo, 'utf8'));

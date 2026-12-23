@@ -2,16 +2,13 @@
 // Para probar otra cosa (un móvil, un programa de Windows) hacen falta otras manos con esta misma función `pasada`.
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
+import { cambiada, cambios, control, corta, distancia, distinta, firma, frase, hacia, localiza, LUGARES, molde, sinCifras, TOCABLES, zona } from './pantalla.mjs';
 
 const pide = createRequire('D:/IA/agentes/navegador/package.json'); // el Playwright de los agentes, para no instalar otro
 const { chromium } = pide('playwright');
 const { PNG } = pide('playwright-core/lib/utilsBundle');
 
-export const TOCABLES = new Set(['button', 'link', 'textbox', 'searchbox', 'combobox', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'spinbutton', 'slider', 'gridcell', 'treeitem']);
-const LUGARES = new Set(['region', 'article', 'form', 'dialog', 'alertdialog', 'navigation', 'complementary', 'group', 'tabpanel', 'table', 'grid', 'figure', 'listitem', 'search', 'menu', 'list']);
-const MUDOS = new Set(['row', 'rowgroup', 'generic', 'list', 'listitem', 'main', 'banner', 'contentinfo', 'document']); // solo cuentan por lo que llevan dentro
 const TECLAS = { ctrl: 'Control', control: 'Control', mayús: 'Shift', mayus: 'Shift', shift: 'Shift', alt: 'Alt', intro: 'Enter', espacio: 'Space', suprimir: 'Delete', supr: 'Delete', retroceso: 'Backspace', esc: 'Escape', tabulador: 'Tab', izquierda: 'ArrowLeft', derecha: 'ArrowRight', arriba: 'ArrowUp', abajo: 'ArrowDown', inicio: 'Home', fin: 'End' };
-const corta = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
 /** La pantalla como la oiría alguien que no ve: una entrada por línea, con el lugar donde está. */
 function lineas(aria) {
@@ -36,74 +33,16 @@ function lineas(aria) {
   return salida.filter((e) => !(e.rol === 'text' && nombres.has(`${e.lugar}|${e.valor}`)));
 }
 
-const como = (e) => [e.estado.length ? `[${e.estado.join(', ')}]` : '', corta(e.valor, 200)].filter(Boolean).join(' ');
-const quien = (e) => e.rol + (e.nombre ? ` "${corta(e.nombre, 90)}"` : '');
-const frase = (e) => quien(e) + (como(e) ? `: ${como(e)}` : '') + (e.pista ? ` (pista: ${e.pista})` : '');
-
-/** Qué aparece (+), desaparece (−) o cambia (→) entre dos momentos. */
-function cambios(antes, despues) {
-  const cuenta = (e) => e.valor || (e.nombre && !MUDOS.has(e.rol)) || TOCABLES.has(e.rol);
-  const quedan = new Map();
-  for (const e of antes.filter(cuenta)) { const k = `${e.lugar}|${frase(e)}`; quedan.set(k, [...(quedan.get(k) ?? []), e]); }
-  const mas = despues.filter(cuenta).filter((e) => !quedan.get(`${e.lugar}|${frase(e)}`)?.shift());
-  const porLugar = new Map();
-  const pon = (e, t) => porLugar.set(e.lugar, [...(porLugar.get(e.lugar) ?? []), t]);
-  const menos = [...quedan.values()].flat();
-  const idas = menos.filter((e) => e.nombre && LUGARES.has(e.rol)).map((e) => `${e.lugar ? `${e.lugar} › ` : ''}${e.rol} "${corta(e.nombre, 60)}"`);
-  for (const e of menos) {
-    if (idas.some((z) => e.lugar === z || e.lugar.startsWith(`${z} › `))) continue;
-    const i = mas.findIndex((d) => d.lugar === e.lugar && quien(d) === quien(e));
-    if (i < 0) pon(e, `− ${frase(e)}`);
-    else pon(e, `${quien(e)}: ${como(e) || 'vacío'} → ${como(mas.splice(i, 1)[0]) || 'vacío'}`);
-  }
-  for (const e of mas) pon(e, `+ ${frase(e)}`);
-  const todo = [...porLugar].flatMap(([lugar, l]) => [...(lugar ? [`en ${lugar}:`] : []), ...l.map((t) => (lugar ? `  ${t}` : t))]);
-  return todo.length > 45 ? [...todo.slice(0, 44), `… y ${todo.length - 44} cambios más`] : todo;
-}
-
-/** La pantalla entera en pocas letras: de una fila larga de iguales enseña las primeras, la última y las que llevan algo. */
-export function resumen(entradas) {
-  const salida = [];
-  const pinta = (desde, hasta) => {
-    let i = desde;
-    while (i < hasta) {
-      const { rol, nivel } = entradas[i], grupo = [];
-      while (i < hasta && entradas[i].rol === rol && entradas[i].nivel === nivel) { let j = i + 1; while (j < hasta && entradas[j].nivel > nivel) j++; grupo.push([i, j]); i = j; }
-      let ocultas = 0;
-      grupo.forEach(([a, b], k) => {
-        const lleno = b === a + 1 && como(entradas[a]) && !entradas[a].nombre.endsWith(entradas[a].valor || '\0');
-        if (grupo.length > 8 && k > 2 && k < grupo.length - 1 && !lleno) { ocultas++; return; }
-        if (ocultas) { salida.push(`${'  '.repeat(nivel)}(… ${ocultas} ${rol} más)`); ocultas = 0; }
-        if (!(entradas[a].rol === 'row' && b > a + 1)) salida.push('  '.repeat(nivel) + frase(entradas[a]));
-        pinta(a + 1, b);
-      });
-    }
-  };
-  pinta(0, entradas.length);
-  return corta(salida.join('\n'), 7000);
-}
-
-/** Encuentra lo que una persona llamaría así: 'Guardar', 'button "Guardar"' o 'Prioridad #2' si hay varios. */
+/** El control con ese nombre o, si no hay, el texto que diga eso. */
 async function busca(p, en, entradas) {
-  en = en.split(' › ').at(-1); // a veces copia la ruta entera: region "Notas" › button "Borrar"
-  let [, rol, resto, n] = /^\s*(?:([a-z]+)(?=\s+["«]|\s*#\d|\s*$)\s*)?["«]?(.*?)["»]?\s*(?:#(\d+))?\s*$/s.exec(en);
-  if (rol && !TOCABLES.has(rol) && !entradas.some((e) => e.rol === rol)) [rol, resto] = [undefined, `${rol} ${resto}`]; // «guardar» es un nombre, no un tipo de control
-  const nombre = resto.trim(), igual = (a, b) => a.toLowerCase() === b.toLowerCase();
-  const conRol = entradas.filter((e) => !rol || e.rol === rol);
-  let hay = nombre ? conRol.filter((e) => e.nombre === nombre) : conRol;
-  if (!hay.length) hay = conRol.filter((e) => igual(e.nombre, nombre) || (e.pista && igual(e.pista, nombre)));
-  if (!hay.length) hay = conRol.filter((e) => TOCABLES.has(e.rol) && e.nombre.toLowerCase().includes(nombre.toLowerCase()));
-  if (!rol && hay.some((e) => TOCABLES.has(e.rol))) hay = hay.filter((e) => TOCABLES.has(e.rol));
-  if (hay.length > 1 && !n) throw new Error(`Hay ${hay.length} «${nombre || rol}»: ${hay.slice(0, 6).map((e, i) => `#${i + 1} ${e.rol} en ${e.lugar || 'la página'}`).join('; ')}. Pon el número detrás: ${en.trim()} #1`);
-  const e = hay[(n ?? 1) - 1];
+  const { e, nombre, n, nada } = localiza(en, entradas);
   if (e) {
     const iguales = entradas.filter((x) => x.rol === e.rol && x.nombre === e.nombre);
     return [p.getByRole(e.rol, e.nombre ? { name: e.nombre, exact: true } : {}).nth(e.nombre ? iguales.indexOf(e) : entradas.filter((x) => x.rol === e.rol).indexOf(e)), e];
   }
-  const texto = p.getByText(nombre || en, { exact: true }).filter({ visible: true });
-  if (await texto.count()) return [texto.nth((n ?? 1) - 1)];
-  const palabras = nombre.toLowerCase().split(/\s+/), parecidos = [...new Set(entradas.filter((x) => TOCABLES.has(x.rol) && x.nombre && (rol ? x.rol === rol : palabras.some((w) => w.length > 2 && x.nombre.toLowerCase().includes(w)))).map(quien))];
-  throw new Error(`No está «${en}» en la pantalla. ${parecidos.length ? `Parecidos: ${parecidos.slice(0, 8).join(', ')}` : `Lo que se puede tocar: ${[...new Set(entradas.filter((x) => TOCABLES.has(x.rol)).map(quien))].slice(0, 14).join(', ')}`}`);
+  const texto = p.getByText(nombre, { exact: true }).filter({ visible: true });
+  if (await texto.count()) return [texto.nth(n - 1)];
+  throw nada;
 }
 
 const porque = (error) => {
@@ -119,8 +58,6 @@ const porque = (error) => {
 
 const tecla = (t) => TECLAS[t.trim().toLowerCase()] ?? t.trim();
 const conTecla = (texto = '') => texto.split('+').map(tecla).filter((t) => ['Shift', 'Control', 'Alt'].includes(t));
-const distancia = (a = '') => /^\s*([+-]?\d+)\s*[,;]\s*([+-]?\d+)\s*$/.exec(a)?.slice(1).map(Number);
-const hacia = ([x, y]) => [x && `${Math.abs(x)} px a la ${x > 0 ? 'derecha' : 'izquierda'}`, y && `${Math.abs(y)} px hacia ${y > 0 ? 'abajo' : 'arriba'}`].filter(Boolean).join(' y ');
 
 export const ACCIONES = {
   pulsa: (p, l, { texto }) => l.click({ modifiers: conTecla(texto) }),
@@ -174,9 +111,7 @@ export function dicho({ accion, en = '', texto = '', a = '', archivo }) {
     arrastra: `Arrastra ${e} ${d ? hacia(d) : `hasta «${limpio(a)}»`}${con}`, sube: `Pulsa ${e} y elige un archivo ${archivo ?? 'datos.csv'} con ${t}`, recarga: 'Recarga la página', atras: 'Vuelve atrás en el navegador', espera: `Espera ${texto || 1} s`, ventana: `Pon la ventana a ${texto}`, lee: `Mira ${e}` }[accion] ?? accion;
 }
 
-const sinCifras = (t) => t.replace(/\d+/g, '#'), molde = (e) => `${e.lugar}|${e.rol}|${sinCifras(e.nombre)}|${sinCifras(e.valor)}`;
 const aria = async (p, solos) => lineas(await p.locator('body').ariaSnapshot().catch(() => '')).map((e) => (solos?.has(molde(e)) ? { ...e, nombre: sinCifras(e.nombre), valor: sinCifras(e.valor) } : e));
-const firma = (l) => l.map((e) => `${e.nivel}${frase(e)}`).join('\n');
 /** Espera a que la pantalla lleve un rato sin cambiar: lo que se va con una animación tarda dos o tres décimas en irse. */
 async function quieta(p, solos) {
   let a = await aria(p, solos), iguales = 0;
@@ -191,8 +126,7 @@ async function vivos(p) {
   const faltan = (x, y) => { const hay = new Set(y.map((e) => `${e.lugar}|${frase(e)}`)); return new Set(x.filter((e) => !hay.has(`${e.lugar}|${frase(e)}`)).map(molde)); };
   return { solos: faltan(l[0], l[1]).intersection(faltan(l[1], l[0])).intersection(faltan(l[1], l[2])).intersection(faltan(l[2], l[1])), vaiven: Math.max(distinta(fotos[0], fotos[1]), distinta(fotos[1], fotos[2])) };
 }
-/** Lo que tiene que volver a salir para que un fallo cuente: la pantalla del final y lo que pasó en el último paso. La hora y los códigos inventados cambian siempre. */
-export const huella = (r) => JSON.stringify([r.texto, ...['error', 'cambios', 'sucesos', 'leido'].map((k) => r.hechos.at(-1)?.[k])]).replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, 'hora').replace(/\b(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{8,}\b/gi, 'código');
+const pagina = (p) => { const u = new URL(p.url()); return u.pathname + (u.hash.startsWith('#/') ? u.hash : ''); };
 /** Dónde está quien usa la página: dirección, altura, si cabe de ancho y dónde caería lo que teclee. */
 const donde = (p) => p.evaluate(() => {
   const a = document.activeElement, c = a?.getBoundingClientRect() ?? { x: 0, y: 0 }, n = a?.getAttribute('aria-label') || a?.labels?.[0]?.textContent || a?.textContent || '';
@@ -201,14 +135,6 @@ const donde = (p) => p.evaluate(() => {
 }).catch(() => ({ ruta: '', y: 0, sobra: 0, foco: '', caja: [0, 0] }));
 const noCabe = ({ sobra }) => `La página no cabe de ancho: hay que moverla de lado para verla entera (sobran ${sobra} px)`;
 const retrato = (p, mas) => p.screenshot({ animations: 'disabled', caret: 'hide', ...mas }).catch(() => null);
-/** Parte de la imagen que cambia, de 0 a 1. Con `caja`, solo dentro de ella. */
-const distinta = (a, b) => (!a || !b || a.equals(b) ? 0 : cambiada(PNG.sync.read(a), PNG.sync.read(b)));
-function cambiada(x, y, [izquierda, arriba, derecha, abajo] = [0, 0, x.width, x.height]) {
-  if (x.width !== y.width || x.height !== y.height) return 1;
-  let n = 0;
-  for (let f = arriba; f < abajo; f++) for (let i = (f * x.width + izquierda) * 4, fin = (f * x.width + derecha) * 4; i < fin; i += 4) if (Math.abs(x.data[i] - y.data[i]) + Math.abs(x.data[i + 1] - y.data[i + 1]) + Math.abs(x.data[i + 2] - y.data[i + 2]) > 24) n++;
-  return n / ((derecha - izquierda) * (abajo - arriba));
-}
 const SIN_LETRAS = '*,*::before,*::after{color:transparent!important;-webkit-text-fill-color:transparent!important;-webkit-text-stroke-color:transparent!important;text-shadow:none!important;background-clip:border-box!important;transition:none!important}svg text,svg tspan{fill:transparent!important;stroke:transparent!important}';
 /** Textos que están pero no se ven: si al volver transparentes las letras su trozo de imagen se queda igual, es que ya no se veían. Con `entera`, baja mirando toda la página. */
 // shortcut: solo texto normal y de SVG. Lo escrito en las cajas y lo dibujado en un canvas no se mira.
@@ -238,13 +164,6 @@ async function invisibles(p, entera) {
   }
   return [...salida];
 }
-/** Qué pantalla es: la dirección y las zonas con nombre. Lo que ha escrito la IA no cuenta. */
-const zona = (p, l, escrito) => {
-  const sin = (t) => escrito.reduce((s, x) => s.replaceAll(x, '…'), t);
-  const u = new URL(p.url());
-  return [u.pathname + (u.hash.startsWith('#/') ? u.hash : ''), ...new Set(l.filter((e) => e.nombre && ['dialog', 'alertdialog', 'form', 'region', 'tabpanel'].includes(e.rol)).map((e) => sin(quien(e))))].join(' | ');
-};
-
 /**
  * Abre `url` en un navegador nuevo, sin nada guardado, y hace los pasos. Los primeros `sabidos` ya se vieron: se hacen deprisa y sin contarlos.
  * `mira(p, momento, datos)` deja asomarse a quien graba el vídeo. `solos` es lo que se sabe que cambia solo; si no se da, se averigua al abrir.
@@ -277,14 +196,14 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = 
     await quieta(p);
     if (!solos) ({ solos, vaiven } = await vivos(p));
     let antes = await quieta(p, solos), imagen = await retrato(p), escrito = [];
-    const hechos = [], zonas = new Map([[zona(p, antes, escrito), await retrato(p, { fullPage: true, type: 'jpeg', quality: 60 })]]), alAbrir = sucesos.splice(0), tocables = new Map();
+    const hechos = [], zonas = new Map([[zona(pagina(p), antes, escrito), await retrato(p, { fullPage: true, type: 'jpeg', quality: 60 })]]), alAbrir = sucesos.splice(0), tocables = new Map();
     let sobraba = (await donde(p)).sobra > 1;
     if (sobraba) alAbrir.push(noCabe(await donde(p)));
     const apunta = (l) => l.filter((e) => TOCABLES.has(e.rol)).forEach((e) => tocables.set(control(e, escrito), e));
     apunta(antes);
     await mira?.(p, 'abierta', {});
     for (const [i, crudo] of pasos.entries()) {
-      const paso = derecho(crudo), deprisa = i < sabidos, hecho = { paso, cambios: [], sucesos: [], zona: zona(p, antes, escrito) };
+      const paso = derecho(crudo), deprisa = i < sabidos, hecho = { paso, cambios: [], sucesos: [], zona: zona(pagina(p), antes, escrito) };
       hechos.push(hecho);
       try {
         const hazlo = ACCIONES[paso.accion];
@@ -329,19 +248,16 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = 
       }
       antes = ahora;
       apunta(antes);
-      const z = zona(p, antes, escrito);
+      const z = zona(pagina(p), antes, escrito);
       if (!zonas.has(z)) zonas.set(z, await retrato(p, { fullPage: true, type: 'jpeg', quality: 60 }));
       await mira?.(p, 'despues', { i, paso, hecho });
       if (hecho.error) break;
     }
     await Promise.all(esperando);
     if (sucesos.length) (hechos.at(-1)?.sucesos ?? alAbrir).push(...sucesos.splice(0));
-    const final = { hechos, alAbrir, pantalla: antes, foto: await retrato(p), zonas, zona: zona(p, antes, escrito), tocables, escrito, texto: firma(antes), solos, vaiven };
+    const final = { hechos, alAbrir, pantalla: antes, foto: await retrato(p), zonas, zona: zona(pagina(p), antes, escrito), tocables, escrito, texto: firma(antes), solos, vaiven };
     await mira?.(p, 'fin', final);
     if (repasa) final.invisibles = await invisibles(p, !pasos.length).catch(() => []);
     return final;
   } finally { await nav.close(); }
 }
-
-/** El nombre de un control sin lo que haya escrito la IA ni los números: «Editar tarjeta Una» y «Editar tarjeta Dos» son el mismo. */
-export const control = (e, escrito = []) => `${e.rol} "${escrito.reduce((s, x) => s.replaceAll(x, '…'), e.nombre).replace(/\b[A-Z]{1,2}\d+\b|\d+/g, '#')}"`;
