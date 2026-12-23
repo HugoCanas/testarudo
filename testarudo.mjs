@@ -128,7 +128,17 @@ export function ofrece(c, avisa = () => {}, puerto = PUERTO) {
     if (m.method === 'tools/call') return responde({ result: await (cola = cola.then(() => atiende(m.params))) }); // de una en una
     return responde(m.method === 'ping' ? { result: {} } : { error: { code: -32601, message: 'no existe' } });
   });
-  return new Promise((listo, mal) => s.on('error', mal).listen(puerto, '127.0.0.1', () => listo(s)));
+  return new Promise((listo, mal) => s.on('error', (e) => mal(e.code === 'EADDRINUSE' ? new Error('ya hay otro Testarudo en marcha') : e)).listen(puerto, '127.0.0.1', () => listo(s)));
+}
+
+/** Enciende Qwen4 si no lo está. Va en su propia ventana: sigue encendido al acabar y se apaga cerrándola. */
+async function enciende() {
+  const listo = () => fetch('http://127.0.0.1:8080/v1/models', { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
+  if (await listo()) return;
+  console.log('Enciendo Qwen4…');
+  spawn('explorer.exe', ['D:\\IA\\basalt\\qwen4-basalt.bat']);
+  for (let i = 0; i < 60; i++) { await new Promise((ok) => setTimeout(ok, 3000)); if (await listo()) return; }
+  throw new Error('Qwen4 no arranca. Si hay un juego abierto, ciérralo. Si no, mira D:\\IA\\basalt\\basalt.log');
 }
 
 const corre = (args, salida, cwd) => new Promise((listo) => {
@@ -190,7 +200,9 @@ export async function sesion(carpeta, vueltas = FOCOS.length, avisa = console.lo
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const carpetas = process.argv.slice(2), vueltas = /^\d+$/.test(carpetas.at(-1)) ? Number(carpetas.pop()) : undefined;
+  const abre = process.argv.includes('--abre'), carpetas = process.argv.slice(2).filter((x) => x !== '--abre'), vueltas = /^\d+$/.test(carpetas.at(-1)) ? Number(carpetas.pop()) : undefined;
+  let hecho;
+  await enciende();
   for (const carpeta of carpetas) {
     console.log(`\n=== ${carpeta}`);
     try {
@@ -199,7 +211,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       await informe(s);
       console.log(`\n${c.fallos.length} fallos en ${minutos.toFixed(1)} min, con ${c.pasadas.length} pasadas\n${c.lista()}\n${join(destino, 'index.html')}`);
       casa.close(); casa.closeAllConnections();
+      hecho = hecho ? null : join(destino, 'index.html');
     } catch (e) { console.error(`No se ha podido: ${e.message}`); process.exitCode = 1; } // una web que falla no para las demás
   }
-  console.log(`\nTodas: ${await portada(join(AQUI, 'sesiones'))}`);
+  const todas = await portada(join(AQUI, 'sesiones'));
+  console.log(`\nTodas: ${todas}`);
+  if (abre && hecho !== undefined) spawn('explorer.exe', [hecho ?? todas]);
 }
