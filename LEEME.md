@@ -23,8 +23,8 @@ sin él solo puede apuntar lo que salta a la vista.
 
 - Usa el emulador de Android Studio, nunca un móvil de verdad. Lo enciende sin ventana, y al apagarlo no queda nada de lo que instala.
 - La app se queda sin Internet. Si lo necesita hay que pedirlo: `node testarudo.mjs D:\ruta\MiApp --internet`
-- El emulador gasta casi 4 GB de memoria y sube con el rato, así que se reinicia en cada vuelta. Mejor sin nada grande abierto: con menos de 2 GB
-  libres, Qwen4 deja de contestar.
+- El emulador gasta casi 4 GB de memoria y sube con el rato, así que se reinicia en cada vuelta. Para que quepa, Testarudo enciende Qwen4 con
+  `qwen4-basalt-menos-ram.bat`. Si ya lo tenías encendido con el normal, no cabe: te lo dice antes de empezar, y basta con cerrar su ventana.
 - Además de lo que se ve, nota si la app se cierra (y en qué línea del código), si se queda colgada, los avisos que se van solos y lo que
   se pierde al girar el móvil o al volver después de un rato.
 

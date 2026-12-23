@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { createWriteStream, writeFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { freemem } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { graba } from './graba-web.mjs';
@@ -135,14 +136,14 @@ export function ofrece(c, avisa = () => {}, puerto = PUERTO) {
   return new Promise((listo, mal) => s.on('error', (e) => mal(e.code === 'EADDRINUSE' ? new Error('ya hay otro Testarudo en marcha') : e)).listen(puerto, '127.0.0.1', () => listo(s)));
 }
 
-/** Enciende Qwen4 si no lo está. Va en su propia ventana: sigue encendido al acabar y se apaga cerrándola. */
+/** Enciende Qwen4 si no lo está, en el modo que gasta menos memoria para que quepa el emulador: es un 2 % más lento. Va en su propia ventana: sigue encendido al acabar y se apaga cerrándola. */
 async function enciende() {
   const listo = () => fetch('http://127.0.0.1:8080/v1/models', { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
   if (await listo()) return;
   console.log('Enciendo Qwen4…');
-  spawn('explorer.exe', ['D:\\IA\\basalt\\qwen4-basalt.bat']);
+  spawn('explorer.exe', ['D:\\IA\\basalt\\qwen4-basalt-menos-ram.bat']);
   for (let i = 0; i < 60; i++) { await new Promise((ok) => setTimeout(ok, 3000)); if (await listo()) return; }
-  throw new Error('Qwen4 no arranca. Si hay un juego abierto, ciérralo. Si no, mira D:\\IA\\basalt\\basalt.log');
+  throw new Error('Qwen4 no arranca. Si hay un juego abierto, ciérralo. Si no, mira D:\\IA\\basalt\\basalt-menos-ram.log');
 }
 
 const TOPE = 25 * 60000; // una vuelta dura de 4 a 10 minutos: si pasa de aquí, Hermes está colgado
@@ -225,6 +226,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log(`\n=== ${carpeta}`);
     try {
       await enciende(); // cada vez, por si se ha caído a mitad de la noche
+      const libre = freemem() / 2 ** 30; // el emulador llega a gastar 4,6 GB, Hermes medio, y Qwen4 se para si quedan menos de 2
+      if (android.esApp(resolve(carpeta)) && libre < 7.5) throw new Error(`quedan ${libre.toLocaleString('es', { maximumFractionDigits: 1 })} GB de memoria libre y hacen falta 7,5. Cierra lo que tengas abierto; si Qwen4 ya lo estaba, también su ventana, y lo enciendo yo con menos memoria`);
       const s = await sesion(carpeta, vueltas), { c, destino, minutos } = s;
       console.log('Grabo los vídeos');
       await informe(s);
