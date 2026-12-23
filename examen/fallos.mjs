@@ -200,7 +200,7 @@ export const FALLOS = [
 ];
 
 /** De las apps con sorteo entran los primeros en este orden. La semilla es el código del commit que puso la lista: al escribirla no se podía saber. */
-export const SEMILLA = '';
+export const SEMILLA = '737d4833f570103da306850ca5b41a1d714887ed';
 const orden = (id) => createHash('sha256').update(SEMILLA + id).digest('hex');
 export const PUESTOS = FALLOS.filter(({ id, app }) => {
   const n = APPS[app].sorteo;
