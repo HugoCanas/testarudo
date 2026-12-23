@@ -3,13 +3,13 @@
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { cambios, control, distancia, distinta, firma, frase, hacia, huella, localiza, quien, TOCABLES, zona } from './pantalla.mjs';
+import { cambios, control, distancia, distinta, firma, frase, hacia, localiza, mismo, quien, TOCABLES, zona } from './pantalla.mjs';
 
 const corre = promisify(execFile), AQUI = dirname(fileURLToPath(import.meta.url));
 const SDK = join(process.env.LOCALAPPDATA, 'Android', 'Sdk'), JAVA = 'C:\\Program Files\\Android\\Android Studio\\jbr\\bin';
@@ -48,23 +48,29 @@ function terminal() {
 }
 
 let encendido;
-/** El emulador, encendido y listo. Es siempre el mismo mientras dure el programa, y se apaga con él si lo ha encendido él. */
+/** El emulador, encendido y listo. Es siempre el mismo hasta que se apaga, y se apaga con el programa si lo ha encendido él. */
 export const movil = () => (encendido ??= enciende());
-/** Apaga el emulador y suelta sus terminales, que si no el programa no acaba. */
-export async function apaga() { if (!encendido) return; const m = await encendido.catch(() => null); encendido = undefined; m?.hijos.forEach((h) => h.kill()); if (m?.mio) await m.adb('emu', 'kill').catch(() => {}); }
+/** Suelta las terminales del emulador, que si no el programa no acaba, y lo apaga del todo si lo ha encendido este programa. */
+export async function apaga() {
+  if (!encendido) return;
+  const m = await encendido.catch(() => null); encendido = instalada = undefined; m?.hijos.forEach((h) => h.kill());
+  if (m?.mio?.exitCode !== null) return;
+  const fin = once(m.mio, 'exit', { signal: AbortSignal.timeout(20000) }).catch(() => {}); await m.adb('emu', 'kill').catch(() => {}); await fin; // si se vuelve a encender antes de que acabe, contesta el que se está apagando
+}
 async function enciende() {
   const adb = (...a) => corre(ADB, ['-s', SERIE, ...a], { maxBuffer: 1e8 }).then((r) => r.stdout.trim());
   const vivo = () => adb('shell', 'getprop sys.boot_completed; pm path android').then((t) => /^1\s+package:/.test(t), () => false);
-  const mio = !(await vivo());
-  if (mio) {
+  let mio;
+  if (!(await vivo())) {
     const exe = join(SDK, 'emulator', 'emulator.exe'), avd = (await corre(exe, ['-list-avds'])).stdout.split(/\s+/).filter((x) => x && !/^INFO/.test(x))[0];
     if (!avd) throw new Error('No hay ningún emulador. Se crea en Android Studio, en Device Manager');
     // -read-only: lo que se instale o se borre desaparece al apagarlo. -m: si no, coge 4 GB, y con Qwen4 encendido no caben. Sin ventana y pintando con el procesador, que la tarjeta gráfica la usa Qwen4.
-    const h = spawn(exe, ['-avd', avd, '-port', PUERTO, '-read-only', '-no-snapshot', '-no-window', '-no-audio', '-no-boot-anim', '-no-metrics', '-gpu', 'software', '-qemu', '-m', '2560'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    process.once('exit', () => spawnSync(ADB, ['-s', SERIE, 'emu', 'kill'], { windowsHide: true })); // si el programa se rompe, que no se quede encendido sin que se vea
+    mio = spawn(exe, ['-avd', avd, '-port', PUERTO, '-read-only', '-no-snapshot', '-no-window', '-no-audio', '-no-boot-anim', '-no-metrics', '-gpu', 'software', '-qemu', '-m', '2560'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const adios = () => spawnSync(ADB, ['-s', SERIE, 'emu', 'kill'], { windowsHide: true });
+    process.once('exit', adios); // si el programa se rompe, que no se quede encendido sin que se vea
     let queja = '', muerto = false;
-    for (const s of [h.stdout, h.stderr]) s.setEncoding('utf8').on('data', (d) => { queja = (queja + d).slice(-1500); });
-    h.on('exit', () => { muerto = true; });
+    for (const s of [mio.stdout, mio.stderr]) s.setEncoding('utf8').on('data', (d) => { queja = (queja + d).slice(-1500); });
+    mio.on('exit', () => { muerto = true; process.off('exit', adios); });
     for (let i = 0; !(await vivo()); i++) { if (muerto || i > 120) throw new Error(`El emulador no arranca${muerto ? '' : ' en cuatro minutos'}. Si lo tienes abierto en Android Studio, ciérralo.\n${queja}`); await duerme(2000); }
   }
   await adb('install', '-r', '-t', await compila(join(AQUI, 'android')));
@@ -73,6 +79,11 @@ async function enciende() {
   // Lo que Google deja funcionando de fondo se come la memoria que necesita la app. Al apagar el emulador todo vuelve a estar como antes.
   await sh('for p in com.android.vending com.google.android.as com.google.android.as.oss com.google.android.apps.wellbeing com.google.android.settings.intelligence com.google.android.googlequicksearchbox; do pm disable-user --user 0 $p; done');
   await sh('am force-stop testarudo.manos');
+  // Recién encendido se queda sin memoria y va cerrando cosas, hasta la pantalla de inicio, que es quien pinta la barra de abajo: la app se estira y se encoge sola. Se espera a que no la cierre en cuatro segundos.
+  if (mio) {
+    await sh('timeout 25 am wait-for-broadcast-idle');
+    await sh('p=$(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -n 1 | cut -d/ -f1); a=; n=0; for i in $(seq 25); do b=$(pidof $p); [ -n "$b" ] && [ "$b" = "$a" ] && n=$((n+1)) || n=0; [ $n = 4 ] && break; a=$b; sleep 1; done');
+  }
   let ojos, queja = '';
   const mirando = () => { const h = spawn(ADB, ['-s', SERIE, 'shell', 'am', 'instrument', '-w', 'testarudo.manos/.Manos'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }); h.stdout.setEncoding('utf8').on('data', (d) => { queja = (queja + d).slice(-600); }); return h.on('exit', () => { if (ojos === h) ojos = null; }); };
   const puerto = Number(await adb('forward', 'tcp:0', 'localabstract:testarudo'));
@@ -218,7 +229,7 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}) {
     const suya = j.ventanas.find((v) => v.tipo === 1 && v.paquete === app.paquete && superficie(v.caja) > area * 0.75);
     if (suya) fondo = suya; else if (fondo && encima && !fuera) j.ventanas.push(fondo);
     if (teclado && j.ventanas.some((v) => v.tipo === 2)) { await sh('input keyevent 4'); return ve(quieta, false); } // el teclado tapa media pantalla: se cierra, como haría cualquiera
-    return entradas(j.ventanas, app.paquete, area);
+    return Object.assign(entradas(j.ventanas, app.paquete, area), { viva: j.viva });
   };
   const delante = () => sh('dumpsys activity activities | grep -m1 -i ResumedActivity'), actividad = async () => /\/([\w.$]+)/.exec(await delante())?.[1].replace(app.paquete, '') ?? '';
   // En un móvil lo diría Android a los cinco segundos, pero en el emulador espera varios minutos.
@@ -257,7 +268,7 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}) {
     } catch (e) { hecho.error = e.message; }
     if (paso.texto?.length > 2 && paso.accion === 'escribe') escrito = [...escrito, paso.texto].sort((a, b) => b.length - a.length);
     let ahora = await ve(deprisa ? 150 : 300);
-    const visto = () => { hecho.cambios = cambios(antes, ahora); hecho.sucesos.push(...sucesos.splice(0)); };
+    const visto = () => { hecho.cambios = cambios(antes, ahora); hecho.viva = ahora.viva || (paso.accion === 'espera' && hecho.cambios.length > 0); hecho.sucesos.push(...sucesos.splice(0)); };
     visto();
     if (!deprisa) {
       if (!hecho.cambios.length && !hecho.sucesos.length && !hecho.error && !['espera', 'lee'].includes(paso.accion)) { await duerme(500); ahora = await ve(); visto(); }
@@ -284,21 +295,18 @@ let instalada;
 
 /** Repite los pasos de un fallo despacio y graba el móvil. Devuelve en qué segundo empieza cada paso. */
 export async function graba(app, f, carpeta, nombre) {
-  const tiempos = [], pausa = Math.max(300, Math.min(1000, 15000 / f.hechos.length)), ruta = '/sdcard/testarudo.mp4';
-  let camara, empieza;
+  const tiempos = [], pausa = Math.max(300, Math.min(1000, 15000 / f.hechos.length)), cinta = join(tmpdir(), 'testarudo.webm').replaceAll('\\', '/');
+  let empieza;
   const r = await pasada(app, f.hechos.map((h) => h.paso), { async mira(m, momento) {
-    if (momento === 'abierta') {
-      await m.sh(`rm -f ${ruta}`);
-      camara = spawn(ADB, ['-s', SERIE, 'shell', `screenrecord --size 540x1200 --bit-rate 3000000 ${ruta}`], { windowsHide: true, stdio: 'ignore' }); // para solo a los tres minutos
-      await m.sh(`for i in $(seq 100); do [ -e ${ruta} ] && break; sleep 0.05; done`); empieza = Date.now(); await duerme(1200);
-    }
+    // La del emulador, no la de Android: esa no graba nada mientras la pantalla está quieta, y «pulso y no pasa nada» no saldría.
+    if (momento === 'abierta') { await m.adb('emu', 'screenrecord', 'start', '--size', '540x1200', '--bit-rate', '3M', '--fps', '15', cinta); empieza = Date.now(); await duerme(1200); } // para sola a los tres minutos
     if (momento === 'antes') { tiempos.push(Date.now()); await duerme(pausa); }
     if (momento === 'despues') await duerme(pausa);
-    if (momento === 'fin') { tiempos.push(Date.now()); await duerme(2500); const acaba = once(camara, 'exit'); await m.sh('pkill -INT screenrecord'); await acaba; await m.adb('pull', ruta, join(carpeta, `${nombre}.mp4`)); }
+    if (momento === 'fin') { tiempos.push(Date.now()); await duerme(2500); await m.adb('emu', 'screenrecord', 'stop'); await copyFile(cinta, join(carpeta, `${nombre}.webm`)); }
   } });
   // Dónde toca, en tanto por ciento del vídeo. Girado, el móvil sale pequeño en el centro.
   const toques = r.hechos.map(({ toque: t, hoja: [w, h] = [] }) => { if (!t) return null; const k = Math.min(540 / w, 1200 / h); return [50 + ((t.x + t.w / 2 - w / 2) * k) / 5.4, 50 + ((t.y + t.h / 2 - h / 2) * k) / 12].map((x) => Number(x.toFixed(1))); });
-  return { tiempos: tiempos.map((t) => (t - empieza) / 1000), toques, igual: huella(r) === huella(f), video: `${nombre}.mp4`, ancho: 540, alto: 1200 };
+  return { tiempos: tiempos.map((t) => (t - empieza) / 1000), toques, igual: mismo(r, f), video: `${nombre}.webm`, ancho: 540, alto: 1200 };
 }
 
 /** Lo que cambia en lo que se le dice a Hermes según lo que se pruebe. */

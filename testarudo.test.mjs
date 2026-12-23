@@ -95,8 +95,8 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.match(await apunta('Las flechas suben el número'), /Se repite siempre/);
     assert.equal(c.fallos[0].promesa, '');
     await c.usar({ pasos: [P('Sumar uno')] });
-    assert.match(await apunta('si el campo no es un numero… se muestra un error'), /Se repite siempre[^]*Van 2/);
-    assert.equal(c.fallos[1].promesa, 'si el campo no es un numero… se muestra un error');
+    assert.match(await apunta('si el campo no es un numero… se muestra un error junto a el'), /Se repite siempre[^]*Van 2/);
+    assert.equal(c.fallos[1].promesa, 'Si el campo no es un número, **se muestra un error** junto a él');
   });
 
   it('solo apunta lo que se repite, y corta en el paso donde se ve', async () => {
@@ -112,6 +112,13 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.equal(c.fallos[1].titulo, 'Mejor explicado');
     assert.match(await apunta({ pasada: 3, paso: 3 }), /van del 1 al 2/);
     assert.match(await apunta({ pasada: 9, paso: 1 }), /no existe/);
+  });
+
+  it('apunta lo que se repite aunque haya un contador en marcha y cada vez dé otro número', async () => {
+    const c = cuaderno(url), a = { titulo: 'Parar no para', promesa: 'Página de prueba', pasada: 1, esperado: 'a', obtenido: 'b' };
+    await c.usar({ pasos: [P('Empezar'), { accion: 'espera', texto: '0.5' }, P('Parar'), { accion: 'espera', texto: '0.5' }] });
+    assert.match((await c.apuntar({ ...a, paso: 3 })).texto, /Se repite siempre/);
+    assert.match((await c.apuntar({ ...a, paso: 4 })).texto, /Van 2/);
   });
 
   it('si cita media promesa, se la enseña entera antes de apuntar', async () => {

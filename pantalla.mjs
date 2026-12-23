@@ -84,6 +84,8 @@ export const molde = (e) => `${e.lugar}|${e.rol}|${sinCifras(e.nombre)}|${sinCif
 export const firma = (l) => l.map((e) => `${e.nivel}${frase(e)}`).join('\n');
 /** Lo que tiene que volver a salir para que un fallo cuente: la pantalla del final y lo que pasó en el último paso. La hora y los códigos inventados cambian siempre. */
 export const huella = (r) => JSON.stringify([r.texto, ...['error', 'cambios', 'sucesos', 'leido'].map((k) => r.hechos.at(-1)?.[k])]).replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, 'hora').replace(/\b(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{8,}\b/gi, 'código');
+/** Si dos pasadas dan lo mismo. Con algo en marcha en la primera (un contador, un entrenamiento) los números salen distintos cada vez: entonces cuenta todo menos ellos. `saca` dice qué se compara. */
+export const mismo = (a, b, saca = huella) => { const [x, y] = [saca(a), saca(b)], sin = (t) => t.replace(/\d[\d.,]*/g, '#'); return x === y || (a.hechos.some((h) => h.viva) && sin(x) === sin(y)); };
 
 /** Parte de la imagen que cambia, de 0 a 1. Con `caja`, solo dentro de ella. */
 export const distinta = (a, b) => (!a || !b || a.equals(b) ? 0 : cambiada(PNG.sync.read(a), PNG.sync.read(b)));

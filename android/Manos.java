@@ -35,6 +35,7 @@ import org.json.JSONTokener;
 /**
  * Los ojos y el dedo de Testarudo dentro del móvil. Se queda abierto y contesta órdenes, una por línea: el tamaño y luego los bytes.
  * mira 300: espera 300 ms, y lo que haga falta hasta que la pantalla lleve ese tiempo quieta, y la da en JSON con los avisos que hayan salido.
+ * «viva» es que pasados cuatro segundos sigue cambiando: hay algo en marcha.
  * «muda» es que hay una app delante y no contesta ninguna de sus ventanas (una sola puede ser un diálogo que se está cerrando).
  * foto png | foto jpeg. pon "texto". tactil: como si se acabara de tocar la pantalla; después de una tecla, Android marca cosas que con el dedo no.
  * dedo veces x1 y1 x2 y2 quieto mueve: baja en un sitio, espera, va hasta el otro en ese tiempo y sube.
@@ -78,9 +79,11 @@ public class Manos extends Instrumentation {
 
     private String mira(int quieta) throws JSONException {
         List<AccessibilityWindowInfo> hay;
+        boolean viva;
         for (long tope = SystemClock.uptimeMillis() + 4000; ; ) {
             SystemClock.sleep(quieta); // lo que se acaba de tocar tarda un poco en notarse, y waitForIdle cuenta desde el último cambio
-            try { ui.waitForIdle(quieta, 4000); } catch (TimeoutException seMueveSola) { /* se mira como esté */ }
+            viva = false;
+            try { ui.waitForIdle(quieta, 4000); } catch (TimeoutException seMueveSola) { viva = true; }
             if (Build.VERSION.SDK_INT >= 34) ui.clearCache();
             hay = ui.getWindows();
             // Entre que una ventana se va y sale la siguiente hay un momento sin ninguna
@@ -99,7 +102,7 @@ public class Manos extends Instrumentation {
         }
         JSONArray dichos;
         synchronized (avisos) { dichos = new JSONArray(avisos); avisos.clear(); }
-        return new JSONObject().put("ventanas", ventanas).put("avisos", dichos).put("muda", calla && !contesta).toString();
+        return new JSONObject().put("ventanas", ventanas).put("avisos", dichos).put("viva", viva).put("muda", calla && !contesta).toString();
     }
 
     private void nodo(AccessibilityNodeInfo n, int nivel, JSONArray sale) throws JSONException {

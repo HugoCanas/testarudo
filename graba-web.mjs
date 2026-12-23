@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { dicho, pasada } from './manos-web.mjs';
-import { huella } from './pantalla.mjs';
+import { mismo } from './pantalla.mjs';
 
 const NAVEGADORES = join(process.env.LOCALAPPDATA, 'ms-playwright'), FFMPEG = join(NAVEGADORES, readdirSync(NAVEGADORES).find((d) => d.startsWith('ffmpeg-')), 'ffmpeg-win64.exe'); // el que trae Playwright
 
@@ -67,5 +67,5 @@ export async function graba(url, f, carpeta, nombre) {
     if (momento === 'despues') await p.waitForTimeout(pausa * 0.6);
     if (momento === 'fin') { tiempos.push(Date.now()); await capa(p, { fin: [['Tendría que pasar:', f.esperado], ['Pasa:', f.obtenido]] }); await p.waitForTimeout(4200); empieza = await guarda(join(carpeta, `${nombre}.webm`)); }
   } });
-  return { tiempos: tiempos.map((t) => (t - empieza) / 1000), igual: huella(r) === huella(f), video: `${nombre}.webm`, ancho: 1280, alto: 800 };
+  return { tiempos: tiempos.map((t) => (t - empieza) / 1000), igual: mismo(r, f), video: `${nombre}.webm`, ancho: 1280, alto: 800 };
 }

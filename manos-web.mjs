@@ -123,7 +123,7 @@ const aria = async (p, solos) => lineas(await p.locator('body').ariaSnapshot().c
 async function quieta(p, solos) {
   let a = await aria(p, solos), iguales = 0;
   for (let i = 0; i < 14 && iguales < 3; i++) { await p.waitForTimeout(90); const b = await aria(p, solos); iguales = firma(a) === firma(b) ? iguales + 1 : 0; a = b; }
-  return a;
+  return Object.assign(a, { viva: iguales < 3 }); // sigue cambiando: hay algo en marcha. shortcut: lo que cambia más despacio, como un reloj, solo se nota si algún paso espera
 }
 /** Qué cambia sin que nadie toque nada, como un reloj o una cuenta atrás: se mira tres veces. */
 // shortcut: solo cifras; un carrusel que cambia de texto solo sigue pareciendo un cambio. Si molesta, guardar también esos textos.
@@ -248,7 +248,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = 
       } catch (e) { hecho.error = porque(e); }
       if (paso.texto && ['escribe', 'teclea'].includes(paso.accion) && paso.texto.length > 2) escrito = [...escrito, paso.texto].sort((a, b) => b.length - a.length);
       let ahora = deprisa ? await aria(p, solos) : await quieta(p, solos);
-      const visto = () => { hecho.cambios = cambios(antes, ahora); hecho.sucesos.push(...sucesos.splice(0)); };
+      const visto = () => { hecho.cambios = cambios(antes, ahora); hecho.viva = ahora.viva || (paso.accion === 'espera' && hecho.cambios.length > 0); hecho.sucesos.push(...sucesos.splice(0)); };
       visto();
       if (!deprisa) {
         // Antes de decir que no pasa nada, medio segundo más por si la página contesta tarde.

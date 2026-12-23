@@ -9,7 +9,7 @@ import { graba } from './graba-web.mjs';
 import { informe, portada } from './informe.mjs';
 import * as android from './manos-android.mjs';
 import * as manosWeb from './manos-web.mjs';
-import { corta, huella, resumen } from './pantalla.mjs';
+import { corta, huella, mismo, resumen } from './pantalla.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const HERMES = 'D:/IA/hermes/hermes-agent/.hermes/bin/hermes.exe', ENTORNO = { ...process.env, HERMES_HOME: 'D:\\IA\\hermes\\datos' };
@@ -88,9 +88,9 @@ export function cuaderno(donde, manos = web, promesas = '') {
       if (!entera && !dudas.has(n)) { dudas.set(n, promesa); return { texto: `Todavía no lo apunto: «${promesa}» no está ni en el encargo ni en la pantalla. Copia tal cual la frase que lo promete. Si no hay ninguna, piensa si es un fallo o solo algo que a ti te gustaría: vale si cualquiera lo daría por roto (se cierra, sale un error, se pierde lo que habías hecho, algo no se puede leer o usar). En ese caso, vuelve a apuntarlo igual.` }; }
       // En el informe sale la frase entera del encargo; si es muy larga, el trozo que citó antes de pedirle que la leyera toda.
       const antes = dudas.get(n), cita = entera.length < 200 && promesas.includes(entera) ? entera.replace(/^[-*\s]+/, '') : (antes && consta(antes) ? antes : promesa).replace(/^[«"\s]+|[»"\s]+$/g, '');
-      const veces = await Promise.all([pasada(donde, pasos, { solos }), pasada(donde, pasos, { solos })]), igual = (h) => JSON.stringify([h.error, h.cambios, h.sucesos]);
+      const veces = await Promise.all([pasada(donde, pasos, { solos }), pasada(donde, pasos, { solos })]), ultimo = ({ hechos: { [hasta - 1]: h } }) => JSON.stringify([h?.error, h?.cambios, h?.sucesos]);
       // La pantalla entera solo se tiene del final de la pasada; si se corta antes, vale lo que contó ese paso.
-      if (huella(veces[0]) !== huella(veces[1]) || (hasta === p.hechos.length ? huella(veces[0]) !== huella(p) : igual(veces[0].hechos.at(-1)) !== igual(p.hechos[hasta - 1]))) return { texto: `NO SE REPITE. He hecho los mismos ${pasos.length} pasos dos veces y no siempre sale lo mismo, así que no lo apunto. Puede depender del tiempo de espera o del azar.` };
+      if (!mismo(...veces) || !mismo(veces[0], p, hasta === p.hechos.length ? huella : ultimo)) return { texto: `NO SE REPITE. He hecho los mismos ${pasos.length} pasos dos veces y no siempre sale lo mismo, así que no lo apunto. Puede depender del tiempo de espera o del azar.` };
       fallos.splice(sustituye ? sustituye - 1 : fallos.length, sustituye ? 1 : 0, { titulo, promesa: corta(cita, 300), esperado, obtenido, pasada: n, ...veces[0] });
       return { texto: `Se repite siempre: apuntado${sustituye ? ` en lugar del ${sustituye}` : ''}. Van ${fallos.length}:\n${lista()}` };
     },
@@ -201,6 +201,7 @@ export async function sesion(carpeta, vueltas, avisa = console.log) {
       c.quedan = TURNOS;
       const antes = c.pasadas.length, fin = await corre(['-p', 'testarudo', 'chat', '-Q', '--query-file', `encargo-${n}.md`, '-t', 'mcp-testarudo', '--max-turns', String(TURNOS), '--format', 'stream-json'], registro, destino), a = acaba(await readFile(registro, 'utf8').catch(() => '')), usada = c.pasadas.length > antes;
       medias = a.medias;
+      await android.apaga(); // cuanto más rato lleva encendido, más memoria coge, y con menos de 2 GB libres Qwen4 deja de contestar. La siguiente pasada lo enciende limpio
       avisa(`   ${c.pasadas.length - antes} pasadas, ${c.fallos.length} fallos en total (salida ${fin})`);
       const pena = a.corte || (usada ? '' : `Hermes no usó ${manos.COSA.la}`);
       if (pena && !otra) { avisa(`   Se ha cortado: ${pena}. Espero un minuto y repito la vuelta`); await new Promise((ok) => setTimeout(ok, ESPERA)); otra = 'b'; continue; }
