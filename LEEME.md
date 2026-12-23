@@ -34,6 +34,8 @@ sin él solo puede apuntar lo que salta a la vista.
   original (`.agentes/TAREA.md` o `README.md`) para saber qué promete.
 - **Antes de empezar, un programa sin IA toca una vez cada botón y cada enlace** que sale al abrir la web, en el PC y en un móvil, y le da a Hermes
   los que no responden. Es casi un segundo por botón, y así no depende de que se le ocurra probarlos todos.
+- **En el móvil, después de la segunda vuelta, un programa sin IA repite lo que ya ha hecho Hermes girando el móvil a cada paso** y volviéndolo a
+  poner derecho. Si la app se cierra, busca el giro que la rompe y lo apunta. Lo demás que se pierda se lo cuenta a Hermes, que decide si es un fallo.
 - **El código hace los pasos y dice qué ha cambiado** (las «manos»): el texto de la pantalla, la imagen, lo que se descarga, los
   errores. También avisa si la página no cabe de ancho, si hay textos que están pero no se ven
   o si un ajuste no hace más que cambiarse a sí mismo. Cada pasada empieza en un navegador

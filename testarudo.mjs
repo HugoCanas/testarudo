@@ -10,7 +10,7 @@ import { graba } from './graba-web.mjs';
 import { informe, portada } from './informe.mjs';
 import * as android from './manos-android.mjs';
 import * as manosWeb from './manos-web.mjs';
-import { corta, huella, mismo, resumen } from './pantalla.mjs';
+import { cambios, corta, huella, localiza, mismo, resumen } from './pantalla.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const HERMES = 'D:/IA/hermes/hermes-agent/.hermes/bin/hermes.exe', ENTORNO = { ...process.env, HERMES_HOME: 'D:\\IA\\hermes\\datos' };
@@ -21,6 +21,8 @@ const web = { ...manosWeb, graba };
 /** Solo letras y números, para comparar una frase aunque cambien las comillas, las tildes o los espacios. */
 const llano = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const palabras = (t) => llano(t).split(' ').length;
+/** Los cambios de uno en uno, cada uno con el sitio donde está. */
+const sueltos = (l) => { let lugar = ''; return l.flatMap((x) => (/^en .*:$/.test(x) ? ((lugar = `${x} `), []) : [(x.startsWith(' ') ? lugar : '') + x.trim()])); };
 
 /** Lo que Hermes puede hacer y lo que se va sabiendo de lo que prueba. `donde` es lo que entienden esas manos: la dirección de una web o una app instalable. `promesas` es su encargo. */
 export function cuaderno(donde, manos = web, promesas = '') {
@@ -70,6 +72,60 @@ export function cuaderno(donde, manos = web, promesas = '') {
       }
       return [...raros.values()];
     },
+    /** Sin IA, en el móvil: repite lo que ya ha hecho Hermes girándolo después de cada paso y volviéndolo a poner derecho, que no tendría que cambiar nada. Si así la app se cierra, lo apunta con los pasos justos. Lo demás que sale distinto, lo devuelve. */
+    async tuerce() {
+      const gira = (texto) => ({ accion: 'gira', texto }), cae = (r) => r.hechos.at(-1)?.sucesos.find((s) => /^LA APP SE /.test(s)), nombra = (h) => `${h.zona}|${h.control ?? h.paso.accion}`, prueba = (pasos) => pasada(donde, pasos, { sabidos: pasos.length }).catch(() => ({ hechos: [] })); // si el emulador se atasca, es como si no hubiera salido nada
+      const rectas = pasadas.filter((r) => r.hechos.length && !cae(r) && !r.hechos.some((h) => h.error || ['gira', 'sal', 'aspecto'].includes(h.paso.accion))), girado = new Set(), caidas = new Set(fallos.map(cae)), apuntadas = new Set(caidas), vistas = new Set(), raros = [];
+      for (let vez = 0, r, desde = 0; vez < 15; vez++) {
+        if (!r) {
+          const faltan = (x) => new Set(x.hechos.map(nombra).filter((y) => !girado.has(y))).size;
+          r = rectas.sort((a, b) => faltan(b) - faltan(a) || a.hechos.length - b.hechos.length)[0]; desde = 0; // la que toca más cosas que aún no se han probado girando
+          if (!r || !faltan(r)) break;
+          r.hechos.forEach((h) => girado.add(nombra(h)));
+        }
+        const suyos = r.hechos.map((h) => h.paso), n = suyos.length, pasos = [], sitio = [], giros = [];
+        let tumbado = false, sigue = n;
+        suyos.forEach((p, i) => {
+          const nuestra = (r.hechos[i + 1]?.zona ?? r.zona).startsWith('.'); // en la cámara, que es otra app, se queda tumbado hasta volver, como al hacer una foto apaisada
+          const g = i < desde || (p.accion === 'escribe' && suyos[i + 1]?.accion === 'escribe') ? [] : [...(tumbado ? [] : [gira('horizontal')]), ...(nuestra ? [gira('vertical')] : [])];
+          if (g.length) tumbado = !nuestra;
+          sitio.push(pasos.length); giros.push(g); pasos.push(p, ...g);
+        });
+        const t = await prueba(pasos), fin = t.hechos.length - 1, causa = cae(t);
+        if (fin < 0) { r = null; continue; }
+        for (let i = desde; i < sigue; i++) {
+          const luego = giros[i].at(-1)?.texto === 'vertical' && t.hechos[sitio[i] + giros[i].length]?.pantalla, todo = luego ? sueltos(cambios(r.hechos[i].pantalla, luego)) : [], idos = todo.filter((x) => /^− (alert)?dialog/.test(x));
+          const c = (idos.length ? idos : todo).filter((x) => { const q = idos.length ? r.hechos[i].zona + x : x; return !vistas.has(q) && vistas.add(q); }).sort((a, b) => b.includes(' → ') - a.includes(' → '));
+          if (c.length) raros.push(`${suyos.slice(0, i + 1).slice(-2).map(dicho).join(' · ')} → ${corta(c.slice(0, 4).join('; '), 300)}${c.length > 4 ? ` y ${c.length - 4} cambios más` : ''}`);
+          if (idos.length) sigue = i + 1; // sin ese diálogo, lo que viene detrás ya es otra cosa: se repite sin girar hasta aquí
+        }
+        const k = sitio.findLastIndex((x) => x <= fin), alGirar = fin > sitio[k];
+        const seCae = async (l) => cae(await prueba(l.flatMap((x) => x.paso ?? []))) === causa;
+        if (causa && !caidas.has(causa) && caidas.add(causa) && !(await seCae(pasos.slice(0, fin + 1).map((paso) => ({ paso }))))) raros.push(`${suyos.slice(0, k + 1).slice(-3).map(dicho).join(' · ')} → Una vez ha pasado esto y al repetirlo no: ${causa}`);
+        else if (causa && !apuntadas.has(causa)) {
+          apuntadas.add(causa);
+          const esta = (en, l) => { try { return !!localiza(en, l).e; } catch { return false; } };
+          const con = (l) => l.map((paso) => ({ paso })), suyo = (a, b) => suyos.slice(a, b).map((paso, i) => ({ paso, queda: r.hechos[a + i].pantalla })), abre = { queda: r.inicio }, probados = new Set();
+          let justos = [abre, ...con(pasos.slice(0, fin + 1))];
+          // Con un solo giro se entiende mejor: el último que la rompa
+          for (let j = alGirar ? k : k - 1, van = 0; j >= desde && van < 6; j--) if (giros[j].length) { const l = [abre, ...suyo(0, j + 1), ...con(j === k ? pasos.slice(sitio[k] + 1, fin + 1) : giros[j]), ...suyo(j + 1, k + 1)]; van++; if (await seCae(l)) { justos = l; break; } }
+          // Y sin rodeos: si un paso ya se podía dar antes, puede que lo de en medio sobre. Primero los rodeos más largos
+          for (let van = 0; van < 12; van++) {
+            const l = justos.flatMap((a, i) => justos.flatMap((b, j) => (j > i + 1 && b.paso.en && a.queda && justos.slice(i + 1, j).every((x) => x.queda) && esta(b.paso.en, a.queda) ? [justos.toSpliced(i + 1, j - i - 1)] : []))).sort((a, b) => a.length - b.length).find((x) => { const q = JSON.stringify(x.map((y) => y.paso)); return !probados.has(q) && probados.add(q); });
+            if (!l) break;
+            if (await seCae(l)) justos = l;
+          }
+          justos = justos.flatMap((x) => x.paso ?? []);
+          const g = justos.findIndex((p) => p.accion === 'gira'), ultimo = dicho(justos.at(-1)), giro = `${g > 0 ? `${dicho(justos[g - 1])}${g === justos.length - 1 ? ' y gira' : ', gira'}` : 'Gira'} el móvil`, van = fallos.length;
+          const titulo = `${g < 0 ? ultimo : justos.at(-1).accion === 'gira' ? giro : `${giro} y ${ultimo[0].toLowerCase()}${ultimo.slice(1)}`}: ${/CIERRA/.test(causa) ? 'la app se cierra' : 'la app se queda colgada'}`;
+          await this.usar({ pasos: justos }).catch(() => {});
+          if (cae(pasadas.at(-1)) === causa) for (let v = 0; v < 2 && fallos.length === van; v++) await this.apuntar({ titulo, pasada: pasadas.length, esperado: 'La app sigue abierta y hace lo mismo que con el móvil derecho.', obtenido: causa }).catch(() => {});
+        }
+        if (causa || t.hechos[fin].error) sigue = Math.min(sigue, Math.max(desde, alGirar ? k : k - 1) + 1);
+        if (sigue < n) desde = sigue; else r = null;
+      }
+      return raros;
+    },
     async usar({ pasos = [], desde, foto, pantalla }) {
       const base = desde ? pasadas[desde - 1] : null;
       if (desde && !base) return { texto: `No hay ninguna pasada ${desde}. Van ${pasadas.length}.` };
@@ -100,7 +156,7 @@ export function cuaderno(donde, manos = web, promesas = '') {
       if (!(hasta >= 1 && hasta <= p.hechos.length)) return { texto: `La pasada ${n} no tiene paso ${paso}: van del 1 al ${p.hechos.length - p.previos}.` };
       const pasos = p.hechos.slice(0, hasta).map((h) => h.paso);
       if (pasos.length > MUCHOS && !largas.has(n)) { largas.add(n); return { texto: `Todavía no lo apunto: hasta ese paso la pasada ${n} tiene ${pasos.length} y así no se ve cuál es el fallo. Haz otra desde cero (sin desde) solo con los pasos que hacen falta y apunta esa. Si hacen falta todos, vuelve a apuntar la ${n}.` }; }
-      const entera = consta(promesa), medido = p.hechos[hasta - 1].sucesos.some((s) => /^ERROR|^LA APP SE CIERRA|no cabe de ancho/.test(s)); // eso no depende de cómo se lea una promesa
+      const entera = consta(promesa), medido = p.hechos[hasta - 1].sucesos.some((s) => /^ERROR|^LA APP SE |no cabe de ancho/.test(s)); // eso no depende de cómo se lea una promesa
       if (!medido && entera && palabras(entera) > palabras(promesa) + 2 && !dudas.has(n)) { dudas.set(n, promesa); return { texto: `Todavía no lo apunto. La frase entera es: «${entera}». Léela otra vez: si así ya no es un fallo, déjalo. Si lo sigue siendo, vuelve a apuntarlo igual.` }; }
       if (!medido && !entera && !dudas.has(n)) { dudas.set(n, promesa); return { texto: `Todavía no lo apunto: «${promesa}» no está ni en el encargo ni en la pantalla. Copia tal cual la frase que lo promete. Si no hay ninguna, piensa si es un fallo o solo algo que a ti te gustaría: vale si cualquiera lo daría por roto (se cierra, sale un error, se pierde lo que habías hecho, algo no se puede leer o usar). En ese caso, vuelve a apuntarlo igual.` }; }
       // En el informe sale la frase entera del encargo; si es muy larga, el trozo que citó antes de pedirle que la leyera toda.
@@ -195,7 +251,7 @@ En esta vuelta: ${foco}
 
 Ya apuntados, no los repitas:
 ${c.lista()}
-${medias ? `\nLa vuelta anterior se quedó sin usos y dejó esto escrito. Si cuenta algún fallo que no esté apuntado, empieza por comprobarlo y apuntarlo:\n<<<\n${medias}\n>>>\n` : ''}${raros.length ? `\nAntes de empezar, un programa ha tocado una vez cada botón y cada enlace que sale al abrir ${c.manos.COSA.la}. Estos no responden. Empieza por ellos: si uno promete algo y no lo hace, compruébalo con usar y apúntalo.\n${raros.slice(0, 30).map((x) => `- ${x}`).join('\n')}\n` : ''}${c.vistos.size ? `\nSin tocar todavía: ${c.sinTocar().slice(0, 25).join(', ') || 'nada'}\n` : ''}
+${medias ? `\nLa vuelta anterior se quedó sin usos y dejó esto escrito. Si cuenta algún fallo que no esté apuntado, empieza por comprobarlo y apuntarlo:\n<<<\n${medias}\n>>>\n` : ''}${raros.length ? `\n${c.manos.COSA.raros}\n${raros.slice(0, 30).map((x) => `- ${x}`).join('\n')}\n` : ''}${c.vistos.size ? `\nSin tocar todavía: ${c.sinTocar().slice(0, 25).join(', ') || 'nada'}\n` : ''}
 Cuando no se te ocurra nada más que probar en esta vuelta, responde solo FIN.`;
 
 export async function sesion(carpeta, vueltas, avisa = console.log) {
@@ -211,18 +267,20 @@ export async function sesion(carpeta, vueltas, avisa = console.log) {
   await corre(['gateway', 'stop']);
   let medias = '', hechas = 0, corte = '';
   try {
-    const raros = manos === web ? await c.barre() : []; // en el móvil cada toque son veinte segundos, y casi todo está detrás de un login
+    let raros = manos === web ? await c.barre() : []; // en el móvil cada toque son veinte segundos, y casi todo está detrás de un login
     if (raros.length) avisa(`Al tocarlo todo una vez, no responden ${raros.length}: ${raros.map((x) => x.split(' → ')[0]).join(', ')}`);
     for (let i = 0, otra = ''; i < focos.length;) {
       const n = `${i + 1}${otra}`, registro = join(destino, `hermes-${n}.jsonl`);
       avisa(`Vuelta ${i + 1} de ${focos.length}: ${focos[i].split(/[:.]/)[0]}`);
-      await writeFile(join(destino, `encargo-${n}.md`), encargo(c, focos[i], promesas, nota, medias, i ? [] : raros));
+      await writeFile(join(destino, `encargo-${n}.md`), encargo(c, focos[i], promesas, nota, medias, raros));
       c.quedan = TURNOS;
       const antes = c.pasadas.length, fin = await corre(['-p', 'testarudo', 'chat', '-Q', '--query-file', `encargo-${n}.md`, '-t', 'mcp-testarudo', '--max-turns', String(TURNOS), '--format', 'stream-json'], registro, destino), a = acaba(await readFile(registro, 'utf8').catch(() => '')), usada = c.pasadas.length > antes;
+      const pena = a.corte || (usada ? '' : `Hermes no usó ${manos.COSA.la}`), van = c.fallos.length;
       medias = a.medias;
+      raros = manos === android && i === 1 && !pena ? await c.tuerce().catch(() => []) : pena ? raros : [];
+      if (manos === android && i === 1 && !pena) { guarda(); avisa(`Al repetirlo girando el móvil salen distintas ${raros.length} cosas${c.fallos.slice(van).map((f) => `\n   ✖ fallo: ${f.titulo}`).join('')}`); }
       await android.apaga(); // cuanto más rato lleva encendido, más memoria coge, y con menos de 2 GB libres Qwen4 deja de contestar. La siguiente pasada lo enciende limpio
       avisa(`   ${c.pasadas.length - antes} pasadas, ${c.fallos.length} fallos en total (salida ${fin})`);
-      const pena = a.corte || (usada ? '' : `Hermes no usó ${manos.COSA.la}`);
       if (pena && !otra) { avisa(`   Se ha cortado: ${pena}. Espero un minuto y repito la vuelta`); await new Promise((ok) => setTimeout(ok, ESPERA)); otra = 'b'; continue; }
       if (pena) corte = pena; else hechas++;
       if (!c.pasadas.length) throw new Error(`${pena}. Mira ${registro}`);

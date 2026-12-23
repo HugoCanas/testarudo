@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as manos from '../manos-android.mjs';
-import { cuaderno } from '../testarudo.mjs';
+import { cuaderno, encargo } from '../testarudo.mjs';
 
 const P = (en) => ({ accion: 'pulsa', en }), A = (accion, texto, en) => ({ accion, texto, en });
 let app;
@@ -88,6 +88,16 @@ describe('Manos de Android', () => {
     assert.doesNotMatch(t[3], /Llevas/);
     assert.match(t[4], /Llevas 1 → Llevas 0[^]*no se veía desde «Gira el móvil a horizontal»/);
     assert.doesNotMatch((await usa(P('Aguanta'), P('Vale')))[2], /no se veía/);
+  });
+
+  it('repite lo hecho girando el móvil: si se cierra lo apunta con los pasos justos, y dice qué más se pierde', async () => {
+    const c = cuaderno(app, manos);
+    await c.usar({ pasos: [P('Sumar uno'), P('Elegir'), P('Enseñar')] });
+    const raros = await c.tuerce();
+    assert.deepEqual(c.fallos.map((f) => f.titulo), ['Toca «Elegir», gira el móvil y toca «Enseñar»: la app se cierra']);
+    assert.deepEqual(c.fallos[0].hechos.map((h) => h.paso.accion), ['pulsa', 'gira', 'gira', 'pulsa']); // «Sumar uno» sobra
+    assert.match(c.fallos[0].obtenido, /NullPointerException[^]*Principal\.java:\d+/);
+    assert.match(encargo(c, 'x', '', '', '', raros), /girando el móvil[^]*- Toca «Sumar uno» → text: Llevas 1 → Llevas 0/);
   });
 
   it('dice por qué se cierra y en qué línea, lo apunta si se repite y lo graba', async () => {

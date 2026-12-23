@@ -60,6 +60,11 @@ public class Principal extends Activity {
         v.addView(abajo); abajo.addView(color);
         boton(abajo, "Aguanta", () -> new Aguanta().show(getFragmentManager(), "aguanta"));
         boton(abajo, "Cargar", () -> abajo.postDelayed(() -> new Aguanta().show(getFragmentManager(), "carga"), 300)); // como quien lee algo antes de abrir: da tiempo a otro toque
+        LinearLayout mas = new LinearLayout(this);
+        v.addView(mas);
+        // Al girar se pierde lo elegido y «Enseñar» no lo sabe
+        boton(mas, "Elegir", () -> { elegida = "algo"; getPreferences(0).edit().putBoolean("hay", true).apply(); });
+        boton(mas, "Enseñar", () -> { if (getPreferences(0).getBoolean("hay", false)) gesto.setText("Elegido " + elegida.trim()); });
         ListView lista = new ListView(this);
         lista.setContentDescription("Cosas");
         String[] cosas = new String[40];
@@ -68,6 +73,8 @@ public class Principal extends Activity {
         lista.setOnItemClickListener((a, x, i, id) -> gesto.setText("Elegida la " + cosas[i]));
         v.addView(lista);
     }
+
+    private String elegida;
 
     private TextView letras(LinearLayout v, String t) { TextView x = new TextView(this); x.setText(t); v.addView(x); return x; }
 

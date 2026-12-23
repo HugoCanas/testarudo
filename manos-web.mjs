@@ -295,6 +295,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = 
 /** Lo que cambia en lo que se le dice a Hermes según lo que se pruebe. */
 export const COSA = {
   nombre: 'una web', la: 'la web', vuelve: 'recarga',
+  raros: 'Antes de empezar, un programa ha tocado una vez cada botón y cada enlace que sale al abrir la web. Estos no responden. Empieza por ellos: si uno promete algo y no lo hace, compruébalo con usar y apúntalo.',
   usar: 'Abre la web desde cero en un navegador limpio, hace los pasos en orden como una persona y cuenta qué ha cambiado en cada uno. Sin pasos, enseña la pantalla entera. pulsa y doble son clics, menu es clic derecho y pasa es dejar el ratón encima; escribe cambia lo que pone en una caja; teclea y tecla van a donde esté el foco; lee enseña cómo está una cosa.',
   texto: 'escribe/teclea: lo que se escribe (las fechas, 2027-03-15). tecla: Enter, Ctrl+Z, Flecha abajo como ArrowDown. elige: la opción. sube: el contenido del archivo. espera: segundos. ventana: 390x800. rueda: arriba o abajo. pulsa/arrastra: una tecla que se mantiene pulsada, como Mayús o Ctrl',
   a: 'arrastra: hasta dónde. Otro control, o una distancia en píxeles: +200,-50 es 200 a la derecha y 50 hacia arriba',

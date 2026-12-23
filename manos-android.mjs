@@ -157,6 +157,8 @@ const TECLAS = { intro: 66, enter: 66, tab: 61, tabulador: 61, atrás: 4, atras:
 const LADOS = { abajo: [0, -1], arriba: [0, 1], derecha: [-1, 0], izquierda: [1, 0] }; // «abajo» es ver lo de más abajo: el dedo sube
 const dedo = async ({ pide }, e, { hasta = centro(e), veces = 1, quieto = 60, mueve = 0 } = {}) => { await pide(['dedo', veces, ...centro(e), ...hasta, quieto, mueve].map((x) => (typeof x === 'number' ? Math.round(x) : x)).join(' ')); };
 const comillas = (t) => `'${t.replaceAll("'", "'\\''")}'`;
+// Con eso Android vuelve a crear la pantalla, y hasta que acaba aún se ve la de antes. Cuándo acaba lo dice su registro.
+const renace = (cambia) => `logcat -c -b events; ${cambia}; sleep 0.3; for i in $(seq 40); do logcat -d -b events | grep -oE 'wm_relaunch|wm_on_resume_called' | tail -n 1 | grep -q relaunch || break; sleep 0.1; done`;
 
 export const ACCIONES = {
   pulsa: (m, e) => dedo(m, e),
@@ -184,9 +186,10 @@ export const ACCIONES = {
   },
   async arrastra(m, e, { a }, mira, busca) { if (!a) throw new Error('falta decir hasta dónde, en «a»'); const d = distancia(a), [x, y] = centro(e); await dedo(m, e, { hasta: d ? [x + d[0], y + d[1]] : centro(await busca(a)), quieto: 700, mueve: 600 }); },
   atras: ({ sh }) => sh('input keyevent 4'),
-  gira: ({ sh }, _, { texto = '' }) => sh(/vertical/i.test(texto) ? 'settings put system user_rotation 0' : /horizontal/i.test(texto) ? 'settings put system user_rotation 1' : 'settings put system user_rotation $((1 - $(settings get system user_rotation)))'),
+  // Tarda un poco en girar, y si se sigue antes, uno de ida y vuelta no llega a pasar
+  gira: ({ sh }, _, { texto = '' }) => sh(renace(`n=${/vertical/i.test(texto) ? 0 : /horizontal/i.test(texto) ? 1 : '$((1 - $(settings get system user_rotation)))'}; settings put system user_rotation $n; for i in $(seq 20); do dumpsys window displays | grep -q "mRotation=$n" && break; sleep 0.1; done`)),
   sal: ({ sh, abre, mata }, _, { texto = '' }) => sh(`input keyevent 3; sleep 1; ${/rato/i.test(texto) ? `${mata}; sleep 1; ` : ''}${abre}`), // al rato, Android cierra las apps que no se ven y luego las abre donde estaban
-  aspecto: ({ sh }, _, { texto = '' }) => sh(`settings put system font_scale ${/grande/i.test(texto) ? 1.5 : 1}; cmd uimode night ${/oscuro/i.test(texto) ? 'yes' : 'no'}`),
+  aspecto: ({ sh }, _, { texto = '' }) => sh(renace(`settings put system font_scale ${/grande/i.test(texto) ? 1.5 : 1}; cmd uimode night ${/oscuro/i.test(texto) ? 'yes' : 'no'}`)),
   espera: (m, _, { texto = '1' }) => duerme(Math.min(Number.parseFloat(texto) || 1, 10) * 1000),
   lee: () => {},
 };
@@ -204,7 +207,7 @@ export function cierre(t, paquete) {
   const suyo = t.split('FATAL EXCEPTION').slice(1).find((x) => new RegExp(`^Process: ${paquete.replaceAll('.', '\\.')}[,:]`, 'm').test(x));
   if (!suyo) return '';
   const l = suyo.split('\n').map((x) => x.trim()), causa = l.findLast((x) => x.startsWith('Caused by:'))?.slice(11) ?? l.find((x) => /^[\w.$]+(Exception|Error)\b/.test(x)) ?? 'sin explicación';
-  const sitio = l.slice(l.findLastIndex((x) => x.startsWith('Caused by:')) + 1).find((x) => x.startsWith(`at ${paquete}`)) ?? l.find((x) => x.startsWith(`at ${paquete}`)), [, metodo, donde] = /\.([\w$<>]+)\(([^)]+)\)/.exec(sitio ?? '') ?? [];
+  const sitio = l.slice(l.findLastIndex((x) => x.startsWith('Caused by:')) + 1).find((x) => x.startsWith(`at ${paquete}`)) ?? l.find((x) => x.startsWith(`at ${paquete}`)), [, metodo, donde] = /\.([\w$<>-]+)\(([^)]+)\)/.exec(sitio ?? '') ?? [];
   return `LA APP SE CIERRA: ${causa.slice(0, 220)}${donde ? ` (en ${donde}, ${metodo.split('$').find((x) => /^[^\d]/.test(x) && x !== 'lambda')})` : ''}`; // lambda$onCreate$8 es un trozo de onCreate
 }
 
@@ -252,6 +255,7 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}) {
   const roto = await error(), hechos = [], alAbrir = [...sucesos.splice(0), ...(roto ? [roto] : [])], zonas = new Map([[zona(sitio, antes, escrito), await retrato('jpeg')]]), tocables = new Map();
   const apunta = (l) => l.filter((e) => TOCABLES.has(e.rol) && !e.tapado).forEach((e) => tocables.set(control(e, escrito), e));
   apunta(antes);
+  const inicio = antes.filter((e) => !e.tapado);
   await mira?.(m, 'abierta', {});
   for (const [i, paso] of (roto ? [] : pasos).entries()) {
     const deprisa = i < sabidos - 1, estaba = fuera, hecho = { paso, cambios: [], sucesos: [], zona: zona(sitio, antes, escrito) };
@@ -286,13 +290,14 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}) {
     else if (estaba) hecho.sucesos.push('Se vuelve a la app');
     else if (otro !== sitio) hecho.sucesos.push(`Se abre la pantalla ${otro}`);
     antes = ahora; sitio = otro;
+    if (!roto) hecho.pantalla = antes.filter((e) => !e.tapado);
     apunta(antes);
     const z = zona(sitio, antes, escrito);
     if (!zonas.has(z)) zonas.set(z, await retrato('jpeg'));
     await mira?.(m, 'despues', { i, paso, hecho });
     if (hecho.error || roto) break; // después de cerrarse, los pasos que quedan ya no dicen nada
   }
-  const final = { hechos, alAbrir, pantalla: antes.filter((e) => !e.tapado), foto: await retrato('png'), zonas, zona: zona(sitio, antes, escrito), tocables, escrito, texto: firma(antes), solos: new Set(), vaiven: 0, invisibles: [] };
+  const final = { hechos, alAbrir, inicio, pantalla: antes.filter((e) => !e.tapado), foto: await retrato('png'), zonas, zona: zona(sitio, antes, escrito), tocables, escrito, texto: firma(antes), solos: new Set(), vaiven: 0, invisibles: [] };
   await mira?.(m, 'fin', final);
   return final;
 }
@@ -317,6 +322,7 @@ export async function graba(app, f, carpeta, nombre) {
 /** Lo que cambia en lo que se le dice a Hermes según lo que se pruebe. */
 export const COSA = {
   nombre: 'una app de Android', la: 'la app', vuelve: 'usa sal con rato',
+  raros: 'Un programa ha repetido lo que llevas hecho girando el móvil después de cada paso y volviéndolo a poner derecho. Eso no tendría que cambiar nada, y detrás de estos pasos sale distinto. Empieza por aquí: si quien la usa pierde algo, haz la pasada más corta que lo enseñe y apúntalo.',
   usar: 'Abre la app como recién instalada, hace los pasos en orden como una persona y cuenta qué ha cambiado en cada uno. Sin pasos, enseña la pantalla entera. pulsa toca una cosa y manten la deja pulsada un rato; escribe cambia lo que pone en una caja; desliza mueve la pantalla para ver más; atras es el botón Atrás del móvil; gira lo pone en horizontal o en vertical; sal va a la pantalla de inicio y vuelve a la app (con texto rato, vuelve cuando Android ya la ha cerrado para ahorrar); aspecto cambia el tamaño de la letra y el modo oscuro; lee enseña cómo está una cosa.',
   texto: 'escribe: lo que se escribe. tecla: Intro, Tab o Borrar. elige: la opción. desliza: hacia dónde quieres ver más (abajo, arriba, derecha, izquierda). gira: horizontal o vertical. aspecto: letra grande, oscuro o normal. sal: rato. espera: segundos',
   a: 'arrastra: hasta dónde. Otro control, o una distancia en píxeles: +200,-50 es 200 a la derecha y 50 hacia arriba',
