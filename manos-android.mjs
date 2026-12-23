@@ -48,18 +48,19 @@ function terminal() {
 }
 
 let encendido;
-/** El emulador, encendido y listo. Es siempre el mismo mientras dure el programa, y se apaga con él. */
+/** El emulador, encendido y listo. Es siempre el mismo mientras dure el programa, y se apaga con él si lo ha encendido él. */
 export const movil = () => (encendido ??= enciende());
 /** Apaga el emulador y suelta sus terminales, que si no el programa no acaba. */
-export async function apaga() { if (!encendido) return; const m = await encendido.catch(() => null); encendido = undefined; m?.hijos.forEach((h) => h.kill()); await m?.adb('emu', 'kill').catch(() => {}); }
+export async function apaga() { if (!encendido) return; const m = await encendido.catch(() => null); encendido = undefined; m?.hijos.forEach((h) => h.kill()); if (m?.mio) await m.adb('emu', 'kill').catch(() => {}); }
 async function enciende() {
   const adb = (...a) => corre(ADB, ['-s', SERIE, ...a], { maxBuffer: 1e8 }).then((r) => r.stdout.trim());
   const vivo = () => adb('shell', 'getprop sys.boot_completed; pm path android').then((t) => /^1\s+package:/.test(t), () => false);
-  if (!(await vivo())) {
+  const mio = !(await vivo());
+  if (mio) {
     const exe = join(SDK, 'emulator', 'emulator.exe'), avd = (await corre(exe, ['-list-avds'])).stdout.split(/\s+/).filter((x) => x && !/^INFO/.test(x))[0];
     if (!avd) throw new Error('No hay ningún emulador. Se crea en Android Studio, en Device Manager');
-    // -read-only: lo que se instale o se borre desaparece al apagarlo. Sin ventana y pintando con el procesador, que la tarjeta gráfica la usa Qwen4.
-    const h = spawn(exe, ['-avd', avd, '-port', PUERTO, '-read-only', '-no-snapshot', '-no-window', '-no-audio', '-no-boot-anim', '-gpu', 'software'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    // -read-only: lo que se instale o se borre desaparece al apagarlo. -m: si no, coge 4 GB, y con Qwen4 encendido no caben. Sin ventana y pintando con el procesador, que la tarjeta gráfica la usa Qwen4.
+    const h = spawn(exe, ['-avd', avd, '-port', PUERTO, '-read-only', '-no-snapshot', '-no-window', '-no-audio', '-no-boot-anim', '-no-metrics', '-gpu', 'software', '-qemu', '-m', '2560'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     process.once('exit', () => spawnSync(ADB, ['-s', SERIE, 'emu', 'kill'], { windowsHide: true })); // si el programa se rompe, que no se quede encendido sin que se vea
     let queja = '', muerto = false;
     for (const s of [h.stdout, h.stderr]) s.setEncoding('utf8').on('data', (d) => { queja = (queja + d).slice(-1500); });
@@ -70,7 +71,8 @@ async function enciende() {
   const sh = terminal();
   await sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put secure show_ime_with_hard_keyboard 0; settings put global hide_error_dialogs 1');
   await sh('am force-stop testarudo.manos');
-  const ojos = spawn(ADB, ['-s', SERIE, 'shell', 'am', 'instrument', '-w', 'testarudo.manos/.Manos'], { windowsHide: true, stdio: 'ignore' });
+  let ojos, queja = '';
+  const mirando = () => { const h = spawn(ADB, ['-s', SERIE, 'shell', 'am', 'instrument', '-w', 'testarudo.manos/.Manos'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }); h.stdout.setEncoding('utf8').on('data', (d) => { queja = (queja + d).slice(-600); }); return h.on('exit', () => { if (ojos === h) ojos = null; }); };
   const puerto = Number(await adb('forward', 'tcp:0', 'localabstract:testarudo'));
   let s;
   const abre = () => new Promise((listo, mal) => { s = connect(puerto, '127.0.0.1'); let hay = Buffer.alloc(0), avisa; s.on('data', (d) => { hay = Buffer.concat([hay, d]); avisa?.(); }).on('error', mal).on('close', () => mal(new Error('cerrado')));
@@ -78,8 +80,8 @@ async function enciende() {
     const pide = async (orden) => { const r = await manda(orden); if (r.subarray(0, 6).toString() === 'ERROR ') throw new Error(r.toString().slice(6)); return r; };
     pide('mira 0').then(() => listo(pide), mal); });
   let pide;
-  for (let i = 0; !pide; i++) { pide = await abre().catch((e) => { if (i > 20) throw e; }); if (!pide) await duerme(500); }
-  return { adb, sh, pide, hijos: [ojos, sh.hijo, { kill: () => s.destroy() }] };
+  for (let i = 0; !pide; i++) { ojos ??= mirando(); pide = await abre().catch((e) => { if (i > 60) throw new Error(`Las manos no arrancan en el móvil: ${queja.trim() || e.message}`); }); if (!pide) await duerme(500); }
+  return { adb, sh, pide, mio, hijos: [ojos, sh.hijo, { kill: () => s.destroy() }] };
 }
 
 const ROLES = { Button: 'button', ImageButton: 'button', EditText: 'textbox', AutoCompleteTextView: 'textbox', MultiAutoCompleteTextView: 'textbox', CheckBox: 'checkbox', Switch: 'switch', ToggleButton: 'switch', RadioButton: 'radio', Spinner: 'combobox', SeekBar: 'slider', RatingBar: 'slider', ProgressBar: 'progressbar', ListView: 'list', GridView: 'list', RecyclerView: 'list', ExpandableListView: 'list', ScrollView: 'region', NestedScrollView: 'region', HorizontalScrollView: 'region', ViewPager: 'region', ViewPager2: 'region' };
@@ -91,7 +93,7 @@ export function entradas(ventanas, paquete) {
   suyas.reverse().forEach((v, i) => {
     const arbol = [], pila = [];
     for (const n of v.nodos) { const x = { ...n, hijos: [], es: new Set(n.es) }; pila.length = n.nivel; (pila.at(-1)?.hijos ?? arbol).push(x); pila.push(x); }
-    const tapado = i < suyas.length - 1, titulo = v.titulo || 'aviso', lugar = suyas.length > 1 && i ? `dialog "${titulo}"` : '';
+    const tapado = i < suyas.length - 1, titulo = v.titulo.replace(/^Popup ?Window.*/, '') || 'desplegable', lugar = suyas.length > 1 && i ? `dialog "${titulo}"` : '';
     const pon = (e) => { salida.push({ nombre: '', valor: '', estado: [], tapado, ...e }); return salida.at(-1); };
     if (lugar) pon({ nivel: 0, rol: 'dialog', nombre: titulo, lugar: '', caja: v.caja });
     const toca = (n) => ['pulsable', 'mantenible', 'editable', 'marcado', 'sin marcar'].some((x) => n.es.has(x)), dentro = (n) => n.hijos.flatMap((h) => [h, ...dentro(h)]);
@@ -144,7 +146,7 @@ export const ACCIONES = {
   async elige(m, e, { texto = '' }, mira) {
     if (e.rol !== 'combobox') throw new Error('no es una lista desplegable: usa pulsa');
     await dedo(m, e);
-    const l = (await mira()).filter((x) => !x.tapado), o = l.find((x) => (x.nombre || x.valor).trim() === texto.trim());
+    const l = (await mira()).filter((x) => !x.tapado && x.rol !== 'dialog'), o = l.find((x) => (x.nombre || x.valor).trim() === texto.trim());
     if (!o) { await m.sh('input keyevent 4'); throw new Error(`no tiene la opción «${texto}». Hay: ${l.map((x) => x.nombre || x.valor).filter(Boolean).slice(0, 20).join(', ')}`); }
     await dedo(m, o);
   },
@@ -175,8 +177,8 @@ export function cierre(t, paquete) {
   const suyo = t.split('FATAL EXCEPTION').slice(1).find((x) => new RegExp(`^Process: ${paquete.replaceAll('.', '\\.')}[,:]`, 'm').test(x));
   if (!suyo) return '';
   const l = suyo.split('\n').map((x) => x.trim()), causa = l.findLast((x) => x.startsWith('Caused by:'))?.slice(11) ?? l.find((x) => /^[\w.$]+(Exception|Error)\b/.test(x)) ?? 'sin explicación';
-  const sitio = l.slice(l.findLastIndex((x) => x.startsWith('Caused by:')) + 1).find((x) => x.startsWith(`at ${paquete}`)) ?? l.find((x) => x.startsWith(`at ${paquete}`)), [, metodo, donde] = /\.(\w+)\(([^)]+)\)/.exec(sitio ?? '') ?? [];
-  return `LA APP SE CIERRA: ${causa.slice(0, 220)}${donde ? ` (en ${donde}, ${metodo})` : ''}`;
+  const sitio = l.slice(l.findLastIndex((x) => x.startsWith('Caused by:')) + 1).find((x) => x.startsWith(`at ${paquete}`)) ?? l.find((x) => x.startsWith(`at ${paquete}`)), [, metodo, donde] = /\.([\w$<>]+)\(([^)]+)\)/.exec(sitio ?? '') ?? [];
+  return `LA APP SE CIERRA: ${causa.slice(0, 220)}${donde ? ` (en ${donde}, ${metodo.split('$').find((x) => /^[^\d]/.test(x) && x !== 'lambda')})` : ''}`; // lambda$onCreate$8 es un trozo de onCreate
 }
 
 const enOrden = enFila((haz) => haz()); // hay un solo móvil
@@ -189,22 +191,31 @@ export const pasada = (app, pasos, opciones = {}) => enOrden(() => haz(app, paso
 async function haz(app, pasos, { sabidos = 0, mira } = {}) {
   const m = { ...(await movil()), mata: `am kill ${app.paquete}`, abre: `am start -n ${app.paquete}/${app.actividad} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER` }, { sh, pide, adb } = m;
   if (instalada !== app.apk) { await adb('install', '-r', '-t', app.apk); await sh(`cmd connectivity airplane-mode ${app.internet ? 'disable' : 'enable'}`); instalada = app.apk; }
-  await sh(`am force-stop ${app.paquete}; pm clear ${app.paquete}; settings put system accelerometer_rotation 0; settings put system user_rotation 0; settings put system font_scale 1; cmd uimode night no; logcat -c -b crash -b events`);
-  await sh(m.abre);
-  let sucesos = [], fuera = '';
+  let sucesos = [], fuera = '', fondo;
   const ve = async (quieta = 300, teclado = true) => {
     const j = JSON.parse(await pide(`mira ${quieta}`)), encima = j.ventanas.find((v) => v.tipo === 1);
     sucesos.push(...j.avisos.map((t) => `Sale un aviso que se va solo: «${t}»`));
     fuera = encima && encima.paquete !== app.paquete && !SISTEMA.has(encima.paquete) ? encima.paquete : '';
     m.caja = encima?.caja ?? [0, 0, 1080, 2400];
+    // Con una ventana encima, Android deja de enseñar la pantalla que hay debajo: se pone la última que se vio.
+    const entera = j.ventanas.find((v) => v.tipo === 1 && v.paquete === app.paquete && (v.caja[2] - v.caja[0]) * (v.caja[3] - v.caja[1]) > 2e6);
+    if (entera) fondo = entera; else if (fondo && encima && !fuera) j.ventanas.push(fondo);
     if (teclado && j.ventanas.some((v) => v.tipo === 2)) { await sh('input keyevent 4'); return ve(quieta, false); } // el teclado tapa media pantalla: se cierra, como haría cualquiera
     return entradas(j.ventanas, app.paquete);
   };
-  const actividad = async () => /\/([\w.]+)/.exec(await sh("dumpsys activity activities | grep -m1 -i ResumedActivity"))?.[1].replace(app.paquete, '') ?? '', error = async () => cierre(await sh('logcat -d -b crash -v raw; logcat -d -b events -v raw -s am_anr'), app.paquete);
+  const actividad = async () => /\/([\w.$]+)/.exec(await sh("dumpsys activity activities | grep -m1 -i ResumedActivity"))?.[1].replace(app.paquete, '') ?? '', error = async () => cierre(await sh('logcat -d -b crash -v raw; logcat -d -b events -v raw -s am_anr'), app.paquete);
   const retrato = (formato) => pide(`foto ${formato}`).then(Buffer.from);
 
-  let antes = await ve(600), sitio = await actividad(), imagen = await retrato('png'), escrito = [];
-  for (let i = 0; i < 10 && !antes.length && !(await error()); i++) { await duerme(300); antes = await ve(300); } // la primera vez tarda
+  let antes;
+  for (let vez = 0; vez < 3; vez++) {
+    // Primero se pone en vertical, con la app aún abierta: con la pantalla de inicio delante, Android vuelve a tumbarlo al abrir la app.
+    await sh(`settings put system accelerometer_rotation 0; settings put system user_rotation 0; am force-stop ${app.paquete}; pm clear ${app.paquete}; settings put system font_scale 1; cmd uimode night no; logcat -c -b crash -b events; ${m.abre}`);
+    antes = await ve(600);
+    for (let i = 0; i < 10 && !antes.length && !(await error()); i++) antes = await ve(300); // la primera vez tarda
+    if ((await sh('settings get system user_rotation')) === '0') break;
+  }
+  antes = await ve(300); // al principio aún se ve el dibujo de arranque de Android
+  let sitio = await actividad(), imagen = await retrato('png'), escrito = [];
   const roto = await error(), hechos = [], alAbrir = [...sucesos.splice(0), ...(roto ? [roto] : [])], zonas = new Map([[zona(sitio, antes, escrito), await retrato('jpeg')]]), tocables = new Map();
   const apunta = (l) => l.filter((e) => TOCABLES.has(e.rol) && !e.tapado).forEach((e) => tocables.set(control(e, escrito), e));
   apunta(antes);
@@ -234,7 +245,7 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}) {
       hecho.imagen = distinta(imagen, nueva); imagen = nueva;
     }
     const roto = await error(), otro = await actividad();
-    if (roto) hecho.sucesos.push(roto);
+    if (roto) { hecho.sucesos = [roto]; hecho.cambios = []; ahora = []; } // lo que se vea después ya no es la app
     else if (fuera) { if (fuera !== estaba) hecho.sucesos.push(`Se sale de la app: ahora se ve ${fuera}. Con atras se vuelve`); }
     else if (estaba) hecho.sucesos.push('Se vuelve a la app');
     else if (otro !== sitio) hecho.sucesos.push(`Se abre la pantalla ${otro}`);

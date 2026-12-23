@@ -34,7 +34,8 @@ import org.json.JSONTokener;
 
 /**
  * Los ojos y el dedo de Testarudo dentro del móvil. Se queda abierto y contesta órdenes, una por línea: el tamaño y luego los bytes.
- * mira 300: espera a que la pantalla lleve 300 ms quieta y la da en JSON, con los avisos que hayan salido. foto png | foto jpeg. pon "texto".
+ * mira 300: espera 300 ms, y lo que haga falta hasta que la pantalla lleve ese tiempo quieta, y la da en JSON con los avisos que hayan salido.
+ * foto png | foto jpeg. pon "texto".
  * dedo veces x1 y1 x2 y2 quieto mueve: baja en un sitio, espera, va hasta el otro en ese tiempo y sube.
  */
 public class Manos extends Instrumentation {
@@ -74,11 +75,17 @@ public class Manos extends Instrumentation {
     }
 
     private String mira(int quieta) throws JSONException {
-        boolean parada = true;
-        try { ui.waitForIdle(quieta, 4000); } catch (TimeoutException e) { parada = false; }
-        if (Build.VERSION.SDK_INT >= 34) ui.clearCache();
+        List<AccessibilityWindowInfo> hay;
+        for (int vez = 0; ; vez++) {
+            SystemClock.sleep(quieta); // lo que se acaba de tocar tarda un poco en notarse, y waitForIdle cuenta desde el último cambio
+            try { ui.waitForIdle(quieta, 4000); } catch (TimeoutException seMueveSola) { /* se mira como esté */ }
+            if (Build.VERSION.SDK_INT >= 34) ui.clearCache();
+            hay = ui.getWindows();
+            // Entre que una ventana se va y sale la siguiente hay un momento sin ninguna
+            if (vez == 10 || hay.stream().anyMatch(v -> v.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && v.getRoot() != null)) break;
+        }
         JSONArray ventanas = new JSONArray();
-        for (AccessibilityWindowInfo v : ui.getWindows()) {
+        for (AccessibilityWindowInfo v : hay) {
             AccessibilityNodeInfo raiz = v.getRoot();
             if (raiz == null) continue;
             JSONArray nodos = new JSONArray();
@@ -87,7 +94,7 @@ public class Manos extends Instrumentation {
         }
         JSONArray dichos;
         synchronized (avisos) { dichos = new JSONArray(avisos); avisos.clear(); }
-        return new JSONObject().put("ventanas", ventanas).put("avisos", dichos).put("parada", parada).toString();
+        return new JSONObject().put("ventanas", ventanas).put("avisos", dichos).toString();
     }
 
     private void nodo(AccessibilityNodeInfo n, int nivel, JSONArray sale) throws JSONException {
@@ -103,7 +110,7 @@ public class Manos extends Instrumentation {
         if (n.getActionList().contains(AccessibilityAction.ACTION_SCROLL_FORWARD)) es.put("sigue");
         if (n.getActionList().contains(AccessibilityAction.ACTION_SCROLL_BACKWARD)) es.put("empieza antes");
         String id = texto(n.getViewIdResourceName());
-        sale.put(new JSONObject().put("nivel", nivel).put("clase", texto(n.getClassName())).put("id", id.substring(id.indexOf('/') + 1)).put("caja", caja(n)).put("es", es)
+        sale.put(new JSONObject().put("nivel", nivel).put("clase", texto(n.getClassName())).put("id", id.startsWith("android:") ? "" : id.substring(id.indexOf('/') + 1)).put("caja", caja(n)).put("es", es)
             .put("texto", n.isShowingHintText() ? "" : texto(n.getText())).put("pista", texto(n.getHintText())).put("dice", texto(n.getContentDescription())).put("error", texto(n.getError()))
             .put("tipo", n.getInputType()).put("rango", n.getRangeInfo() == null ? "" : n.getRangeInfo().getCurrent() + " de " + n.getRangeInfo().getMax()));
         for (int i = 0; i < n.getChildCount(); i++) nodo(n.getChild(i), nivel + 1, sale);
