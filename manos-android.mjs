@@ -170,10 +170,9 @@ export const ACCIONES = {
   manten: (m, e) => dedo(m, e, { quieto: 900 }),
   async escribe(m, e, { texto = '' }) {
     if (e.rol !== 'textbox') throw new Error('no es una caja de escribir');
-    await dedo(m, e); await m.pide('mira 150');
     // En una caja de números, el teclado solo deja números: se teclea de verdad. En las demás se pone de golpe, que así valen tildes y emojis.
     const teclas = [2, 3, 4].includes(e.tipo & 15);
-    await m.pide(`pon ${JSON.stringify(teclas ? '' : texto)}`);
+    await m.pide(`pon ${centro(e).join(' ')} ${JSON.stringify(teclas ? '' : texto)}`);
     if (teclas && texto) await m.sh(`input text ${comillas(texto.replaceAll(' ', '%s'))}`);
   },
   tecla: ({ sh }, _, { texto = '' }) => { const n = TECLAS[texto.trim().toLowerCase()]; if (!n) throw new Error(`no conozco la tecla «${texto}». Hay: ${Object.keys(TECLAS).join(', ')}`); return sh(`input keyevent ${n}`); },
@@ -225,10 +224,10 @@ export const pasada = (app, pasos, opciones = {}) => enOrden(async () => { for (
 async function haz(app, pasos, { sabidos = 0, mira } = {}) {
   const m = { ...(await movil()), mata: `am kill ${app.paquete}`, abre: `am start -n ${app.paquete}/${app.actividad} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER` }, { sh, pide, adb } = m, area = superficie(m.pantalla);
   if (instalada !== app.apk) { await adb('install', '-r', '-t', app.apk); await sh(`cmd connectivity airplane-mode ${app.internet ? 'disable' : 'enable'}`); instalada = app.apk; }
-  let sucesos = [], fuera = '', muda, fondo, rehace = '';
+  let sucesos = [], fuera = '', muda, fondo, rehace = '', oido = 0;
   const ve = async (quieta = 300, teclado = true) => {
     const j = JSON.parse(await pide(`mira ${quieta}`)), encima = j.ventanas.find((v) => v.tipo === 1);
-    muda = j.muda;
+    muda = j.muda; if (j.avisos.length) oido = Date.now();
     sucesos.push(...j.avisos.map((t) => `Sale un aviso que se va solo: «${t.endsWith(` ${app.nombre}`) ? t.slice(0, -app.nombre.length - 1) : t}»`)); // Android le pega detrás el nombre de la app
     fuera = encima && encima.paquete !== app.paquete && !SISTEMA.has(encima.paquete) ? encima.paquete : '';
     m.caja = encima?.caja ?? m.pantalla;
@@ -285,6 +284,8 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}) {
     let ahora = await ve(deprisa ? 150 : 300);
     const visto = () => { hecho.cambios = cambios(antes, ahora); hecho.viva = ahora.viva || (paso.accion === 'espera' && hecho.cambios.length > 0); hecho.sucesos.push(...sucesos.splice(0)); };
     visto();
+    // Android enseña los avisos de uno en uno: si acaba de salir otro, el de este paso puede estar esperando
+    while (i === pasos.length - 1 && Date.now() < oido + 4000) { await duerme(oido + 4000 - Date.now()); ahora = await ve(); visto(); }
     if (habia && await ventanas() > habia + 1) hecho.sucesos.push('Cada toque ha abierto lo suyo: hay dos iguales, una encima de otra, y solo se ve la de encima');
     if (!deprisa) {
       if (!hecho.cambios.length && !hecho.sucesos.length && !hecho.error && !['espera', 'lee'].includes(paso.accion)) { await duerme(500); ahora = await ve(); visto(); }

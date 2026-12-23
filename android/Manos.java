@@ -38,7 +38,7 @@ import org.json.JSONTokener;
  * mira 300: espera 300 ms, y lo que haga falta hasta que la pantalla lleve ese tiempo quieta, y la da en JSON con los avisos que hayan salido.
  * «viva» es que pasados cuatro segundos sigue cambiando: hay algo en marcha.
  * «muda» es que hay una app delante y no contesta ninguna de sus ventanas (una sola puede ser un diálogo que se está cerrando).
- * foto png | foto jpeg. pon "texto". tactil: como si se acabara de tocar la pantalla; después de una tecla, Android marca cosas que con el dedo no.
+ * foto png | foto jpeg. pon x y "texto": toca ahí y escribe en esa caja. tactil: como si se acabara de tocar la pantalla; después de una tecla, Android marca cosas que con el dedo no.
  * dedo veces x1 y1 x2 y2 quieto mueve: baja en un sitio, espera, va hasta el otro en ese tiempo y sube.
  */
 public class Manos extends Instrumentation {
@@ -72,7 +72,7 @@ public class Manos extends Instrumentation {
                 r = o[0].equals("mira") ? mira(Integer.parseInt(o[1])).getBytes(StandardCharsets.UTF_8)
                     : o[0].equals("foto") ? foto(o[1].equals("png") ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG)
                     : o[0].equals("tactil") ? tactil()
-                    : (o[0].equals("dedo") ? dedo(o[1].split(" ")) : pon((String) new JSONTokener(o[1]).nextValue())).getBytes(StandardCharsets.UTF_8);
+                    : (o[0].equals("dedo") ? dedo(o[1].split(" ")) : pon(o[1].split(" ", 3))).getBytes(StandardCharsets.UTF_8);
             } catch (Exception e) { r = ("ERROR " + e).getBytes(StandardCharsets.UTF_8); }
             sale.writeInt(r.length); sale.write(r); sale.flush();
         }
@@ -174,12 +174,25 @@ public class Manos extends Instrumentation {
         e.recycle();
     }
 
-    /** Cambia el texto de la caja que tiene el foco. Las teclas del emulador no saben tildes ni eñes. */
-    private String pon(String t) {
-        AccessibilityNodeInfo n = ui.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-        if (n == null || !n.isEditable()) return "ERROR no hay ninguna caja con el foco";
-        Bundle b = new Bundle();
-        b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, t);
-        return n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b) ? "" : "ERROR la caja no deja cambiar el texto";
+    /** Toca una caja y cambia su texto. Las teclas del emulador no saben tildes ni eñes. */
+    private String pon(String[] o) throws JSONException {
+        AccessibilityNodeInfo antes = foco();
+        Rect r = new Rect();
+        if (antes != null) antes.getBoundsInScreen(r);
+        boolean yaEstaba = r.contains(Integer.parseInt(o[0]), Integer.parseInt(o[1]));
+        dedo(new String[] {"1", o[0], o[1], o[0], o[1], "60", "0"});
+        for (long tope = SystemClock.uptimeMillis() + 3000; SystemClock.uptimeMillis() < tope; SystemClock.sleep(50)) {
+            AccessibilityNodeInfo n = foco();
+            if (n == null || !n.isEditable() || (n.equals(antes) && !yaEstaba)) continue; // tarda un poco en pasar de una caja a otra, y mientras tanto se escribiría en la de antes
+            Bundle b = new Bundle();
+            b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, (String) new JSONTokener(o[2]).nextValue());
+            return n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b) ? "" : "ERROR la caja no deja cambiar el texto";
+        }
+        return "ERROR al tocarla, la caja no se queda lista para escribir";
+    }
+
+    private AccessibilityNodeInfo foco() {
+        if (Build.VERSION.SDK_INT >= 34) ui.clearCache();
+        return ui.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
     }
 }

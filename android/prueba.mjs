@@ -38,6 +38,15 @@ describe('Manos de Android', () => {
     assert.match(t[4], /no tiene la opción «Negro»\. Hay: Rojo, Verde, Azul/);
   });
 
+  it('cada texto va a su caja, aunque se pase deprisa de una a otra', async () => {
+    const t = await usa(...[1, 2, 3, 4, 5, 6].flatMap((i) => [A('escribe', `vez ${i}`, 'Nombre'), A('escribe', `${i}`, 'Edad')]));
+    for (const i of [2, 3, 4, 5, 6]) { assert.match(t[i * 2 - 1], new RegExp(`"Nombre": vez ${i - 1} → vez ${i}$`, 'm')); assert.match(t[i * 2], new RegExp(`"Edad": ${i - 1} → ${i}$`, 'm')); }
+  });
+
+  it('oye el segundo aviso, que espera a que se vaya el primero', async () => {
+    assert.match((await usa(P('Avisar'), P('Avisar')))[2], /Sale un aviso que se va solo: «Guardado»/);
+  });
+
   it('desliza una lista larga y toca lo que no se veía', async () => {
     assert.match((await usa()).join('\n'), /list "Cosas": \[hay más: desliza abajo\]/);
     const t = await usa(A('desliza', 'abajo', 'Cosas'), A('desliza', 'abajo', 'Cosas'), P('Cosa 15'));
