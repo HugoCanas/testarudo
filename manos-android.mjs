@@ -108,7 +108,7 @@ export function entradas(ventanas, paquete) {
         if (nombre || sigue.length) pon({ ...base, rol, nombre, estado: sigue });
         const l = nombre ? [lugar, `${rol} "${nombre}"`].filter(Boolean).join(' › ') : lugar;
         for (const h of n.hijos) anda(h, nivel + 1, l, rol === 'list');
-      } else if (toca(n)) {
+      } else if (toca(n) && dentro(n).filter(toca).length < 4) { // con más dentro no es una fila, es la pantalla entera: muchas se dejan tocar para cerrar el teclado
         rol ??= enLista ? 'option' : 'button';
         const dentroToca = dentro(n).filter(toca), nombre = letras(n).join(' · ') || (n.id ? `${n.id}` : '');
         pon({ ...base, rol, nombre, estado: [...estado, ...(letras(n).length || !n.id ? [] : ['sin texto: es un dibujo'])] });

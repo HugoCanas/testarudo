@@ -159,6 +159,8 @@ combobox "tipo": Fuego
 list "lista": [hay más: desliza abajo]
   option "Pikachu · Eléctrico"
     button "borrar": [sin texto: es un dibujo]`);
+    const entera = [n(0, 'LinearLayout', { es: toca }), n(1, 'TextView', { texto: 'Total: 3' }), ...['A', 'B', 'C', 'D'].map((texto) => n(1, 'Button', { es: toca, texto }))];
+    assert.equal(resumen(entradas([{ tipo: 1, paquete: 'com.x', titulo: '', caja: [0, 0, 9, 9], nodos: entera }], 'com.x')), 'text: Total: 3\nbutton "A"\nbutton "B"\nbutton "C"\nbutton "D"');
     const de = (paquete) => `FATAL EXCEPTION: main\nProcess: ${paquete}, PID: 7\njava.lang.RuntimeException: fuera\nCaused by: java.lang.NumberFormatException: For input string: ""\n\tat java.lang.Integer.parseInt(Integer.java:1)\n\tat com.x.Main.suma(Main.kt:12)\n`;
     assert.equal(cierre(de('com.otra') + de('com.x'), 'com.x'), 'LA APP SE CIERRA: java.lang.NumberFormatException: For input string: "" (en Main.kt:12, suma)');
     assert.equal(cierre(de('com.xy'), 'com.x'), '');

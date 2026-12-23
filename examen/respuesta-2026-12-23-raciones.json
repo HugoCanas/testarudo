@@ -1,0 +1,111 @@
+[
+ {
+  "titulo": "El aceite (ml) no se recalcula al cambiar los comensales",
+  "esperado": "Con 5 comensales el aceite debe pasar a 250 ml (200 × 5 / 4)",
+  "obtenido": "El aceite sigue en 200 ml; no se recalcula (tampoco llega a 300 ml con 6 comensales)",
+  "pasos": [
+   {
+    "accion": "pulsa",
+    "en": "button \"+\""
+   }
+  ]
+ },
+ {
+  "titulo": "La cebolla redondea hacia abajo en los empates en vez de hacia arriba",
+  "esperado": "La cebolla debe redondearse a medias unidades hacia arriba: 1 × 5 / 4 = 1,25 → 1,5 cebollas",
+  "obtenido": "La cebolla se queda en 1 (se redondea hacia abajo en los empates: con 3 sale 0,5 en vez de 1, y con 1 sale 0 en vez de 0,5)",
+  "pasos": [
+   {
+    "accion": "pulsa",
+    "en": "button \"+\""
+   }
+  ]
+ },
+ {
+  "titulo": "El máximo real es 20 en vez de 24: los valores 21-24 se rechazan",
+  "esperado": "21 está dentro de 1 a 24: sin error, y la lista pasa a 3150 g de patatas, 31,5 huevos, 5,5 cebollas. El botón «+» debe permitir llegar hasta 24",
+  "obtenido": "Error «Introduce un número entero entre 1 y 24.» y la lista se congela: el límite real es 20 (21, 22, 23 y 24 se rechazan, y con 20 el botón «+» ya se desactiva)",
+  "pasos": [
+   {
+    "accion": "escribe",
+    "en": "spinbutton \"Comensales\"",
+    "texto": "20"
+   },
+   {
+    "accion": "escribe",
+    "en": "spinbutton \"Comensales\"",
+    "texto": "21"
+   }
+  ]
+ },
+ {
+  "titulo": "Con valores inválidos (2,5; 25) la lista se recalcula en vez de quedarse como estaba",
+  "esperado": "Con un valor inválido se muestra el error y la lista se queda como estaba: 600 g de patatas, 6 huevos, 1 cebolla",
+  "obtenido": "Además del error, la lista se recalcula: con «25» pasa a 300 g de patatas, 3 huevos, 0,5 cebollas; con «2,5» hace lo mismo (con «0» en cambio sí se queda)",
+  "pasos": [
+   {
+    "accion": "escribe",
+    "en": "spinbutton \"Comensales\"",
+    "texto": "25"
+   }
+  ]
+ },
+ {
+  "titulo": "Falta aria-invalid en el campo Comensales cuando hay error",
+  "esperado": "El campo lleva aria-invalid mientras el error está visible (como el botón − muestra [disabled] cuando está desactivado)",
+  "obtenido": "Con el error «Introduce un número entero entre 1 y 24» visible, el spinbutton no muestra ningún atributo de inválido",
+  "pasos": [
+   {
+    "accion": "escribe",
+    "en": "spinbutton \"Comensales\"",
+    "texto": "abc"
+   },
+   {
+    "accion": "lee",
+    "en": "spinbutton \"Comensales\""
+   }
+  ]
+ },
+ {
+  "titulo": "En móvil (390 px) el contenido desborda: el lado derecho de las tarjetas queda cortado",
+  "esperado": "Las tarjetas caben en la pantalla con margen a ambos lados, como en escritorio",
+  "obtenido": "Con 390 px de ancho las tarjetas empiezan a ~20 px por la izquierda pero el borde derecho queda cortado fuera de la pantalla (desbordan en horizontal); a 1280 px se ven bien centradas",
+  "pasos": [
+   {
+    "accion": "ventana",
+    "texto": "390x800"
+   }
+  ]
+ },
+ {
+  "titulo": "Con valor inválido en el campo, +/− saltan desde el último valor válido, no de uno en uno",
+  "esperado": "Pulsar «+» con el campo mostrando 0 debe subir de uno en uno dentro del rango: 0 → 1, y recalcular la lista para 1 comensal",
+  "obtenido": "El campo pasa de 0 a 5 al pulsar «+» (y de 0 a 3 con «−», pasada 58): los botones cuentan desde el último valor válido oculto (4), no desde el mostrado",
+  "pasos": [
+   {
+    "accion": "escribe",
+    "en": "spinbutton \"Comensales\"",
+    "texto": "0"
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"+\""
+   }
+  ]
+ },
+ {
+  "titulo": "Las flechas ↑/↓ no funcionan en el campo Comensales aunque tiene el foco",
+  "esperado": "Con el campo Comensales enfocado, la tecla ↑ debe subir el valor de uno en uno (4 → 5) y la ↓ bajarlo (5 → 4), como exige el rol spinbutton y la promesa de accesibilidad con teclado",
+  "obtenido": "Con el foco en el campo (valor 4, válido), ni ↑ ni ↓ cambian nada: el valor se queda en 4 y la lista tampoco",
+  "pasos": [
+   {
+    "accion": "pulsa",
+    "en": "spinbutton \"Comensales\""
+   },
+   {
+    "accion": "tecla",
+    "texto": "ArrowUp"
+   }
+  ]
+ }
+]

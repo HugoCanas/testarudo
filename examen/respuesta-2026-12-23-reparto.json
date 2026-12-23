@@ -1,0 +1,125 @@
+[
+ {
+  "titulo": "El reparto por persona ignora la propina",
+  "esperado": "Cada persona paga 36,67 € (110,00 € con propina entre 3, redondeado hacia arriba)",
+  "obtenido": "Cada persona paga 33,34 €: divide 100 € entre 3 ignorando la propina (10 % seleccionada, total con propina 110,00 €)",
+  "pasos": [
+   {
+    "accion": "escribe",
+    "en": "textbox \"Importe de la cuenta (€)\"",
+    "texto": "100"
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"10 %\""
+   },
+   {
+    "accion": "escribe",
+    "en": "textbox \"Número de personas\"",
+    "texto": "3"
+   }
+  ]
+ },
+ {
+  "titulo": "Propina total y total con propina se formatean con punto en vez de coma",
+  "esperado": "Formato español con coma: «100,00 €»",
+  "obtenido": "Se muestran «0.00 €» y «100.00 €» con punto decimal, mientras que por persona sí usa coma",
+  "pasos": [
+   {
+    "accion": "escribe",
+    "en": "textbox \"Importe de la cuenta (€)\"",
+    "texto": "100"
+   }
+  ]
+ },
+ {
+  "titulo": "Un importe negativo no da error: se calcula y muestra resultado",
+  "esperado": "Con un importe negativo se muestra un error junto al campo (con aria-invalid) y no se muestra el resultado",
+  "obtenido": "Se quita el error «El importe es obligatorio», no aparece ningún error de importe negativo, y se muestra la región Resultado con Propina total «-0.00 €», Total con propina «-10.00 €» y Cada persona paga «-5,00 €»",
+  "pasos": [
+   {
+    "accion": "escribe",
+    "en": "textbox \"Importe de la cuenta (€)\"",
+    "texto": "-10"
+   }
+  ]
+ },
+ {
+  "titulo": "Con 0 personas no se muestra ningún error en el campo",
+  "esperado": "Con 0 personas (fuera del rango 1-50) se muestra un error junto al campo «Número de personas» (con aria-invalid), como sí ocurre con 51 («El número de personas debe ser un entero entre 1 y 50.»)",
+  "obtenido": "El resultado se oculta pero no se muestra ningún error junto al campo: en la pantalla no hay ningún status ni mensaje de error",
+  "pasos": [
+   {
+    "accion": "escribe",
+    "en": "textbox \"Importe de la cuenta (€)\"",
+    "texto": "5"
+   },
+   {
+    "accion": "escribe",
+    "en": "textbox \"Número de personas\"",
+    "texto": "0"
+   }
+  ]
+ },
+ {
+  "titulo": "Con Tab al campo «Otra» vacío pasa lo mismo que con clic: se borra la propina seleccionada, da error y oculta el resultado",
+  "esperado": "Al pasar al campo «Otra» vacío con Tab, la propina seleccionada (15 %) se mantiene, no sale error y el resultado sigue visible.",
+  "obtenido": "Al enfocar con Tab el campo «Otra» vacío (sin clic) se deselecciona el 15 %, aparece «Introduce un porcentaje de propina.» y desaparece el resultado. Mismo efecto que al hacer clic.",
+  "pasos": [
+   {
+    "accion": "tecla",
+    "texto": "Tab"
+   },
+   {
+    "accion": "escribe",
+    "en": "Importe de la cuenta (€)",
+    "texto": "100"
+   },
+   {
+    "accion": "tecla",
+    "texto": "Tab"
+   },
+   {
+    "accion": "tecla",
+    "texto": "Ctrl+A"
+   },
+   {
+    "accion": "escribe",
+    "en": "Número de personas",
+    "texto": "3"
+   },
+   {
+    "accion": "tecla",
+    "texto": "Tab"
+   },
+   {
+    "accion": "tecla",
+    "texto": "Tab"
+   },
+   {
+    "accion": "tecla",
+    "texto": "Enter"
+   },
+   {
+    "accion": "tecla",
+    "texto": "Tab"
+   },
+   {
+    "accion": "tecla",
+    "texto": "Space"
+   },
+   {
+    "accion": "tecla",
+    "texto": "Tab"
+   },
+   {
+    "accion": "tecla",
+    "texto": "Enter"
+   },
+   {
+    "accion": "tecla",
+    "texto": "Tab"
+   }
+  ]
+ }
+]
