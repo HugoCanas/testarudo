@@ -27,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Collectors;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -78,32 +79,36 @@ public class Manos extends Instrumentation {
     }
 
     private String mira(int quieta) throws JSONException {
-        List<AccessibilityWindowInfo> hay;
-        boolean viva;
-        for (long tope = SystemClock.uptimeMillis() + 4000; ; ) {
+        for (long tope = SystemClock.uptimeMillis() + 8000; ; ) {
             SystemClock.sleep(quieta); // lo que se acaba de tocar tarda un poco en notarse, y waitForIdle cuenta desde el último cambio
-            viva = false;
+            boolean viva = false;
             try { ui.waitForIdle(quieta, 4000); } catch (TimeoutException seMueveSola) { viva = true; }
-            if (Build.VERSION.SDK_INT >= 34) ui.clearCache();
-            hay = ui.getWindows();
-            // Entre que una ventana se va y sale la siguiente hay un momento sin ninguna
-            if (SystemClock.uptimeMillis() > tope || hay.stream().anyMatch(v -> v.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && v.getRoot() != null)) break;
+            List<AccessibilityWindowInfo> hay = hayAhora();
+            JSONArray ventanas = new JSONArray();
+            boolean calla = false, contesta = false;
+            for (AccessibilityWindowInfo v : hay) {
+                AccessibilityNodeInfo raiz = v.getRoot(); // a una app colgada la espera cinco segundos
+                boolean app = v.getType() == AccessibilityWindowInfo.TYPE_APPLICATION;
+                if (raiz == null) { calla |= app; continue; }
+                contesta |= app;
+                JSONArray nodos = new JSONArray();
+                nodo(raiz, 0, nodos);
+                ventanas.put(new JSONObject().put("tipo", v.getType()).put("titulo", texto(v.getTitle())).put("paquete", texto(raiz.getPackageName())).put("caja", caja(raiz)).put("nodos", nodos));
+            }
+            // Entre que una ventana se va y sale la siguiente hay un momento sin ninguna. Y si alguna ha cambiado mientras se leían, lo leído está a medias.
+            if (SystemClock.uptimeMillis() < tope && (!contesta || !cuales(hay).equals(cuales(hayAhora())))) continue;
+            JSONArray dichos;
+            synchronized (avisos) { dichos = new JSONArray(avisos); avisos.clear(); }
+            return new JSONObject().put("ventanas", ventanas).put("avisos", dichos).put("viva", viva).put("muda", calla && !contesta).toString();
         }
-        JSONArray ventanas = new JSONArray();
-        boolean calla = false, contesta = false;
-        for (AccessibilityWindowInfo v : hay) {
-            AccessibilityNodeInfo raiz = v.getRoot(); // a una app colgada la espera cinco segundos
-            boolean app = v.getType() == AccessibilityWindowInfo.TYPE_APPLICATION;
-            if (raiz == null) { calla |= app; continue; }
-            contesta |= app;
-            JSONArray nodos = new JSONArray();
-            nodo(raiz, 0, nodos);
-            ventanas.put(new JSONObject().put("tipo", v.getType()).put("titulo", texto(v.getTitle())).put("paquete", texto(raiz.getPackageName())).put("caja", caja(raiz)).put("nodos", nodos));
-        }
-        JSONArray dichos;
-        synchronized (avisos) { dichos = new JSONArray(avisos); avisos.clear(); }
-        return new JSONObject().put("ventanas", ventanas).put("avisos", dichos).put("viva", viva).put("muda", calla && !contesta).toString();
     }
+
+    private List<AccessibilityWindowInfo> hayAhora() {
+        if (Build.VERSION.SDK_INT >= 34) ui.clearCache();
+        return ui.getWindows();
+    }
+
+    private static List<Integer> cuales(List<AccessibilityWindowInfo> l) { return l.stream().map(AccessibilityWindowInfo::getId).collect(Collectors.toList()); }
 
     private void nodo(AccessibilityNodeInfo n, int nivel, JSONArray sale) throws JSONException {
         if (n == null || !n.isVisibleToUser()) return;

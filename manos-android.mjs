@@ -78,25 +78,29 @@ async function enciende() {
   await sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put secure show_ime_with_hard_keyboard 0; settings put global hide_error_dialogs 1');
   // Lo que Google deja funcionando de fondo se come la memoria que necesita la app. Al apagar el emulador todo vuelve a estar como antes.
   await sh('for p in com.android.vending com.google.android.as com.google.android.as.oss com.google.android.apps.wellbeing com.google.android.settings.intelligence com.google.android.googlequicksearchbox; do pm disable-user --user 0 $p; done');
-  await sh('am force-stop testarudo.manos');
   // Recién encendido se queda sin memoria y va cerrando cosas, hasta la pantalla de inicio, que es quien pinta la barra de abajo: la app se estira y se encoge sola. Se espera a que no la cierre en cuatro segundos.
   if (mio) {
     await sh('timeout 25 am wait-for-broadcast-idle');
     await sh('p=$(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -n 1 | cut -d/ -f1); a=; n=0; for i in $(seq 25); do b=$(pidof $p); [ -n "$b" ] && [ "$b" = "$a" ] && n=$((n+1)) || n=0; [ $n = 4 ] && break; a=$b; sleep 1; done');
   }
-  let ojos, queja = '';
+  let ojos, queja = '', s, pide;
   const mirando = () => { const h = spawn(ADB, ['-s', SERIE, 'shell', 'am', 'instrument', '-w', 'testarudo.manos/.Manos'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }); h.stdout.setEncoding('utf8').on('data', (d) => { queja = (queja + d).slice(-600); }); return h.on('exit', () => { if (ojos === h) ojos = null; }); };
   const puerto = Number(await adb('forward', 'tcp:0', 'localabstract:testarudo'));
-  let s;
-  const abre = () => new Promise((listo, mal) => { s = connect(puerto, '127.0.0.1'); let hay = Buffer.alloc(0), avisa, tardias = 0; s.on('data', (d) => { hay = Buffer.concat([hay, d]); avisa?.(); }).on('error', mal).on('close', () => mal(new Error('cerrado')));
-    const manda = enFila((orden) => new Promise((ok, no) => { const corta = setTimeout(() => { avisa = null; tardias++; no(new Error(`las manos no contestan a: ${orden}`)); }, 20000); avisa = () => { while (hay.length >= 4 && hay.length >= 4 + hay.readInt32BE()) { const n = hay.readInt32BE(), r = hay.subarray(4, 4 + n); hay = hay.subarray(4 + n); if (tardias) { tardias--; continue; } clearTimeout(corta); avisa = null; return ok(r); } }; s.write(`${orden}\n`); }));
+  const abre = () => new Promise((listo, mal) => { s = connect(puerto, '127.0.0.1'); let hay = Buffer.alloc(0), avisa; s.on('data', (d) => { hay = Buffer.concat([hay, d]); avisa?.(); }).on('error', mal).on('close', () => mal(new Error('cerrado')));
+    const manda = enFila((orden) => new Promise((ok, no) => { const corta = setTimeout(() => { avisa = null; no(new Error(`las manos no contestan a: ${orden}`)); }, 20000); avisa = () => { if (hay.length < 4 || hay.length < 4 + hay.readInt32BE()) return; const n = hay.readInt32BE(), r = hay.subarray(4, 4 + n); hay = hay.subarray(4 + n); clearTimeout(corta); avisa = null; ok(r); }; s.write(`${orden}\n`); }));
     const pide = async (orden) => { const r = await manda(orden); if (r.subarray(0, 6).toString() === 'ERROR ') throw new Error(r.toString().slice(6)); return r; };
     pide('mira 0').then(() => listo(pide), mal); });
-  let pide;
-  for (let i = 0; !pide; i++) { ojos ??= mirando(); pide = await abre().catch((e) => { if (i > 60) throw new Error(`Las manos no arrancan en el móvil: ${queja.trim() || e.message}`); }); if (!pide) await duerme(500); }
+  const empieza = async () => {
+    s?.destroy(); pide = null; await sh('am force-stop testarudo.manos');
+    for (let i = 0; !pide; i++) { ojos ??= mirando(); pide = await abre().catch((e) => { s.destroy(); if (i > 60) throw new Error(`Las manos no arrancan en el móvil: ${queja.trim() || e.message}`); }); if (!pide) await duerme(500); }
+  };
+  await empieza();
+  // Si Android las cierra por falta de memoria, se arrancan otras y se vuelve a pedir. Un toque no, que puede que sí llegara.
+  const insiste = (orden) => pide(orden).catch(async (e) => { if (!SIN_MANOS.test(e.message)) throw e; await empieza(); if (/^(dedo|pon)/.test(orden)) throw e; return pide(orden); });
   const [ancho, alto] = (await sh('wm size')).match(/\d+/g).slice(-2).map(Number);
-  return { adb, sh, pide, mio, pantalla: [0, 0, ancho, alto], hijos: [ojos, sh.hijo, { kill: () => s.destroy() }] };
+  return { adb, sh, pide: insiste, mio, pantalla: [0, 0, ancho, alto], hijos: [sh.hijo, { kill() { ojos?.kill(); s.destroy(); } }] };
 }
+const SIN_MANOS = /^las manos no contestan/, SIN_MEMORIA = 'Android ha cerrado la app por falta de memoria';
 
 const ROLES = { Button: 'button', ImageButton: 'button', EditText: 'textbox', AutoCompleteTextView: 'textbox', MultiAutoCompleteTextView: 'textbox', CheckBox: 'checkbox', Switch: 'switch', ToggleButton: 'switch', RadioButton: 'radio', Spinner: 'combobox', SeekBar: 'slider', RatingBar: 'slider', ProgressBar: 'progressbar', ListView: 'list', GridView: 'list', RecyclerView: 'list', ExpandableListView: 'list', ScrollView: 'region', NestedScrollView: 'region', HorizontalScrollView: 'region', ViewPager: 'region', ViewPager2: 'region' };
 const PRESTADAS = ['com.android.camera2', 'com.google.android.photopicker', 'com.google.android.providers.media.module', 'com.google.android.documentsui']; // la cámara y los selectores de fotos y archivos: la app los abre y espera lo que se elija
@@ -217,13 +221,13 @@ const enOrden = enFila((haz) => haz()); // hay un solo móvil
  * Instala `app` ({ apk, paquete, actividad, nombre, internet }), la abre como recién instalada y hace los pasos. Devuelve lo mismo que la `pasada` de las webs.
  */
 // shortcut: no se averigua qué cambia solo (un reloj, una cuenta atrás), así que en esas apps cada paso parecerá que cambia algo. Si hace falta, llevar aquí `vivos` de las webs.
-export const pasada = (app, pasos, opciones = {}) => enOrden(() => haz(app, pasos, opciones));
+export const pasada = (app, pasos, opciones = {}) => enOrden(async () => { for (let vez = 1; ; vez++) try { return await haz(app, pasos, opciones); } catch (e) { if (vez === 3 || e.message !== SIN_MEMORIA) throw e; } });
 async function haz(app, pasos, { sabidos = 0, mira } = {}) {
   const m = { ...(await movil()), mata: `am kill ${app.paquete}`, abre: `am start -n ${app.paquete}/${app.actividad} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER` }, { sh, pide, adb } = m, area = superficie(m.pantalla);
   if (instalada !== app.apk) { await adb('install', '-r', '-t', app.apk); await sh(`cmd connectivity airplane-mode ${app.internet ? 'disable' : 'enable'}`); instalada = app.apk; }
   let sucesos = [], fuera = '', muda, fondo, rehace = '';
   const ve = async (quieta = 300, teclado = true) => {
-    const j = JSON.parse(await pide(`mira ${quieta}`).catch((e) => { if (/no contestan/.test(e.message)) return '{"ventanas":[],"avisos":[],"muda":true}'; throw e; })), encima = j.ventanas.find((v) => v.tipo === 1);
+    const j = JSON.parse(await pide(`mira ${quieta}`)), encima = j.ventanas.find((v) => v.tipo === 1);
     muda = j.muda;
     sucesos.push(...j.avisos.map((t) => `Sale un aviso que se va solo: «${t.endsWith(` ${app.nombre}`) ? t.slice(0, -app.nombre.length - 1) : t}»`)); // Android le pega detrás el nombre de la app
     fuera = encima && encima.paquete !== app.paquete && !SISTEMA.has(encima.paquete) ? encima.paquete : '';
@@ -237,7 +241,10 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}) {
   };
   const delante = () => sh('dumpsys activity activities | grep -m1 -i ResumedActivity'), actividad = async () => /\/([\w.$]+)/.exec(await delante())?.[1].replace(app.paquete, '') ?? '';
   // En un móvil lo diría Android a los cinco segundos, pero en el emulador espera varios minutos.
-  const error = async () => cierre(await sh('logcat -d -b crash -v raw'), app.paquete) || (muda && (await delante()).includes(`${app.paquete}/`) ? 'LA APP SE QUEDA COLGADA: lleva diez segundos sin contestar' : '');
+  const error = async () => {
+    if (await sh(`logcat -d -s lowmemorykiller | grep "Kill '${app.paquete}'.* oom_score_adj 0 "`)) throw new Error(SIN_MEMORIA); // con la app delante; si está detrás de la cámara, en un móvil también pasa
+    return cierre(await sh('logcat -d -b crash -v raw'), app.paquete) || (muda && (await delante()).includes(`${app.paquete}/`) ? 'LA APP SE QUEDA COLGADA: lleva diez segundos sin contestar' : '');
+  };
   const retrato = (formato) => pide(`foto ${formato}`).then(Buffer.from);
   const ventanas = () => sh(`dumpsys window windows | grep -c 'package=${app.paquete} '`).then(Number);
 
@@ -245,7 +252,7 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}) {
   let antes;
   for (let vez = 0; vez < 3; vez++) {
     // Primero se pone en vertical, con la app aún abierta: con la pantalla de inicio delante, Android vuelve a tumbarlo al abrir la app.
-    await sh(`settings put system accelerometer_rotation 0; settings put system user_rotation 0; ${[...PRESTADAS, app.paquete].map((p) => `am force-stop ${p}`).join('; ')}; pm clear ${app.paquete}; settings put system font_scale 1; cmd uimode night no; logcat -c -b crash; ${m.abre}`);
+    await sh(`settings put system accelerometer_rotation 0; settings put system user_rotation 0; ${[...PRESTADAS, app.paquete].map((p) => `am force-stop ${p}`).join('; ')}; pm clear ${app.paquete}; settings put system font_scale 1; cmd uimode night no; logcat -c -b crash -b main; ${m.abre}`);
     antes = await ve(600);
     for (let i = 0; i < 10 && !antes.length && !(await error()); i++) antes = await ve(300); // la primera vez tarda
     if ((await sh('settings get system user_rotation')) === '0') break;
@@ -285,7 +292,7 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}) {
       hecho.imagen = distinta(imagen, nueva); imagen = nueva;
     }
     const roto = await error(), otro = await actividad();
-    if (roto) { hecho.sucesos = [roto]; hecho.cambios = []; ahora = []; } // lo que se vea después ya no es la app
+    if (roto) { hecho.sucesos = [roto]; hecho.cambios = []; ahora = []; if (SIN_MANOS.test(hecho.error)) delete hecho.error; } // lo que se vea después ya no es la app, y si estaba colgada, el toque se queda esperándola
     else if (fuera) { if (fuera !== estaba) hecho.sucesos.push(`Se sale de la app: ahora se ve ${fuera}. Con atras se vuelve`); }
     else if (estaba) hecho.sucesos.push('Se vuelve a la app');
     else if (otro !== sitio) hecho.sucesos.push(`Se abre la pantalla ${otro}`);

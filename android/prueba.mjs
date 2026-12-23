@@ -71,6 +71,22 @@ describe('Manos de Android', () => {
     assert.match((await usa(P('Sumar uno')))[1], /Llevas 0 → Llevas 1/);
   });
 
+  it('si las manos se atascan arrancan otras, y si quien no contesta es la app lo dice', async () => {
+    const { sh } = await manos.movil(), para = (p) => sh(`am freeze --sticky ${p}`);
+    await para('testarudo.manos');
+    assert.match((await usa(P('Sumar uno')))[1], /Llevas 0 → Llevas 1/);
+    const { hechos: [h] } = await manos.pasada(app, [P('Sumar uno')], { mira: (m, momento) => momento === 'antes' && para('testarudo.prueba') });
+    assert.match(h.sucesos[0], /LA APP SE QUEDA COLGADA/);
+    assert.equal(h.error, undefined);
+  });
+
+  it('si Android cierra la app por falta de memoria, vuelve a empezar', async () => {
+    let veces = 0;
+    const { hechos: [h] } = await manos.pasada(app, [P('Sumar uno')], { mira: (m, momento) => momento === 'antes' && !veces++ && m.sh(`log -p i -t lowmemorykiller "Kill 'testarudo.prueba' (1), uid 1, oom_score_adj 0 to free 1kB"; am force-stop testarudo.prueba`) });
+    assert.equal(veces, 2);
+    assert.match(h.cambios.join(), /Llevas 0 → Llevas 1/);
+  });
+
   it('nota lo que se pierde al girar y al volver después de un rato', async () => {
     for (const paso of [A('gira'), A('sal', 'rato')]) assert.match((await usa(P('Sumar uno'), paso))[2], /Llevas 1 → Llevas 0/);
     assert.match((await usa(P('Sumar uno'), A('sal')))[2], /NO CAMBIA NADA/);
