@@ -1,0 +1,131 @@
+package testarudo.manos;
+
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.app.Instrumentation;
+import android.app.Notification;
+import android.app.UiAutomation;
+import android.graphics.Bitmap;
+import android.graphics.Rect;
+import android.net.LocalServerSocket;
+import android.net.LocalSocket;
+import android.os.Bundle;
+import android.text.TextUtils;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
+import android.view.accessibility.AccessibilityWindowInfo;
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeoutException;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.json.JSONTokener;
+
+/**
+ * Los ojos de Testarudo dentro del móvil. Se queda abierto y contesta órdenes, una por línea: el tamaño y luego los bytes.
+ * mira 300: espera a que la pantalla lleve 300 ms quieta y la da en JSON, con los avisos que hayan salido. foto png | foto jpeg. pon "texto".
+ */
+public class Manos extends Instrumentation {
+    private final List<String> avisos = new ArrayList<>();
+    private UiAutomation ui;
+
+    @Override public void onCreate(Bundle b) { super.onCreate(b); start(); }
+
+    @Override public void onStart() {
+        ui = getUiAutomation();
+        AccessibilityServiceInfo info = ui.getServiceInfo();
+        info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+        ui.setServiceInfo(info);
+        // Un Toast no está en la pantalla: solo se anuncia. Las notificaciones de verdad también, y esas no interesan aquí.
+        ui.setOnAccessibilityEventListener(e -> {
+            if (e.getEventType() != AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED || e.getParcelableData() instanceof Notification || e.getText().isEmpty()) return;
+            synchronized (avisos) { avisos.add(TextUtils.join(" ", e.getText())); }
+        });
+        try (LocalServerSocket puerta = new LocalServerSocket("testarudo")) {
+            while (true) try (LocalSocket s = puerta.accept()) { atiende(s); } catch (IOException seHaIdo) { /* espera al siguiente */ }
+        } catch (IOException e) { throw new RuntimeException(e); }
+    }
+
+    private void atiende(LocalSocket s) throws IOException {
+        BufferedReader entra = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
+        DataOutputStream sale = new DataOutputStream(s.getOutputStream());
+        for (String orden; (orden = entra.readLine()) != null; ) {
+            String[] o = orden.split(" ", 2);
+            byte[] r;
+            try {
+                r = o[0].equals("mira") ? mira(Integer.parseInt(o[1])).getBytes(StandardCharsets.UTF_8)
+                    : o[0].equals("foto") ? foto(o[1].equals("png") ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG)
+                    : pon((String) new JSONTokener(o[1]).nextValue()).getBytes(StandardCharsets.UTF_8);
+            } catch (Exception e) { r = ("ERROR " + e).getBytes(StandardCharsets.UTF_8); }
+            sale.writeInt(r.length); sale.write(r); sale.flush();
+        }
+    }
+
+    private String mira(int quieta) throws JSONException {
+        boolean parada = true;
+        try { ui.waitForIdle(quieta, 4000); } catch (TimeoutException e) { parada = false; }
+        ui.clearCache();
+        JSONArray ventanas = new JSONArray();
+        for (AccessibilityWindowInfo v : ui.getWindows()) {
+            AccessibilityNodeInfo raiz = v.getRoot();
+            if (raiz == null) continue;
+            JSONArray nodos = new JSONArray();
+            nodo(raiz, 0, nodos);
+            ventanas.put(new JSONObject().put("tipo", v.getType()).put("titulo", texto(v.getTitle())).put("paquete", texto(raiz.getPackageName())).put("caja", caja(raiz)).put("nodos", nodos));
+        }
+        JSONArray dichos;
+        synchronized (avisos) { dichos = new JSONArray(avisos); avisos.clear(); }
+        return new JSONObject().put("ventanas", ventanas).put("avisos", dichos).put("parada", parada).toString();
+    }
+
+    private void nodo(AccessibilityNodeInfo n, int nivel, JSONArray sale) throws JSONException {
+        if (n == null || !n.isVisibleToUser()) return;
+        JSONArray es = new JSONArray();
+        if (n.isClickable()) es.put("pulsable");
+        if (n.isLongClickable()) es.put("mantenible");
+        if (n.isCheckable()) es.put(n.isChecked() ? "marcado" : "sin marcar");
+        if (n.isSelected()) es.put("elegido");
+        if (n.isFocused()) es.put("foco");
+        if (n.isEditable()) es.put("editable");
+        if (!n.isEnabled()) es.put("desactivado");
+        if (n.getActionList().contains(AccessibilityAction.ACTION_SCROLL_FORWARD)) es.put("sigue");
+        if (n.getActionList().contains(AccessibilityAction.ACTION_SCROLL_BACKWARD)) es.put("empieza antes");
+        String id = texto(n.getViewIdResourceName());
+        sale.put(new JSONObject().put("nivel", nivel).put("clase", texto(n.getClassName())).put("id", id.substring(id.indexOf('/') + 1)).put("caja", caja(n)).put("es", es)
+            .put("texto", n.isShowingHintText() ? "" : texto(n.getText())).put("pista", texto(n.getHintText())).put("dice", texto(n.getContentDescription())).put("error", texto(n.getError()))
+            .put("tipo", n.getInputType()).put("rango", n.getRangeInfo() == null ? "" : n.getRangeInfo().getCurrent() + " de " + n.getRangeInfo().getMax()));
+        for (int i = 0; i < n.getChildCount(); i++) nodo(n.getChild(i), nivel + 1, sale);
+    }
+
+    private static String texto(CharSequence t) { return t == null ? "" : t.toString(); }
+
+    private static JSONArray caja(AccessibilityNodeInfo n) {
+        Rect r = new Rect();
+        n.getBoundsInScreen(r);
+        return new JSONArray().put(r.left).put(r.top).put(r.right).put(r.bottom);
+    }
+
+    /** A la mitad de tamaño: sobra para leerla y va el doble de rápido. */
+    private byte[] foto(Bitmap.CompressFormat formato) {
+        Bitmap b = ui.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false);
+        ByteArrayOutputStream sale = new ByteArrayOutputStream();
+        Bitmap.createScaledBitmap(b, b.getWidth() / 2, b.getHeight() / 2, true).compress(formato, 80, sale);
+        return sale.toByteArray();
+    }
+
+    /** Cambia el texto de la caja que tiene el foco. Las teclas del emulador no saben tildes ni eñes. */
+    private String pon(String t) {
+        AccessibilityNodeInfo n = ui.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        if (n == null || !n.isEditable()) return "ERROR no hay ninguna caja con el foco";
+        Bundle b = new Bundle();
+        b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, t);
+        return n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b) ? "" : "ERROR la caja no deja cambiar el texto";
+    }
+}

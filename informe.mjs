@@ -1,79 +1,11 @@
 // El resultado de una sesión: un vídeo de cada fallo, con sus pasos, y el mapa de las pantallas por las que ha pasado.
 // Los datos quedan en sesion.json y la página sale solo de ahí: para quitar un aviso falso se le pone "descartado": "por qué" y se vuelve a pintar.
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { readdirSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { dicho, pasada } from './manos-web.mjs';
-import { huella } from './pantalla.mjs';
 
 const { jpegjs } = createRequire('D:/IA/agentes/navegador/package.json')('playwright-core/lib/utilsBundle');
-const NAVEGADORES = join(process.env.LOCALAPPDATA, 'ms-playwright'), FFMPEG = join(NAVEGADORES, readdirSync(NAVEGADORES).find((d) => d.startsWith('ffmpeg-')), 'ffmpeg-win64.exe'); // el que trae Playwright
 const seguro = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
-// Va dentro de la página que se graba: un cursor, el aro del clic y el rótulo. No se puede tocar ni la oye quien describe la pantalla.
-const CAPA = ({ rotulo, tecla, x, y, clic, fin }) => {
-  let h = document.querySelector('testarudo-capa');
-  if (!h) {
-    h = document.createElement('testarudo-capa');
-    h.popover = 'manual'; h.ariaHidden = 'true';
-    h.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;margin:0;border:0;padding:0;background:none;pointer-events:none;overflow:hidden';
-    h.attachShadow({ mode: 'open' }).innerHTML = `<style>
-      #c{position:absolute;left:0;top:0;transform:translate(640px,420px);transition:transform .42s cubic-bezier(.22,1,.36,1);filter:drop-shadow(0 1px 2px #0008)}
-      #o{position:absolute;left:0;top:0;width:44px;height:44px;margin:-22px;border-radius:50%;border:4px solid #e5352b;opacity:0}
-      #r{position:absolute;inset-inline:0;bottom:22px;margin-inline:auto;width:fit-content;max-width:min(1000px,94%);box-sizing:border-box;padding:11px 20px;border-radius:10px;background:#14181fee;color:#fff;font:600 21px/1.35 "Segoe UI",system-ui,sans-serif;text-align:center;text-wrap:balance}
-      #r.arriba{bottom:auto;top:22px} #r b{color:#ff8a80} #r kbd{font:inherit;padding:1px 9px;border-radius:5px;background:#fff;color:#14181f}
-    </style><div id="o"></div><svg id="c" width="30" height="36" viewBox="0 0 20 24"><path d="M2 1.5v18l4.6-4.3 3 7 3.3-1.4-3-6.9h6.4z" fill="#14181f" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><div id="r"></div>`;
-    document.documentElement.append(h);
-  }
-  try { h.hidePopover(); h.showPopover(); } catch {}
-  const $ = (id) => h.shadowRoot.getElementById(id);
-  if (rotulo !== undefined) { $('r').textContent = rotulo; if (tecla) { const k = document.createElement('kbd'); k.textContent = tecla; $('r').append(' ', k); } }
-  if (fin) { $('r').textContent = ''; for (const [q, t] of fin) { const d = document.createElement('div'), b = document.createElement('b'); b.textContent = q; d.append(b, ' ', t); $('r').append(d); } }
-  $('r').classList.toggle('arriba', y !== undefined && y > innerHeight - 170);
-  if (x !== undefined) { $('c').style.transform = `translate(${x}px,${y}px)`; $('o').style.transform = `translate(${x}px,${y}px)`; }
-  if (clic) $('o').animate([{ opacity: 1, scale: 0.4 }, { opacity: 0, scale: 1.7 }], { duration: 520, easing: 'ease-out' });
-};
-
-/** Graba la página. No vale el vídeo de Playwright: alarga las animaciones y luego los pasos no cuadran con la imagen. */
-async function filma(p) {
-  const cdp = await p.context().newCDPSession(p), fotos = [];
-  cdp.on('Page.screencastFrame', ({ data, metadata: { timestamp }, sessionId }) => {
-    const t = timestamp * 1000, u = fotos.at(-1);
-    if (u && t - u.t < 30) u.data = data; else fotos.push({ t, data }); // salen 25 por segundo: de las que llegan juntas vale la última
-    cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
-  });
-  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, maxWidth: 1280, maxHeight: 800 });
-  return async (archivo) => {
-    const acaba = Date.now(), ff = spawn(FFMPEG, [...'-loglevel error -f image2pipe -c:v mjpeg -i pipe:0 -y -an -r 25 -c:v vp8 -qmin 0 -qmax 50 -crf 8 -deadline realtime -speed 8 -b:v 1M -vf pad=1280:800:(ow-iw)/2:(oh-ih)/2:0x14181f'.split(' '), archivo], { windowsHide: true, stdio: ['pipe', 'ignore', 'inherit'] });
-    for (let t = fotos[0].t, i = 0; t < acaba; t += 40) { while (fotos[i + 1]?.t <= t) i++; if (!ff.stdin.write(Buffer.from(fotos[i].data, 'base64'))) await once(ff.stdin, 'drain'); }
-    ff.stdin.end();
-    const [salida] = await once(ff, 'close');
-    if (salida) throw new Error(`No se ha podido hacer el vídeo ${archivo}`);
-    return fotos[0].t;
-  };
-}
-
-/** Repite los pasos de un fallo despacio y los graba. Devuelve en qué segundo empieza cada paso. */
-async function graba(url, f, carpeta, nombre) {
-  let guarda, empieza;
-  const tiempos = [], n = f.hechos.length, pausa = Math.max(260, Math.min(850, 15000 / n)), capa = (p, d) => p.evaluate(CAPA, d).catch(() => {});
-  const r = await pasada(url, f.hechos.map((h) => h.paso), { solos: f.solos, async mira(p, momento, { i, paso, hecho }) {
-    if (momento === 'abierta') { guarda = await filma(p); await capa(p, { rotulo: f.titulo }); await p.waitForTimeout(1500); }
-    if (momento === 'antes') {
-      tiempos.push(Date.now());
-      const tecla = paso.accion === 'tecla' && paso.texto, t = hecho.toque;
-      await capa(p, { rotulo: `${i + 1}/${n}  ${tecla ? 'Pulsa' : dicho(paso)}`, tecla, x: t?.vx, y: t?.vy });
-      await p.waitForTimeout(t ? Math.max(pausa, 460) : pausa);
-      if (t) await capa(p, { x: t.vx, y: t.vy, clic: true });
-    }
-    if (momento === 'despues') await p.waitForTimeout(pausa * 0.6);
-    if (momento === 'fin') { tiempos.push(Date.now()); await capa(p, { fin: [['Tendría que pasar:', f.esperado], ['Pasa:', f.obtenido]] }); await p.waitForTimeout(4200); empieza = await guarda(join(carpeta, `${nombre}.webm`)); }
-  } });
-  return { tiempos: tiempos.map((t) => (t - empieza) / 1000), igual: huella(r) === huella(f) };
-}
 
 const fecha = (iso) => new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' }), cuantos = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 const ESTILO = `:root{color-scheme:light dark;--fondo:light-dark(#fff,#12151b);--tinta:light-dark(#171a21,#eceef2);--floja:light-dark(#565d6b,#a4abb9);--raya:light-dark(#d9dce3,#2d323d);--plano:light-dark(#f1f3f6,#1b1f28);--rojo:light-dark(#c4231a,#ff7d72);--azul:light-dark(#1d4fd8,#8fb0ff);--titulos:Bahnschrift,"DIN Alternate","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
@@ -94,7 +26,8 @@ h2{font-size:clamp(1.5rem,2.9vw,2.25rem);line-height:1.15;font-weight:600}
 .fallo h2{display:grid;grid-template-columns:auto 1fr;gap:.9rem;align-items:baseline;margin-bottom:1.25rem}
 .num{color:var(--rojo);font-variant-numeric:tabular-nums}
 .cine{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(17rem,1fr);gap:1.75rem;align-items:start}
-video{display:block;width:100%;height:auto;aspect-ratio:8/5;background:#000;border-radius:8px}
+video{display:block;width:100%;height:auto;background:#000;border-radius:8px}
+.de-pie{grid-template-columns:minmax(0,21rem) minmax(17rem,1fr)}
 .pasos ol{margin:0;padding:0;list-style:none;counter-reset:p;max-height:34rem;overflow:auto;overscroll-behavior:contain}
 .pasos li{counter-increment:p}
 .pasos button{font:inherit;color:inherit;text-align:start;width:100%;border:0;background:none;border-radius:6px;cursor:pointer;overflow-wrap:anywhere}
@@ -121,11 +54,11 @@ figcaption small{font-weight:400;color:var(--floja);flex:none}
 .web:first-child{border-top:0;padding-top:0}
 .web h2 a,.web ol a,.sueltos a{color:inherit;text-decoration-color:var(--raya);text-underline-offset:.2em}.web a:hover{text-decoration-color:currentColor}
 .web p{margin:.35rem 0 1rem;color:var(--floja)}.web ol{margin:0;padding-inline-start:1.4rem}.web li{padding-block:.2rem}.web li::marker{color:var(--rojo);font-variant-numeric:tabular-nums}
-.foto-web img{display:block;width:100%;height:auto;border-radius:6px;outline:1px solid var(--raya)}
+.foto-web img{display:block;width:100%;height:auto;aspect-ratio:8/5;object-fit:cover;object-position:top;border-radius:6px;outline:1px solid var(--raya)}
 .fuera{padding:0;margin:0;list-style:none;display:grid;gap:.75rem;max-width:65ch}.fuera b{display:block;font-weight:600}
 .sueltos{display:flex;flex-wrap:wrap;gap:.4rem 1.4rem;padding:0;margin:0;list-style:none}
 footer{padding-block:2rem 3rem;color:var(--floja);border-top:1px solid var(--raya)}
-@media (max-width:60rem){.cine,.web{grid-template-columns:1fr}.pasos ol{max-height:none}}
+@media (max-width:60rem){.cine,.web{grid-template-columns:minmax(0,1fr)}.pasos ol{max-height:none}}
 @media (forced-colors:active){.pasos button[aria-current]{outline:2px solid Highlight}.foto i{background:Highlight;forced-color-adjust:none}}
 `;
 const pagina = (titulo, cuerpo) => `<!DOCTYPE html>
@@ -137,10 +70,10 @@ ${cuerpo}</body></html>`;
 const FALLO = (f, i) => `
 <article class="fallo" id="fallo-${i + 1}">
   <h2><span class="num">${i + 1}</span>${seguro(f.titulo)}</h2>
-  <div class="cine">
-    <video src="${f.archivo}.webm" poster="${f.archivo}.png" width="1280" height="800" controls muted playsinline preload="metadata"${i ? ' loading="lazy"' : ''} aria-label="Vídeo del fallo ${i + 1}: ${seguro(f.titulo)}"></video>
+  <div class="cine${f.alto > f.ancho ? ' de-pie' : ''}">
+    <video src="${f.video}" poster="${f.archivo}.png" width="${f.ancho}" height="${f.alto}" style="aspect-ratio:${f.ancho}/${f.alto}" controls muted playsinline preload="metadata"${i ? ' loading="lazy"' : ''} aria-label="Vídeo del fallo ${i + 1}: ${seguro(f.titulo)}"></video>
     <div class="pasos">
-      <ol>${f.pasos.map((p, k) => `<li><button type="button" data-t="${f.tiempos[k]?.toFixed(2) ?? 0}">${seguro(dicho(p))}</button></li>`).join('')}</ol>
+      <ol>${f.frases.map((p, k) => `<li><button type="button" data-t="${f.tiempos[k]?.toFixed(2) ?? 0}">${seguro(p)}</button></li>`).join('')}</ol>
       <button type="button" class="final" data-t="${f.tiempos.at(-1)?.toFixed(2) ?? 0}"><span><b>Tendría que pasar</b>${seguro(f.esperado)}</span><span><b>Pasa</b>${seguro(f.obtenido)}</span></button>
       ${f.igual ? '' : '<p class="ojo">En el vídeo los pasos van más despacio y la pantalla no acaba igual. A velocidad normal el fallo sale siempre.</p>'}
     </div>
@@ -169,7 +102,7 @@ export async function pinta(destino) {
   const s = JSON.parse(await readFile(join(destino, 'sesion.json'), 'utf8')), fallos = s.fallos.filter((f) => !f.descartado), fuera = s.fallos.filter((f) => f.descartado);
   const titular = fallos.length ? `Ha encontrado ${cuantos(fallos.length, 'fallo', 'fallos')}` : 'No ha encontrado nada que falle';
   await writeFile(join(destino, 'index.html'), pagina(`${seguro(s.nombre)}: ${titular.toLowerCase()} · Testarudo`, `<header><div><h1>${titular} en ${seguro(s.nombre)}</h1>
-<p>Testarudo ha usado la web durante ${Math.round(s.minutos)} minutos: la ha abierto ${s.pasadas === 1 ? 'una vez' : `${s.pasadas} veces`} y ha dado ${s.pasos} pasos.${fallos.length ? ' Cada fallo se ha repetido después dos veces sin IA, y las dos ha vuelto a salir.' : ''}</p>
+<p>Testarudo ha usado ${s.cosa} durante ${Math.round(s.minutos)} minutos: la ha abierto ${s.pasadas === 1 ? 'una vez' : `${s.pasadas} veces`} y ha dado ${s.pasos} pasos.${fallos.length ? ' Cada fallo se ha repetido después dos veces sin IA, y las dos ha vuelto a salir.' : ''}</p>
 ${fallos.length ? `<ol class="indice">${fallos.map((f, i) => `<li><a href="#fallo-${i + 1}"><span>${i + 1}</span><span>${seguro(f.titulo)}</span></a></li>`).join('')}</ol>` : ''}</div></header>
 <main>${fallos.map(FALLO).join('')}
 ${fuera.length ? `<section><h2>Descartado al revisarlo</h2><p>También apuntó esto, pero no es un fallo.</p><ul class="fuera">${fuera.map((f) => `<li><b>${seguro(f.titulo)}</b> ${seguro(f.descartado)}</li>`).join('')}</ul></section>` : ''}
@@ -189,12 +122,12 @@ document.querySelectorAll('video').forEach((v) => vigia.observe(v));
 </script>`));
 }
 
-export async function informe({ c, destino, nombre, carpeta, url, minutos }) {
+export async function informe({ c, destino, nombre, carpeta, donde, minutos }) {
   await mkdir(destino, { recursive: true });
   const fallos = [];
-  for (let i = 0; i < c.fallos.length; i += 3) fallos.push(...(await Promise.all(c.fallos.slice(i, i + 3).map(async (f, k) => { const archivo = `fallo-${i + k + 1}`; await writeFile(join(destino, `${archivo}.png`), f.foto); return { titulo: f.titulo, esperado: f.esperado, obtenido: f.obtenido, archivo, pasos: f.hechos.map((h) => h.paso), ...(await graba(url, f, destino, archivo)) }; }))));
+  for (let i = 0; i < c.fallos.length; i += 3) fallos.push(...(await Promise.all(c.fallos.slice(i, i + 3).map(async (f, k) => { const archivo = `fallo-${i + k + 1}`; await writeFile(join(destino, `${archivo}.png`), f.foto); return { titulo: f.titulo, esperado: f.esperado, obtenido: f.obtenido, archivo, pasos: f.hechos.map((h) => h.paso), frases: f.hechos.map((h) => c.manos.dicho(h.paso)), ...(await c.manos.graba(donde, f, destino, archivo)) }; }))));
   const zonas = await Promise.all([...c.zonas].slice(0, 14).map(async ([z, { foto, toques, desde }], i) => { await writeFile(join(destino, `zona-${i + 1}.jpg`), foto); const { width: w, height: h } = jpegjs.decode(foto); return { z, desde, toques, w, h }; }));
-  await writeFile(join(destino, 'sesion.json'), JSON.stringify({ nombre, carpeta, acaba: new Date().toISOString(), minutos, pasadas: c.pasadas.length, pasos: c.pasadas.reduce((s, p) => s + p.hechos.length, 0), faltan: c.sinTocar(), fallos, zonas }, null, 1));
+  await writeFile(join(destino, 'sesion.json'), JSON.stringify({ nombre, carpeta, cosa: c.manos.COSA.la, acaba: new Date().toISOString(), minutos, pasadas: c.pasadas.length, pasos: c.pasadas.reduce((s, p) => s + p.hechos.length, 0), faltan: c.sinTocar(), fallos, zonas }, null, 1));
   await pinta(destino);
   return fallos;
 }

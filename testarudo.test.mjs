@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { informe, pinta, portada } from './informe.mjs';
-import { cuaderno, ofrece, sirve, web } from './testarudo.mjs';
+import { sirve, web } from './manos-web.mjs';
+import { cuaderno, ofrece } from './testarudo.mjs';
 
 const P = (en) => ({ accion: 'pulsa', en });
 let casa, url;
@@ -103,7 +104,7 @@ describe('Testarudo', { concurrency: 8 }, () => {
     const c = cuaderno(url), sesiones = await mkdtemp(join(tmpdir(), 'testarudo-')), destino = join(sesiones, 'prueba-1');
     await c.usar({ pasos: [P('Sumar uno'), P('No hace nada')] });
     await c.apuntar({ titulo: '<img src=x onerror=alert(1)>', pasada: 1, paso: 2, esperado: 'a', obtenido: 'b' });
-    const [f] = await informe({ c, destino, nombre: 'Prueba', carpeta: 'C:\\webs\\prueba', url, minutos: 1 }), lee = () => readFile(join(destino, 'index.html'), 'utf8'), html = await lee();
+    const [f] = await informe({ c, destino, nombre: 'Prueba', carpeta: 'C:\\webs\\prueba', donde: url, minutos: 1 }), lee = () => readFile(join(destino, 'index.html'), 'utf8'), html = await lee();
     assert.ok(f.igual, 'el vídeo acaba igual que la pasada');
     assert.equal(f.tiempos.length, 3);
     assert.ok((await stat(join(destino, 'fallo-1.webm'))).size > 20000);

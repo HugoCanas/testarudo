@@ -1,7 +1,12 @@
 // Las manos de Testarudo en una web, sin IA: abre la página desde cero, hace los pasos como una persona y cuenta qué cambia en cada uno.
 // Para probar otra cosa (un móvil, un programa de Windows) hacen falta otras manos con esta misma función `pasada`.
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { cp, readFile, symlink, unlink } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { readFile } from 'node:fs/promises';
+import { basename, extname, join, resolve, sep } from 'node:path';
+import { promisify } from 'node:util';
 import { cambiada, cambios, control, corta, distancia, distinta, firma, frase, hacia, localiza, LUGARES, molde, sinCifras, TOCABLES, zona } from './pantalla.mjs';
 
 const pide = createRequire('D:/IA/agentes/navegador/package.json'); // el Playwright de los agentes, para no instalar otro
@@ -260,4 +265,55 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = 
     if (repasa) final.invisibles = await invisibles(p, !pasos.length).catch(() => []);
     return final;
   } finally { await nav.close(); }
+}
+
+/** Lo que cambia en lo que se le dice a Hermes según lo que se pruebe. */
+export const COSA = {
+  nombre: 'una web', la: 'la web',
+  usar: 'Abre la web desde cero en un navegador limpio, hace los pasos en orden como una persona y cuenta qué ha cambiado en cada uno. Sin pasos, enseña la pantalla entera. pulsa y doble son clics, menu es clic derecho y pasa es dejar el ratón encima; escribe cambia lo que pone en una caja; teclea y tecla van a donde esté el foco; lee enseña cómo está una cosa.',
+  texto: 'escribe/teclea: lo que se escribe (las fechas, 2027-03-15). tecla: Enter, Ctrl+Z, Flecha abajo como ArrowDown. elige: la opción. sube: el contenido del archivo. espera: segundos. ventana: 390x800. rueda: arriba o abajo. pulsa/arrastra: una tecla que se mantiene pulsada, como Mayús o Ctrl',
+  a: 'arrastra: hasta dónde. Otro control, o una distancia en píxeles: +200,-50 es 200 a la derecha y 50 hacia arriba',
+  archivo: true,
+};
+export const FOCOS = [
+  'Recorre la web entera como quien la abre por primera vez: usa cada cosa al menos una vez, con datos normales.',
+  'Coge una por una las promesas de la web (las de su encargo y las de sus propios textos) y comprueba cada una con números o datos que puedas calcular tú.',
+  'Eres una persona descuidada: te equivocas y deshaces, cancelas a medias, recargas, vuelves atrás, dejas campos vacíos, escribes textos larguísimos, tildes, números negativos y decimales con coma.',
+  'Mezcla cosas: haz seguidas dos o tres acciones que se puedan estorbar (filtrar y luego crear, editar y luego borrar, copiar y luego cambiar el original, repetir lo mismo dos veces).',
+  'Usa solo el teclado un rato. Después pon la ventana de un móvil (accion ventana, texto 390x800) y mira fotos de cada pantalla: textos cortados, cosas montadas unas encima de otras, botones que se salen.',
+];
+
+/** Sirve una carpeta ya compilada, solo en este PC. */
+export function sirve(raiz) {
+  const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.wasm': 'application/wasm', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.webm': 'video/webm' };
+  const s = createServer(async (q, r) => {
+    const ruta = decodeURIComponent(new URL(q.url, 'http://x').pathname), archivo = resolve(raiz, `.${ruta.endsWith('/') ? `${ruta}index.html` : ruta}`);
+    const cuerpo = (archivo.startsWith(raiz + sep) && (await readFile(archivo).catch(() => null))) || (extname(ruta) ? null : await readFile(join(raiz, 'index.html')));
+    r.writeHead(cuerpo ? 200 : 404, { 'content-type': TIPOS[extname(archivo)] ?? (cuerpo && !extname(ruta) ? TIPOS['.html'] : 'application/octet-stream') }).end(cuerpo ?? '');
+  });
+  return new Promise((listo) => s.listen(0, '127.0.0.1', () => listo(s)));
+}
+
+/** Dónde está la web compilada y qué se pidió al hacerla. Si usa Vite, compila en `salida` una copia del código de ahora: lo que haya en dist puede ser viejo, y hay webs que al compilar escriben en su propia carpeta. */
+export async function web(carpeta, salida) {
+  const modulos = join(carpeta, 'node_modules'), vite = join(modulos, 'vite', 'bin', 'vite.js');
+  let raiz = [join(carpeta, 'dist'), join(carpeta, 'build'), carpeta].find((d) => existsSync(join(d, 'index.html')));
+  if (existsSync(vite)) {
+    const sobra = new Set(['node_modules', 'dist', '.git'].map((d) => join(carpeta, d))), enlace = join(salida, 'node_modules');
+    await cp(carpeta, salida, { recursive: true, filter: (r) => !sobra.has(r) });
+    await symlink(modulos, enlace, 'junction');
+    try { await promisify(execFile)(process.execPath, [vite, 'build', '--base', '/', '--outDir', 'dist', '--emptyOutDir'], { cwd: salida, windowsHide: true, env: { ...process.env, NO_COLOR: '1' } }); }
+    catch (e) { throw new Error(`${basename(carpeta)} no compila:\n${(e.stderr || e.message).slice(0, 1500)}`); }
+    finally { await unlink(enlace); } // si se queda, quien borre la copia podría llevarse por delante los módulos de verdad
+    raiz = join(salida, 'dist');
+  }
+  if (!raiz || (raiz === carpeta && existsSync(join(carpeta, 'package.json')))) throw new Error(`En ${carpeta} no hay una web compilada (dist\\index.html). Antes hay que hacer: npm run build`);
+  const promesas = await readFile(join(carpeta, '.agentes', 'TAREA.md'), 'utf8').catch(() => readFile(join(carpeta, 'README.md'), 'utf8')).catch(() => '');
+  return { raiz: resolve(raiz), promesas: promesas.slice(0, 7000) };
+}
+
+/** Deja la web lista para probarla: dónde está, qué prometió su encargo y cómo se recoge al acabar. */
+export async function prepara(carpeta, salida) {
+  const { raiz, promesas } = await web(carpeta, salida), casa = await sirve(raiz);
+  return { donde: `http://127.0.0.1:${casa.address().port}/`, promesas, cierra() { casa.close(); casa.closeAllConnections(); } };
 }

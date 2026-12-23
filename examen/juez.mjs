@@ -2,8 +2,7 @@
 // node juez.mjs celdas ../sesiones/X/fallos.json
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { sirve } from '../testarudo.mjs';
-import { dicho, pasada } from '../manos-web.mjs';
+import { dicho, pasada, sirve } from '../manos-web.mjs';
 import { huella } from '../pantalla.mjs';
 import { PUESTOS } from './fallos.mjs';
 
