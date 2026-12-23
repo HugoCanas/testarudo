@@ -74,6 +74,10 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.doesNotMatch(texto, /Al abrir la web/);
     assert.match(texto, /1\. Pon la ventana[^2]*no cabe de ancho: hay que moverla de lado para verla entera \(sobran 2\d\d px\)/);
     assert.equal(texto.match(/no cabe de ancho/g).length, 2, 'se dice al empezar a no caber, no en cada paso');
+    // Lo ha medido el programa: se apunta a la primera, sin discutir qué promete la frase
+    const c = cuaderno(url, undefined, '- Interfaz: un lienzo de 400×400 con los puntos, que se redibuja mientras entrena; y tres botones.');
+    await c.usar({ pasos: [V('390x800')] });
+    assert.match((await c.apuntar({ titulo: 'x', promesa: 'un lienzo de 400×400 con los puntos', pasada: 1, paso: 1, esperado: 'a', obtenido: 'b' })).texto, /Se repite siempre/);
   });
 
   it('no deja que la web mande nada fuera de este PC', async () => {
