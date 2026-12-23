@@ -12,7 +12,7 @@ const copias = Object.fromEntries(await Promise.all([['sana', `sanas/${app}`], [
   return [id, `http://127.0.0.1:${s.address().port}/`];
 })));
 const cola = avisos.flatMap((f, i) => Object.keys(copias).map((id) => [i, id])), sale = avisos.map(() => ({}));
-await Promise.all(Array.from({ length: 8 }, async () => { for (let x; (x = cola.shift());) sale[x[0]][x[1]] = await pasada(copias[x[1]], avisos[x[0]].pasos, { solos: new Set() }); }));
+await Promise.all(Array.from({ length: 4 }, async () => { for (let x; (x = cola.shift());) sale[x[0]][x[1]] = await pasada(copias[x[1]], avisos[x[0]].pasos, { solos: new Set() }); }));
 const cuenta = (r) => { const h = r.hechos.at(-1); return ((h.error ?? [...h.cambios, ...h.sucesos, h.leido ?? ''].join(' | ').trim()) || 'no cambia nada').slice(0, 260); };
 avisos.forEach((f, i) => {
   const { sana, rota, ...sueltas } = sale[i], son = Object.keys(sueltas).filter((id) => huella(sueltas[id]) !== huella(sana));

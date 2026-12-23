@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { informe, pinta, portada } from './informe.mjs';
+import { cierre, entradas } from './manos-android.mjs';
 import { sirve, web } from './manos-web.mjs';
+import { resumen } from './pantalla.mjs';
 import { cuaderno, ofrece } from './testarudo.mjs';
 
 const P = (en) => ({ accion: 'pulsa', en });
@@ -127,6 +129,23 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.match(revisado, /No ha encontrado nada que falle[^]*Descartado al revisarlo[^]*Es a propósito\./);
     assert.match(sin, /Nada que falle[^]*Sin fallos/);
     for (const pagina of [html, con, sin, revisado]) assert.doesNotMatch(pagina, /<img src=x|undefined|NaN/);
+  });
+
+  // Lo demás de Android se prueba con el emulador: node --test android/prueba.mjs
+  it('dice con palabras una pantalla de Android y por qué se cierra la app', () => {
+    const n = (nivel, clase, mas) => ({ nivel, clase: `android.widget.${clase}`, id: '', caja: [0, 0, 9, 9], es: [], texto: '', pista: '', dice: '', error: '', tipo: 0, rango: '', ...mas }), toca = ['pulsable'];
+    assert.equal(resumen(entradas([{ tipo: 1, paquete: 'com.x', titulo: '', caja: [0, 0, 9, 9], nodos: [
+      n(0, 'FrameLayout'), n(1, 'EditText', { id: 'etNombre', es: ['editable'], pista: 'Nombre', error: 'Falta' }), n(1, 'Spinner', { id: 'tipo', es: toca }), n(2, 'TextView', { texto: 'Fuego' }),
+      n(1, 'ListView', { id: 'lista', es: ['sigue'] }), n(2, 'LinearLayout', { es: toca }), n(3, 'TextView', { texto: 'Pikachu' }), n(3, 'TextView', { texto: 'Eléctrico' }), n(3, 'ImageButton', { id: 'borrar', es: toca })] },
+    { tipo: 3, paquete: 'com.android.systemui', titulo: 'Barra', caja: [0, 0, 9, 9], nodos: [n(0, 'TextView', { texto: '10:20' })] }], 'com.x')), `textbox "Nombre"
+alert "Falta"
+combobox "tipo": Fuego
+list "lista": [hay más: desliza abajo]
+  option "Pikachu · Eléctrico"
+    button "borrar": [sin texto: es un dibujo]`);
+    const de = (paquete) => `FATAL EXCEPTION: main\nProcess: ${paquete}, PID: 7\njava.lang.RuntimeException: fuera\nCaused by: java.lang.NumberFormatException: For input string: ""\n\tat java.lang.Integer.parseInt(Integer.java:1)\n\tat com.x.Main.suma(Main.kt:12)\n`;
+    assert.equal(cierre(de('com.otra') + de('com.x'), 'com.x'), 'LA APP SE CIERRA: java.lang.NumberFormatException: For input string: "" (en Main.kt:12, suma)');
+    assert.equal(cierre(de('com.xy'), 'com.x'), '');
   });
 
   it('compila el código de ahora, no lo que hubiera en dist, y sin tocar el proyecto', async () => {
