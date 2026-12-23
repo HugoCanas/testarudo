@@ -8,8 +8,12 @@ import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.text.TextUtils;
+import android.view.InputDevice;
+import android.view.MotionEvent;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
@@ -29,8 +33,9 @@ import org.json.JSONObject;
 import org.json.JSONTokener;
 
 /**
- * Los ojos de Testarudo dentro del móvil. Se queda abierto y contesta órdenes, una por línea: el tamaño y luego los bytes.
+ * Los ojos y el dedo de Testarudo dentro del móvil. Se queda abierto y contesta órdenes, una por línea: el tamaño y luego los bytes.
  * mira 300: espera a que la pantalla lleve 300 ms quieta y la da en JSON, con los avisos que hayan salido. foto png | foto jpeg. pon "texto".
+ * dedo veces x1 y1 x2 y2 quieto mueve: baja en un sitio, espera, va hasta el otro en ese tiempo y sube.
  */
 public class Manos extends Instrumentation {
     private final List<String> avisos = new ArrayList<>();
@@ -62,7 +67,7 @@ public class Manos extends Instrumentation {
             try {
                 r = o[0].equals("mira") ? mira(Integer.parseInt(o[1])).getBytes(StandardCharsets.UTF_8)
                     : o[0].equals("foto") ? foto(o[1].equals("png") ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG)
-                    : pon((String) new JSONTokener(o[1]).nextValue()).getBytes(StandardCharsets.UTF_8);
+                    : (o[0].equals("dedo") ? dedo(o[1].split(" ")) : pon((String) new JSONTokener(o[1]).nextValue())).getBytes(StandardCharsets.UTF_8);
             } catch (Exception e) { r = ("ERROR " + e).getBytes(StandardCharsets.UTF_8); }
             sale.writeInt(r.length); sale.write(r); sale.flush();
         }
@@ -71,7 +76,7 @@ public class Manos extends Instrumentation {
     private String mira(int quieta) throws JSONException {
         boolean parada = true;
         try { ui.waitForIdle(quieta, 4000); } catch (TimeoutException e) { parada = false; }
-        ui.clearCache();
+        if (Build.VERSION.SDK_INT >= 34) ui.clearCache();
         JSONArray ventanas = new JSONArray();
         for (AccessibilityWindowInfo v : ui.getWindows()) {
             AccessibilityNodeInfo raiz = v.getRoot();
@@ -118,6 +123,32 @@ public class Manos extends Instrumentation {
         ByteArrayOutputStream sale = new ByteArrayOutputStream();
         Bitmap.createScaledBitmap(b, b.getWidth() / 2, b.getHeight() / 2, true).compress(formato, 80, sale);
         return sale.toByteArray();
+    }
+
+    private String dedo(String[] o) {
+        int[] n = new int[7];
+        for (int i = 0; i < 7; i++) n[i] = Integer.parseInt(o[i]);
+        for (int vez = 0; vez < n[0]; vez++) {
+            if (vez > 0) SystemClock.sleep(100);
+            long baja = SystemClock.uptimeMillis();
+            toca(MotionEvent.ACTION_DOWN, baja, n[1], n[2]);
+            SystemClock.sleep(n[5]);
+            for (long sale = SystemClock.uptimeMillis(), va = 0; va < n[6]; ) {
+                SystemClock.sleep(8);
+                va = Math.min(n[6], SystemClock.uptimeMillis() - sale);
+                toca(MotionEvent.ACTION_MOVE, baja, n[1] + (n[3] - n[1]) * (float) va / n[6], n[2] + (n[4] - n[2]) * (float) va / n[6]);
+            }
+            if (n[6] > 0) SystemClock.sleep(150); // parado antes de levantar: si no, la lista sigue corriendo sola
+            toca(MotionEvent.ACTION_UP, baja, n[3], n[4]);
+        }
+        return "";
+    }
+
+    private void toca(int que, long baja, float x, float y) {
+        MotionEvent e = MotionEvent.obtain(baja, SystemClock.uptimeMillis(), que, x, y, 0);
+        e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        ui.injectInputEvent(e, true);
+        e.recycle();
     }
 
     /** Cambia el texto de la caja que tiene el foco. Las teclas del emulador no saben tildes ni eñes. */

@@ -174,7 +174,11 @@ export async function sesion(carpeta, vueltas, avisa = console.log) {
       await writeFile(join(destino, `encargo-${i + 1}.md`), encargo(c, foco, promesas));
       const antes = c.pasadas.length, fin = await corre(['-p', 'testarudo', 'chat', '-Q', '--query-file', `encargo-${i + 1}.md`, '-t', 'mcp-testarudo', '--max-turns', '45', '--format', 'stream-json'], join(destino, `hermes-${i + 1}.jsonl`), destino);
       avisa(`   ${c.pasadas.length - antes} pasadas, ${c.fallos.length} fallos en total (salida ${fin})`);
-      if (c.pasadas.length === antes) throw new Error(`Hermes no ha usado ${manos.COSA.la}. Mira ${join(destino, `hermes-${i + 1}.jsonl`)}`);
+      if (c.pasadas.length > antes) continue;
+      const pena = `Hermes no ha usado ${manos.COSA.la}. Mira ${join(destino, `hermes-${i + 1}.jsonl`)}`;
+      if (!antes) throw new Error(pena);
+      avisa(`   ${pena}. Lo dejo aquí, con lo que ya había`);
+      break;
     }
   } finally {
     await corre(['gateway', 'stop']);
@@ -187,10 +191,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const abre = process.argv.includes('--abre'), carpetas = process.argv.slice(2).filter((x) => x !== '--abre'), vueltas = /^\d+$/.test(carpetas.at(-1)) ? Number(carpetas.pop()) : undefined;
   const sesiones = join(AQUI, 'sesiones');
   let hecho;
-  await enciende();
   for (const carpeta of carpetas) {
     console.log(`\n=== ${carpeta}`);
     try {
+      await enciende(); // cada vez, por si se ha caído a mitad de la noche
       const s = await sesion(carpeta, vueltas), { c, destino, minutos } = s;
       console.log('Grabo los vídeos');
       await informe(s);
