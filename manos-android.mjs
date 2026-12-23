@@ -218,7 +218,7 @@ export const pasada = (app, pasos, opciones = {}) => enOrden(() => haz(app, paso
 async function haz(app, pasos, { sabidos = 0, mira } = {}) {
   const m = { ...(await movil()), mata: `am kill ${app.paquete}`, abre: `am start -n ${app.paquete}/${app.actividad} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER` }, { sh, pide, adb } = m, area = superficie(m.pantalla);
   if (instalada !== app.apk) { await adb('install', '-r', '-t', app.apk); await sh(`cmd connectivity airplane-mode ${app.internet ? 'disable' : 'enable'}`); instalada = app.apk; }
-  let sucesos = [], fuera = '', muda, fondo;
+  let sucesos = [], fuera = '', muda, fondo, rehace = '';
   const ve = async (quieta = 300, teclado = true) => {
     const j = JSON.parse(await pide(`mira ${quieta}`).catch((e) => { if (/no contestan/.test(e.message)) return '{"ventanas":[],"avisos":[],"muda":true}'; throw e; })), encima = j.ventanas.find((v) => v.tipo === 1);
     muda = j.muda;
@@ -227,7 +227,8 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}) {
     m.caja = encima?.caja ?? m.pantalla;
     // Con una ventana encima, Android deja de enseñar la pantalla que hay debajo: se pone la última que se vio.
     const suya = j.ventanas.find((v) => v.tipo === 1 && v.paquete === app.paquete && superficie(v.caja) > area * 0.75);
-    if (suya) fondo = suya; else if (fondo && encima && !fuera) j.ventanas.push(fondo);
+    if (suya) { if (fondo?.desde) sucesos.push(`La pantalla de debajo del diálogo no se veía desde «${fondo.desde}»: si en ella falta o sale algo, puede venir de entonces y no de este paso`); fondo = suya; }
+    else if (fondo && encima && !fuera) { fondo.desde ||= rehace; j.ventanas.push(fondo); }
     if (teclado && j.ventanas.some((v) => v.tipo === 2)) { await sh('input keyevent 4'); return ve(quieta, false); } // el teclado tapa media pantalla: se cierra, como haría cualquiera
     return Object.assign(entradas(j.ventanas, app.paquete, area), { viva: j.viva });
   };
@@ -235,6 +236,7 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}) {
   // En un móvil lo diría Android a los cinco segundos, pero en el emulador espera varios minutos.
   const error = async () => cierre(await sh('logcat -d -b crash -v raw'), app.paquete) || (muda && (await delante()).includes(`${app.paquete}/`) ? 'LA APP SE QUEDA COLGADA: lleva diez segundos sin contestar' : '');
   const retrato = (formato) => pide(`foto ${formato}`).then(Buffer.from);
+  const ventanas = () => sh(`dumpsys window windows | grep -c 'package=${app.paquete} '`).then(Number);
 
   await pide('tactil');
   let antes;
@@ -253,8 +255,10 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}) {
   await mira?.(m, 'abierta', {});
   for (const [i, paso] of (roto ? [] : pasos).entries()) {
     const deprisa = i < sabidos - 1, estaba = fuera, hecho = { paso, cambios: [], sucesos: [], zona: zona(sitio, antes, escrito) };
-    hechos.push(hecho);
-    const busca = async (en) => { for (const otra of [false, true]) { if (otra) antes = await ve(); const { e, nada } = localiza(en, antes.filter((x) => !x.tapado)); if (e) return TOCABLES.has(e.rol) ? { ...e, punto: punto(e, antes) } : e; if (otra) throw nada; } };
+    hechos.push(hecho); rehace = ['gira', 'sal', 'aspecto'].includes(paso.accion) ? dicho(paso) : ''; // con eso la app vuelve a pintar la pantalla entera
+    // Lo que aún no ha salido se espera un poco, como haría cualquiera: la cámara tarda en enseñar la foto que acaba de hacer.
+    const busca = async (en) => { for (const tope = Date.now() + 3000; ; antes = await ve()) { const { e, nada } = localiza(en, antes.filter((x) => !x.tapado)); if (e) return TOCABLES.has(e.rol) ? { ...e, punto: punto(e, antes) } : e; if (Date.now() > tope) throw nada; } };
+    const habia = paso.accion === 'doble' ? await ventanas() : 0;
     try {
       const hazlo = ACCIONES[paso.accion];
       if (!hazlo) throw new Error(`no conozco la acción «${paso.accion}». Hay: ${Object.keys(ACCIONES).join(', ')}`);
@@ -270,6 +274,7 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}) {
     let ahora = await ve(deprisa ? 150 : 300);
     const visto = () => { hecho.cambios = cambios(antes, ahora); hecho.viva = ahora.viva || (paso.accion === 'espera' && hecho.cambios.length > 0); hecho.sucesos.push(...sucesos.splice(0)); };
     visto();
+    if (habia && await ventanas() > habia + 1) hecho.sucesos.push('Cada toque ha abierto lo suyo: hay dos iguales, una encima de otra, y solo se ve la de encima');
     if (!deprisa) {
       if (!hecho.cambios.length && !hecho.sucesos.length && !hecho.error && !['espera', 'lee'].includes(paso.accion)) { await duerme(500); ahora = await ve(); visto(); }
       const nueva = await retrato('png');

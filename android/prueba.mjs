@@ -55,6 +55,10 @@ describe('Manos de Android', () => {
     assert.match(t[6], /Se vuelve a la app/);
   });
 
+  it('espera un poco a lo que tarda en salir', async () => {
+    assert.match((await usa(P('Otra pantalla'), P('Ya está')))[2], /Esta es otra pantalla → Listo/);
+  });
+
   it('toca por donde se puede, y si algo está tapado del todo dice qué lo tapa', async () => {
     const t = await usa(P('Medio'), P('Centro'), P('Tapado'));
     assert.match(t[1], /Sin gestos → Tocado: Medio/);
@@ -70,6 +74,20 @@ describe('Manos de Android', () => {
   it('nota lo que se pierde al girar y al volver después de un rato', async () => {
     for (const paso of [A('gira'), A('sal', 'rato')]) assert.match((await usa(P('Sumar uno'), paso))[2], /Llevas 1 → Llevas 0/);
     assert.match((await usa(P('Sumar uno'), A('sal')))[2], /NO CAMBIA NADA/);
+  });
+
+  it('dice si dos toques abren dos diálogos, que solo se ve el de encima', async () => {
+    const t = await usa(A('doble', '', 'Cargar'), P('Vale'), P('Vale'));
+    assert.match(t[1], /hay dos iguales, una encima de otra/);
+    assert.match(t[3], /− dialog "Sigo aquí"/); // el segundo «Vale» cierra el que quedaba
+    assert.doesNotMatch((await usa(A('doble', '', 'Avisar')))[1], /dos iguales/);
+  });
+
+  it('no culpa al botón que cierra un diálogo de lo que cambió al girar con él abierto', async () => {
+    const t = await usa(P('Sumar uno'), P('Aguanta'), A('gira', 'horizontal'), P('Vale'));
+    assert.doesNotMatch(t[3], /Llevas/);
+    assert.match(t[4], /Llevas 1 → Llevas 0[^]*no se veía desde «Gira el móvil a horizontal»/);
+    assert.doesNotMatch((await usa(P('Aguanta'), P('Vale')))[2], /no se veía/);
   });
 
   it('dice por qué se cierra y en qué línea, lo apunta si se repite y lo graba', async () => {

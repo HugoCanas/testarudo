@@ -56,7 +56,10 @@ public class Principal extends Activity {
         Spinner color = new Spinner(this);
         color.setContentDescription("Color");
         color.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new String[] {"Rojo", "Verde", "Azul"}));
-        v.addView(color);
+        LinearLayout abajo = new LinearLayout(this);
+        v.addView(abajo); abajo.addView(color);
+        boton(abajo, "Aguanta", () -> new Aguanta().show(getFragmentManager(), "aguanta"));
+        boton(abajo, "Cargar", () -> abajo.postDelayed(() -> new Aguanta().show(getFragmentManager(), "carga"), 300)); // como quien lee algo antes de abrir: da tiempo a otro toque
         ListView lista = new ListView(this);
         lista.setContentDescription("Cosas");
         String[] cosas = new String[40];
@@ -72,7 +75,22 @@ public class Principal extends Activity {
 
     private void caja(LinearLayout v, String pista, int tipo) { EditText x = new EditText(this); x.setHint(pista); x.setInputType(tipo); v.addView(x); }
 
+    /** Un diálogo que sigue abierto al girar. */
+    public static class Aguanta extends android.app.DialogFragment {
+        @Override public android.app.Dialog onCreateDialog(Bundle b) { return new AlertDialog.Builder(getActivity()).setTitle("Sigo aquí").setPositiveButton("Vale", null).create(); }
+    }
+
     public static class Otra extends Activity {
-        @Override public void onCreate(Bundle b) { super.onCreate(b); TextView t = new TextView(this); t.setText("Esta es otra pantalla"); t.setFitsSystemWindows(true); setContentView(t); }
+        @Override public void onCreate(Bundle b) {
+            super.onCreate(b);
+            LinearLayout v = new LinearLayout(this);
+            v.setFitsSystemWindows(true);
+            setContentView(v);
+            TextView t = new TextView(this);
+            t.setText("Esta es otra pantalla");
+            v.addView(t);
+            // Como la cámara, que tarda en tener lista la foto
+            v.postDelayed(() -> { Button x = new Button(this); x.setText("Ya está"); x.setOnClickListener(e -> t.setText("Listo")); v.addView(x); }, 2000);
+        }
     }
 }
