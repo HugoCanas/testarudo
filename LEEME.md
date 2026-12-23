@@ -1,13 +1,13 @@
 # Testarudo
 
-Una IA local que usa tus programas como una persona hasta que encuentra lo que falla. Webs; las apps de Android están a medias.
+Una IA local que usa tus programas como una persona hasta que encuentra lo que falla. Sirve para webs y para apps de Android.
 
 **Arrastra la carpeta de la web encima de `testarudo.bat`.** Pueden ser varias. Si es un proyecto de Vite, compila una copia del
 código de ahora y prueba esa: el proyecto no se toca. Si no, hace falta que esté compilada (`dist\` o `build\`). Al acabar abre el informe: un vídeo de cada fallo, los pasos para repetirlo y un mapa de lo que ha visto. Con doble clic en el
 `.bat` se abre la lista de todas las webs probadas.
 
-Enciende Qwen4 él solo y usa la tarjeta gráfica: no a la vez que un juego. Tarda unos 40 minutos por web. Desde la terminal se
-puede pedir que dé menos vueltas, con el número al final:
+Enciende Qwen4 él solo y usa la tarjeta gráfica: no a la vez que un juego. Las webs pequeñas han tardado de 20 a 25 minutos y las
+grandes de 50 a 90. Desde la terminal se puede pedir que dé menos vueltas, con el número al final:
 
     node testarudo.mjs D:\IA\tareas\celdas D:\IA\tareas\reparto 3
 
@@ -15,22 +15,35 @@ Si al revisar un aviso ves que no es un fallo, ponle `"descartado": "por qué"` 
 
     node -e "import('./informe.mjs').then(async (m) => { await m.pinta('sesiones/LA-SESION'); await m.portada('sesiones'); })"
 
+## Apps de Android
+
+**Arrastra la carpeta del proyecto de Android Studio, o un `.apk` suelto.** Prueba la última que hayas compilado con Run, y avisa si
+después has cambiado el código. Lo que tiene que hacer la app lo lee del `README.md` del proyecto (o del que haya al lado del `.apk`):
+sin él solo puede apuntar lo que salta a la vista.
+
+- Usa el emulador de Android Studio, nunca un móvil de verdad. Lo enciende sin ventana, y al apagarlo no queda nada de lo que instala.
+- La app se queda sin Internet. Si lo necesita hay que pedirlo: `node testarudo.mjs D:\ruta\MiApp --internet`
+- El emulador gasta 3,3 GB de memoria: mejor sin nada grande abierto.
+- Además de lo que se ve, nota si la app se cierra (y en qué línea del código), si se queda colgada, los avisos que se van solos y lo que
+  se pierde al girar el móvil o al volver después de un rato.
+
 ## Cómo funciona
 
-- **Hermes y Qwen4 deciden** qué probar, en cinco vueltas con cinco maneras de mirar (`FOCOS` en `manos-web.mjs`). Leen el encargo
-  original de la web (`.agentes/TAREA.md` o `README.md`) para saber qué promete.
-- **El código hace los pasos y dice qué ha cambiado** (`manos-web.mjs`): el texto de la pantalla, la imagen, lo que se descarga, los
+- **Hermes y Qwen4 deciden** qué probar, en cinco vueltas con cinco maneras de mirar (`FOCOS` en `manos-web.mjs` y en `manos-android.mjs`). Leen el encargo
+  original (`.agentes/TAREA.md` o `README.md`) para saber qué promete.
+- **El código hace los pasos y dice qué ha cambiado** (las «manos»): el texto de la pantalla, la imagen, lo que se descarga, los
   errores. También avisa si la página no cabe de ancho o si hay textos que están pero no se ven. Cada pasada empieza en un navegador
   limpio, así que cualquiera se puede repetir.
+- **Cada aviso tiene que citar la frase que no se cumple**, del encargo o de la pantalla. Si cita media, se le enseña entera antes de apuntarlo.
 - **Un fallo solo se apunta si sale dos veces más** al repetir los mismos pasos sin IA.
 - De la web no sale nada: los envíos a otros sitios y los enlaces de fuera se cortan.
 
-Para probar otra cosa (un móvil, un programa de Windows) hacen falta otras manos con la misma función `pasada`.
+Para probar otra cosa (un programa de Windows, por ejemplo) hacen falta otras manos con las mismas funciones que `manos-android.mjs`.
 
 Lo que no ve: fallos que solo salen con las animaciones puestas (se usa sin ellas, para leer valores finales), y lo que nadie ha
 prometido por escrito ni salta a la vista.
 
-`node --test` lo comprueba con una página pequeña (`prueba/`).
+Las comprobaciones, con una página y una app pequeñas: `node --test testarudo.test.mjs` y `node --test android/prueba.mjs` (enciende el emulador).
 
 ## El primer examen
 
