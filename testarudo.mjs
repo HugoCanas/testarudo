@@ -1,11 +1,11 @@
-// Testarudo: Hermes usa una web como una persona hasta encontrar lo que falla. node testarudo.mjs CARPETA [vueltas]
+// Testarudo: Hermes usa una web como una persona hasta encontrar lo que falla. node testarudo.mjs CARPETA... [vueltas]
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { informe } from './informe.mjs';
+import { informe, portada } from './informe.mjs';
 import { ACCIONES, dicho, huella, pasada, resumen } from './manos-web.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
@@ -186,14 +186,20 @@ export async function sesion(carpeta, vueltas = FOCOS.length, avisa = console.lo
     await corre(['gateway', 'stop']);
     mcp.close(); mcp.closeAllConnections();
   }
-  return { c, destino, nombre, url, casa, minutos: (Date.now() - empieza) / 60000 };
+  return { c, destino, nombre, carpeta: resolve(carpeta), url, casa, minutos: (Date.now() - empieza) / 60000 };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [carpeta, vueltas] = process.argv.slice(2);
-  const s = await sesion(carpeta, Number(vueltas) || undefined), { c, destino, casa, minutos } = s;
-  console.log('Grabo los vídeos');
-  await informe(s);
-  console.log(`\n${c.fallos.length} fallos en ${minutos.toFixed(1)} min, con ${c.pasadas.length} pasadas\n${c.lista()}\n${join(destino, 'index.html')}`);
-  casa.close(); casa.closeAllConnections();
+  const carpetas = process.argv.slice(2), vueltas = /^\d+$/.test(carpetas.at(-1)) ? Number(carpetas.pop()) : undefined;
+  for (const carpeta of carpetas) {
+    console.log(`\n=== ${carpeta}`);
+    try {
+      const s = await sesion(carpeta, vueltas), { c, destino, casa, minutos } = s;
+      console.log('Grabo los vídeos');
+      await informe(s);
+      console.log(`\n${c.fallos.length} fallos en ${minutos.toFixed(1)} min, con ${c.pasadas.length} pasadas\n${c.lista()}\n${join(destino, 'index.html')}`);
+      casa.close(); casa.closeAllConnections();
+    } catch (e) { console.error(`No se ha podido: ${e.message}`); process.exitCode = 1; } // una web que falla no para las demás
+  }
+  console.log(`\nTodas: ${await portada(join(AQUI, 'sesiones'))}`);
 }

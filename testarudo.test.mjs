@@ -1,11 +1,11 @@
 // node --test
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { informe } from './informe.mjs';
+import { informe, pinta, portada } from './informe.mjs';
 import { cuaderno, ofrece, sirve, web } from './testarudo.mjs';
 
 const P = (en) => ({ accion: 'pulsa', en });
@@ -93,15 +93,27 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.equal((await pide({ origin: 'https://malo.example' })).status, 405);
   });
 
-  it('hace el informe con un vídeo por fallo y sin colar código de los títulos', async () => {
-    const c = cuaderno(url), destino = await mkdtemp(join(tmpdir(), 'testarudo-'));
+  it('hace el informe con un vídeo por fallo y sin colar código de los títulos, y la lista de webs', async () => {
+    const c = cuaderno(url), sesiones = await mkdtemp(join(tmpdir(), 'testarudo-')), destino = join(sesiones, 'prueba-1');
     await c.usar({ pasos: [P('Sumar uno'), P('No hace nada')] });
     await c.apuntar({ titulo: '<img src=x onerror=alert(1)>', pasada: 1, paso: 2, esperado: 'a', obtenido: 'b' });
-    const [f] = await informe({ c, destino, nombre: 'Prueba', url, minutos: 1 }), html = await readFile(join(destino, 'index.html'), 'utf8');
+    const [f] = await informe({ c, destino, nombre: 'Prueba', carpeta: 'C:\\webs\\prueba', url, minutos: 1 }), lee = () => readFile(join(destino, 'index.html'), 'utf8'), html = await lee();
     assert.ok(f.igual, 'el vídeo acaba igual que la pasada');
     assert.equal(f.tiempos.length, 3);
     assert.ok((await stat(join(destino, 'fallo-1.webm'))).size > 20000);
-    assert.doesNotMatch(html, /<img src=x|undefined|NaN/);
+    assert.match(html, /Ha encontrado 1 fallo/);
+
+    const datos = JSON.parse(await readFile(join(destino, 'sesion.json'), 'utf8')), lista = async () => readFile(await portada(sesiones), 'utf8');
+    await mkdir(join(sesiones, 'otra')); await writeFile(join(sesiones, 'otra', 'sesion.json'), JSON.stringify({ ...datos, nombre: 'Copia rota', carpeta: 'D:\\t\\examen\\rotas\\prueba' }));
+    const con = await lista();
+    assert.match(con, /1 fallo en 1 web<[^]*prueba-1\/index\.html#fallo-1/);
+    assert.doesNotMatch(con, /Copia rota/);
+    datos.fallos[0].descartado = 'Es a propósito.';
+    await writeFile(join(destino, 'sesion.json'), JSON.stringify(datos)); await pinta(destino);
+    const sin = await lista(), revisado = await lee();
+    assert.match(revisado, /No ha encontrado nada que falle[^]*Descartado al revisarlo[^]*Es a propósito\./);
+    assert.match(sin, /Nada que falle[^]*Sin fallos/);
+    for (const pagina of [html, con, sin, revisado]) assert.doesNotMatch(pagina, /<img src=x|undefined|NaN/);
   });
 
   it('avisa si la web no está compilada y no enseña archivos de fuera', async () => {
