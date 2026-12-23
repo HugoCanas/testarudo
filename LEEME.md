@@ -2,10 +2,18 @@
 
 Una IA local que usa tus programas como una persona hasta que encuentra lo que falla. De momento, webs.
 
-    node testarudo.mjs D:\IA\tareas\celdas        (la web tiene que estar compilada: npm run build)
+**Arrastra la carpeta de la web encima de `testarudo.bat`.** Pueden ser varias. La web tiene que estar compilada (`npm run build`).
+Al acabar abre el informe: un vídeo de cada fallo, los pasos para repetirlo y un mapa de lo que ha visto. Con doble clic en el
+`.bat` se abre la lista de todas las webs probadas.
 
-Hace falta Qwen4 encendido (`D:\IA\basalt\qwen4-basalt.bat`) y usa la tarjeta gráfica: no a la vez que un juego. Tarda unos 40
-minutos por web. Deja en `sesiones\` una página con un vídeo de cada fallo, los pasos para repetirlo y un mapa de lo que ha visto.
+Enciende Qwen4 él solo y usa la tarjeta gráfica: no a la vez que un juego. Tarda unos 40 minutos por web. Desde la terminal se
+puede pedir que dé menos vueltas, con el número al final:
+
+    node testarudo.mjs D:\IA\tareas\celdas D:\IA\tareas\reparto 3
+
+Si al revisar un aviso ves que no es un fallo, ponle `"descartado": "por qué"` en el `sesion.json` de esa sesión y vuelve a pintarla:
+
+    node -e "import('./informe.mjs').then(async (m) => { await m.pinta('sesiones/LA-SESION'); await m.portada('sesiones'); })"
 
 ## Cómo funciona
 

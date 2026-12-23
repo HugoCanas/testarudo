@@ -203,6 +203,7 @@ export async function sesion(carpeta, vueltas = FOCOS.length, avisa = console.lo
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const abre = process.argv.includes('--abre'), carpetas = process.argv.slice(2).filter((x) => x !== '--abre'), vueltas = /^\d+$/.test(carpetas.at(-1)) ? Number(carpetas.pop()) : undefined;
+  const sesiones = join(AQUI, 'sesiones');
   let hecho;
   await enciende();
   for (const carpeta of carpetas) {
@@ -215,8 +216,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       casa.close(); casa.closeAllConnections();
       hecho = hecho === undefined ? join(destino, 'index.html') : null; // con varias webs se abre la lista
     } catch (e) { console.error(`No se ha podido: ${e.message}`); process.exitCode = 1; } // una web que falla no para las demás
+    await portada(sesiones);
   }
-  const todas = await portada(join(AQUI, 'sesiones'));
-  console.log(`\nTodas: ${todas}`);
-  if (abre && hecho !== undefined) spawn('explorer.exe', [hecho ?? todas]);
+  console.log(`\nTodas: ${join(sesiones, 'index.html')}`);
+  if (abre && hecho !== undefined) spawn('explorer.exe', [hecho ?? join(sesiones, 'index.html')]);
 }
