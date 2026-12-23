@@ -4,9 +4,9 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { sirve } from '../testarudo.mjs';
 import { dicho, huella, pasada } from '../manos-web.mjs';
-import { FALLOS } from './fallos.mjs';
+import { PUESTOS } from './fallos.mjs';
 
-const [app, archivo] = process.argv.slice(2), suyos = FALLOS.filter((f) => f.app === app), avisos = JSON.parse(await readFile(archivo, 'utf8'));
+const [app, archivo] = process.argv.slice(2), suyos = PUESTOS.filter((f) => f.app === app), avisos = JSON.parse(await readFile(archivo, 'utf8'));
 const copias = Object.fromEntries(await Promise.all([['sana', `sanas/${app}`], ['rota', `rotas/${app}`], ...suyos.map((f) => [f.id, `sueltas/${f.id}`])].map(async ([id, carpeta]) => {
   const s = await sirve(fileURLToPath(new URL(carpeta, import.meta.url)));
   return [id, `http://127.0.0.1:${s.address().port}/`];

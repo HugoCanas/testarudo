@@ -1,12 +1,13 @@
-// Compila una app sana, con todos los fallos y con cada fallo por separado, sin escribir nada en su carpeta: node romper.mjs celdas|flujo
+// Compila una app sin escribir nada en su carpeta: sana, con cada fallo por separado y con todos los que tocan.
+// node romper.mjs trama          y, después del sorteo, solo la que se examina: node romper.mjs trama rotas
 import { cpSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { APPS, FALLOS } from './fallos.mjs';
+import { APPS, FALLOS, PUESTOS } from './fallos.mjs';
 
-const app = process.argv[2], root = APPS[app].proyecto, suyos = FALLOS.filter((f) => f.app === app);
+const [app, solo = ''] = process.argv.slice(2), root = APPS[app].proyecto, deLaApp = (f) => f.app === app;
 process.chdir(root); // Tailwind busca las clases desde aquí
 const { build } = await import(pathToFileURL(`${root}/node_modules/vite/dist/node/index.js`));
-for (const [carpeta, fallos] of [[`sanas/${app}`, []], [`rotas/${app}`, suyos], ...suyos.map((f) => [`sueltas/${f.id}`, [f]])]) {
+for (const [carpeta, fallos] of [[`sanas/${app}`, []], [`rotas/${app}`, PUESTOS.filter(deLaApp)], ...FALLOS.filter(deLaApp).map((f) => [`sueltas/${f.id}`, [f]])].filter(([c]) => c.startsWith(solo))) {
   const puestos = new Set();
   await build({
     root, base: './', logLevel: 'warn',

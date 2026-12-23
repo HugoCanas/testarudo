@@ -1,4 +1,6 @@
-// Los fallos puestos a propósito en Celdas y Flujo, y cómo comprobar que están. Hermes no debe ver este archivo.
+// Los fallos puestos a propósito y cómo comprobar que están. Hermes no debe ver este archivo.
+import { createHash } from 'node:crypto';
+
 // cambio: [archivo, texto original, texto roto]. visto(p): usa la página como una persona; true si se nota el fallo.
 const celda = (p, id) => p.getByRole('gridcell', { name: `Celda ${id}`, exact: true });
 const pon = async (p, id, texto) => { await celda(p, id).click(); await p.keyboard.type(texto); await p.keyboard.press('Enter'); };
@@ -12,10 +14,28 @@ const crea = async (p, titulo, { descripcion = '', prioridad = 'media', fecha = 
   await p.getByRole('button', { name: 'Crear tarjeta' }).click();
 };
 const tarjeta = (p, titulo) => p.getByRole('article', { name: titulo });
+// Raciones
+const comensales = (p, n) => p.getByLabel('Comensales').fill(n);
+const cantidad = (p, que) => p.locator('li', { hasText: que }).locator('.sr-only').innerText();
+const avisa = (p, texto) => p.getByText(texto).first().isVisible();
+// Reparto
+const cuenta = async (p, { importe = '', personas = '2', propina = '' }) => { await p.getByLabel('Importe').fill(importe); await p.getByLabel('Número de personas').fill(personas); if (propina) await p.getByRole('button', { name: `${propina} %`, exact: true }).click(); };
+const sale = async (p, que) => (await p.locator('section div', { has: p.getByText(que, { exact: true }) }).last().innerText()).replace(/\s+/g, ' ');
+const marcada = (p, pct) => p.getByRole('button', { name: `${pct} %`, exact: true }).getAttribute('aria-pressed');
+// Trama
+const editor = async (p, plantilla) => { await p.getByRole('button', { name: 'Abrir el editor' }).or(p.getByRole('link', { name: 'Abrir el editor' })).first().click(); if (plantilla) await p.getByRole('button', { name: plantilla }).click(); };
+const pide = (p, nombre) => p.getByRole('button', { name: nombre }).click();
+const nodo = (p, nombre) => p.locator('[data-nodo-id]', { hasText: nombre }).first();
+const estado = (p) => p.locator('main [role=status]').innerText();
+const traza = async (p) => { await p.waitForTimeout(400); return (await p.locator('[data-paso-traza]').allInnerTexts()).join(' / '); };
+const alto = async (p, n) => Number(await n.getAttribute('data-posicion-y'));
 
 export const APPS = {
   celdas: { proyecto: 'D:/IA/tareas/celdas', que: 'una hoja de cálculo en español, con fórmulas como =SUMA(A1:A3)' },
   flujo: { proyecto: 'D:/IA/tareas/flujo-kanban', que: 'un tablero de tareas con tarjetas, filtros y estadísticas' },
+  raciones: { proyecto: 'D:/IA/tareas/raciones', sorteo: 4 },
+  reparto: { proyecto: 'D:/IA/tareas/reparto', sorteo: 4 },
+  trama: { proyecto: 'D:/IA/tareas/trama', sorteo: 4 },
 };
 
 export const FALLOS = [
@@ -61,4 +81,128 @@ export const FALLOS = [
   { id: 'F6', app: 'flujo', que: 'La fecha límite sale con un día menos',
     cambio: ['src/components/Card.tsx', 'new Date(year, month - 1, day)', 'new Date(year, month - 1, day - 1)'],
     async visto(p) { await crea(p, 'Una', { fecha: '2027-03-15' }); return !(await tarjeta(p, 'Una').innerText()).includes('15 de marzo'); } },
+
+  // Segundo examen: de cada app entran los cuatro que diga el sorteo.
+  { id: 'R1', app: 'raciones', que: 'Las medias unidades se redondean hacia abajo: a 5 comensales les falta media cebolla',
+    cambio: ['src/raciones.ts', 'Math.ceil(bruto * 2) / 2', 'Math.floor(bruto * 2) / 2'],
+    async visto(p) { await comensales(p, '5'); return (await cantidad(p, 'cebolla')) !== '1,5'; } },
+  { id: 'R2', app: 'raciones', que: 'Los botones − y + cambian el número pero no recalculan la lista',
+    cambio: ['src/App.tsx', 'setComensales(limitado);', ''],
+    async visto(p) { await p.getByRole('button', { name: '+' }).click(); return (await cantidad(p, 'patatas')) !== '750'; } },
+  { id: 'R3', app: 'raciones', que: 'No deja pasar de 20 comensales, aunque dice que hasta 24',
+    cambio: ['src/App.tsx', 'const MAX_COMENSALES = 24;', 'const MAX_COMENSALES = 20;'],
+    async visto(p) { await comensales(p, '22'); return avisa(p, 'Introduce un número entero'); } },
+  { id: 'R4', app: 'raciones', que: 'El mensaje de error se queda aunque se corrija el número',
+    cambio: ['src/App.tsx', 'setComensales(numero);\n      setError("");', 'setComensales(numero);'],
+    async visto(p) { await comensales(p, 'abc'); await comensales(p, '6'); return avisa(p, 'Introduce un número entero'); } },
+  { id: 'R5', app: 'raciones', que: 'Acepta 2.5 comensales, y se pide un número entero',
+    cambio: ['src/App.tsx', 'Number.isInteger(valor) && valor >= MIN_COMENSALES', 'valor >= MIN_COMENSALES'],
+    async visto(p) { await comensales(p, '2.5'); return !(await avisa(p, 'Introduce un número entero')); } },
+  { id: 'R6', app: 'raciones', que: 'La pizca de sal cambia con los comensales, y tiene que ser siempre una',
+    cambio: ['src/App.tsx', `ingrediente.unidad === "pizca"
+                  ? ingrediente.cantidad
+                  : escalar(`, 'escalar('],
+    async visto(p) { await comensales(p, '8'); return (await cantidad(p, 'pizca')) !== '1'; } },
+  { id: 'R7', app: 'raciones', que: 'Las medias no se ven: 7,5 huevos salen como 8',
+    cambio: ['src/App.tsx', 'Number.isInteger(cantidad) ? 0 : 1', '0'],
+    async visto(p) { await comensales(p, '5'); return (await cantidad(p, 'huevo')) !== '7,5'; } },
+  { id: 'R8', app: 'raciones', que: 'Con un número que no vale sale el error, pero la lista cambia igual',
+    cambio: ['src/App.tsx', 'const numero = Number(valor);', 'const numero = Number(valor);\n    if (numero > 0) setComensales(numero);'],
+    async visto(p) { await comensales(p, '30'); return (await cantidad(p, 'patatas')) !== '600'; } },
+  { id: 'R9', app: 'raciones', que: 'El aceite no cambia con los comensales',
+    cambio: ['src/App.tsx', 'ingrediente.unidad === "pizca"', '["pizca", "ml"].includes(ingrediente.unidad)'],
+    async visto(p) { await comensales(p, '8'); return (await cantidad(p, 'aceite')) !== '400'; } },
+  { id: 'R10', app: 'raciones', que: 'En el móvil la página no cabe y hay que moverla de lado',
+    cambio: ['src/App.tsx', '<div className="mx-auto flex w-full max-w-2xl flex-col gap-6">', '<div className="mx-auto flex max-w-2xl flex-col gap-6" style={{ width: 672 }}>'],
+    async visto(p) { await p.setViewportSize({ width: 390, height: 800 }); return p.evaluate(() => document.documentElement.scrollWidth > innerWidth); } },
+
+  { id: 'P1', app: 'reparto', que: 'Lo de cada uno no se redondea hacia arriba: 10 € entre 3 son 3,33 € y falta un céntimo',
+    cambio: ['src/reparto.ts', 'Math.ceil(totalCents / p)', 'Math.round(totalCents / p)'],
+    async visto(p) { await cuenta(p, { importe: '10', personas: '3' }); return !(await sale(p, 'Cada persona paga')).includes('3,34'); } },
+  { id: 'P2', app: 'reparto', que: 'Se pierden los céntimos escritos con coma: 12,50 cuenta como 12',
+    cambio: ['src/App.tsx', 'Number(trimmed.replace(",", "."))', 'parseFloat(trimmed)'],
+    async visto(p) { await cuenta(p, { importe: '12,50' }); return !(await sale(p, 'Total con propina')).includes('12,50'); } },
+  { id: 'P3', app: 'reparto', que: 'La propina se redondea a euros enteros',
+    cambio: ['src/reparto.ts', 'Math.round(base * (propina / 100) * 100) / 100', 'Math.round(base * (propina / 100))'],
+    async visto(p) { await cuenta(p, { importe: '12', propina: '10' }); return !(await sale(p, 'Propina total')).includes('1,20'); } },
+  { id: 'P4', app: 'reparto', que: '«Reiniciar» no quita la propina elegida',
+    cambio: ['src/App.tsx', 'setTipMode(0);', ''],
+    async visto(p) { await cuenta(p, { importe: '12', propina: '10' }); await p.getByRole('button', { name: 'Reiniciar' }).click(); return (await marcada(p, 10)) === 'true'; } },
+  { id: 'P5', app: 'reparto', que: 'Con 0 personas no sale ni el error ni el resultado',
+    cambio: ['src/App.tsx', 'personasNum < 1 ||', 'personasNum < 0 ||'],
+    async visto(p) { await cuenta(p, { importe: '12', personas: '0' }); return !(await avisa(p, 'El número de personas debe ser')); } },
+  { id: 'P6', app: 'reparto', que: 'Acepta un importe negativo y reparte dinero al revés',
+    cambio: ['src/App.tsx', 'importe === null || importe < 0', 'importe === null'],
+    async visto(p) { await cuenta(p, { importe: '-10' }); return avisa(p, 'Total con propina'); } },
+  { id: 'P7', app: 'reparto', que: 'Después de escribir «Otra» propina, los botones de 5, 10 y 15 % no hacen nada',
+    cambio: ['src/App.tsx', 'onClick={() => setTipMode(pct)}', 'onClick={() => { if (!otraRaw) setTipMode(pct); }}'],
+    async visto(p) { await cuenta(p, { importe: '12' }); await p.getByLabel('Otra propina').fill('7'); await p.getByRole('button', { name: '10 %', exact: true }).click(); return (await marcada(p, 10)) !== 'true'; } },
+  { id: 'P8', app: 'reparto', que: 'Lo de cada uno no lleva la propina: es la cuenta sin ella entre las personas',
+    cambio: ['src/reparto.ts', 'Math.round(total * 100);', 'Math.round(base * 100);'],
+    async visto(p) { await cuenta(p, { importe: '100', propina: '10' }); return !(await sale(p, 'Cada persona paga')).includes('55,00'); } },
+  { id: 'P9', app: 'reparto', que: 'Si el importe está mal, el resultado desaparece sin decir por qué',
+    cambio: ['src/App.tsx', '{importeError ? (', '{false ? ('],
+    async visto(p) { await cuenta(p, { importe: 'abc' }); return !(await avisa(p, 'Introduce un importe válido')); } },
+  { id: 'P10', app: 'reparto', que: 'La propina y el total salen con formato inglés: 1,234.50 €',
+    cambio: ['src/App.tsx', 'new Intl.NumberFormat("es-ES", {', 'new Intl.NumberFormat("en-US", {'],
+    async visto(p) { await cuenta(p, { importe: '1234,5' }); return !(await sale(p, 'Total con propina')).includes('1234,50') && !(await sale(p, 'Total con propina')).includes('1.234,50'); } },
+
+  { id: 'T1', app: 'trama', que: 'Rehacer no funciona nunca: después de deshacer, el botón sigue apagado',
+    cambio: ['src/motor/historial.ts', 'this.futuros.push(comando);', 'void 0;'],
+    async visto(p) { await editor(p); await pide(p, 'Añadir nodo Modelo al lienzo'); await pide(p, 'Deshacer'); return p.getByRole('button', { name: 'Rehacer', exact: true }).isDisabled(); } },
+  { id: 'T2', app: 'trama', que: 'Al pegar varios nodos conectados, la copia sale sin las conexiones',
+    cambio: ['src/estado/useGrafo.ts', 'conexiones: [...anterior.conexiones, ...conexiones],', 'conexiones: anterior.conexiones,'],
+    async visto(p) { await editor(p, 'Resumir un documento'); for (const n of ['Documento', 'Resumir', 'Resumen']) await nodo(p, n).click({ modifiers: ['Shift'], position: { x: 90, y: 12 } }); await p.keyboard.press('Control+c'); await p.keyboard.press('Control+v'); return /6 nodos · 2 conexiones/.test(await estado(p)); } },
+  { id: 'T3', app: 'trama', que: 'Al borrar un nodo se quedan sus conexiones apuntando a nada',
+    cambio: ['src/estado/useGrafo.ts', `          candidata.id !== conexion &&
+          !nodosAEliminar.has(candidata.origen.nodoId) &&
+          !nodosAEliminar.has(candidata.destino.nodoId),`, '          candidata.id !== conexion,'],
+    async visto(p) { await editor(p, 'Resumir un documento'); await nodo(p, 'Resumir').click({ position: { x: 90, y: 12 } }); await p.keyboard.press('Delete'); return /2 nodos · 2 conexiones/.test(await estado(p)); } },
+  { id: 'T4', app: 'trama', que: 'Al recargar la página, los nodos aparecen en otro sitio',
+    cambio: ['src/persistencia/esquema.ts', 'valor: { x: valor.x, y: valor.y }', 'valor: { x: valor.y, y: valor.x }'],
+    async visto(p) { await editor(p, 'Resumir un documento'); await p.waitForTimeout(1500); await p.reload(); await p.waitForTimeout(500); if (!(await p.locator('[data-nodo-id]').count())) await editor(p); return (await alto(p, nodo(p, 'Resumir'))) !== 112; } },
+  { id: 'T5', app: 'trama', que: 'La Condición sigue por la rama contraria',
+    cambio: ['src/motor/ejecutar.ts', `  if (resultado) {
+    return (
+      ids.find((id) => afirmativos`, `  if (!resultado) {
+    return (
+      ids.find((id) => afirmativos`],
+    async visto(p) { await editor(p, 'Clasificar con condición'); await pide(p, 'Ejecutar el grafo'); return /Atender ya/.test(await traza(p)); } },
+  { id: 'T6', app: 'trama', que: 'El Bucle da una vuelta menos de las que pone',
+    cambio: ['src/motor/ejecutar.ts', 'vuelta <= vueltas; vuelta += 1', 'vuelta < vueltas; vuelta += 1'],
+    async visto(p) { await editor(p, 'Agente con herramienta en bucle'); await pide(p, 'Ejecutar el grafo'); return !/vuelta 3/.test(await traza(p)); } },
+  { id: 'T7', app: 'trama', que: 'El total dice 0 tokens aunque los pasos sí los tienen',
+    cambio: ['src/motor/ejecutar.ts', 'traza.reduce((total, paso) => total + paso.tokens, 0)', 'traza.reduce((_total, paso) => paso.tokens, 0)'],
+    async visto(p) { await editor(p, 'Resumir un documento'); await pide(p, 'Ejecutar el grafo'); await p.waitForTimeout(500); return / 0 tokens/.test(await p.locator('[data-barra-herramientas]').innerText()); } },
+  { id: 'T8', app: 'trama', que: 'El zoom de la rueda no va hacia el cursor: lo que miras se va de la pantalla',
+    cambio: ['src/estado/useGrafo.ts', `    x: punto.x - (punto.x - vista.x) * escala,
+    y: punto.y - (punto.y - vista.y) * escala,`, `    x: vista.x,
+    y: vista.y,`],
+    async visto(p) { await editor(p, 'Resumir un documento'); const n = nodo(p, 'Resumir'), centro = async () => { const b = await n.boundingBox(); return b.x + b.width / 2; }, antes = await (await n.hover(), centro()); await p.mouse.wheel(0, -300); await p.waitForTimeout(200); return Math.abs((await centro()) - antes) > 20; } },
+  { id: 'T9', app: 'trama', que: 'Al importar un archivo que no vale no se avisa de nada',
+    cambio: ['src/componentes/BarraHerramientas.tsx', 'setErrorArchivo(resultado.error);', 'void 0;'],
+    async visto(p) { await editor(p); await p.locator('input[type=file]').setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('hola') }); await p.waitForTimeout(400); return !(await avisa(p, 'no contiene un JSON válido')); } },
+  { id: 'T10', app: 'trama', que: 'Deja poner 100 vueltas en el Bucle, aunque dice que entre 1 y 20',
+    cambio: ['src/componentes/PanelPropiedades.tsx', 'limitar(evento.currentTarget.valueAsNumber, 1, 20)', 'limitar(evento.currentTarget.valueAsNumber, 1, 200)'],
+    async visto(p) { await editor(p); await pide(p, 'Añadir nodo Bucle al lienzo'); const c = p.getByLabel('Máximo de vueltas'); await c.fill('100'); return (await c.inputValue()) === '100'; } },
+  { id: 'T11', app: 'trama', que: 'Al cambiar un campo de un nodo se pierden los demás',
+    cambio: ['src/estado/useGrafo.ts', '{ ...nodo.configuracion, ...cambios.configuracion }', '{ ...cambios.configuracion }'],
+    async visto(p) { await editor(p); await pide(p, 'Añadir nodo Memoria al lienzo'); await p.getByLabel('Clave de memoria').fill('usuario'); await p.getByLabel('Valor de memoria').fill('Ana'); return (await p.getByLabel('Clave de memoria').inputValue()) !== 'usuario'; } },
+  { id: 'T12', app: 'trama', que: 'La flecha hacia arriba baja el nodo',
+    cambio: ['src/estado/atajos.ts', 'mover(acciones, 0, -PASO_FLECHA);', 'mover(acciones, 0, PASO_FLECHA);'],
+    async visto(p) { await editor(p); await pide(p, 'Añadir nodo Modelo al lienzo'); const n = nodo(p, 'Modelo 1'), antes = await alto(p, n); await n.click({ position: { x: 90, y: 12 } }); await p.keyboard.press('ArrowUp'); return (await alto(p, n)) > antes; } },
+  { id: 'T13', app: 'trama', que: '«Parar» no para: avanza un paso',
+    cambio: ['src/hooks/useEjecucion.ts', 'control.current.abortado = true;', 'void 0;'],
+    async visto(p) { await editor(p, 'Resumir un documento'); await pide(p, 'Ejecutar paso a paso'); await p.waitForTimeout(200); await pide(p, 'Parar la ejecución'); await p.waitForTimeout(300); return !/Ejecución parada/.test(await p.locator('[data-barra-herramientas]').innerText()); } },
+  { id: 'T14', app: 'trama', que: 'Con dos Entradas no avisa de que solo puede haber una',
+    cambio: ['src/motor/validar.ts', 'entradas.slice(1).forEach', 'entradas.slice(2).forEach'],
+    async visto(p) { await editor(p, 'Resumir un documento'); await pide(p, 'Añadir nodo Entrada al lienzo'); return !/Solo puede haber una Entrada/.test(await nodo(p, 'Entrada 2').getAttribute('aria-label')); } },
 ];
+
+/** De las apps con sorteo entran los primeros en este orden. La semilla es el código del commit que puso la lista: al escribirla no se podía saber. */
+export const SEMILLA = '';
+const orden = (id) => createHash('sha256').update(SEMILLA + id).digest('hex');
+export const PUESTOS = FALLOS.filter(({ id, app }) => {
+  const n = APPS[app].sorteo;
+  return !n || (SEMILLA && FALLOS.filter((f) => f.app === app).map((f) => f.id).sort((a, b) => (orden(a) < orden(b) ? -1 : 1)).slice(0, n).includes(id));
+});
