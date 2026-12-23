@@ -181,13 +181,13 @@ export function cierre(t, paquete) {
 const enOrden = enFila((haz) => haz()); // hay un solo móvil
 
 /**
- * Instala `app` ({ apk, paquete, actividad }), la abre como recién instalada y hace los pasos. Devuelve lo mismo que la `pasada` de las webs.
+ * Instala `app` ({ apk, paquete, actividad, internet }), la abre como recién instalada y hace los pasos. Devuelve lo mismo que la `pasada` de las webs.
  */
 // shortcut: no se averigua qué cambia solo (un reloj, una cuenta atrás), así que en esas apps cada paso parecerá que cambia algo. Si hace falta, llevar aquí `vivos` de las webs.
 export const pasada = (app, pasos, opciones = {}) => enOrden(() => haz(app, pasos, opciones));
 async function haz(app, pasos, { sabidos = 0, mira } = {}) {
   const m = { ...(await movil()), mata: `am kill ${app.paquete}`, abre: `am start -n ${app.paquete}/${app.actividad} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER` }, { sh, pide, adb } = m;
-  if (instalada !== app.apk) { await adb('install', '-r', '-t', app.apk); instalada = app.apk; }
+  if (instalada !== app.apk) { await adb('install', '-r', '-t', app.apk); await sh(`cmd connectivity airplane-mode ${app.internet ? 'disable' : 'enable'}`); instalada = app.apk; }
   await sh(`am force-stop ${app.paquete}; pm clear ${app.paquete}; settings put system accelerometer_rotation 0; settings put system user_rotation 0; settings put system font_scale 1; cmd uimode night no; logcat -c -b crash -b events`);
   await sh(m.abre);
   let sucesos = [], fuera = '';
@@ -300,5 +300,7 @@ export async function prepara(carpeta) {
   const t = (await corre(join(ultimo(join(SDK, 'build-tools')), 'aapt2.exe'), ['dump', 'badging', apk])).stdout, paquete = /^package: name='([^']+)'/m.exec(t)?.[1], actividad = /^launchable-activity: name='([^']+)'/m.exec(t)?.[1];
   if (!actividad) throw new Error(`${apk} no tiene ninguna pantalla que se pueda abrir`);
   const promesas = await readFile(join(carpeta, '.agentes', 'TAREA.md'), 'utf8').catch(() => readFile(join(carpeta, 'README.md'), 'utf8')).catch(() => '');
-  return { donde: { apk, paquete, actividad }, promesas: promesas.slice(0, 7000), cierra() {} };
+  const pide = t.includes("name='android.permission.INTERNET'"), internet = process.argv.includes('--internet');
+  if (pide && !internet) console.warn('Esta app usa Internet y la pruebo sin él, para que no mande nada a ningún sitio. Si quieres dejárselo, añade --internet');
+  return { donde: { apk, paquete, actividad, internet }, promesas: promesas.slice(0, 7000), nota: pide && !internet ? 'El móvil está sin Internet a propósito. Que no carguen fotos o datos de Internet no es un fallo; que por eso la app se cierre o no avise de nada, sí.' : '', cierra() {} };
 }

@@ -137,7 +137,7 @@ const corre = (args, salida, cwd) => new Promise((listo) => {
   h.on('close', (n) => { clearTimeout(tope); listo(n); }).on('error', () => { clearTimeout(tope); listo(-1); });
 });
 
-export const encargo = (c, foco, promesas) => `Pruebas ${c.manos.COSA.nombre} usándola como una persona, hasta encontrar lo que falla. Tienes dos herramientas: usar (abre ${c.manos.COSA.la} desde cero, hace los pasos y te cuenta qué cambia en cada uno) y apuntar (guarda un fallo).
+export const encargo = (c, foco, promesas, nota) => `Pruebas ${c.manos.COSA.nombre} usándola como una persona, hasta encontrar lo que falla. Tienes dos herramientas: usar (abre ${c.manos.COSA.la} desde cero, hace los pasos y te cuenta qué cambia en cada uno) y apuntar (guarda un fallo).
 
 ${promesas ? `Esto es lo que pidió su dueño. Lo que habla de código no te toca; lo que promete a quien la usa, sí:\n<<<\n${promesas}\n>>>` : 'No hay encargo escrito: fíjate en lo que prometen sus propios textos.'}
 
@@ -148,7 +148,7 @@ Cómo trabajar:
 - Si algo NO CAMBIA NADA y debería, es un fallo. Si un número no es el que toca, también.
 - Cuando algo no salga como debe, haz la pasada más corta que lo enseñe y usa apuntar con su número. Apúntalo en ese momento, no al final.
 - Un mismo fallo se apunta una vez. Si después lo ves más claro o en más sitios, usa apuntar con sustituye.
-- No apuntes gustos, mejoras ni cosas que ${c.manos.COSA.la} no promete.
+- No apuntes gustos, mejoras ni cosas que ${c.manos.COSA.la} no promete.${nota ? `\n- ${nota}` : ''}
 
 En esta vuelta: ${foco}
 
@@ -161,7 +161,7 @@ export async function sesion(carpeta, vueltas, avisa = console.log) {
   carpeta = resolve(carpeta);
   const manos = android.esApp(carpeta) ? android : web, focos = manos.FOCOS.slice(0, vueltas);
   const nombre = basename(carpeta), dia = new Date().toLocaleString('sv-SE').replace(/[ :]/g, '-').slice(0, 16), destino = join(AQUI, 'sesiones', `${nombre}-${dia}`);
-  const { donde, promesas, cierra } = await manos.prepara(carpeta, join(destino, 'copia'));
+  const { donde, promesas, nota, cierra } = await manos.prepara(carpeta, join(destino, 'copia'));
   await mkdir(destino, { recursive: true });
   const c = cuaderno(donde, manos), empieza = Date.now();
   const guarda = () => writeFileSync(join(destino, 'fallos.json'), JSON.stringify(c.fallos.map((f) => ({ titulo: f.titulo, esperado: f.esperado, obtenido: f.obtenido, pasos: f.hechos.map((h) => h.paso) })), null, 1)); // en cada apunte: si se corta, no se pierde
@@ -171,7 +171,7 @@ export async function sesion(carpeta, vueltas, avisa = console.log) {
   try {
     for (const [i, foco] of focos.entries()) {
       avisa(`Vuelta ${i + 1} de ${focos.length}: ${foco.split(/[:.]/)[0]}`);
-      await writeFile(join(destino, `encargo-${i + 1}.md`), encargo(c, foco, promesas));
+      await writeFile(join(destino, `encargo-${i + 1}.md`), encargo(c, foco, promesas, nota));
       const antes = c.pasadas.length, fin = await corre(['-p', 'testarudo', 'chat', '-Q', '--query-file', `encargo-${i + 1}.md`, '-t', 'mcp-testarudo', '--max-turns', '45', '--format', 'stream-json'], join(destino, `hermes-${i + 1}.jsonl`), destino);
       avisa(`   ${c.pasadas.length - antes} pasadas, ${c.fallos.length} fallos en total (salida ${fin})`);
       if (c.pasadas.length > antes) continue;
@@ -188,7 +188,7 @@ export async function sesion(carpeta, vueltas, avisa = console.log) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const abre = process.argv.includes('--abre'), carpetas = process.argv.slice(2).filter((x) => x !== '--abre'), vueltas = /^\d+$/.test(carpetas.at(-1)) ? Number(carpetas.pop()) : undefined;
+  const abre = process.argv.includes('--abre'), carpetas = process.argv.slice(2).filter((x) => !x.startsWith('--')), vueltas = /^\d+$/.test(carpetas.at(-1)) ? Number(carpetas.pop()) : undefined;
   const sesiones = join(AQUI, 'sesiones');
   let hecho;
   for (const carpeta of carpetas) {
