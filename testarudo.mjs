@@ -24,7 +24,7 @@ const palabras = (t) => llano(t).split(' ').length;
 /** Lo que Hermes puede hacer y lo que se va sabiendo de lo que prueba. `donde` es lo que entienden esas manos: la dirección de una web o una app instalable. `promesas` es su encargo. */
 export function cuaderno(donde, manos = web, promesas = '') {
   const { pasada, dicho } = manos, { la } = manos.COSA;
-  const pasadas = [], fallos = [], vistos = new Map(), tocados = new Set(), zonas = new Map(), largas = new Set(), dudas = new Set(), invisibles = new Set();
+  const pasadas = [], fallos = [], vistos = new Map(), tocados = new Set(), zonas = new Map(), largas = new Set(), dudas = new Map(), invisibles = new Set();
   let solos, vaiven = 0; // lo que se mueve solo; se averigua en la primera pasada
   const sinTocar = () => [...vistos.keys()].filter((c) => !tocados.has(c) && !c.startsWith('option '));
   const guarda = (r) => {
@@ -84,12 +84,14 @@ export function cuaderno(donde, manos = web, promesas = '') {
       const pasos = p.hechos.slice(0, hasta).map((h) => h.paso);
       if (pasos.length > MUCHOS && !largas.has(n)) { largas.add(n); return { texto: `Todavía no lo apunto: hasta ese paso la pasada ${n} tiene ${pasos.length} y así no se ve cuál es el fallo. Haz otra desde cero (sin desde) solo con los pasos que hacen falta y apunta esa. Si hacen falta todos, vuelve a apuntar la ${n}.` }; }
       const entera = consta(promesa);
-      if (entera && palabras(entera) > palabras(promesa) + 2 && !dudas.has(n)) { dudas.add(n); return { texto: `Todavía no lo apunto. La frase entera es: «${entera}». Léela otra vez: si así ya no es un fallo, déjalo. Si lo sigue siendo, vuelve a apuntarlo igual.` }; }
-      if (!entera && !dudas.has(n)) { dudas.add(n); return { texto: `Todavía no lo apunto: «${promesa}» no está ni en el encargo ni en la pantalla. Copia tal cual la frase que lo promete. Si no hay ninguna, piensa si es un fallo o solo algo que a ti te gustaría: vale si cualquiera lo daría por roto (se cierra, sale un error, se pierde lo que habías hecho, algo no se puede leer o usar). En ese caso, vuelve a apuntarlo igual.` }; }
+      if (entera && palabras(entera) > palabras(promesa) + 2 && !dudas.has(n)) { dudas.set(n, promesa); return { texto: `Todavía no lo apunto. La frase entera es: «${entera}». Léela otra vez: si así ya no es un fallo, déjalo. Si lo sigue siendo, vuelve a apuntarlo igual.` }; }
+      if (!entera && !dudas.has(n)) { dudas.set(n, promesa); return { texto: `Todavía no lo apunto: «${promesa}» no está ni en el encargo ni en la pantalla. Copia tal cual la frase que lo promete. Si no hay ninguna, piensa si es un fallo o solo algo que a ti te gustaría: vale si cualquiera lo daría por roto (se cierra, sale un error, se pierde lo que habías hecho, algo no se puede leer o usar). En ese caso, vuelve a apuntarlo igual.` }; }
+      // En el informe sale la frase entera del encargo; si es muy larga, el trozo que citó antes de pedirle que la leyera toda.
+      const antes = dudas.get(n), cita = entera.length < 200 && promesas.includes(entera) ? entera.replace(/^[-*\s]+/, '') : (antes && consta(antes) ? antes : promesa).replace(/^[«"\s]+|[»"\s]+$/g, '');
       const veces = await Promise.all([pasada(donde, pasos, { solos }), pasada(donde, pasos, { solos })]), igual = (h) => JSON.stringify([h.error, h.cambios, h.sucesos]);
       // La pantalla entera solo se tiene del final de la pasada; si se corta antes, vale lo que contó ese paso.
       if (huella(veces[0]) !== huella(veces[1]) || (hasta === p.hechos.length ? huella(veces[0]) !== huella(p) : igual(veces[0].hechos.at(-1)) !== igual(p.hechos[hasta - 1]))) return { texto: `NO SE REPITE. He hecho los mismos ${pasos.length} pasos dos veces y no siempre sale lo mismo, así que no lo apunto. Puede depender del tiempo de espera o del azar.` };
-      fallos.splice(sustituye ? sustituye - 1 : fallos.length, sustituye ? 1 : 0, { titulo, promesa: corta(entera, 300), esperado, obtenido, pasada: n, ...veces[0] });
+      fallos.splice(sustituye ? sustituye - 1 : fallos.length, sustituye ? 1 : 0, { titulo, promesa: corta(cita, 300), esperado, obtenido, pasada: n, ...veces[0] });
       return { texto: `Se repite siempre: apuntado${sustituye ? ` en lugar del ${sustituye}` : ''}. Van ${fallos.length}:\n${lista()}` };
     },
   };
@@ -153,7 +155,7 @@ const corre = (args, salida, cwd) => new Promise((listo) => {
 
 const TURNOS = 45;
 /** Lo que dejó escrito Hermes si se quedó sin turnos. `registro` es el jsonl de esa vuelta. */
-export const aMedias = (registro) => { for (const l of registro.split('\n')) { try { const r = JSON.parse(l); if (r.type === 'result') return r.exit_code ? corta(r.text, 3000) : ''; } catch { /* hay líneas que no son JSON */ } } return ''; };
+export const aMedias = (registro) => { for (const l of registro.split('\n')) { try { const r = JSON.parse(l); if (r.type === 'result') return r.exit_code && !r.error ? corta(r.text, 3000) : ''; } catch { /* hay líneas que no son JSON */ } } return ''; };
 
 export const encargo = (c, foco, promesas, nota, medias = '') => `Pruebas ${c.manos.COSA.nombre} usándola como una persona, hasta encontrar lo que falla. Tienes dos herramientas: usar (abre ${c.manos.COSA.la} desde cero, hace los pasos y te cuenta qué cambia en cada uno) y apuntar (guarda un fallo).
 

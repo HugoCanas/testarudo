@@ -115,6 +115,12 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.match((await c.apuntar(a)).texto, /Todavía no lo apunto\. La frase entera es: «Mantén Mayús y arrastra el fondo, o activa el modo de selección, para elegir varios nodos\.»/);
     assert.match((await c.apuntar(a)).texto, /Se repite siempre/);
     assert.match(c.fallos[0].promesa, /^Mantén.*varios nodos\.$/);
+    // De un párrafo larguísimo, en el informe queda el trozo que citó, aunque al insistir lo copie entero
+    const largo = `- Interfaz: ${'botones con su nombre; '.repeat(9)}Enter baja a la fila de abajo; y todo se guarda solo.`, d = cuaderno(url, undefined, largo);
+    await d.usar({ pasos: [P('No hace nada')] });
+    await d.apuntar({ ...a, promesa: '«Enter baja a la fila de abajo»' });
+    await d.apuntar({ ...a, promesa: largo });
+    assert.equal(d.fallos[0].promesa, 'Enter baja a la fila de abajo');
   });
 
   it('pide otra pasada si son demasiados pasos, y cede si insiste', async () => {
@@ -136,6 +142,7 @@ describe('Testarudo', { concurrency: 8 }, () => {
     const sinTurnos = '{"type":"text","text":"hola"}\nesto no es JSON\n{"type":"result","exit_code":1,"text":"Falta apuntar lo de las flechas"}\nsession_id: 1';
     assert.match(encargo(c, 'x', '', '', aMedias(sinTurnos)), /se quedó sin usos[^]*las flechas/);
     assert.equal(aMedias(sinTurnos.replace('"exit_code":1', '"exit_code":0')), '');
+    assert.equal(aMedias(sinTurnos.replace('"exit_code":1', '"exit_code":1,"error":"too long"')), ''); // un error de Hermes no le dice nada a la vuelta siguiente
   });
 
   it('hace el informe con un vídeo por fallo y sin colar código de los títulos, y la lista de webs', async () => {
@@ -167,14 +174,17 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.equal(resumen(entradas([{ tipo: 1, paquete: 'com.x', titulo: '', caja: [0, 0, 9, 9], nodos: [
       n(0, 'FrameLayout'), n(1, 'EditText', { id: 'etNombre', es: ['editable'], pista: 'Nombre', error: 'Falta' }), n(1, 'Spinner', { id: 'tipo', es: toca }), n(2, 'TextView', { texto: 'Fuego' }),
       n(1, 'ListView', { id: 'lista', es: ['sigue'] }), n(2, 'LinearLayout', { es: toca }), n(3, 'TextView', { texto: 'Pikachu' }), n(3, 'TextView', { texto: 'Eléctrico' }), n(3, 'ImageButton', { id: 'borrar', es: toca })] },
-    { tipo: 3, paquete: 'com.android.systemui', titulo: 'Barra', caja: [0, 0, 9, 9], nodos: [n(0, 'TextView', { texto: '10:20' })] }], 'com.x')), `textbox "Nombre"
+    { tipo: 3, paquete: 'com.android.systemui', titulo: 'Barra', caja: [0, 0, 9, 9], nodos: [n(0, 'TextView', { texto: '10:20' })] }], 'com.x', 81)), `textbox "Nombre"
 alert "Falta"
 combobox "tipo": Fuego
 list "lista": [hay más: desliza abajo]
   option "Pikachu · Eléctrico"
     button "borrar": [sin texto: es un dibujo]`);
     const entera = [n(0, 'LinearLayout', { es: toca }), n(1, 'TextView', { texto: 'Total: 3' }), ...['A', 'B', 'C', 'D'].map((texto) => n(1, 'Button', { es: toca, texto }))];
-    assert.equal(resumen(entradas([{ tipo: 1, paquete: 'com.x', titulo: '', caja: [0, 0, 9, 9], nodos: entera }], 'com.x')), 'text: Total: 3\nbutton "A"\nbutton "B"\nbutton "C"\nbutton "D"');
+    assert.equal(resumen(entradas([{ tipo: 1, paquete: 'com.x', titulo: '', caja: [0, 0, 9, 9], nodos: entera }], 'com.x', 81)), 'text: Total: 3\nbutton "A"\nbutton "B"\nbutton "C"\nbutton "D"');
+    assert.equal(resumen(entradas([{ tipo: 1, paquete: 'com.x', titulo: 'Login', caja: [2, 2, 7, 7], nodos: [n(0, 'Button', { es: toca, texto: 'Entrar' })] }], 'com.x', 81)), 'dialog "Login"\n  button "Entrar"');
+    const menu = [n(0, 'DrawerLayout'), n(1, 'LinearLayout', { es: ['no cuenta'] }), n(2, 'Button', { es: ['pulsable', 'no cuenta'], texto: 'Detrás' }), n(1, 'NavigationView'), n(2, 'Button', { es: toca, texto: 'Mapa' })];
+    assert.deepEqual(entradas([{ tipo: 1, paquete: 'com.x', titulo: '', caja: [0, 0, 9, 9], nodos: menu }], 'com.x', 81).map((e) => [e.nombre, e.tapado]), [['Detrás', true], ['Mapa', false]]);
     const de = (paquete) => `FATAL EXCEPTION: main\nProcess: ${paquete}, PID: 7\njava.lang.RuntimeException: fuera\nCaused by: java.lang.NumberFormatException: For input string: ""\n\tat java.lang.Integer.parseInt(Integer.java:1)\n\tat com.x.Main.suma(Main.kt:12)\n`;
     assert.equal(cierre(de('com.otra') + de('com.x'), 'com.x'), 'LA APP SE CIERRA: java.lang.NumberFormatException: For input string: "" (en Main.kt:12, suma)');
     assert.equal(cierre(de('com.xy'), 'com.x'), '');

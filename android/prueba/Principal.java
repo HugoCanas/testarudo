@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.GestureDetector;
@@ -12,6 +13,7 @@ import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.Spinner;
@@ -39,6 +41,10 @@ public class Principal extends Activity {
         boton(otra, "Otra pantalla", () -> startActivity(new Intent(this, Otra.class)));
         boton(otra, "Ajustes", () -> startActivity(new Intent(Settings.ACTION_SETTINGS)));
         boton(otra, "Romper", () -> { throw new IllegalStateException("se ha roto"); });
+        boton(otra, "Colgar", () -> SystemClock.sleep(20000));
+        FrameLayout monton = new FrameLayout(this); // «Medio» tiene un botón en el centro y se puede tocar por los lados; «Tapado» no se puede tocar por ningún sitio
+        v.addView(monton);
+        for (String t : new String[] {"Tapado", "Medio", "Centro"}) { Button b1 = new Button(this); b1.setText(t); b1.setStateListAnimator(null); b1.setOnClickListener(e -> gesto.setText("Tocado: " + t)); monton.addView(b1, new FrameLayout.LayoutParams(t.equals("Centro") ? 400 : -1, -2, android.view.Gravity.CENTER)); }
         GestureDetector dedos = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
             @Override public boolean onDoubleTap(MotionEvent e) { gesto.setText("Doble toque"); return true; }

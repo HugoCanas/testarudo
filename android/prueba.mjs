@@ -55,6 +55,18 @@ describe('Manos de Android', () => {
     assert.match(t[6], /Se vuelve a la app/);
   });
 
+  it('toca por donde se puede, y si algo está tapado del todo dice qué lo tapa', async () => {
+    const t = await usa(P('Medio'), P('Centro'), P('Tapado'));
+    assert.match(t[1], /Sin gestos → Tocado: Medio/);
+    assert.match(t[2], /Tocado: Medio → Tocado: Centro/);
+    assert.match(t[3], /no se puede tocar: lo tapa button "Centro"/);
+  });
+
+  it('nota si se queda colgada, y después sigue como si nada', async () => {
+    assert.match((await usa(P('Colgar'), P('Sumar uno'))).at(-1), /LA APP SE QUEDA COLGADA/);
+    assert.match((await usa(P('Sumar uno')))[1], /Llevas 0 → Llevas 1/);
+  });
+
   it('nota lo que se pierde al girar y al volver después de un rato', async () => {
     for (const paso of [A('gira'), A('sal', 'rato')]) assert.match((await usa(P('Sumar uno'), paso))[2], /Llevas 1 → Llevas 0/);
     assert.match((await usa(P('Sumar uno'), A('sal')))[2], /NO CAMBIA NADA/);

@@ -35,7 +35,8 @@ import org.json.JSONTokener;
 /**
  * Los ojos y el dedo de Testarudo dentro del móvil. Se queda abierto y contesta órdenes, una por línea: el tamaño y luego los bytes.
  * mira 300: espera 300 ms, y lo que haga falta hasta que la pantalla lleve ese tiempo quieta, y la da en JSON con los avisos que hayan salido.
- * foto png | foto jpeg. pon "texto".
+ * «muda» es que hay una app delante que no contesta.
+ * foto png | foto jpeg. pon "texto". tactil: como si se acabara de tocar la pantalla; después de una tecla, Android marca cosas que con el dedo no.
  * dedo veces x1 y1 x2 y2 quieto mueve: baja en un sitio, espera, va hasta el otro en ese tiempo y sube.
  */
 public class Manos extends Instrumentation {
@@ -68,6 +69,7 @@ public class Manos extends Instrumentation {
             try {
                 r = o[0].equals("mira") ? mira(Integer.parseInt(o[1])).getBytes(StandardCharsets.UTF_8)
                     : o[0].equals("foto") ? foto(o[1].equals("png") ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG)
+                    : o[0].equals("tactil") ? tactil()
                     : (o[0].equals("dedo") ? dedo(o[1].split(" ")) : pon((String) new JSONTokener(o[1]).nextValue())).getBytes(StandardCharsets.UTF_8);
             } catch (Exception e) { r = ("ERROR " + e).getBytes(StandardCharsets.UTF_8); }
             sale.writeInt(r.length); sale.write(r); sale.flush();
@@ -76,25 +78,26 @@ public class Manos extends Instrumentation {
 
     private String mira(int quieta) throws JSONException {
         List<AccessibilityWindowInfo> hay;
-        for (int vez = 0; ; vez++) {
+        for (long tope = SystemClock.uptimeMillis() + 4000; ; ) {
             SystemClock.sleep(quieta); // lo que se acaba de tocar tarda un poco en notarse, y waitForIdle cuenta desde el último cambio
             try { ui.waitForIdle(quieta, 4000); } catch (TimeoutException seMueveSola) { /* se mira como esté */ }
             if (Build.VERSION.SDK_INT >= 34) ui.clearCache();
             hay = ui.getWindows();
             // Entre que una ventana se va y sale la siguiente hay un momento sin ninguna
-            if (vez == 10 || hay.stream().anyMatch(v -> v.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && v.getRoot() != null)) break;
+            if (SystemClock.uptimeMillis() > tope || hay.stream().anyMatch(v -> v.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && v.getRoot() != null)) break;
         }
         JSONArray ventanas = new JSONArray();
+        boolean muda = false;
         for (AccessibilityWindowInfo v : hay) {
-            AccessibilityNodeInfo raiz = v.getRoot();
-            if (raiz == null) continue;
+            AccessibilityNodeInfo raiz = v.getRoot(); // a una app colgada la espera cinco segundos
+            if (raiz == null) { muda |= v.getType() == AccessibilityWindowInfo.TYPE_APPLICATION; continue; }
             JSONArray nodos = new JSONArray();
             nodo(raiz, 0, nodos);
             ventanas.put(new JSONObject().put("tipo", v.getType()).put("titulo", texto(v.getTitle())).put("paquete", texto(raiz.getPackageName())).put("caja", caja(raiz)).put("nodos", nodos));
         }
         JSONArray dichos;
         synchronized (avisos) { dichos = new JSONArray(avisos); avisos.clear(); }
-        return new JSONObject().put("ventanas", ventanas).put("avisos", dichos).toString();
+        return new JSONObject().put("ventanas", ventanas).put("avisos", dichos).put("muda", muda).toString();
     }
 
     private void nodo(AccessibilityNodeInfo n, int nivel, JSONArray sale) throws JSONException {
@@ -107,6 +110,7 @@ public class Manos extends Instrumentation {
         if (n.isFocused()) es.put("foco");
         if (n.isEditable()) es.put("editable");
         if (!n.isEnabled()) es.put("desactivado");
+        if (!n.isImportantForAccessibility()) es.put("no cuenta");
         if (n.getActionList().contains(AccessibilityAction.ACTION_SCROLL_FORWARD)) es.put("sigue");
         if (n.getActionList().contains(AccessibilityAction.ACTION_SCROLL_BACKWARD)) es.put("empieza antes");
         String id = texto(n.getViewIdResourceName());
@@ -115,6 +119,8 @@ public class Manos extends Instrumentation {
             .put("tipo", n.getInputType()).put("rango", n.getRangeInfo() == null ? "" : n.getRangeInfo().getCurrent() + " de " + n.getRangeInfo().getMax()));
         for (int i = 0; i < n.getChildCount(); i++) nodo(n.getChild(i), nivel + 1, sale);
     }
+
+    private byte[] tactil() { setInTouchMode(true); return new byte[0]; }
 
     private static String texto(CharSequence t) { return t == null ? "" : t.toString(); }
 
