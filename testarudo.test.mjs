@@ -1,6 +1,6 @@
 // node --test
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -35,6 +35,12 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.match(texto, /5\. Arrastra «Ficha» 120 px a la derecha y 30 px hacia arriba →[^6]*Lo arrastrado queda 120 px a la derecha y 30 px hacia arriba/);
     assert.match(texto, /6\. Pulsa la tecla ArrowRight → Lo que tiene el foco se mueve 10 px a la derecha/);
     assert.match(texto, /7\.[^]*falta decir hasta dónde/);
+  });
+
+  it('encuentra el texto que está pero no se ve, y lo dice una vez', async () => {
+    const c = cuaderno(url), { texto } = await c.usar({ pasos: [] });
+    assert.match(texto, /NO SE VE, .+: «Blanco sobre blanco»$/m);
+    assert.doesNotMatch((await c.usar({ pasos: [P('Sumar uno')] })).texto, /NO SE VE/);
   });
 
   it('avisa cuando la página no cabe de ancho', async () => {
@@ -114,6 +120,21 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.match(revisado, /No ha encontrado nada que falle[^]*Descartado al revisarlo[^]*Es a propósito\./);
     assert.match(sin, /Nada que falle[^]*Sin fallos/);
     for (const pagina of [html, con, sin, revisado]) assert.doesNotMatch(pagina, /<img src=x|undefined|NaN/);
+  });
+
+  it('compila el código de ahora, no lo que hubiera en dist, y sin tocar el proyecto', async () => {
+    const d = await mkdtemp(join(tmpdir(), 'testarudo-')), proyecto = join(d, 'proyecto'), modulos = join(proyecto, 'node_modules'), pon = (r, t) => writeFile(join(proyecto, r), t), lee = (r) => readFile(join(r, 'index.html'), 'utf8');
+    await mkdir(join(proyecto, 'dist'), { recursive: true });
+    await symlink('D:\\IA\\tareas\\reparto\\node_modules', modulos, 'junction');
+    try {
+      await pon('package.json', '{}'); await pon('dist/index.html', 'viejo'); await pon('index.html', '<p>nuevo</p>');
+      await pon('vite.config.js', 'import { writeFileSync } from "node:fs"; export default { plugins: [{ name: "x", closeBundle() { writeFileSync("dist/index.html", "pisado <p>nuevo</p>"); } }] }'); // como hace Nébula
+      assert.match(await lee((await web(proyecto, join(d, 'una'))).raiz), /pisado.*nuevo/);
+      assert.equal(await lee(join(proyecto, 'dist')), 'viejo');
+      assert.ok(!(await readdir(join(d, 'una'))).includes('node_modules'), 'no deja el enlace a los módulos');
+      await pon('vite.config.js', ''); await pon('index.html', '<script type="module" src="/no-esta.js"></script>');
+      await assert.rejects(web(proyecto, join(d, 'dos')), /proyecto no compila:[^]*no-esta/);
+    } finally { await unlink(modulos); }
   });
 
   it('avisa si la web no está compilada y no enseña archivos de fuera', async () => {

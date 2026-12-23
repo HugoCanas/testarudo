@@ -2,8 +2,8 @@
 
 Una IA local que usa tus programas como una persona hasta que encuentra lo que falla. De momento, webs.
 
-**Arrastra la carpeta de la web encima de `testarudo.bat`.** Pueden ser varias. La web tiene que estar compilada (`npm run build`).
-Al acabar abre el informe: un vídeo de cada fallo, los pasos para repetirlo y un mapa de lo que ha visto. Con doble clic en el
+**Arrastra la carpeta de la web encima de `testarudo.bat`.** Pueden ser varias. Si es un proyecto de Vite, compila una copia del
+código de ahora y prueba esa: el proyecto no se toca. Si no, hace falta que esté compilada (`dist\` o `build\`). Al acabar abre el informe: un vídeo de cada fallo, los pasos para repetirlo y un mapa de lo que ha visto. Con doble clic en el
 `.bat` se abre la lista de todas las webs probadas.
 
 Enciende Qwen4 él solo y usa la tarjeta gráfica: no a la vez que un juego. Tarda unos 40 minutos por web. Desde la terminal se
@@ -20,7 +20,8 @@ Si al revisar un aviso ves que no es un fallo, ponle `"descartado": "por qué"` 
 - **Hermes y Qwen4 deciden** qué probar, en cinco vueltas con cinco maneras de mirar (`FOCOS` en `testarudo.mjs`). Leen el encargo
   original de la web (`.agentes/TAREA.md` o `README.md`) para saber qué promete.
 - **El código hace los pasos y dice qué ha cambiado** (`manos-web.mjs`): el texto de la pantalla, la imagen, lo que se descarga, los
-  errores. Cada pasada empieza en un navegador limpio, así que cualquiera se puede repetir.
+  errores. También avisa si la página no cabe de ancho o si hay textos que están pero no se ven. Cada pasada empieza en un navegador
+  limpio, así que cualquiera se puede repetir.
 - **Un fallo solo se apunta si sale dos veces más** al repetir los mismos pasos sin IA.
 - De la web no sale nada: los envíos a otros sitios y los enlaces de fuera se cortan.
 

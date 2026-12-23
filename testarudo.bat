@@ -1,5 +1,5 @@
 @echo off
-rem Arrastra aqui encima la carpeta de una web ya compilada, o varias. Con doble clic abre la lista de las ya probadas.
+rem Arrastra aqui encima la carpeta de una web, o varias. Con doble clic abre la lista de las ya probadas.
 rem Usa la tarjeta grafica: no a la vez que un juego. Unos 30-40 minutos por web.
 title Testarudo
 if "%~1"=="" (

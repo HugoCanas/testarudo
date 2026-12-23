@@ -201,14 +201,42 @@ const donde = (p) => p.evaluate(() => {
 }).catch(() => ({ ruta: '', y: 0, sobra: 0, foco: '', caja: [0, 0] }));
 const noCabe = ({ sobra }) => `La página no cabe de ancho: hay que moverla de lado para verla entera (sobran ${sobra} px)`;
 const retrato = (p, mas) => p.screenshot({ animations: 'disabled', caret: 'hide', ...mas }).catch(() => null);
-/** Parte de la imagen que cambia, de 0 a 1. */
-function distinta(a, b) {
-  if (!a || !b || a.equals(b)) return 0;
-  const x = PNG.sync.read(a), y = PNG.sync.read(b);
+/** Parte de la imagen que cambia, de 0 a 1. Con `caja`, solo dentro de ella. */
+const distinta = (a, b) => (!a || !b || a.equals(b) ? 0 : cambiada(PNG.sync.read(a), PNG.sync.read(b)));
+function cambiada(x, y, [izquierda, arriba, derecha, abajo] = [0, 0, x.width, x.height]) {
   if (x.width !== y.width || x.height !== y.height) return 1;
   let n = 0;
-  for (let i = 0; i < x.data.length; i += 4) if (Math.abs(x.data[i] - y.data[i]) + Math.abs(x.data[i + 1] - y.data[i + 1]) + Math.abs(x.data[i + 2] - y.data[i + 2]) > 24) n++;
-  return n / (x.width * x.height);
+  for (let f = arriba; f < abajo; f++) for (let i = (f * x.width + izquierda) * 4, fin = (f * x.width + derecha) * 4; i < fin; i += 4) if (Math.abs(x.data[i] - y.data[i]) + Math.abs(x.data[i + 1] - y.data[i + 1]) + Math.abs(x.data[i + 2] - y.data[i + 2]) > 24) n++;
+  return n / ((derecha - izquierda) * (abajo - arriba));
+}
+const SIN_LETRAS = '*,*::before,*::after{color:transparent!important;-webkit-text-fill-color:transparent!important;-webkit-text-stroke-color:transparent!important;text-shadow:none!important;background-clip:border-box!important;transition:none!important}svg text,svg tspan{fill:transparent!important;stroke:transparent!important}';
+/** Textos que están pero no se ven: si al volver transparentes las letras su trozo de imagen se queda igual, es que ya no se veían. Con `entera`, baja mirando toda la página. */
+// shortcut: solo texto normal y de SVG. Lo escrito en las cajas y lo dibujado en un canvas no se mira.
+async function invisibles(p, entera) {
+  const mira = async () => {
+    const textos = await p.evaluate(() => {
+      const salida = [], nodos = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), r = document.createRange();
+      for (let n; (n = nodos.nextNode()); ) {
+        const e = n.parentElement, texto = n.data.trim();
+        if (texto.length < 3 || !e.checkVisibility({ visibilityProperty: true })) continue;
+        r.selectNodeContents(n);
+        const c = r.getBoundingClientRect(), caja = [Math.max(0, c.left), Math.max(0, c.top), Math.min(innerWidth, c.right), Math.min(innerHeight, c.bottom)].map(Math.round), [x, y] = [(caja[0] + caja[2]) / 2, (caja[1] + caja[3]) / 2];
+        if (caja[2] - caja[0] > 8 && caja[3] - caja[1] > 8 && e.contains(document.elementFromPoint(x, y))) salida.push({ texto, caja, x, y }); // si ahí hay otra cosa, está tapado o recortado a propósito
+      }
+      return salida;
+    });
+    const con = await retrato(p), capa = await p.addStyleTag({ content: SIN_LETRAS }), sin = await retrato(p);
+    await capa.evaluate((e) => e.remove());
+    const [a, b] = [PNG.sync.read(con), PNG.sync.read(sin)];
+    return textos.filter((t) => cambiada(a, b, t.caja) < 0.003);
+  };
+  const salida = new Set(), alto = await p.evaluate(() => [innerHeight, document.documentElement.scrollHeight]);
+  for (let y = 0; y < (entera ? Math.min(alto[1], alto[0] * 25) : 1); y += alto[0] * 0.8) {
+    if (entera) { await p.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y); await p.waitForTimeout(250); }
+    // Puede que tarde en salir, o que salga al pasar el ratón: se vuelve a mirar con el ratón encima.
+    for (const t of (await mira()).slice(0, 5)) { await p.mouse.move(t.x, t.y); await p.waitForTimeout(700); if ((await mira()).some((x) => x.texto === t.texto && Math.hypot(x.x - t.x, x.y - t.y) < 30)) salida.add(corta(t.texto, 90)); }
+  }
+  return [...salida];
 }
 /** Qué pantalla es: la dirección y las zonas con nombre. Lo que ha escrito la IA no cuenta. */
 const zona = (p, l, escrito) => {
@@ -220,8 +248,9 @@ const zona = (p, l, escrito) => {
 /**
  * Abre `url` en un navegador nuevo, sin nada guardado, y hace los pasos. Los primeros `sabidos` ya se vieron: se hacen deprisa y sin contarlos.
  * `mira(p, momento, datos)` deja asomarse a quien graba el vídeo. `solos` es lo que se sabe que cambia solo; si no se da, se averigua al abrir.
+ * Con `repasa` busca al acabar textos que no se ven: en lo que haya en pantalla o, si no hay pasos, en la página entera.
  */
-export async function pasada(url, pasos, { sabidos = 0, mira, solos } = {}) {
+export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = {}) {
   const nav = await chromium.launch(), sucesos = [], esperando = [], casa = new URL(url).origin;
   try {
     // Sin animaciones: un contador que sube despacio, o que espera a que bajes hasta él, se leería a medias y nunca saldría igual dos veces.
@@ -309,6 +338,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos } = {}) {
     if (sucesos.length) (hechos.at(-1)?.sucesos ?? alAbrir).push(...sucesos.splice(0));
     const final = { hechos, alAbrir, pantalla: antes, foto: await retrato(p), zonas, zona: zona(p, antes, escrito), tocables, escrito, texto: firma(antes), solos, vaiven };
     await mira?.(p, 'fin', final);
+    if (repasa) final.invisibles = await invisibles(p, !pasos.length).catch(() => []);
     return final;
   } finally { await nav.close(); }
 }

@@ -1,10 +1,11 @@
 // Testarudo: Hermes usa una web como una persona hasta encontrar lo que falla. node testarudo.mjs CARPETA... [vueltas]
 import { createServer } from 'node:http';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createWriteStream, existsSync, writeFileSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, symlink, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { informe, portada } from './informe.mjs';
 import { ACCIONES, dicho, huella, pasada, resumen } from './manos-web.mjs';
 
@@ -33,7 +34,7 @@ export function sirve(raiz) {
 
 /** Lo que Hermes puede hacer y lo que se va sabiendo de la web. */
 export function cuaderno(url) {
-  const pasadas = [], fallos = [], vistos = new Map(), tocados = new Set(), zonas = new Map(), largas = new Set();
+  const pasadas = [], fallos = [], vistos = new Map(), tocados = new Set(), zonas = new Map(), largas = new Set(), invisibles = new Set();
   let solos, vaiven = 0; // lo que se mueve solo en esta web; se averigua en la primera pasada
   const sinTocar = () => [...vistos.keys()].filter((c) => !tocados.has(c) && !c.startsWith('option '));
   const guarda = (r) => {
@@ -61,7 +62,7 @@ export function cuaderno(url) {
       if (desde && !base) return { texto: `No hay ninguna pasada ${desde}. Van ${pasadas.length}.` };
       const antes = base?.hechos.filter((h) => !h.error).map((h) => h.paso) ?? [];
       if (antes.length + pasos.length > 80) return { texto: 'Son demasiados pasos seguidos: empieza una pasada nueva.' };
-      const r = await pasada(url, [...antes, ...pasos], { sabidos: antes.length, solos });
+      const r = await pasada(url, [...antes, ...pasos], { sabidos: antes.length, solos, repasa: true });
       if (!solos) ({ solos, vaiven } = r);
       r.previos = antes.length;
       const n = pasadas.push(r);
@@ -69,6 +70,8 @@ export function cuaderno(url) {
       const t = [`Pasada ${n}, desde cero${base ? ` (primero repite los ${antes.length} pasos de la ${desde})` : ''}.`, ...(r.alAbrir.length ? [`Al abrir la web: ${r.alAbrir.join('; ')}`] : [])];
       r.hechos.slice(antes.length).forEach((h, i) => t.push(`${i + 1}. ${dicho(h.paso)} → ${cuenta(h)}`));
       if (r.hechos.length < antes.length) t.push(`Algo ha fallado al repetir: ${r.hechos.at(-1).error}`);
+      const ocultos = r.invisibles.filter((x) => !invisibles.has(x) && invisibles.add(x)); // cada uno se cuenta una vez
+      if (ocultos.length) t.push(`ESTÁ PERO NO SE VE, ni con el ratón encima (transparente, o del color del fondo): ${ocultos.slice(0, 8).map((x) => `«${x}»`).join(', ')}${ocultos.length > 8 ? ` y ${ocultos.length - 8} más` : ''}`);
       if (pantalla || !pasos.length) t.push(`La pantalla ahora:\n${resumen(r.pantalla)}`);
       const faltan = sinTocar();
       if (faltan.length) t.push(`Sin tocar todavía (${faltan.length}): ${faltan.slice(0, 10).join(', ')}`);
@@ -169,17 +172,28 @@ ${c.lista()}
 ${c.vistos.size ? `\nSin tocar todavía: ${c.sinTocar().slice(0, 25).join(', ') || 'nada'}\n` : ''}
 Cuando no se te ocurra nada más que probar en esta vuelta, responde solo FIN.`;
 
-/** Dónde está la web ya compilada y qué se pidió al hacerla. */
-export async function web(carpeta) {
-  const raiz = [join(carpeta, 'dist'), join(carpeta, 'build'), carpeta].find((d) => existsSync(join(d, 'index.html')));
+/** Dónde está la web compilada y qué se pidió al hacerla. Si usa Vite, compila en `salida` una copia del código de ahora: lo que haya en dist puede ser viejo, y hay webs que al compilar escriben en su propia carpeta. */
+export async function web(carpeta, salida) {
+  const modulos = join(carpeta, 'node_modules'), vite = join(modulos, 'vite', 'bin', 'vite.js');
+  let raiz = [join(carpeta, 'dist'), join(carpeta, 'build'), carpeta].find((d) => existsSync(join(d, 'index.html')));
+  if (existsSync(vite)) {
+    const sobra = new Set(['node_modules', 'dist', '.git'].map((d) => join(carpeta, d))), enlace = join(salida, 'node_modules');
+    await cp(carpeta, salida, { recursive: true, filter: (r) => !sobra.has(r) });
+    await symlink(modulos, enlace, 'junction');
+    try { await promisify(execFile)(process.execPath, [vite, 'build', '--base', '/', '--outDir', 'dist', '--emptyOutDir'], { cwd: salida, windowsHide: true, env: { ...process.env, NO_COLOR: '1' } }); }
+    catch (e) { throw new Error(`${basename(carpeta)} no compila:\n${(e.stderr || e.message).slice(0, 1500)}`); }
+    finally { await unlink(enlace); } // si se queda, quien borre la copia podría llevarse por delante los módulos de verdad
+    raiz = join(salida, 'dist');
+  }
   if (!raiz || (raiz === carpeta && existsSync(join(carpeta, 'package.json')))) throw new Error(`En ${carpeta} no hay una web compilada (dist\\index.html). Antes hay que hacer: npm run build`);
   const promesas = await readFile(join(carpeta, '.agentes', 'TAREA.md'), 'utf8').catch(() => readFile(join(carpeta, 'README.md'), 'utf8')).catch(() => '');
-  return { raiz: resolve(raiz), nombre: basename(carpeta), promesas: promesas.slice(0, 7000) };
+  return { raiz: resolve(raiz), promesas: promesas.slice(0, 7000) };
 }
 
 export async function sesion(carpeta, vueltas = FOCOS.length, avisa = console.log) {
-  const { raiz, nombre, promesas } = await web(resolve(carpeta));
-  const dia = new Date().toLocaleString('sv-SE').replace(/[ :]/g, '-').slice(0, 16), destino = join(AQUI, 'sesiones', `${nombre}-${dia}`);
+  carpeta = resolve(carpeta);
+  const nombre = basename(carpeta), dia = new Date().toLocaleString('sv-SE').replace(/[ :]/g, '-').slice(0, 16), destino = join(AQUI, 'sesiones', `${nombre}-${dia}`);
+  const { raiz, promesas } = await web(carpeta, join(destino, 'web'));
   await mkdir(destino, { recursive: true });
   const casa = await sirve(raiz), url = `http://127.0.0.1:${casa.address().port}/`, c = cuaderno(url), empieza = Date.now();
   const guarda = () => writeFileSync(join(destino, 'fallos.json'), JSON.stringify(c.fallos.map((f) => ({ titulo: f.titulo, esperado: f.esperado, obtenido: f.obtenido, pasos: f.hechos.map((h) => h.paso) })), null, 1)); // en cada apunte: si se corta, no se pierde
@@ -198,7 +212,7 @@ export async function sesion(carpeta, vueltas = FOCOS.length, avisa = console.lo
     await corre(['gateway', 'stop']);
     mcp.close(); mcp.closeAllConnections();
   }
-  return { c, destino, nombre, carpeta: resolve(carpeta), url, casa, minutos: (Date.now() - empieza) / 60000 };
+  return { c, destino, nombre, carpeta, url, casa, minutos: (Date.now() - empieza) / 60000 };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
