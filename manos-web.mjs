@@ -132,12 +132,14 @@ async function vivos(p) {
   return { solos: faltan(l[0], l[1]).intersection(faltan(l[1], l[0])).intersection(faltan(l[1], l[2])).intersection(faltan(l[2], l[1])), vaiven: Math.max(distinta(fotos[0], fotos[1]), distinta(fotos[1], fotos[2])) };
 }
 const pagina = (p) => { const u = new URL(p.url()); return u.pathname + (u.hash.startsWith('#/') ? u.hash : ''); };
-/** Dónde está quien usa la página: dirección, altura, si cabe de ancho y dónde caería lo que teclee. */
-const donde = (p) => p.evaluate(() => {
-  const a = document.activeElement, c = a?.getBoundingClientRect() ?? { x: 0, y: 0 }, n = a?.getAttribute('aria-label') || a?.labels?.[0]?.textContent || a?.textContent || '';
+const MAL = '[aria-invalid]:not([aria-invalid="false"],[aria-invalid=""])';
+/** Dónde está quien usa la página: dirección, altura, si cabe de ancho, dónde caería lo que teclee y qué controles están marcados como no válidos. */
+const donde = (p) => p.evaluate((MAL) => {
+  const nombre = (e) => (e?.getAttribute('aria-label') || e?.labels?.[0]?.textContent || e?.textContent || '').trim().slice(0, 60);
+  const a = document.activeElement, c = a?.getBoundingClientRect() ?? { x: 0, y: 0 }, n = nombre(a);
   const r = document.documentElement, tapado = [r, document.body].some((e) => /hidden|clip/.test(getComputedStyle(e).overflowX)); // si lo que sobra se recorta, no hay que mover nada
-  return { ruta: location.pathname + location.search + location.hash, y: scrollY, sobra: tapado ? 0 : r.scrollWidth - r.clientWidth, caja: [c.x + scrollX, c.y + scrollY], foco: !a || a === document.body ? 'en ningún control' : `en ${a.getAttribute('role') ?? a.tagName.toLowerCase()} "${n.trim().slice(0, 60)}"${/^(date|time|month|week|datetime-local)$/.test(a.type) ? ', que tiene varias partes (día, mes, año, calendario): Tab pasa por todas antes de salir' : ''}` };
-}).catch(() => ({ ruta: '', y: 0, sobra: 0, foco: '', caja: [0, 0] }));
+  return { ruta: location.pathname + location.search + location.hash, y: scrollY, sobra: tapado ? 0 : r.scrollWidth - r.clientWidth, caja: [c.x + scrollX, c.y + scrollY], foco: !a || a === document.body ? 'en ningún control' : `en ${a.getAttribute('role') ?? a.tagName.toLowerCase()} "${n}"${/^(date|time|month|week|datetime-local)$/.test(a.type) ? ', que tiene varias partes (día, mes, año, calendario): Tab pasa por todas antes de salir' : ''}`, malos: [...document.querySelectorAll(MAL)].map(nombre) };
+}, MAL).catch(() => ({ ruta: '', y: 0, sobra: 0, foco: '', caja: [0, 0], malos: [] }));
 const noCabe = ({ sobra }) => `La página no cabe de ancho: hay que moverla de lado para verla entera (sobran ${sobra} px)`;
 const retrato = (p, mas) => p.screenshot({ animations: 'disabled', caret: 'hide', ...mas }).catch(() => null);
 const SIN_LETRAS = '*,*::before,*::after{color:transparent!important;-webkit-text-fill-color:transparent!important;-webkit-text-stroke-color:transparent!important;text-shadow:none!important;background-clip:border-box!important;transition:none!important}svg text,svg tspan{fill:transparent!important;stroke:transparent!important}';
@@ -224,7 +226,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = 
           if (c) hecho.toque = { x: c.x + s[0], y: c.y + s[1], w: c.width, h: c.height, vx: c.x + c.width / 2, vy: c.y + c.height / 2 };
         }
         await mira?.(p, 'antes', { i, paso, hecho });
-        if (paso.accion === 'lee') hecho.leido = (await l.ariaSnapshot()).slice(0, 1500);
+        if (paso.accion === 'lee') hecho.leido = (await l.ariaSnapshot()).slice(0, 1500) + ((await l.evaluate((e, MAL) => e.matches(MAL), MAL)) ? ' [marcado como no válido]' : '');
         const sitio = await donde(p), fuera = paso.accion === 'pulsa' && (await l.evaluate((n) => /^(mailto|tel|sms|whatsapp):/.exec(n.closest('a')?.href ?? '') && n.closest('a').href));
         const lugar = async () => { const b = await l.boundingBox({ timeout: 500 }).catch(() => null); return b && [b.x, b.y]; }, estaba = paso.accion === 'arrastra' && (await lugar());
         await hazlo(p, l, paso, encuentra);
@@ -246,6 +248,9 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = 
         if (hecho.sitio && ya.ruta !== hecho.sitio.ruta) hecho.sucesos.push(`La dirección pasa a ser ${ya.ruta}`);
         if (hecho.sitio && Math.abs(ya.y - hecho.sitio.y) > 40) hecho.sucesos.push(`La página se desplaza hacia ${ya.y > hecho.sitio.y ? 'abajo' : 'arriba'}`);
         if (ya.sobra > 1 && !sobraba) hecho.sucesos.push(noCabe(ya));
+        const malos = hecho.sitio?.malos ?? ya.malos;
+        for (const x of ya.malos.filter((x) => !malos.includes(x))) hecho.sucesos.push(`«${x}» queda marcado como no válido`);
+        for (const x of malos.filter((x) => !ya.malos.includes(x))) hecho.sucesos.push(`«${x}» ya no está marcado como no válido`);
         sobraba = ya.sobra > 1;
         hecho.foco = ya.foco;
         const nueva = await retrato(p);

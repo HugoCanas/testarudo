@@ -46,6 +46,11 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.doesNotMatch((await c.usar({ pasos: [P('Sumar uno')] })).texto, /NO SE VE/);
   });
 
+  it('dice cuándo un campo queda marcado como no válido, que en la pantalla no sale', async () => {
+    const edad = (texto) => ({ accion: 'escribe', en: 'Edad', texto }), { texto } = await cuaderno(url).usar({ pasos: [edad('2,5'), { accion: 'lee', en: 'Edad' }, edad('25')] });
+    assert.match(texto, /1\. [^]*«Edad» queda marcado como no válido[^]*2\. [^]*\[marcado como no válido\][^]*3\. [^]*«Edad» ya no está marcado como no válido/);
+  });
+
   it('explica que una fecha tiene varias partes, para que no parezca que el tabulador se atasca', async () => {
     const tab = { accion: 'tecla', texto: 'Tab' }, { texto } = await cuaderno(url).usar({ pasos: [{ accion: 'escribe', en: 'Día', texto: '2027-03-15' }, tab, tab, tab, tab, tab] });
     assert.match(texto, /2\. Pulsa la tecla Tab[^3]*varias partes/);
@@ -78,8 +83,19 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.match(await dice('Sumar dos'), /No está «Sumar dos» en la pantalla\. Parecidos: button "Sumar uno"/);
   });
 
+  it('pide que lo piense dos veces si nadie ha prometido eso', async () => {
+    const c = cuaderno(url, undefined, 'Si el campo no es un número, **se muestra un error** junto a él'), apunta = async (promesa) => (await c.apuntar({ titulo: 'x', pasada: c.pasadas.length, paso: 1, promesa, esperado: 'a', obtenido: 'b' })).texto;
+    await c.usar({ pasos: [P('No hace nada')] });
+    assert.match(await apunta('Las flechas suben el número'), /Todavía no lo apunto[^]*no está ni en el encargo ni en la pantalla/);
+    assert.match(await apunta('Las flechas suben el número'), /Se repite siempre/);
+    assert.equal(c.fallos[0].promesa, '');
+    await c.usar({ pasos: [P('Sumar uno')] });
+    assert.match(await apunta('si el campo no es un numero… se muestra un error'), /Se repite siempre[^]*Van 2/);
+    assert.equal(c.fallos[1].promesa, 'si el campo no es un numero… se muestra un error');
+  });
+
   it('solo apunta lo que se repite, y corta en el paso donde se ve', async () => {
-    const c = cuaderno(url), apunta = async (mas) => (await c.apuntar({ titulo: 'x', esperado: 'a', obtenido: 'b', ...mas })).texto;
+    const c = cuaderno(url), apunta = async (mas) => (await c.apuntar({ titulo: 'x', promesa: 'Página de prueba', esperado: 'a', obtenido: 'b', ...mas })).texto;
     await c.usar({ pasos: [P('Crear')] });
     await c.usar({ pasos: [P('Al azar')] });
     await c.usar({ desde: 1, pasos: [P('No hace nada'), P('Sumar uno')] });
@@ -94,7 +110,7 @@ describe('Testarudo', { concurrency: 8 }, () => {
   });
 
   it('pide otra pasada si son demasiados pasos, y cede si insiste', async () => {
-    const c = cuaderno(url), a = { titulo: 'x', pasada: 1, paso: 26, esperado: 'a', obtenido: 'b' };
+    const c = cuaderno(url), a = { titulo: 'x', promesa: 'Sumar uno', pasada: 1, paso: 26, esperado: 'a', obtenido: 'b' };
     await c.usar({ pasos: Array.from({ length: 26 }, () => P('Sumar uno')) });
     assert.match((await c.apuntar(a)).texto, /Todavía no lo apunto/);
     assert.match((await c.apuntar(a)).texto, /Se repite siempre/);
@@ -111,12 +127,12 @@ describe('Testarudo', { concurrency: 8 }, () => {
   it('hace el informe con un vídeo por fallo y sin colar código de los títulos, y la lista de webs', async () => {
     const c = cuaderno(url), sesiones = await mkdtemp(join(tmpdir(), 'testarudo-')), destino = join(sesiones, 'prueba-1');
     await c.usar({ pasos: [P('Sumar uno'), P('No hace nada')] });
-    await c.apuntar({ titulo: '<img src=x onerror=alert(1)>', pasada: 1, paso: 2, esperado: 'a', obtenido: 'b' });
+    await c.apuntar({ titulo: '<img src=x onerror=alert(1)>', pasada: 1, paso: 2, promesa: 'Sumar uno', esperado: 'a', obtenido: 'b' });
     const [f] = await informe({ c, destino, nombre: 'Prueba', carpeta: 'C:\\webs\\prueba', donde: url, minutos: 1 }), lee = () => readFile(join(destino, 'index.html'), 'utf8'), html = await lee();
     assert.ok(f.igual, 'el vídeo acaba igual que la pasada');
     assert.equal(f.tiempos.length, 3);
     assert.ok((await stat(join(destino, 'fallo-1.webm'))).size > 20000);
-    assert.match(html, /Ha encontrado 1 fallo/);
+    assert.match(html, /Ha encontrado 1 fallo[^]*Lo que promete<\/b>«Sumar uno»/);
 
     const datos = JSON.parse(await readFile(join(destino, 'sesion.json'), 'utf8')), lista = async () => readFile(await portada(sesiones), 'utf8');
     await mkdir(join(sesiones, 'otra')); await writeFile(join(sesiones, 'otra', 'sesion.json'), JSON.stringify({ ...datos, nombre: 'Copia rota', carpeta: 'D:\\t\\examen\\rotas\\prueba' }));

@@ -39,7 +39,7 @@ video{display:block;width:100%;height:auto;background:#000;border-radius:8px}
 :focus-visible{outline:3px solid var(--azul);outline-offset:2px}
 header :focus-visible{outline-color:#fff}
 .final{display:grid;gap:.85rem;margin-top:.9rem;padding:1rem .6rem 1rem;border-top:1px solid var(--raya)!important;border-radius:0 0 6px 6px!important}
-.final span{display:block}.final b{display:block;font-weight:600;color:var(--floja)}.final span+span b{color:var(--rojo)}
+.final span{display:block}.final b{display:block;font-weight:600;color:var(--floja)}.final span:last-child b{color:var(--rojo)}
 .ojo{color:var(--floja);margin:.75rem .6rem 0;font-size:.9375rem}
 section{margin-top:clamp(4rem,8vw,7rem)}
 section p{max-width:65ch;color:var(--floja);margin:.6rem 0 1.5rem}
@@ -75,7 +75,7 @@ const FALLO = (f, i) => `
     <div class="cinta"><video src="${f.video}" poster="${f.archivo}.png" width="${f.ancho}" height="${f.alto}" style="aspect-ratio:${f.ancho}/${f.alto}" controls muted playsinline preload="metadata"${i ? ' loading="lazy"' : ''} aria-label="Vídeo del fallo ${i + 1}: ${seguro(f.titulo)}"></video>${f.toques ? '<i class="dedo" hidden></i>' : ''}</div>
     <div class="pasos">
       <ol>${f.frases.map((p, k) => `<li><button type="button" data-t="${f.tiempos[k]?.toFixed(2) ?? 0}"${f.toques?.[k] ? ` data-toque="${f.toques[k]}"` : ''}>${seguro(p)}</button></li>`).join('')}</ol>
-      <button type="button" class="final" data-t="${f.tiempos.at(-1)?.toFixed(2) ?? 0}"><span><b>Tendría que pasar</b>${seguro(f.esperado)}</span><span><b>Pasa</b>${seguro(f.obtenido)}</span></button>
+      <button type="button" class="final" data-t="${f.tiempos.at(-1)?.toFixed(2) ?? 0}">${f.promesa ? `<span class="promesa"><b>Lo que promete</b>«${seguro(f.promesa)}»</span>` : ''}<span><b>Tendría que pasar</b>${seguro(f.esperado)}</span><span><b>Pasa</b>${seguro(f.obtenido)}</span></button>
       ${f.igual ? '' : '<p class="ojo">En el vídeo los pasos van más despacio y la pantalla no acaba igual. A velocidad normal el fallo sale siempre.</p>'}
     </div>
   </div>
@@ -126,7 +126,7 @@ document.querySelectorAll('video').forEach((v) => vigia.observe(v));
 export async function informe({ c, destino, nombre, carpeta, donde, minutos }) {
   await mkdir(destino, { recursive: true });
   const fallos = [];
-  for (let i = 0; i < c.fallos.length; i += 3) fallos.push(...(await Promise.all(c.fallos.slice(i, i + 3).map(async (f, k) => { const archivo = `fallo-${i + k + 1}`; await writeFile(join(destino, `${archivo}.png`), f.foto); return { titulo: f.titulo, esperado: f.esperado, obtenido: f.obtenido, archivo, pasos: f.hechos.map((h) => h.paso), frases: f.hechos.map((h) => c.manos.dicho(h.paso)), ...(await c.manos.graba(donde, f, destino, archivo)) }; }))));
+  for (let i = 0; i < c.fallos.length; i += 3) fallos.push(...(await Promise.all(c.fallos.slice(i, i + 3).map(async (f, k) => { const archivo = `fallo-${i + k + 1}`; await writeFile(join(destino, `${archivo}.png`), f.foto); return { titulo: f.titulo, promesa: f.promesa, esperado: f.esperado, obtenido: f.obtenido, archivo, pasos: f.hechos.map((h) => h.paso), frases: f.hechos.map((h) => c.manos.dicho(h.paso)), ...(await c.manos.graba(donde, f, destino, archivo)) }; }))));
   const zonas = await Promise.all([...c.zonas].slice(0, 14).map(async ([z, { foto, toques, desde }], i) => { await writeFile(join(destino, `zona-${i + 1}.jpg`), foto); const { width: w, height: h } = jpegjs.decode(foto); return { z, desde, toques, w, h }; }));
   await writeFile(join(destino, 'sesion.json'), JSON.stringify({ nombre, carpeta, cosa: c.manos.COSA.la, acaba: new Date().toISOString(), minutos, pasadas: c.pasadas.length, pasos: c.pasadas.reduce((s, p) => s + p.hechos.length, 0), faltan: c.sinTocar(), fallos, zonas }, null, 1));
   await pinta(destino);

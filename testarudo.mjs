@@ -17,10 +17,13 @@ const PUERTO = 5320; // el mismo que en el perfil de Hermes: D:\IA\hermes\datos\
 
 const web = { ...manosWeb, graba };
 
-/** Lo que Hermes puede hacer y lo que se va sabiendo de lo que prueba. `donde` es lo que entienden esas manos: la dirección de una web o una app instalable. */
-export function cuaderno(donde, manos = web) {
+/** Solo letras y números, para comparar una frase aunque cambien las comillas, las tildes o los espacios. */
+const llano = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/** Lo que Hermes puede hacer y lo que se va sabiendo de lo que prueba. `donde` es lo que entienden esas manos: la dirección de una web o una app instalable. `promesas` es su encargo. */
+export function cuaderno(donde, manos = web, promesas = '') {
   const { pasada, dicho } = manos, { la } = manos.COSA;
-  const pasadas = [], fallos = [], vistos = new Map(), tocados = new Set(), zonas = new Map(), largas = new Set(), invisibles = new Set();
+  const pasadas = [], fallos = [], vistos = new Map(), tocados = new Set(), zonas = new Map(), largas = new Set(), dudas = new Set(), invisibles = new Set();
   let solos, vaiven = 0; // lo que se mueve solo; se averigua en la primera pasada
   const sinTocar = () => [...vistos.keys()].filter((c) => !tocados.has(c) && !c.startsWith('option '));
   const guarda = (r) => {
@@ -39,6 +42,8 @@ export function cuaderno(donde, manos = web) {
     const foco = ['tecla', 'teclea'].includes(h.paso.accion) && h.foco ? `. El teclado está ${h.foco}` : '';
     return `NO CAMBIA NADA: ni el texto ni la imagen${h.imagen ? ' (solo un retoque pequeño, como un resalte)' : ''}, y no se descarga nada${foco}`;
   };
+  /** Si esa frase está de verdad en el encargo o en alguna pantalla que se haya visto. */
+  const consta = (frase) => { const trozos = frase.split(/…|\.\.\./).map(llano).filter((x) => x.length > 5), textos = [promesas, [...vistos.keys()].join('\n'), ...pasadas.map((r) => r.texto)].map(llano); return trozos.length > 0 && trozos.every((x) => textos.some((t) => t.includes(x))); };
   const lista = () => fallos.map((f, i) => `${i + 1}. ${f.titulo}`).join('\n') || 'ninguno';
 
   return {
@@ -63,7 +68,7 @@ export function cuaderno(donde, manos = web) {
       if (faltan.length) t.push(`Sin tocar todavía (${faltan.length}): ${faltan.slice(0, 10).join(', ')}`);
       return { texto: t.join('\n'), foto: foto && r.foto };
     },
-    async apuntar({ titulo = '', pasada: n, paso, esperado = '', obtenido = '', sustituye }) {
+    async apuntar({ titulo = '', pasada: n, paso, promesa = '', esperado = '', obtenido = '', sustituye }) {
       const p = pasadas[n - 1];
       if (!p?.hechos.length) return { texto: `La pasada ${n} no existe o no tiene pasos. Haz con usar la pasada que enseña el fallo y da su número.` };
       if (!titulo || !esperado || !obtenido) return { texto: 'Faltan datos: titulo, esperado y obtenido.' };
@@ -73,10 +78,12 @@ export function cuaderno(donde, manos = web) {
       if (!(hasta >= 1 && hasta <= p.hechos.length)) return { texto: `La pasada ${n} no tiene paso ${paso}: van del 1 al ${p.hechos.length - p.previos}.` };
       const pasos = p.hechos.slice(0, hasta).map((h) => h.paso);
       if (pasos.length > MUCHOS && !largas.has(n)) { largas.add(n); return { texto: `Todavía no lo apunto: hasta ese paso la pasada ${n} tiene ${pasos.length} y así no se ve cuál es el fallo. Haz otra desde cero (sin desde) solo con los pasos que hacen falta y apunta esa. Si hacen falta todos, vuelve a apuntar la ${n}.` }; }
+      const cumple = consta(promesa);
+      if (!cumple && !dudas.has(n)) { dudas.add(n); return { texto: `Todavía no lo apunto: «${promesa}» no está ni en el encargo ni en la pantalla. Copia tal cual la frase que lo promete. Si no hay ninguna, piensa si es un fallo o solo algo que a ti te gustaría: vale si cualquiera lo daría por roto (se cierra, sale un error, se pierde lo que habías hecho, algo no se puede leer o usar). En ese caso, vuelve a apuntarlo igual.` }; }
       const veces = await Promise.all([pasada(donde, pasos, { solos }), pasada(donde, pasos, { solos })]), igual = (h) => JSON.stringify([h.error, h.cambios, h.sucesos]);
       // La pantalla entera solo se tiene del final de la pasada; si se corta antes, vale lo que contó ese paso.
       if (huella(veces[0]) !== huella(veces[1]) || (hasta === p.hechos.length ? huella(veces[0]) !== huella(p) : igual(veces[0].hechos.at(-1)) !== igual(p.hechos[hasta - 1]))) return { texto: `NO SE REPITE. He hecho los mismos ${pasos.length} pasos dos veces y no siempre sale lo mismo, así que no lo apunto. Puede depender del tiempo de espera o del azar.` };
-      fallos.splice(sustituye ? sustituye - 1 : fallos.length, sustituye ? 1 : 0, { titulo, esperado, obtenido, pasada: n, ...veces[0] });
+      fallos.splice(sustituye ? sustituye - 1 : fallos.length, sustituye ? 1 : 0, { titulo, promesa: cumple ? promesa : '', esperado, obtenido, pasada: n, ...veces[0] });
       return { texto: `Se repite siempre: apuntado${sustituye ? ` en lugar del ${sustituye}` : ''}. Van ${fallos.length}:\n${lista()}` };
     },
   };
@@ -92,7 +99,7 @@ const herramientas = ({ ACCIONES, COSA }) => [
       a: { type: 'string', description: COSA.a },
       ...(COSA.archivo ? { archivo: { type: 'string', description: 'sube: el nombre del archivo' } } : {}) } } }, desde: { type: 'integer', description: 'Número de una pasada anterior: repite sus pasos y sigue con estos' }, pantalla: { type: 'boolean', description: 'Enseñar al final la pantalla entera en texto' }, foto: { type: 'boolean', description: 'Enseñar al final una foto de la pantalla, para ver el aspecto' } } } },
   { name: 'apuntar', description: 'Apunta un fallo. Un programa repite dos veces los pasos de esa pasada y, si no vuelve a salir lo mismo, no lo apunta.',
-    inputSchema: { type: 'object', required: ['titulo', 'pasada', 'paso', 'esperado', 'obtenido'], properties: { titulo: { type: 'string', description: 'Qué falla, en una frase corta' }, pasada: { type: 'integer', description: 'La pasada más corta que lo enseña' }, paso: { type: 'integer', description: 'El número del paso de esa pasada donde se ve el fallo. Los de después se quitan' }, esperado: { type: 'string', description: 'Qué tendría que pasar' }, obtenido: { type: 'string', description: 'Qué pasa' }, sustituye: { type: 'integer', description: 'Si es el mismo fallo que otro ya apuntado, visto mejor o con menos pasos: el número de aquel' } } } },
+    inputSchema: { type: 'object', required: ['titulo', 'pasada', 'paso', 'promesa', 'esperado', 'obtenido'], properties: { titulo: { type: 'string', description: 'Qué falla, en una frase corta' }, pasada: { type: 'integer', description: 'La pasada más corta que lo enseña' }, paso: { type: 'integer', description: 'El número del paso de esa pasada donde se ve el fallo. Los de después se quitan' }, promesa: { type: 'string', description: 'La frase que promete lo que no se cumple, copiada tal cual del encargo o de la pantalla' }, esperado: { type: 'string', description: 'Qué tendría que pasar' }, obtenido: { type: 'string', description: 'Qué pasa' }, sustituye: { type: 'integer', description: 'Si es el mismo fallo que otro ya apuntado, visto mejor o con menos pasos: el número de aquel' } } } },
 ];
 
 /** Le da las herramientas a Hermes (protocolo MCP por HTTP, solo en este PC). */
@@ -163,8 +170,8 @@ export async function sesion(carpeta, vueltas, avisa = console.log) {
   const nombre = basename(carpeta), dia = new Date().toLocaleString('sv-SE').replace(/[ :]/g, '-').slice(0, 16), destino = join(AQUI, 'sesiones', `${nombre}-${dia}`);
   const { donde, promesas, nota, cierra } = await manos.prepara(carpeta, join(destino, 'copia'));
   await mkdir(destino, { recursive: true });
-  const c = cuaderno(donde, manos), empieza = Date.now();
-  const guarda = () => writeFileSync(join(destino, 'fallos.json'), JSON.stringify(c.fallos.map((f) => ({ titulo: f.titulo, esperado: f.esperado, obtenido: f.obtenido, pasos: f.hechos.map((h) => h.paso) })), null, 1)); // en cada apunte: si se corta, no se pierde
+  const c = cuaderno(donde, manos, promesas), empieza = Date.now();
+  const guarda = () => writeFileSync(join(destino, 'fallos.json'), JSON.stringify(c.fallos.map((f) => ({ titulo: f.titulo, promesa: f.promesa, esperado: f.esperado, obtenido: f.obtenido, pasos: f.hechos.map((h) => h.paso) })), null, 1)); // en cada apunte: si se corta, no se pierde
   const mcp = await ofrece(c, (que, a, t) => { if (que === 'apuntar') guarda(); avisa(que === 'apuntar' ? `   ${/^Se repite/.test(t) ? '✖ fallo' : '– descartado'}: ${a.titulo}` : `   ${a.pasos?.map(manos.dicho).join(' · ').slice(0, 150) || 'mira la pantalla'}`); });
   // Un Hermes que siguiera abierto de antes podría haber dado por muerta esta herramienta. Si está ocupado en otra cosa, no se cierra.
   await corre(['gateway', 'stop']);

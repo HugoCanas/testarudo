@@ -61,7 +61,7 @@ describe('Manos de Android', () => {
   it('dice por qué se cierra y en qué línea, lo apunta si se repite y lo graba', async () => {
     const c = cuaderno(app, manos);
     assert.match((await c.usar({ pasos: [P('Romper')] })).texto, /LA APP SE CIERRA: java\.lang\.IllegalStateException: se ha roto \(en Principal\.java:\d+/);
-    assert.match((await c.apuntar({ pasada: 1, paso: 1, titulo: 'Se cierra', esperado: 'nada', obtenido: 'se cierra' })).texto, /Se repite siempre: apuntado/);
+    assert.match((await c.apuntar({ pasada: 1, paso: 1, titulo: 'Se cierra', promesa: 'Romper', esperado: 'nada', obtenido: 'se cierra' })).texto, /Se repite siempre: apuntado/);
     const carpeta = await mkdtemp(join(tmpdir(), 'testarudo-')), v = await manos.graba(app, c.fallos[0], carpeta, 'fallo-1');
     assert.ok(v.igual && v.tiempos.length === 2 && (await stat(join(carpeta, v.video))).size > 10000, JSON.stringify(v));
   });
