@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { informe, pinta, portada } from './informe.mjs';
-import { cierre, entradas } from './manos-android.mjs';
+import { cierre, dicho, entradas } from './manos-android.mjs';
 import { sirve, web } from './manos-web.mjs';
-import { resumen } from './pantalla.mjs';
+import { localiza, resumen } from './pantalla.mjs';
 import { acaba, cuaderno, encargo, ofrece } from './testarudo.mjs';
 
 const P = (en) => ({ accion: 'pulsa', en });
@@ -198,6 +198,15 @@ describe('Testarudo', { concurrency: 8 }, () => {
   });
 
   // Lo demás de Android se prueba con el emulador: node --test android/prueba.mjs
+  it('señala lo que no tiene nombre sin confundirlo con otra cosa', () => {
+    const l = ['Abrir', '', 'Cerrar'].map((nombre) => ({ rol: 'button', nombre, estado: [], valor: '', lugar: '' }));
+    assert.equal(localiza('button ""', l).e, l[1]);
+    assert.equal(localiza('button #3', l).e, l[2]);
+    assert.match(localiza('button ""', [l[0]]).nada.message, /No está/);
+    assert.equal(dicho({ accion: 'pulsa', en: 'button "" #2' }), 'Toca uno que no tiene nombre (#2)');
+    assert.equal(dicho({ accion: 'pulsa', en: 'list "Cosas" › option "Cosa 1"' }), 'Toca «Cosa 1»');
+  });
+
   it('dice con palabras una pantalla de Android y por qué se cierra la app', () => {
     const n = (nivel, clase, mas) => ({ nivel, clase: `android.widget.${clase}`, id: '', caja: [0, 0, 9, 9], es: [], texto: '', pista: '', dice: '', error: '', tipo: 0, rango: '', ...mas }), toca = ['pulsable'];
     assert.equal(resumen(entradas([{ tipo: 1, paquete: 'com.x', titulo: '', caja: [0, 0, 9, 9], nodos: [
@@ -214,6 +223,10 @@ list "lista": [hay más: desliza abajo]
     assert.equal(resumen(entradas([{ tipo: 1, paquete: 'com.x', titulo: 'Login', caja: [2, 2, 7, 7], nodos: [n(0, 'Button', { es: toca, texto: 'Entrar' })] }], 'com.x', 81)), 'dialog "Login"\n  button "Entrar"');
     const menu = [n(0, 'DrawerLayout'), n(1, 'LinearLayout', { es: ['no cuenta'] }), n(2, 'Button', { es: ['pulsable', 'no cuenta'], texto: 'Detrás' }), n(1, 'NavigationView'), n(2, 'Button', { es: toca, texto: 'Mapa' })];
     assert.deepEqual(entradas([{ tipo: 1, paquete: 'com.x', titulo: '', caja: [0, 0, 9, 9], nodos: menu }], 'com.x', 81).map((e) => [e.nombre, e.tapado]), [['Detrás', true], ['Mapa', false]]);
+    // El marco de un mapa se deja tocar, pero solo envuelve a sus botones: no es uno más. Un dibujo suelto sin nombre, sí
+    const marco = (...hijos) => resumen(entradas([{ tipo: 1, paquete: 'com.x', titulo: '', caja: [0, 0, 9, 9], nodos: [n(0, 'FrameLayout', { es: toca }), ...hijos.map((dice) => n(1, 'ImageView', { es: toca, dice }))] }], 'com.x', 81));
+    assert.equal(marco('Acercar', 'Alejar'), 'button "Acercar"\nbutton "Alejar"');
+    assert.equal(marco(), 'button');
     const de = (paquete) => `FATAL EXCEPTION: main\nProcess: ${paquete}, PID: 7\njava.lang.RuntimeException: fuera\nCaused by: java.lang.NumberFormatException: For input string: ""\n\tat java.lang.Integer.parseInt(Integer.java:1)\n\tat com.x.Main.suma(Main.kt:12)\n`;
     assert.equal(cierre(de('com.otra') + de('com.x'), 'com.x'), 'LA APP SE CIERRA: java.lang.NumberFormatException: For input string: "" (en Main.kt:12, suma)');
     assert.equal(cierre(de('com.xy'), 'com.x'), '');

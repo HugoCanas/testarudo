@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { cambiada, cambios, control, corta, distancia, distinta, firma, frase, fueraDe, hacia, localiza, LUGARES, molde, sinCifras, TOCABLES, zona } from './pantalla.mjs';
+import { cambiada, cambios, control, corta, distancia, distinta, firma, frase, fueraDe, hacia, llamado, localiza, LUGARES, molde, sinCifras, TOCABLES, zona } from './pantalla.mjs';
 
 const pide = createRequire('D:/IA/agentes/navegador/package.json'); // el Playwright de los agentes, para no instalar otro
 const { chromium } = pide('playwright');
@@ -111,11 +111,10 @@ const derecho = (p) => {
 
 /** El paso, dicho para una persona. */
 export function dicho({ accion, en = '', texto = '', a = '', archivo }) {
-  const limpio = (t) => t.split(' › ').at(-1).replace(/^[a-z]+\s+(?=")/, '').replace(/^"(.*)"/s, '$1');
-  const e = `«${limpio(en)}»`, t = `«${texto}»`;
+  const e = llamado(en), t = `«${texto}»`;
   const con = conTecla(texto).length ? ` con ${texto} pulsada` : '', d = distancia(a);
   return { pulsa: `Pulsa ${e}${con}`, menu: `Haz clic derecho en ${e}`, pasa: `Pasa el ratón por encima de ${e}`, rueda: `Gira la rueda hacia ${/arriba/i.test(texto) ? 'arriba' : 'abajo'}${en ? ` sobre ${e}` : ''}`, doble: `Haz doble clic en ${e}`, escribe: texto ? `En ${e} escribe ${t}` : `Borra lo que pone en ${e}`, teclea: `Teclea ${t}`, tecla: `Pulsa la tecla ${texto}`, elige: `En ${e} elige ${t}`,
-    arrastra: `Arrastra ${e} ${d ? hacia(d) : `hasta «${limpio(a)}»`}${con}`, sube: `Pulsa ${e} y elige un archivo ${archivo ?? 'datos.csv'} con ${t}`, recarga: 'Recarga la página', atras: 'Vuelve atrás en el navegador', espera: `Espera ${texto || 1} s`, ventana: `Pon la ventana a ${texto}`, lee: `Mira ${e}` }[accion] ?? accion;
+    arrastra: `Arrastra ${e} ${d ? hacia(d) : `hasta ${llamado(a)}`}${con}`, sube: `Pulsa ${e} y elige un archivo ${archivo ?? 'datos.csv'} con ${t}`, recarga: 'Recarga la página', atras: 'Vuelve atrás en el navegador', espera: `Espera ${texto || 1} s`, ventana: `Pon la ventana a ${texto}`, lee: `Mira ${e}` }[accion] ?? accion;
 }
 
 const aria = async (p, solos) => lineas(await p.locator('body').ariaSnapshot().catch(() => '')).map((e) => (solos?.has(molde(e)) ? { ...e, nombre: sinCifras(e.nombre), valor: sinCifras(e.valor) } : e));

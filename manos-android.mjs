@@ -9,7 +9,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { cambios, control, distancia, distinta, firma, frase, hacia, localiza, mismo, quien, TOCABLES, zona } from './pantalla.mjs';
+import { cambios, control, distancia, distinta, firma, frase, hacia, llamado, localiza, mismo, quien, TOCABLES, zona } from './pantalla.mjs';
 
 const corre = promisify(execFile), AQUI = dirname(fileURLToPath(import.meta.url));
 const SDK = join(process.env.LOCALAPPDATA, 'Android', 'Sdk'), JAVA = 'C:\\Program Files\\Android\\Android Studio\\jbr\\bin';
@@ -133,8 +133,8 @@ export function entradas(ventanas, paquete, area) {
       } else if (toca(n) && dentro(n).filter(toca).length < 4) { // con más dentro no es una fila, es la pantalla entera: muchas se dejan tocar para cerrar el teclado
         rol ??= enLista ? 'option' : 'button';
         const dentroToca = dentro(n).filter(toca), nombre = letras(n).join(' · ') || (n.id ? `${n.id}` : '');
-        pon({ ...base, rol, nombre, estado: [...estado, ...(letras(n).length || !n.id ? [] : ['sin texto: es un dibujo'])] });
-        if (dentroToca.length) for (const h of n.hijos) if (toca(h) || dentro(h).some(toca)) anda(h, nivel + 1, [lugar, `fila "${nombre.slice(0, 60)}"`].filter(Boolean).join(' › '));
+        if (nombre || !dentroToca.length) pon({ ...base, rol, nombre, estado: [...estado, ...(letras(n).length || !n.id ? [] : ['sin texto: es un dibujo'])] }); // sin nombre y con botones dentro es solo lo que los envuelve
+        if (dentroToca.length) for (const h of n.hijos) if (toca(h) || dentro(h).some(toca)) anda(h, nombre ? nivel + 1 : nivel, !nombre ? lugar : [lugar, `fila "${nombre.slice(0, 60)}"`].filter(Boolean).join(' › '));
       } else if (n.texto || n.dice) { pon(clase === 'ImageView' ? { ...base, rol: 'img', nombre: n.dice || n.texto } : { ...base, rol: 'text', valor: n.texto || n.dice, estado }); for (const h of n.hijos) anda(h, nivel + 1, lugar); }
       else { if (clase === 'ImageView' && n.id) pon({ ...base, rol: 'img', nombre: n.id }); for (const h of n.hijos) anda(h, nivel, lugar, enLista && !n.hijos.length); }
       if (n.error) pon({ ...base, rol: 'alert', nombre: n.error, lugar: [lugar, quien(salida.at(-1))].filter(Boolean).join(' › ') });
@@ -194,9 +194,9 @@ const SIN_SITIO = new Set(['tecla', 'atras', 'gira', 'sal', 'aspecto', 'espera']
 
 /** El paso, dicho para una persona. */
 export function dicho({ accion, en = '', texto = '', a = '' }) {
-  const limpio = (t) => t.split(' › ').at(-1).replace(/^[a-z]+\s+(?=")/, '').replace(/^"(.*)"/s, '$1'), e = `«${limpio(en)}»`, d = distancia(a);
+  const e = llamado(en), d = distancia(a);
   return { pulsa: `Toca ${e}`, doble: `Toca dos veces ${e}`, manten: `Mantén pulsado ${e}`, escribe: texto ? `En ${e} escribe «${texto}»` : `Borra lo que pone en ${e}`, tecla: `Pulsa la tecla ${texto}`, elige: `En ${e} elige «${texto}»`, desliza: `Desliza para ver lo de más ${texto || 'abajo'}${en ? ` en ${e}` : ''}`,
-    arrastra: `Arrastra ${e} ${d ? hacia(d) : `hasta «${limpio(a)}»`}`, atras: 'Pulsa el botón Atrás', gira: `Gira el móvil${texto ? ` a ${texto}` : ''}`, sal: `Sal a la pantalla de inicio y vuelve a la app${/rato/i.test(texto) ? ' después de un buen rato (Android la ha cerrado)' : ''}`, aspecto: `Pon el móvil con ${texto || 'aspecto normal'}`, espera: `Espera ${texto || 1} s`, lee: `Mira ${e}` }[accion] ?? accion;
+    arrastra: `Arrastra ${e} ${d ? hacia(d) : `hasta ${llamado(a)}`}`, atras: 'Pulsa el botón Atrás', gira: `Gira el móvil${texto ? ` a ${texto}` : ''}`, sal: `Sal a la pantalla de inicio y vuelve a la app${/rato/i.test(texto) ? ' después de un buen rato (Android la ha cerrado)' : ''}`, aspecto: `Pon el móvil con ${texto || 'aspecto normal'}`, espera: `Espera ${texto || 1} s`, lee: `Mira ${e}` }[accion] ?? accion;
 }
 
 /** Por qué se ha cerrado la app: el error y la línea del código de la app donde salta. */

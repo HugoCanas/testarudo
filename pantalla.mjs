@@ -64,9 +64,9 @@ export function localiza(en, entradas) {
   if (rol && !TOCABLES.has(rol) && !entradas.some((e) => e.rol === rol)) [rol, resto] = [undefined, `${rol} ${resto}`]; // «guardar» es un nombre, no un tipo de control
   const nombre = resto.trim(), igual = (a, b) => a.toLowerCase() === b.toLowerCase();
   const conRol = entradas.filter((e) => !rol || e.rol === rol);
-  let hay = nombre ? conRol.filter((e) => e.nombre === nombre) : conRol;
-  if (!hay.length) hay = conRol.filter((e) => igual(e.nombre, nombre) || (e.pista && igual(e.pista, nombre)));
-  if (!hay.length) hay = conRol.filter((e) => TOCABLES.has(e.rol) && e.nombre.toLowerCase().includes(nombre.toLowerCase()));
+  let hay = conRol.filter((e) => (nombre || /""|«»/.test(en) ? e.nombre === nombre : true)); // button "" es el que no tiene nombre; button #2, el segundo que haya
+  if (!hay.length && nombre) hay = conRol.filter((e) => igual(e.nombre, nombre) || (e.pista && igual(e.pista, nombre)));
+  if (!hay.length && nombre) hay = conRol.filter((e) => TOCABLES.has(e.rol) && e.nombre.toLowerCase().includes(nombre.toLowerCase()));
   if (!rol && hay.some((e) => TOCABLES.has(e.rol))) hay = hay.filter((e) => TOCABLES.has(e.rol));
   if (hay.length > 1 && !n) throw new Error(`Hay ${hay.length} «${nombre || rol}»: ${hay.slice(0, 6).map((e, i) => `#${i + 1} ${e.rol} en ${e.lugar || 'la página'}`).join('; ')}. Pon el número detrás: ${en.trim()} #1`);
   const e = hay[(n ?? 1) - 1];
@@ -74,6 +74,9 @@ export function localiza(en, entradas) {
   const palabras = nombre.toLowerCase().split(/\s+/), parecidos = [...new Set(entradas.filter((x) => TOCABLES.has(x.rol) && x.nombre && (rol ? x.rol === rol : palabras.some((w) => w.length > 2 && x.nombre.toLowerCase().includes(w)))).map(quien))];
   return { nombre: nombre || en, n: n ?? 1, nada: new Error(`No está «${en}» en la pantalla. ${parecidos.length ? `Parecidos: ${parecidos.slice(0, 8).join(', ')}` : `Lo que se puede tocar: ${[...new Set(entradas.filter((x) => TOCABLES.has(x.rol)).map(quien))].slice(0, 14).join(', ')}`}`) };
 }
+
+/** Cómo se llama en una frase lo que Hermes ha señalado: button "Guardar" es «Guardar». */
+export const llamado = (en) => { const t = en.split(' › ').at(-1).replace(/^[a-z]+\s+(?=")/, '').replace(/^"(.*)"/s, '$1').trim(); return t && !/^#\d+$/.test(t) ? `«${t}»` : `uno que no tiene nombre${t && ` (${t})`}`; };
 
 /** «+200,-50» como [200, -50]. */
 export const distancia = (a = '') => /^\s*([+-]?\d+)\s*[,;]\s*([+-]?\d+)\s*$/.exec(a)?.slice(1).map(Number);
