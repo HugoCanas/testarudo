@@ -141,10 +141,12 @@ async function enciende() {
   throw new Error('Qwen4 no arranca. Si hay un juego abierto, ciérralo. Si no, mira D:\\IA\\basalt\\basalt.log');
 }
 
+const TOPE = 25 * 60000; // una vuelta dura de 4 a 10 minutos: si pasa de aquí, Hermes está colgado
 const corre = (args, salida, cwd) => new Promise((listo) => {
   const h = spawn(HERMES, args, { env: ENTORNO, cwd, windowsHide: true, stdio: ['ignore', salida ? 'pipe' : 'ignore', salida ? 'pipe' : 'ignore'] });
+  const tope = setTimeout(() => spawn('taskkill', ['/pid', h.pid, '/t', '/f'], { windowsHide: true, stdio: 'ignore' }), TOPE);
   if (salida) { const f = createWriteStream(salida); h.stdout.pipe(f, { end: false }); h.stderr.pipe(f, { end: false }); h.on('close', () => f.end()); }
-  h.on('close', listo).on('error', () => listo(-1));
+  h.on('close', (n) => { clearTimeout(tope); listo(n); }).on('error', () => { clearTimeout(tope); listo(-1); });
 });
 
 export const encargo = (c, foco, promesas) => `Pruebas una web usándola como una persona, hasta encontrar lo que falla. Tienes dos herramientas: usar (abre la web desde cero, hace los pasos y te cuenta qué cambia en cada uno) y apuntar (guarda un fallo).
@@ -211,7 +213,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       await informe(s);
       console.log(`\n${c.fallos.length} fallos en ${minutos.toFixed(1)} min, con ${c.pasadas.length} pasadas\n${c.lista()}\n${join(destino, 'index.html')}`);
       casa.close(); casa.closeAllConnections();
-      hecho = hecho ? null : join(destino, 'index.html');
+      hecho = hecho === undefined ? join(destino, 'index.html') : null; // con varias webs se abre la lista
     } catch (e) { console.error(`No se ha podido: ${e.message}`); process.exitCode = 1; } // una web que falla no para las demás
   }
   const todas = await portada(join(AQUI, 'sesiones'));
