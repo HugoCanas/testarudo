@@ -75,9 +75,9 @@ async function enciende() {
   }
   await adb('install', '-r', '-t', await compila(join(AQUI, 'android')));
   const sh = terminal();
-  await sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put secure show_ime_with_hard_keyboard 0; settings put global hide_error_dialogs 1');
-  // Lo que Google deja funcionando de fondo se come la memoria que necesita la app. Al apagar el emulador todo vuelve a estar como antes.
-  await sh('for p in com.android.vending com.google.android.as com.google.android.as.oss com.google.android.apps.wellbeing com.google.android.settings.intelligence com.google.android.googlequicksearchbox; do pm disable-user --user 0 $p; done');
+  await sh('settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put global hide_error_dialogs 1');
+  // Lo que Google deja funcionando de fondo se come la memoria que necesita la app, y el teclado tarda en salir y mueve la pantalla cuando ya se va a tocar otra cosa. Al apagar el emulador todo vuelve a estar como antes.
+  await sh('for p in com.android.vending com.google.android.as com.google.android.as.oss com.google.android.apps.wellbeing com.google.android.settings.intelligence com.google.android.googlequicksearchbox $(ime list -s | cut -d/ -f1); do pm disable-user --user 0 $p; done');
   // Recién encendido se queda sin memoria y va cerrando cosas, hasta la pantalla de inicio, que es quien pinta la barra de abajo: la app se estira y se encoge sola. Se espera a que no la cierre en cuatro segundos.
   if (mio) {
     await sh('timeout 25 am wait-for-broadcast-idle');
@@ -225,7 +225,7 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}) {
   const m = { ...(await movil()), mata: `am kill ${app.paquete}`, abre: `am start -n ${app.paquete}/${app.actividad} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER` }, { sh, pide, adb } = m, area = superficie(m.pantalla);
   if (instalada !== app.apk) { await adb('install', '-r', '-t', app.apk); await sh(`cmd connectivity airplane-mode ${app.internet ? 'disable' : 'enable'}`); instalada = app.apk; }
   let sucesos = [], fuera = '', muda, fondo, rehace = '', oido = 0;
-  const ve = async (quieta = 300, teclado = true) => {
+  const ve = async (quieta = 300) => {
     const j = JSON.parse(await pide(`mira ${quieta}`)), encima = j.ventanas.find((v) => v.tipo === 1);
     muda = j.muda; if (j.avisos.length) oido = Date.now();
     sucesos.push(...j.avisos.map((t) => `Sale un aviso que se va solo: «${t.endsWith(` ${app.nombre}`) ? t.slice(0, -app.nombre.length - 1) : t}»`)); // Android le pega detrás el nombre de la app
@@ -235,7 +235,6 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}) {
     const suya = j.ventanas.find((v) => v.tipo === 1 && v.paquete === app.paquete && superficie(v.caja) > area * 0.75);
     if (suya) { if (fondo?.desde) sucesos.push(`La pantalla de debajo del diálogo no se veía desde «${fondo.desde}»: si en ella falta o sale algo, puede venir de entonces y no de este paso`); fondo = suya; }
     else if (fondo && encima && !fuera) { fondo.desde ||= rehace; j.ventanas.push(fondo); }
-    if (teclado && j.ventanas.some((v) => v.tipo === 2)) { await sh('input keyevent 4'); return ve(quieta, false); } // el teclado tapa media pantalla: se cierra, como haría cualquiera
     return Object.assign(entradas(j.ventanas, app.paquete, area), { viva: j.viva });
   };
   const delante = () => sh('dumpsys activity activities | grep -m1 -i ResumedActivity'), actividad = async () => /\/([\w.$]+)/.exec(await delante())?.[1].replace(app.paquete, '') ?? '';

@@ -31,6 +31,7 @@ describe('Manos de Android', () => {
   });
 
   it('escribe con tildes, y en una caja de números solo entran números', async () => {
+    assert.equal(await (await manos.movil()).sh('ime list -s'), '', 'con teclado, la pantalla se mueve al ir a tocar');
     const t = await usa(A('escribe', 'Íñigo 🙂', 'Nombre'), A('escribe', 'a1b2', 'Edad'), A('elige', 'Verde', 'Color'), A('elige', 'Negro', 'Color'));
     assert.match(t[1], /vacío → Íñigo 🙂/);
     assert.match(t[2], /vacío → 12\b/);
