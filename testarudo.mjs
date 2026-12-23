@@ -80,7 +80,7 @@ export function cuaderno(donde, manos = web, promesas = '') {
       r.previos = antes.length;
       const n = pasadas.push(r);
       guarda(r);
-      const t = [`Pasada ${n}, desde cero${base ? ` (primero repite los ${antes.length} pasos de la ${desde})` : ''}.`, ...(r.alAbrir.length ? [`Al abrir ${la}: ${r.alAbrir.join('; ')}`] : [])];
+      const t = [`Pasada ${n}, desde cero${base ? ` (primero repite los ${antes.length} pasos de la ${desde})` : n > 1 ? ', sin nada de lo que hicieras en otras' : ''}.`, ...(r.alAbrir.length ? [`Al abrir ${la}: ${r.alAbrir.join('; ')}`] : [])];
       r.hechos.slice(antes.length).forEach((h, i) => t.push(`${i + 1}. ${dicho(h.paso)} → ${cuenta(h)}`));
       if (r.hechos.length < antes.length) t.push(`Algo ha fallado al repetir: ${r.hechos.at(-1).error}`);
       const ocultos = r.invisibles.filter((x) => !invisibles.has(x) && invisibles.add(x)); // cada uno se cuenta una vez
@@ -185,7 +185,7 @@ ${promesas ? `Esto es lo que pidió su dueño. Lo que habla de código no te toc
 Cómo trabajar:
 - Empieza con usar sin pasos, para ver la pantalla entera.
 - Antes de cada pasada, piensa qué debería salir y haz tú la cuenta. Después mira si ha cambiado justo eso, ni más ni menos.
-- Haz pasadas con varios pasos seguidos, como los haría una persona. Con desde sigues donde lo dejó otra pasada.
+- Haz pasadas con varios pasos seguidos, como los haría una persona. Con desde sigues donde lo dejó otra pasada; sin desde, empieza de nuevo, sin nada de lo que guardaras antes. Para ver si algo se guarda, guárdalo y ${c.manos.COSA.vuelve} en la misma pasada.
 - Si algo NO CAMBIA NADA y debería, es un fallo. También si un control solo se cambia a sí mismo y su efecto no se ve en ningún sitio, ni después de aplicarlo. Y si un número no es el que toca.
 - Cuando algo no salga como debe, haz la pasada más corta que lo enseñe y usa apuntar con su número. Apúntalo en ese momento, no al final.
 - Un mismo fallo se apunta una vez. Si después lo ves más claro o en más sitios, usa apuntar con sustituye.

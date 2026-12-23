@@ -98,6 +98,9 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.doesNotMatch(t, /Sumar uno|Suma tarde|A la mesa|Cerrado|Archivar|Bajar|Escribir|Salir/);
     assert.match(encargo(c, 'x', '', '', '', raros), /Estos no responden[^]*- button "No hace nada"/);
     assert.equal(c.pasadas.length, 0); // no gasta los usos de Hermes ni sale en el mapa
+    await c.usar({});
+    assert.match((await c.usar({})).texto, /^Pasada 2, desde cero, sin nada de lo que hicieras en otras\./);
+    assert.match((await c.usar({ desde: 1 })).texto, /^Pasada 3, desde cero \(primero repite/);
   });
 
   it('explica por qué no puede: repetidos, desactivados y nombres que no están', async () => {

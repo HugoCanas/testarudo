@@ -311,7 +311,7 @@ export async function graba(app, f, carpeta, nombre) {
 
 /** Lo que cambia en lo que se le dice a Hermes según lo que se pruebe. */
 export const COSA = {
-  nombre: 'una app de Android', la: 'la app',
+  nombre: 'una app de Android', la: 'la app', vuelve: 'usa sal con rato',
   usar: 'Abre la app como recién instalada, hace los pasos en orden como una persona y cuenta qué ha cambiado en cada uno. Sin pasos, enseña la pantalla entera. pulsa toca una cosa y manten la deja pulsada un rato; escribe cambia lo que pone en una caja; desliza mueve la pantalla para ver más; atras es el botón Atrás del móvil; gira lo pone en horizontal o en vertical; sal va a la pantalla de inicio y vuelve a la app (con texto rato, vuelve cuando Android ya la ha cerrado para ahorrar); aspecto cambia el tamaño de la letra y el modo oscuro; lee enseña cómo está una cosa.',
   texto: 'escribe: lo que se escribe. tecla: Intro, Tab o Borrar. elige: la opción. desliza: hacia dónde quieres ver más (abajo, arriba, derecha, izquierda). gira: horizontal o vertical. aspecto: letra grande, oscuro o normal. sal: rato. espera: segundos',
   a: 'arrastra: hasta dónde. Otro control, o una distancia en píxeles: +200,-50 es 200 a la derecha y 50 hacia arriba',
