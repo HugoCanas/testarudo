@@ -7,6 +7,7 @@
 <section aria-label="Datos"><label>Nombre <input id="nombre"></label> <button id="bajar">Bajar</button> <button disabled>Cerrado</button></section>
 <section aria-label="Fuera"><a href="https://example.com/">Salir</a> <a href="mailto:a@example.com">Escribir</a><form action="https://example.com/" method="post"><button>Enviar</button></form></section>
 <section aria-label="Mesa" style="position:relative;height:200px"><p id="mesa">Mesa quieta</p><div id="ficha" role="button" tabindex="0" aria-label="Ficha" style="position:absolute;left:40px;top:60px;width:60px;height:40px;background:#07c"></div></section>
+<section aria-label="Bandeja"><p id="archivadas">Archivadas: 0</p><button id="archivar">Archivar</button><article aria-label="Nota vieja">Nota vieja</article></section>
 <section aria-label="Izquierda"><button id="izquierda">Quitar</button></section><section aria-label="Derecha"><button>Quitar</button></section>
 </main>
 <script>
@@ -25,6 +26,7 @@ ficha.onclick = (e) => { if (e.shiftKey) di('Con Mayús'); };
 ficha.oncontextmenu = (e) => { e.preventDefault(); di('Menú abierto'); };
 ficha.onwheel = (e) => di(e.deltaY < 0 ? 'Rueda arriba' : 'Rueda abajo');
 ficha.onmouseenter = () => di('Encima');
+$('archivar').onclick = () => { $('archivadas').textContent = 'Archivadas: 1'; setTimeout(() => document.querySelector('article')?.remove(), 200); };
 $('izquierda').onclick = (e) => e.target.remove();
 $('bajar').onclick = () => { const a = document.createElement('a'); a.download = 'datos.csv'; a.href = URL.createObjectURL(new Blob([`nombre;${$('nombre').value}`])); a.click(); };
 </script></html>

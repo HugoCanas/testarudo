@@ -85,6 +85,7 @@ export function resumen(entradas) {
 
 /** Encuentra lo que una persona llamaría así: 'Guardar', 'button "Guardar"' o 'Prioridad #2' si hay varios. */
 async function busca(p, en, entradas) {
+  en = en.split(' › ').at(-1); // a veces copia la ruta entera: region "Notas" › button "Borrar"
   let [, rol, resto, n] = /^\s*(?:([a-z]+)(?=\s+["«]|\s*#\d|\s*$)\s*)?["«]?(.*?)["»]?\s*(?:#(\d+))?\s*$/s.exec(en);
   if (rol && !TOCABLES.has(rol) && !entradas.some((e) => e.rol === rol)) [rol, resto] = [undefined, `${rol} ${resto}`]; // «guardar» es un nombre, no un tipo de control
   const nombre = resto.trim(), igual = (a, b) => a.toLowerCase() === b.toLowerCase();
@@ -111,6 +112,8 @@ const porque = (error) => {
   const tapa = /<([^>]{1,120})>[^<]*(?:<\/\w+>)?[^\n]*intercepts pointer events/.exec(t);
   if (tapa) return `no se puede pulsar: lo tapa <${tapa[1]}>`;
   if (/not visible|outside of the viewport/.test(t)) return 'no se puede: no se ve en la pantalla';
+  if (/Malformed value/.test(t)) return 'esa caja no admite ese texto: las fechas se escriben 2027-03-15 y las horas 18:30';
+  if (/^(locator|page|elementHandle)?\.?\w*:? ?Timeout \d+ms/.test(t)) return 'no responde: puede que ya no esté en la pantalla. Pide la pantalla para verlo';
   return t.split('\n')[0].replace(/^(locator|page|keyboard)\.\w+: /, '');
 };
 
@@ -174,10 +177,10 @@ export function dicho({ accion, en = '', texto = '', a = '', archivo }) {
 const sinCifras = (t) => t.replace(/\d+/g, '#'), molde = (e) => `${e.lugar}|${e.rol}|${sinCifras(e.nombre)}|${sinCifras(e.valor)}`;
 const aria = async (p, solos) => lineas(await p.locator('body').ariaSnapshot().catch(() => '')).map((e) => (solos?.has(molde(e)) ? { ...e, nombre: sinCifras(e.nombre), valor: sinCifras(e.valor) } : e));
 const firma = (l) => l.map((e) => `${e.nivel}${frase(e)}`).join('\n');
-/** Espera a que la pantalla deje de cambiar. */
+/** Espera a que la pantalla lleve un rato sin cambiar: lo que se va con una animación tarda dos o tres décimas en irse. */
 async function quieta(p, solos) {
-  let a = await aria(p, solos);
-  for (let i = 0; i < 12; i++) { await p.waitForTimeout(90); const b = await aria(p, solos); if (firma(a) === firma(b)) return b; a = b; }
+  let a = await aria(p, solos), iguales = 0;
+  for (let i = 0; i < 14 && iguales < 3; i++) { await p.waitForTimeout(90); const b = await aria(p, solos); iguales = firma(a) === firma(b) ? iguales + 1 : 0; a = b; }
   return a;
 }
 /** Qué cambia sin que nadie toque nada, como un reloj o una cuenta atrás: se mira tres veces. */

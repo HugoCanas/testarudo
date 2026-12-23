@@ -13,7 +13,7 @@ let casa, url;
 before(async () => { casa = await sirve(fileURLToPath(new URL('prueba', import.meta.url))); url = `http://127.0.0.1:${casa.address().port}/`; });
 after(() => { casa.close(); casa.closeAllConnections(); });
 
-describe('Testarudo', { concurrency: 4 }, () => {
+describe('Testarudo', { concurrency: 8 }, () => {
   it('cuenta justo lo que cambia, sin el reloj que cambia solo', async () => {
     const { texto } = await cuaderno(url).usar({ pasos: [P('sumar uno'), P('No hace nada'), P('Suma tarde'), { accion: 'escribe', en: 'Nombre', texto: 'Ana' }] });
     assert.match(texto, /1\. Pulsa «sumar uno» →[^2]*Llevas 0 → Llevas 1/);
@@ -21,6 +21,11 @@ describe('Testarudo', { concurrency: 4 }, () => {
     assert.match(texto, /3\. Pulsa «Suma tarde» →[^4]*Llevas 1 → Llevas 2/);
     assert.match(texto, /4\. En «Nombre» escribe «Ana» →[^5]*vacío → Ana/);
     assert.doesNotMatch(texto, /Quedan/);
+  });
+
+  it('espera a lo que se va con una animación, y entiende la ruta entera de un control', async () => {
+    const { texto } = await cuaderno(url).usar({ pasos: [P('region "Bandeja" › button "Archivar"'), P('Sumar uno')] });
+    assert.match(texto, /1\. Pulsa[^2]*Archivadas: 0 → Archivadas: 1[^2]*− article "Nota vieja"/);
   });
 
   it('hace los gestos del ratón y dice cuánto se mueve lo que arrastra', async () => {
