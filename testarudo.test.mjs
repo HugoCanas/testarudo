@@ -37,6 +37,13 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.match(texto, /7\.[^]*falta decir hasta dónde/);
   });
 
+  it('avisa cuando la página no cabe de ancho', async () => {
+    const V = (texto) => ({ accion: 'ventana', texto }), { texto } = await cuaderno(url).usar({ pasos: [V('390x800'), P('Sumar uno'), V('1000x800'), V('400x800')] });
+    assert.doesNotMatch(texto, /Al abrir la web/);
+    assert.match(texto, /1\. Pon la ventana[^2]*no cabe de ancho: hay que moverla de lado para verla entera \(sobran 2\d\d px\)/);
+    assert.equal(texto.match(/no cabe de ancho/g).length, 2, 'se dice al empezar a no caber, no en cada paso');
+  });
+
   it('no deja que la web mande nada fuera de este PC', async () => {
     const { texto } = await cuaderno(url).usar({ pasos: [P('Escribir'), P('Enviar')] }), otra = await cuaderno(url).usar({ pasos: [P('Salir')] });
     assert.match(texto, /Abriría otro programa: mailto:a@example\.com/);

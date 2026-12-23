@@ -193,11 +193,13 @@ async function vivos(p) {
 }
 /** Lo que tiene que volver a salir para que un fallo cuente: la pantalla del final y lo que pasó en el último paso. La hora y los códigos inventados cambian siempre. */
 export const huella = (r) => JSON.stringify([r.texto, ...['error', 'cambios', 'sucesos', 'leido'].map((k) => r.hechos.at(-1)?.[k])]).replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, 'hora').replace(/\b(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{8,}\b/gi, 'código');
-/** Dónde está quien usa la página: dirección, altura y dónde caería lo que teclee. */
+/** Dónde está quien usa la página: dirección, altura, si cabe de ancho y dónde caería lo que teclee. */
 const donde = (p) => p.evaluate(() => {
   const a = document.activeElement, c = a?.getBoundingClientRect() ?? { x: 0, y: 0 }, n = a?.getAttribute('aria-label') || a?.labels?.[0]?.textContent || a?.textContent || '';
-  return { ruta: location.pathname + location.search + location.hash, y: scrollY, caja: [c.x + scrollX, c.y + scrollY], foco: !a || a === document.body ? 'en ningún control' : `en ${a.getAttribute('role') ?? a.tagName.toLowerCase()} "${n.trim().slice(0, 60)}"` };
-}).catch(() => ({ ruta: '', y: 0, foco: '', caja: [0, 0] }));
+  const r = document.documentElement, tapado = [r, document.body].some((e) => /hidden|clip/.test(getComputedStyle(e).overflowX)); // si lo que sobra se recorta, no hay que mover nada
+  return { ruta: location.pathname + location.search + location.hash, y: scrollY, sobra: tapado ? 0 : r.scrollWidth - r.clientWidth, caja: [c.x + scrollX, c.y + scrollY], foco: !a || a === document.body ? 'en ningún control' : `en ${a.getAttribute('role') ?? a.tagName.toLowerCase()} "${n.trim().slice(0, 60)}"` };
+}).catch(() => ({ ruta: '', y: 0, sobra: 0, foco: '', caja: [0, 0] }));
+const noCabe = ({ sobra }) => `La página no cabe de ancho: hay que moverla de lado para verla entera (sobran ${sobra} px)`;
 const retrato = (p, mas) => p.screenshot({ animations: 'disabled', caret: 'hide', ...mas }).catch(() => null);
 /** Parte de la imagen que cambia, de 0 a 1. */
 function distinta(a, b) {
@@ -247,6 +249,8 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos } = {}) {
     if (!solos) ({ solos, vaiven } = await vivos(p));
     let antes = await quieta(p, solos), imagen = await retrato(p), escrito = [];
     const hechos = [], zonas = new Map([[zona(p, antes, escrito), await retrato(p, { fullPage: true, type: 'jpeg', quality: 60 })]]), alAbrir = sucesos.splice(0), tocables = new Map();
+    let sobraba = (await donde(p)).sobra > 1;
+    if (sobraba) alAbrir.push(noCabe(await donde(p)));
     const apunta = (l) => l.filter((e) => TOCABLES.has(e.rol)).forEach((e) => tocables.set(control(e, escrito), e));
     apunta(antes);
     await mira?.(p, 'abierta', {});
@@ -288,6 +292,8 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos } = {}) {
         if (paso.accion === 'tecla' && hecho.sitio?.foco === ya.foco && !/ningún/.test(ya.foco)) { const d = va(hecho.sitio.caja, ya.caja); if (d) hecho.sucesos.push(`Lo que tiene el foco se mueve ${d}`); }
         if (hecho.sitio && ya.ruta !== hecho.sitio.ruta) hecho.sucesos.push(`La dirección pasa a ser ${ya.ruta}`);
         if (hecho.sitio && Math.abs(ya.y - hecho.sitio.y) > 40) hecho.sucesos.push(`La página se desplaza hacia ${ya.y > hecho.sitio.y ? 'abajo' : 'arriba'}`);
+        if (ya.sobra > 1 && !sobraba) hecho.sucesos.push(noCabe(ya));
+        sobraba = ya.sobra > 1;
         hecho.foco = ya.foco;
         const nueva = await retrato(p);
         hecho.imagen = distinta(imagen, nueva); imagen = nueva;
