@@ -96,6 +96,14 @@ export function cambiada(x, y, [izquierda, arriba, derecha, abajo] = [0, 0, x.wi
   return n / ((derecha - izquierda) * (abajo - arriba));
 }
 
+/** Cuánta imagen cambia fuera de esas `cajas` ([x, y, ancho, alto]), en partes de una ventana de 1280x800. No dice nada si también cambia el texto de fuera del control `e`. */
+export function fueraDe(e, antes, ahora, foto, nueva, cajas) {
+  const i = antes.indexOf(e), sin = (l) => { let j = i + 1; while (l[j]?.nivel > e.nivel) j++; return firma(l.toSpliced(i, j - i)); };
+  if (i < 0 || !foto || !nueva || sin(antes) !== sin(ahora)) return undefined;
+  const a = PNG.sync.read(foto), b = PNG.sync.read(nueva), n = ([x, y, x2, y2]) => (x2 > x && y2 > y ? cambiada(a, b, [x, y, x2, y2]) * (x2 - x) * (y2 - y) : 0), borde = 8; // el resalte del foco se sale un poco
+  return Math.max(0, n([0, 0, a.width, a.height]) - cajas.reduce((s, [x, y, w, h]) => s + n([Math.max(0, x - borde), Math.max(0, y - borde), Math.min(a.width, x + w + borde), Math.min(a.height, y + h + borde)].map(Math.round)), 0)) / (1280 * 800);
+}
+
 /** Qué pantalla es: el sitio (la dirección, la actividad) y las zonas con nombre. Lo que ha escrito la IA no cuenta. */
 export const zona = (sitio, l, escrito) => {
   const sin = (t) => escrito.reduce((s, x) => s.replaceAll(x, '…'), t);

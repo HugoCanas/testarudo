@@ -23,7 +23,8 @@ sin él solo puede apuntar lo que salta a la vista.
 
 - Usa el emulador de Android Studio, nunca un móvil de verdad. Lo enciende sin ventana, y al apagarlo no queda nada de lo que instala.
 - La app se queda sin Internet. Si lo necesita hay que pedirlo: `node testarudo.mjs D:\ruta\MiApp --internet`
-- El emulador gasta 3,3 GB de memoria: mejor sin nada grande abierto.
+- El emulador gasta casi 4 GB de memoria y sube con el rato, así que se reinicia en cada vuelta. Mejor sin nada grande abierto: con menos de 2 GB
+  libres, Qwen4 deja de contestar.
 - Además de lo que se ve, nota si la app se cierra (y en qué línea del código), si se queda colgada, los avisos que se van solos y lo que
   se pierde al girar el móvil o al volver después de un rato.
 
@@ -32,10 +33,13 @@ sin él solo puede apuntar lo que salta a la vista.
 - **Hermes y Qwen4 deciden** qué probar, en cinco vueltas con cinco maneras de mirar (`FOCOS` en `manos-web.mjs` y en `manos-android.mjs`). Leen el encargo
   original (`.agentes/TAREA.md` o `README.md`) para saber qué promete.
 - **El código hace los pasos y dice qué ha cambiado** (las «manos»): el texto de la pantalla, la imagen, lo que se descarga, los
-  errores. También avisa si la página no cabe de ancho o si hay textos que están pero no se ven. Cada pasada empieza en un navegador
+  errores. También avisa si la página no cabe de ancho, si hay textos que están pero no se ven
+  o si un ajuste no hace más que cambiarse a sí mismo. Cada pasada empieza en un navegador
   limpio, así que cualquiera se puede repetir.
 - **Cada aviso tiene que citar la frase que no se cumple**, del encargo o de la pantalla. Si cita media, se le enseña entera antes de apuntarlo.
-- **Un fallo solo se apunta si sale dos veces más** al repetir los mismos pasos sin IA.
+- **Un fallo solo se apunta si sale dos veces más** al repetir los mismos pasos sin IA. Si hay algo en marcha, como un contador, los números no
+  cuentan: salen distintos cada vez aunque el fallo sea el mismo.
+- Si una vuelta se corta, se repite una vez. Si se vuelve a cortar, el informe dice que está incompleto y por qué.
 - De la web no sale nada: los envíos a otros sitios y los enlaces de fuera se cortan.
 
 Para probar otra cosa (un programa de Windows, por ejemplo) hacen falta otras manos con las mismas funciones que `manos-android.mjs`.

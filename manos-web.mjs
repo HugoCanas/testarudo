@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { cambiada, cambios, control, corta, distancia, distinta, firma, frase, hacia, localiza, LUGARES, molde, sinCifras, TOCABLES, zona } from './pantalla.mjs';
+import { cambiada, cambios, control, corta, distancia, distinta, firma, frase, fueraDe, hacia, localiza, LUGARES, molde, sinCifras, TOCABLES, zona } from './pantalla.mjs';
 
 const pide = createRequire('D:/IA/agentes/navegador/package.json'); // el Playwright de los agentes, para no instalar otro
 const { chromium } = pide('playwright');
@@ -133,15 +133,18 @@ async function vivos(p) {
   const faltan = (x, y) => { const hay = new Set(y.map((e) => `${e.lugar}|${frase(e)}`)); return new Set(x.filter((e) => !hay.has(`${e.lugar}|${frase(e)}`)).map(molde)); };
   return { solos: faltan(l[0], l[1]).intersection(faltan(l[1], l[0])).intersection(faltan(l[1], l[2])).intersection(faltan(l[2], l[1])), vaiven: Math.max(distinta(fotos[0], fotos[1]), distinta(fotos[1], fotos[2])) };
 }
+/** Los controles que cambian cómo se ve o se calcula otra cosa. */
+// shortcut: las opciones de un grupo (radio) no, porque elegir una cambia también las otras. Si hace falta, contar el grupo entero como un control.
+const AJUSTES = new Set(['combobox', 'listbox', 'slider', 'spinbutton', 'checkbox', 'switch']);
 const pagina = (p) => { const u = new URL(p.url()); return u.pathname + (u.hash.startsWith('#/') ? u.hash : ''); };
 const MAL = '[aria-invalid]:not([aria-invalid="false"],[aria-invalid=""])';
 /** Dónde está quien usa la página: dirección, altura, si cabe de ancho, dónde caería lo que teclee y qué controles están marcados como no válidos. */
 const donde = (p) => p.evaluate((MAL) => {
   const nombre = (e) => (e?.getAttribute('aria-label') || e?.labels?.[0]?.textContent || e?.textContent || '').trim().slice(0, 60);
-  const a = document.activeElement, c = a?.getBoundingClientRect() ?? { x: 0, y: 0 }, n = nombre(a);
+  const a = document.activeElement, c = a?.getBoundingClientRect() ?? { x: 0, y: 0, width: 0, height: 0 }, n = nombre(a);
   const r = document.documentElement, tapado = [r, document.body].some((e) => /hidden|clip/.test(getComputedStyle(e).overflowX)); // si lo que sobra se recorta, no hay que mover nada
-  return { ruta: location.pathname + location.search + location.hash, y: scrollY, sobra: tapado ? 0 : r.scrollWidth - r.clientWidth, caja: [c.x + scrollX, c.y + scrollY], foco: !a || a === document.body ? 'en ningún control' : `en ${a.getAttribute('role') ?? a.tagName.toLowerCase()} "${n}"${/^(date|time|month|week|datetime-local)$/.test(a.type) ? ', que tiene varias partes (día, mes, año, calendario): Tab pasa por todas antes de salir' : ''}`, malos: [...document.querySelectorAll(MAL)].map(nombre) };
-}, MAL).catch(() => ({ ruta: '', y: 0, sobra: 0, foco: '', caja: [0, 0], malos: [] }));
+  return { ruta: location.pathname + location.search + location.hash, y: scrollY, sobra: tapado ? 0 : r.scrollWidth - r.clientWidth, caja: [c.x + scrollX, c.y + scrollY, c.width, c.height], foco: !a || a === document.body ? 'en ningún control' : `en ${a.getAttribute('role') ?? a.tagName.toLowerCase()} "${n}"${/^(date|time|month|week|datetime-local)$/.test(a.type) ? ', que tiene varias partes (día, mes, año, calendario): Tab pasa por todas antes de salir' : ''}`, malos: [...document.querySelectorAll(MAL)].map(nombre) };
+}, MAL).catch(() => ({ ruta: '', y: 0, sobra: 0, foco: '', caja: [0, 0, 0, 0], malos: [] }));
 /** El sitio de cada control con nombre, contado desde el principio de la página. */
 const sitios = async (p) => new Map(await p.evaluate(() => { const veces = {}; return [...document.querySelectorAll('[aria-label],button,a[href],[role]')].slice(0, 500).map((e) => { const c = e.getBoundingClientRect(), n = (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 60); veces[n] = (veces[n] ?? 0) + 1; return [`${n}#${veces[n]}`, [c.x + scrollX, c.y + scrollY]]; }); }).catch(() => []));
 /** Qué se ha movido entre dos momentos: lo que se mueve igual va junto. */
@@ -187,7 +190,8 @@ async function invisibles(p, entera) {
  * Con `repasa` busca al acabar textos que no se ven: en lo que haya en pantalla o, si no hay pasos, en la página entera.
  */
 export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = {}) {
-  const nav = await chromium.launch(), sucesos = [], esperando = [], casa = new URL(url).origin;
+  // Sin eso suaviza las letras de dos maneras, según el momento, y parece que cambia la imagen.
+  const nav = await chromium.launch({ args: ['--disable-lcd-text'] }), sucesos = [], esperando = [], casa = new URL(url).origin;
   try {
     // Sin animaciones: un contador que sube despacio, o que espera a que bajes hasta él, se leería a medias y nunca saldría igual dos veces.
     // shortcut: lo que solo falla con las animaciones puestas no se ve. Si hace falta, repetir cada pasada con ellas y comparar el final.
@@ -222,6 +226,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = 
     for (const [i, crudo] of pasos.entries()) {
       const paso = derecho(crudo), deprisa = i < sabidos - 1, hecho = { paso, cambios: [], sucesos: [], zona: zona(pagina(p), antes, escrito) };
       hechos.push(hecho);
+      let entera, ajuste;
       try {
         const hazlo = ACCIONES[paso.accion];
         if (!hazlo) throw new Error(`no conozco la acción «${paso.accion}». Hay: ${Object.keys(ACCIONES).join(', ')}`);
@@ -230,6 +235,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = 
         const encuentra = async (en) => { try { return await busca(p, en, antes); } catch { return busca(p, en, (antes = await quieta(p, solos))); } };
         const [l, e] = paso.en && !SIN_SITIO.has(paso.accion) ? await encuentra(paso.en) : [];
         if (e) hecho.control = control(e, escrito);
+        if (e && !deprisa && AJUSTES.has(e.rol)) { ajuste = e; entera = await retrato(p, { fullPage: true }); }
         if (l) {
           const caja = () => l.boundingBox().catch(() => null), lejos = await caja();
           await l.scrollIntoViewIfNeeded().catch(() => {});
@@ -269,6 +275,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = 
         hecho.imagen = distinta(imagen, nueva); imagen = nueva;
         if (!hecho.cambios.length && !hecho.sucesos.length && !hecho.error) hecho.sucesos.push(...movidos(puestos, otros));
         puestos = otros;
+        if (ajuste && hecho.toque && hecho.cambios.length && !hecho.sucesos.length && !hecho.error) { const t = hecho.toque; hecho.fuera = fueraDe(ajuste, antes, ahora, entera, await retrato(p, { fullPage: true }), [[t.x, t.y, t.w, t.h], ...(/ningún/.test(hecho.sitio.foco) ? [] : [hecho.sitio.caja])]); }
       }
       antes = ahora;
       apunta(antes);

@@ -36,7 +36,7 @@ export function cuaderno(donde, manos = web, promesas = '') {
   };
   const cuenta = (h) => {
     if (h.error) return `NO SE HA PODIDO: ${h.error}`;
-    const partes = [...h.cambios, ...h.sucesos, ...(h.leido ? [h.leido] : [])];
+    const partes = [...h.cambios, ...h.sucesos, ...(h.leido ? [h.leido] : []), ...(h.fuera <= Math.max(0.0003, vaiven * 2) ? ['Fuera de ese control no cambia nada: ni el texto ni la imagen'] : [])];
     if (partes.length) return partes.length === 1 ? partes[0] : `\n   ${partes.join('\n   ')}`;
     if (['espera', 'lee'].includes(h.paso.accion)) return 'nada nuevo';
     if (h.imagen > Math.max(0.005, vaiven * 1.5)) return `el texto no cambia, pero la imagen sí (un ${(h.imagen * 100).toFixed(1).replace('.', ',')} %). Pide foto para verlo`;
@@ -169,7 +169,7 @@ Cómo trabajar:
 - Empieza con usar sin pasos, para ver la pantalla entera.
 - Antes de cada pasada, piensa qué debería salir y haz tú la cuenta. Después mira si ha cambiado justo eso, ni más ni menos.
 - Haz pasadas con varios pasos seguidos, como los haría una persona. Con desde sigues donde lo dejó otra pasada.
-- Si algo NO CAMBIA NADA y debería, es un fallo. Si un número no es el que toca, también.
+- Si algo NO CAMBIA NADA y debería, es un fallo. También si un control solo se cambia a sí mismo y su efecto no se ve en ningún sitio, ni después de aplicarlo. Y si un número no es el que toca.
 - Cuando algo no salga como debe, haz la pasada más corta que lo enseñe y usa apuntar con su número. Apúntalo en ese momento, no al final.
 - Un mismo fallo se apunta una vez. Si después lo ves más claro o en más sitios, usa apuntar con sustituye.
 - No apuntes gustos, mejoras ni cosas que ${c.manos.COSA.la} no promete.${nota ? `\n- ${nota}` : ''}

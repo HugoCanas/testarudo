@@ -31,6 +31,13 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.match(texto, /2\. Pulsa [^\n]* → NO CAMBIA NADA/);
   });
 
+  it('dice si un ajuste solo se cambia a sí mismo, que es que no está conectado a nada', async () => {
+    const { texto } = await cuaderno(url).usar({ pasos: [{ accion: 'elige', en: 'Color', texto: 'Azul' }, { accion: 'escribe', en: 'Grosor', texto: '5' }, { accion: 'escribe', en: 'Zoom', texto: '3' }] }), [, color, grosor, zoom] = texto.split(/\n(?=\d\. )/);
+    assert.match(color, /Azul/); assert.doesNotMatch(color, /Fuera de ese control/);
+    assert.match(grosor, /1 → 5[^]*Fuera de ese control no cambia nada: ni el texto ni la imagen/);
+    assert.match(zoom, /1 → 3[^]*Fuera de ese control no cambia nada/, 'que el de antes deje de tener el foco no cuenta');
+  });
+
   it('espera a lo que se va con una animación, y entiende la ruta entera de un control', async () => {
     const { texto } = await cuaderno(url).usar({ pasos: [P('region "Bandeja" › button "Archivar"'), P('Sumar uno')] });
     assert.match(texto, /1\. Pulsa[^2]*Archivadas: 0 → Archivadas: 1[^2]*− article "Nota vieja"/);

@@ -14,6 +14,7 @@
   <svg width="120" height="24"><text y="18" fill="#333">En un dibujo</text></svg>
 </section>
 <section aria-label="Cartel"><p style="width:640px">Este cartel no cabe en un móvil</p></section>
+<section aria-label="Ajustes"><label>Color <select id="color"><option>Rojo</option><option>Azul</option></select></label> <label>Grosor <input type="number" value="1"></label> <label>Zoom <input type="number" id="zoom" value="1"></label><p id="muestra" style="width:60px;height:24px;background:#c00"></p></section>
 <section aria-label="Marcha"><p id="marcha">Van 0</p><button id="empezar">Empezar</button> <button>Parar</button></section>
 <section aria-label="Izquierda"><button id="izquierda">Quitar</button></section><section aria-label="Derecha"><button>Quitar</button></section>
 </main>
@@ -35,6 +36,7 @@ ficha.oncontextmenu = (e) => { e.preventDefault(); di('Menú abierto'); };
 ficha.onwheel = (e) => di(e.deltaY < 0 ? 'Rueda arriba' : 'Rueda abajo');
 ficha.onmouseenter = () => di('Encima');
 $('archivar').onclick = () => { $('archivadas').textContent = 'Archivadas: 1'; setTimeout(() => document.querySelector('article')?.remove(), 200); };
+$('color').onchange = (e) => { $('muestra').style.background = e.target.value === 'Azul' ? '#00c' : '#c00'; };
 $('empezar').onclick = () => { let v = 0; setInterval(() => { $('marcha').textContent = `Van ${v += 7}`; }, 30); };
 $('izquierda').onclick = (e) => e.target.remove();
 $('bajar').onclick = () => { const a = document.createElement('a'); a.download = 'datos.csv'; a.href = URL.createObjectURL(new Blob([`nombre;${$('nombre').value}`])); a.click(); };
