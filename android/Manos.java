@@ -35,7 +35,7 @@ import org.json.JSONTokener;
 /**
  * Los ojos y el dedo de Testarudo dentro del móvil. Se queda abierto y contesta órdenes, una por línea: el tamaño y luego los bytes.
  * mira 300: espera 300 ms, y lo que haga falta hasta que la pantalla lleve ese tiempo quieta, y la da en JSON con los avisos que hayan salido.
- * «muda» es que hay una app delante que no contesta.
+ * «muda» es que hay una app delante y no contesta ninguna de sus ventanas (una sola puede ser un diálogo que se está cerrando).
  * foto png | foto jpeg. pon "texto". tactil: como si se acabara de tocar la pantalla; después de una tecla, Android marca cosas que con el dedo no.
  * dedo veces x1 y1 x2 y2 quieto mueve: baja en un sitio, espera, va hasta el otro en ese tiempo y sube.
  */
@@ -87,17 +87,19 @@ public class Manos extends Instrumentation {
             if (SystemClock.uptimeMillis() > tope || hay.stream().anyMatch(v -> v.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && v.getRoot() != null)) break;
         }
         JSONArray ventanas = new JSONArray();
-        boolean muda = false;
+        boolean calla = false, contesta = false;
         for (AccessibilityWindowInfo v : hay) {
             AccessibilityNodeInfo raiz = v.getRoot(); // a una app colgada la espera cinco segundos
-            if (raiz == null) { muda |= v.getType() == AccessibilityWindowInfo.TYPE_APPLICATION; continue; }
+            boolean app = v.getType() == AccessibilityWindowInfo.TYPE_APPLICATION;
+            if (raiz == null) { calla |= app; continue; }
+            contesta |= app;
             JSONArray nodos = new JSONArray();
             nodo(raiz, 0, nodos);
             ventanas.put(new JSONObject().put("tipo", v.getType()).put("titulo", texto(v.getTitle())).put("paquete", texto(raiz.getPackageName())).put("caja", caja(raiz)).put("nodos", nodos));
         }
         JSONArray dichos;
         synchronized (avisos) { dichos = new JSONArray(avisos); avisos.clear(); }
-        return new JSONObject().put("ventanas", ventanas).put("avisos", dichos).put("muda", muda).toString();
+        return new JSONObject().put("ventanas", ventanas).put("avisos", dichos).put("muda", calla && !contesta).toString();
     }
 
     private void nodo(AccessibilityNodeInfo n, int nivel, JSONArray sale) throws JSONException {

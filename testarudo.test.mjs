@@ -9,7 +9,7 @@ import { informe, pinta, portada } from './informe.mjs';
 import { cierre, entradas } from './manos-android.mjs';
 import { sirve, web } from './manos-web.mjs';
 import { resumen } from './pantalla.mjs';
-import { aMedias, cuaderno, encargo, ofrece } from './testarudo.mjs';
+import { acaba, cuaderno, encargo, ofrece } from './testarudo.mjs';
 
 const P = (en) => ({ accion: 'pulsa', en });
 let casa, url;
@@ -140,25 +140,26 @@ describe('Testarudo', { concurrency: 8 }, () => {
     const r = await (await fetch(`http://127.0.0.1:${mcp.address().port}/mcp`, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'apuntar', arguments: { pasada: 7 } } }) })).json();
     assert.match(r.result.content[0].text, /La pasada 7 no existe[^]*Te quedan 3 usos/);
     const sinTurnos = '{"type":"text","text":"hola"}\nesto no es JSON\n{"type":"result","exit_code":1,"text":"Falta apuntar lo de las flechas"}\nsession_id: 1';
-    assert.match(encargo(c, 'x', '', '', aMedias(sinTurnos)), /se quedó sin usos[^]*las flechas/);
-    assert.equal(aMedias(sinTurnos.replace('"exit_code":1', '"exit_code":0')), '');
-    assert.equal(aMedias(sinTurnos.replace('"exit_code":1', '"exit_code":1,"error":"too long"')), ''); // un error de Hermes no le dice nada a la vuelta siguiente
+    assert.match(encargo(c, 'x', '', '', acaba(sinTurnos).medias), /se quedó sin usos[^]*las flechas/);
+    assert.deepEqual(acaba(sinTurnos.replace('"exit_code":1', '"exit_code":0')), { medias: '', corte: '' });
+    assert.deepEqual(acaba(sinTurnos.replace('"exit_code":1', '"exit_code":1,"error":"RAM low (1849 MiB free)"')), { medias: '', corte: 'al PC le quedaban menos de 2 GB de memoria libre' });
+    assert.equal(acaba('').corte, 'Hermes no llegó a terminar');
   });
 
   it('hace el informe con un vídeo por fallo y sin colar código de los títulos, y la lista de webs', async () => {
     const c = cuaderno(url), sesiones = await mkdtemp(join(tmpdir(), 'testarudo-')), destino = join(sesiones, 'prueba-1');
     await c.usar({ pasos: [P('Sumar uno'), P('No hace nada')] });
     await c.apuntar({ titulo: '<img src=x onerror=alert(1)>', pasada: 1, paso: 2, promesa: 'Sumar uno', esperado: 'a', obtenido: 'b' });
-    const [f] = await informe({ c, destino, nombre: 'Prueba', carpeta: 'C:\\webs\\prueba', donde: url, minutos: 1 }), lee = () => readFile(join(destino, 'index.html'), 'utf8'), html = await lee();
+    const [f] = await informe({ c, destino, nombre: 'Prueba', carpeta: 'C:\\webs\\prueba', donde: url, minutos: 1, vueltas: 5, hechas: 2, corte: 'se fue la luz' }), lee = () => readFile(join(destino, 'index.html'), 'utf8'), html = await lee();
     assert.ok(f.igual, 'el vídeo acaba igual que la pasada');
     assert.equal(f.tiempos.length, 3);
     assert.ok((await stat(join(destino, 'fallo-1.webm'))).size > 20000);
-    assert.match(html, /Ha encontrado 1 fallo[^]*Lo que promete<\/b>«Sumar uno»/);
+    assert.match(html, /Ha encontrado 1 fallo[^]*solo acabó 2 de las 5 vueltas, porque se fue la luz[^]*Lo que promete<\/b>«Sumar uno»/);
 
     const datos = JSON.parse(await readFile(join(destino, 'sesion.json'), 'utf8')), lista = async () => readFile(await portada(sesiones), 'utf8');
     await mkdir(join(sesiones, 'otra')); await writeFile(join(sesiones, 'otra', 'sesion.json'), JSON.stringify({ ...datos, nombre: 'Copia rota', carpeta: 'D:\\t\\examen\\rotas\\prueba' }));
     const con = await lista();
-    assert.match(con, /1 fallo en 1 web<[^]*prueba-1\/index\.html#fallo-1/);
+    assert.match(con, /1 fallo en 1 web<[^]*· incompleto<[^]*prueba-1\/index\.html#fallo-1/);
     assert.doesNotMatch(con, /Copia rota/);
     datos.fallos[0].descartado = 'Es a propósito.';
     await writeFile(join(destino, 'sesion.json'), JSON.stringify(datos)); await pinta(destino);

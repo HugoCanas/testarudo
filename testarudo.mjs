@@ -153,9 +153,13 @@ const corre = (args, salida, cwd) => new Promise((listo) => {
   h.on('close', (n) => { clearTimeout(tope); listo(n); }).on('error', () => { clearTimeout(tope); listo(-1); });
 });
 
-const TURNOS = 45;
-/** Lo que dejó escrito Hermes si se quedó sin turnos. `registro` es el jsonl de esa vuelta. */
-export const aMedias = (registro) => { for (const l of registro.split('\n')) { try { const r = JSON.parse(l); if (r.type === 'result') return r.exit_code && !r.error ? corta(r.text, 3000) : ''; } catch { /* hay líneas que no son JSON */ } } return ''; };
+const TURNOS = 45, ESPERA = 60000;
+const PORQUE = [[/RAM low/, 'al PC le quedaban menos de 2 GB de memoria libre'], [/too long/, 'la conversación con Qwen4 se hizo demasiado larga']];
+/** Cómo acabó Hermes una vuelta: lo que dejó escrito si se quedó sin turnos, o por qué se cortó. `registro` es el jsonl de esa vuelta. */
+export function acaba(registro) {
+  for (const l of registro.split('\n')) { try { const r = JSON.parse(l); if (r.type === 'result') return { medias: r.exit_code && !r.error ? corta(r.text, 3000) : '', corte: r.error ? PORQUE.find(([x]) => x.test(r.error))?.[1] ?? corta(r.error, 160) : '' }; } catch { /* hay líneas que no son JSON */ } }
+  return { medias: '', corte: 'Hermes no llegó a terminar' };
+}
 
 export const encargo = (c, foco, promesas, nota, medias = '') => `Pruebas ${c.manos.COSA.nombre} usándola como una persona, hasta encontrar lo que falla. Tienes dos herramientas: usar (abre ${c.manos.COSA.la} desde cero, hace los pasos y te cuenta qué cambia en cada uno) y apuntar (guarda un fallo).
 
@@ -188,26 +192,28 @@ export async function sesion(carpeta, vueltas, avisa = console.log) {
   const mcp = await ofrece(c, (que, a, t) => { if (que === 'apuntar') guarda(); avisa(que === 'apuntar' ? `   ${/^Se repite/.test(t) ? '✖ fallo' : '– descartado'}: ${a.titulo}` : `   ${a.pasos?.map(manos.dicho).join(' · ').slice(0, 150) || 'mira la pantalla'}`); });
   // Un Hermes que siguiera abierto de antes podría haber dado por muerta esta herramienta. Si está ocupado en otra cosa, no se cierra.
   await corre(['gateway', 'stop']);
-  let medias = '';
+  let medias = '', hechas = 0, corte = '';
   try {
-    for (const [i, foco] of focos.entries()) {
-      avisa(`Vuelta ${i + 1} de ${focos.length}: ${foco.split(/[:.]/)[0]}`);
-      await writeFile(join(destino, `encargo-${i + 1}.md`), encargo(c, foco, promesas, nota, medias));
+    for (let i = 0, otra = ''; i < focos.length;) {
+      const n = `${i + 1}${otra}`, registro = join(destino, `hermes-${n}.jsonl`);
+      avisa(`Vuelta ${i + 1} de ${focos.length}: ${focos[i].split(/[:.]/)[0]}`);
+      await writeFile(join(destino, `encargo-${n}.md`), encargo(c, focos[i], promesas, nota, medias));
       c.quedan = TURNOS;
-      const antes = c.pasadas.length, fin = await corre(['-p', 'testarudo', 'chat', '-Q', '--query-file', `encargo-${i + 1}.md`, '-t', 'mcp-testarudo', '--max-turns', String(TURNOS), '--format', 'stream-json'], join(destino, `hermes-${i + 1}.jsonl`), destino);
-      medias = aMedias(await readFile(join(destino, `hermes-${i + 1}.jsonl`), 'utf8').catch(() => ''));
+      const antes = c.pasadas.length, fin = await corre(['-p', 'testarudo', 'chat', '-Q', '--query-file', `encargo-${n}.md`, '-t', 'mcp-testarudo', '--max-turns', String(TURNOS), '--format', 'stream-json'], registro, destino), a = acaba(await readFile(registro, 'utf8').catch(() => '')), usada = c.pasadas.length > antes;
+      medias = a.medias;
       avisa(`   ${c.pasadas.length - antes} pasadas, ${c.fallos.length} fallos en total (salida ${fin})`);
-      if (c.pasadas.length > antes) continue;
-      const pena = `Hermes no ha usado ${manos.COSA.la}. Mira ${join(destino, `hermes-${i + 1}.jsonl`)}`;
-      if (!antes) throw new Error(pena);
-      avisa(`   ${pena}. Lo dejo aquí, con lo que ya había`);
-      break;
+      const pena = a.corte || (usada ? '' : `Hermes no usó ${manos.COSA.la}`);
+      if (pena && !otra) { avisa(`   Se ha cortado: ${pena}. Espero un minuto y repito la vuelta`); await new Promise((ok) => setTimeout(ok, ESPERA)); otra = 'b'; continue; }
+      if (pena) corte = pena; else hechas++;
+      if (!c.pasadas.length) throw new Error(`${pena}. Mira ${registro}`);
+      if (!usada) { avisa(`   Se ha vuelto a cortar: ${pena}. Lo dejo aquí, con lo que ya había`); break; }
+      otra = ''; i++;
     }
   } finally {
     await corre(['gateway', 'stop']);
     mcp.close(); mcp.closeAllConnections();
   }
-  return { c, destino, nombre, carpeta, donde, cierra, minutos: (Date.now() - empieza) / 60000 };
+  return { c, destino, nombre, carpeta, donde, cierra, vueltas: focos.length, hechas, corte, minutos: (Date.now() - empieza) / 60000 };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -221,7 +227,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       const s = await sesion(carpeta, vueltas), { c, destino, minutos } = s;
       console.log('Grabo los vídeos');
       await informe(s);
-      console.log(`\n${c.fallos.length} fallos en ${minutos.toFixed(1)} min, con ${c.pasadas.length} pasadas\n${c.lista()}\n${join(destino, 'index.html')}`);
+      console.log(`\n${c.fallos.length} fallos en ${minutos.toFixed(1)} min, con ${c.pasadas.length} pasadas${s.corte ? `. INCOMPLETA, ${s.hechas} de ${s.vueltas} vueltas: ${s.corte}` : ''}\n${c.lista()}\n${join(destino, 'index.html')}`);
       s.cierra();
       hecho = hecho === undefined ? join(destino, 'index.html') : null; // con varias webs se abre la lista
     } catch (e) { console.error(`No se ha podido: ${e.message}`); process.exitCode = 1; } // una web que falla no para las demás
