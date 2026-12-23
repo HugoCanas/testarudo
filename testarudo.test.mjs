@@ -26,6 +26,11 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.doesNotMatch(texto, /Quedan/);
   });
 
+  it('bajar hasta un botón que no se ve no cuenta como que el botón hace algo', async () => {
+    const { texto } = await cuaderno(url).usar({ pasos: [{ accion: 'ventana', texto: '1000x500' }, P('Quitar #2')] });
+    assert.match(texto, /2\. Pulsa [^\n]* → NO CAMBIA NADA/);
+  });
+
   it('espera a lo que se va con una animación, y entiende la ruta entera de un control', async () => {
     const { texto } = await cuaderno(url).usar({ pasos: [P('region "Bandeja" › button "Archivar"'), P('Sumar uno')] });
     assert.match(texto, /1\. Pulsa[^2]*Archivadas: 0 → Archivadas: 1[^2]*− article "Nota vieja"/);

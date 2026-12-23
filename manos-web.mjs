@@ -111,7 +111,7 @@ const derecho = (p) => {
 
 /** El paso, dicho para una persona. */
 export function dicho({ accion, en = '', texto = '', a = '', archivo }) {
-  const limpio = (t) => t.replace(/^[a-z]+\s+(?=")/, '').replace(/^"(.*)"/s, '$1');
+  const limpio = (t) => t.split(' › ').at(-1).replace(/^[a-z]+\s+(?=")/, '').replace(/^"(.*)"/s, '$1');
   const e = `«${limpio(en)}»`, t = `«${texto}»`;
   const con = conTecla(texto).length ? ` con ${texto} pulsada` : '', d = distancia(a);
   return { pulsa: `Pulsa ${e}${con}`, menu: `Haz clic derecho en ${e}`, pasa: `Pasa el ratón por encima de ${e}`, rueda: `Gira la rueda hacia ${/arriba/i.test(texto) ? 'arriba' : 'abajo'}${en ? ` sobre ${e}` : ''}`, doble: `Haz doble clic en ${e}`, escribe: texto ? `En ${e} escribe ${t}` : `Borra lo que pone en ${e}`, teclea: `Teclea ${t}`, tecla: `Pulsa la tecla ${texto}`, elige: `En ${e} elige ${t}`,
@@ -231,8 +231,10 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = 
         const [l, e] = paso.en && !SIN_SITIO.has(paso.accion) ? await encuentra(paso.en) : [];
         if (e) hecho.control = control(e, escrito);
         if (l) {
+          const caja = () => l.boundingBox().catch(() => null), lejos = await caja();
           await l.scrollIntoViewIfNeeded().catch(() => {});
-          const c = await l.boundingBox().catch(() => null), s = await p.evaluate(() => [scrollX, scrollY]);
+          const c = await caja(), s = await p.evaluate(() => [scrollX, scrollY]);
+          if (!deprisa && lejos && c && (lejos.x !== c.x || lejos.y !== c.y)) { imagen = await retrato(p); puestos = await sitios(p); } // bajar hasta el botón no es algo que haga el botón
           if (c) hecho.toque = { x: c.x + s[0], y: c.y + s[1], w: c.width, h: c.height, vx: c.x + c.width / 2, vy: c.y + c.height / 2 };
         }
         await mira?.(p, 'antes', { i, paso, hecho });

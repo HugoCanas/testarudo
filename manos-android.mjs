@@ -183,7 +183,7 @@ const SIN_SITIO = new Set(['tecla', 'atras', 'gira', 'sal', 'aspecto', 'espera']
 
 /** El paso, dicho para una persona. */
 export function dicho({ accion, en = '', texto = '', a = '' }) {
-  const limpio = (t) => t.replace(/^[a-z]+\s+(?=")/, '').replace(/^"(.*)"/s, '$1'), e = `«${limpio(en)}»`, d = distancia(a);
+  const limpio = (t) => t.split(' › ').at(-1).replace(/^[a-z]+\s+(?=")/, '').replace(/^"(.*)"/s, '$1'), e = `«${limpio(en)}»`, d = distancia(a);
   return { pulsa: `Toca ${e}`, doble: `Toca dos veces ${e}`, manten: `Mantén pulsado ${e}`, escribe: texto ? `En ${e} escribe «${texto}»` : `Borra lo que pone en ${e}`, tecla: `Pulsa la tecla ${texto}`, elige: `En ${e} elige «${texto}»`, desliza: `Desliza para ver lo de más ${texto || 'abajo'}${en ? ` en ${e}` : ''}`,
     arrastra: `Arrastra ${e} ${d ? hacia(d) : `hasta «${limpio(a)}»`}`, atras: 'Pulsa el botón Atrás', gira: `Gira el móvil${texto ? ` a ${texto}` : ''}`, sal: `Sal a la pantalla de inicio y vuelve a la app${/rato/i.test(texto) ? ' después de un buen rato (Android la ha cerrado)' : ''}`, aspecto: `Pon el móvil con ${texto || 'aspecto normal'}`, espera: `Espera ${texto || 1} s`, lee: `Mira ${e}` }[accion] ?? accion;
 }
