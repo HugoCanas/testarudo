@@ -222,7 +222,9 @@ const zona = (p, l, escrito) => {
 export async function pasada(url, pasos, { sabidos = 0, mira, solos } = {}) {
   const nav = await chromium.launch(), sucesos = [], esperando = [], casa = new URL(url).origin;
   try {
-    const ctx = await nav.newContext({ viewport: { width: 1280, height: 800 }, locale: 'es-ES', serviceWorkers: 'block', permissions: ['clipboard-read', 'clipboard-write'] });
+    // Sin animaciones: un contador que sube despacio, o que espera a que bajes hasta él, se leería a medias y nunca saldría igual dos veces.
+    // shortcut: lo que solo falla con las animaciones puestas no se ve. Si hace falta, repetir cada pasada con ellas y comparar el final.
+    const ctx = await nav.newContext({ viewport: { width: 1280, height: 800 }, locale: 'es-ES', reducedMotion: 'reduce', serviceWorkers: 'block', permissions: ['clipboard-read', 'clipboard-write'] });
     // De casa no sale nada: ni páginas de fuera ni envíos a otros servidores (un formulario de contacto mandaría mensajes de verdad).
     await ctx.route((u) => u.origin !== casa && /^https?:$/.test(u.protocol), (r) => {
       const q = r.request();
