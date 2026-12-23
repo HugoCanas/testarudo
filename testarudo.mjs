@@ -54,6 +54,22 @@ export function cuaderno(donde, manos = web, promesas = '') {
 
   return {
     manos, pasadas, fallos, vistos, tocados, zonas, sinTocar, lista, quedan: Infinity, // los usos que le quedan en esta vuelta
+    /** Sin IA: toca una vez cada botón y cada enlace que sale al abrir, en el PC y en un móvil, y devuelve los que no responden. Una IA se cansa antes de probarlos todos. */
+    async barre() {
+      const raros = new Map();
+      for (const previos of [[], [{ accion: 'ventana', texto: '390x800' }]]) {
+        const r = await pasada(donde, previos, { solos }), van = {}, cola = [];
+        if (!solos) ({ solos, vaiven } = r);
+        for (const e of r.pantalla) if (['button', 'link', 'tab', 'menuitem', 'switch', 'checkbox', 'radio'].includes(e.rol)) { const q = `${e.rol} "${e.nombre}"`; van[q] = (van[q] ?? 0) + 1; if (!/selected|checked|pressed|disabled/.test(e.estado)) cola.push([q, van[q]]); }
+        await Promise.all([1, 2, 3].map(async () => {
+          for (let x; (x = cola.shift());) {
+            const en = van[x[0]] > 1 ? x.join(' #') : x[0], p = raros.has(en) ? null : await pasada(donde, [...previos, { accion: 'pulsa', en }], { solos }).catch(() => null), t = p ? cuenta(p.hechos.at(-1)).trim() : '';
+            if (/^NO CAMBIA NADA|la imagen sí \(un 0,|^Fuera de ese control|ERROR de la página|Error en la consola|no lleva a ningún sitio|lo tapa/m.test(t)) raros.set(en, `${en}${previos.length ? ', en un móvil' : ''} → ${t.replace(/\s+/g, ' ')}`);
+          }
+        }));
+      }
+      return [...raros.values()];
+    },
     async usar({ pasos = [], desde, foto, pantalla }) {
       const base = desde ? pasadas[desde - 1] : null;
       if (desde && !base) return { texto: `No hay ninguna pasada ${desde}. Van ${pasadas.length}.` };
@@ -162,7 +178,7 @@ export function acaba(registro) {
   return { medias: '', corte: 'Hermes no llegó a terminar' };
 }
 
-export const encargo = (c, foco, promesas, nota, medias = '') => `Pruebas ${c.manos.COSA.nombre} usándola como una persona, hasta encontrar lo que falla. Tienes dos herramientas: usar (abre ${c.manos.COSA.la} desde cero, hace los pasos y te cuenta qué cambia en cada uno) y apuntar (guarda un fallo). Sus nombres enteros son mcp__testarudo__usar y mcp__testarudo__apuntar.
+export const encargo = (c, foco, promesas, nota, medias = '', raros = []) => `Pruebas ${c.manos.COSA.nombre} usándola como una persona, hasta encontrar lo que falla. Tienes dos herramientas: usar (abre ${c.manos.COSA.la} desde cero, hace los pasos y te cuenta qué cambia en cada uno) y apuntar (guarda un fallo). Sus nombres enteros son mcp__testarudo__usar y mcp__testarudo__apuntar.
 
 ${promesas ? `Esto es lo que pidió su dueño. Lo que habla de código no te toca; lo que promete a quien la usa, sí:\n<<<\n${promesas}\n>>>` : 'No hay encargo escrito: fíjate en lo que prometen sus propios textos.'}
 
@@ -179,7 +195,7 @@ En esta vuelta: ${foco}
 
 Ya apuntados, no los repitas:
 ${c.lista()}
-${medias ? `\nLa vuelta anterior se quedó sin usos y dejó esto escrito. Si cuenta algún fallo que no esté apuntado, empieza por comprobarlo y apuntarlo:\n<<<\n${medias}\n>>>\n` : ''}${c.vistos.size ? `\nSin tocar todavía: ${c.sinTocar().slice(0, 25).join(', ') || 'nada'}\n` : ''}
+${medias ? `\nLa vuelta anterior se quedó sin usos y dejó esto escrito. Si cuenta algún fallo que no esté apuntado, empieza por comprobarlo y apuntarlo:\n<<<\n${medias}\n>>>\n` : ''}${raros.length ? `\nAntes de empezar, un programa ha tocado una vez cada botón y cada enlace que sale al abrir ${c.manos.COSA.la}. Estos no responden. Empieza por ellos: si uno promete algo y no lo hace, compruébalo con usar y apúntalo.\n${raros.slice(0, 30).map((x) => `- ${x}`).join('\n')}\n` : ''}${c.vistos.size ? `\nSin tocar todavía: ${c.sinTocar().slice(0, 25).join(', ') || 'nada'}\n` : ''}
 Cuando no se te ocurra nada más que probar en esta vuelta, responde solo FIN.`;
 
 export async function sesion(carpeta, vueltas, avisa = console.log) {
@@ -195,10 +211,12 @@ export async function sesion(carpeta, vueltas, avisa = console.log) {
   await corre(['gateway', 'stop']);
   let medias = '', hechas = 0, corte = '';
   try {
+    const raros = manos === web ? await c.barre() : []; // en el móvil cada toque son veinte segundos, y casi todo está detrás de un login
+    if (raros.length) avisa(`Al tocarlo todo una vez, no responden ${raros.length}: ${raros.map((x) => x.split(' → ')[0]).join(', ')}`);
     for (let i = 0, otra = ''; i < focos.length;) {
       const n = `${i + 1}${otra}`, registro = join(destino, `hermes-${n}.jsonl`);
       avisa(`Vuelta ${i + 1} de ${focos.length}: ${focos[i].split(/[:.]/)[0]}`);
-      await writeFile(join(destino, `encargo-${n}.md`), encargo(c, focos[i], promesas, nota, medias));
+      await writeFile(join(destino, `encargo-${n}.md`), encargo(c, focos[i], promesas, nota, medias, i ? [] : raros));
       c.quedan = TURNOS;
       const antes = c.pasadas.length, fin = await corre(['-p', 'testarudo', 'chat', '-Q', '--query-file', `encargo-${n}.md`, '-t', 'mcp-testarudo', '--max-turns', String(TURNOS), '--format', 'stream-json'], registro, destino), a = acaba(await readFile(registro, 'utf8').catch(() => '')), usada = c.pasadas.length > antes;
       medias = a.medias;

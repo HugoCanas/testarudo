@@ -91,6 +91,15 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.match((await cuaderno(url).usar({ pasos: [{ accion: 'escribe', en: 'Nombre', texto: 'Ana' }, P('Bajar')] })).texto, /DESCARGA «datos\.csv» con: "nombre;Ana"/);
   });
 
+  it('antes de empezar toca cada cosa una vez y dice cuáles no responden', async () => {
+    const c = cuaderno(url), raros = await c.barre(), t = raros.join('\n');
+    assert.match(t, /button "No hace nada" → (NO CAMBIA NADA|el texto no cambia)/);
+    assert.match(t, /link "A ninguna parte" → [^\n]*#no-esta[^\n]*no lleva a ningún sitio/);
+    assert.doesNotMatch(t, /Sumar uno|Suma tarde|A la mesa|Cerrado|Archivar|Bajar|Escribir|Salir/);
+    assert.match(encargo(c, 'x', '', '', '', raros), /Estos no responden[^]*- button "No hace nada"/);
+    assert.equal(c.pasadas.length, 0); // no gasta los usos de Hermes ni sale en el mapa
+  });
+
   it('explica por qué no puede: repetidos, desactivados y nombres que no están', async () => {
     const c = cuaderno(url), dice = async (en) => (await c.usar({ pasos: [P(en)] })).texto;
     assert.match(await dice('Quitar'), /Hay 2 «Quitar»: #1 button en region "Izquierda"; #2 button en region "Derecha"/);

@@ -142,7 +142,7 @@ const donde = (p) => p.evaluate((MAL) => {
   const nombre = (e) => (e?.getAttribute('aria-label') || e?.labels?.[0]?.textContent || e?.textContent || '').trim().slice(0, 60);
   const a = document.activeElement, c = a?.getBoundingClientRect() ?? { x: 0, y: 0, width: 0, height: 0 }, n = nombre(a);
   const r = document.documentElement, tapado = [r, document.body].some((e) => /hidden|clip/.test(getComputedStyle(e).overflowX)); // si lo que sobra se recorta, no hay que mover nada
-  return { ruta: location.pathname + location.search + location.hash, y: scrollY, sobra: tapado ? 0 : r.scrollWidth - r.clientWidth, caja: [c.x + scrollX, c.y + scrollY, c.width, c.height], foco: !a || a === document.body ? 'en ningún control' : `en ${a.getAttribute('role') ?? a.tagName.toLowerCase()} "${n}"${/^(date|time|month|week|datetime-local)$/.test(a.type) ? ', que tiene varias partes (día, mes, año, calendario): Tab pasa por todas antes de salir' : ''}`, malos: [...document.querySelectorAll(MAL)].map(nombre) };
+  return { ruta: location.pathname + location.search + location.hash, hueco: !/^(#(top)?)?$/i.test(location.hash) && !document.querySelector(':target') && !document.getElementById(location.hash.slice(1)), y: scrollY, sobra: tapado ? 0 : r.scrollWidth - r.clientWidth, caja: [c.x + scrollX, c.y + scrollY, c.width, c.height], foco: !a || a === document.body ? 'en ningún control' : `en ${a.getAttribute('role') ?? a.tagName.toLowerCase()} "${n}"${/^(date|time|month|week|datetime-local)$/.test(a.type) ? ', que tiene varias partes (día, mes, año, calendario): Tab pasa por todas antes de salir' : ''}`, malos: [...document.querySelectorAll(MAL)].map(nombre) };
 }, MAL).catch(() => ({ ruta: '', y: 0, sobra: 0, foco: '', caja: [0, 0, 0, 0], malos: [] }));
 /** El sitio de cada control con nombre, contado desde el principio de la página. */
 const sitios = async (p) => new Map(await p.evaluate(() => { const veces = {}; return [...document.querySelectorAll('[aria-label],button,a[href],[role]')].slice(0, 500).map((e) => { const c = e.getBoundingClientRect(), n = (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 60); veces[n] = (veces[n] ?? 0) + 1; return [`${n}#${veces[n]}`, [c.x + scrollX, c.y + scrollY]]; }); }).catch(() => []));
@@ -262,7 +262,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = 
         // En un lienzo el texto no dice dónde está cada cosa: si algo se mueve, se cuenta cuánto.
         if (hecho.movido) { const [antes, lugar] = hecho.movido, ahora = await lugar(), d = ahora && va(antes, ahora); if (d) hecho.sucesos.push(`Lo arrastrado queda ${d}`); delete hecho.movido; }
         if (paso.accion === 'tecla' && hecho.sitio?.foco === ya.foco && !/ningún/.test(ya.foco)) { const d = va(hecho.sitio.caja, ya.caja); if (d) hecho.sucesos.push(`Lo que tiene el foco se mueve ${d}`); }
-        if (hecho.sitio && ya.ruta !== hecho.sitio.ruta) hecho.sucesos.push(`La dirección pasa a ser ${ya.ruta}`);
+        if (hecho.sitio && ya.ruta !== hecho.sitio.ruta) hecho.sucesos.push(`La dirección pasa a ser ${ya.ruta}${ya.hueco && !hecho.cambios.length && Math.abs(ya.y - hecho.sitio.y) <= 40 ? ', pero en la página no hay nada que se llame así: ese enlace no lleva a ningún sitio' : ''}`);
         if (hecho.sitio && Math.abs(ya.y - hecho.sitio.y) > 40) hecho.sucesos.push(`La página se desplaza hacia ${ya.y > hecho.sitio.y ? 'abajo' : 'arriba'}`);
         if (ya.sobra > 1 && !sobraba) hecho.sucesos.push(noCabe(ya));
         const malos = hecho.sitio?.malos ?? ya.malos;

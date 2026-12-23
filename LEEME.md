@@ -32,6 +32,8 @@ sin él solo puede apuntar lo que salta a la vista.
 
 - **Hermes y Qwen4 deciden** qué probar, en cinco vueltas con cinco maneras de mirar (`FOCOS` en `manos-web.mjs` y en `manos-android.mjs`). Leen el encargo
   original (`.agentes/TAREA.md` o `README.md`) para saber qué promete.
+- **Antes de empezar, un programa sin IA toca una vez cada botón y cada enlace** que sale al abrir la web, en el PC y en un móvil, y le da a Hermes
+  los que no responden. Es casi un segundo por botón, y así no depende de que se le ocurra probarlos todos.
 - **El código hace los pasos y dice qué ha cambiado** (las «manos»): el texto de la pantalla, la imagen, lo que se descarga, los
   errores. También avisa si la página no cabe de ancho, si hay textos que están pero no se ven
   o si un ajuste no hace más que cambiarse a sí mismo. Cada pasada empieza en un navegador
