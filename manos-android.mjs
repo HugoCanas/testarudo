@@ -74,7 +74,8 @@ async function enciende() {
   const puerto = Number(await adb('forward', 'tcp:0', 'localabstract:testarudo'));
   let s;
   const abre = () => new Promise((listo, mal) => { s = connect(puerto, '127.0.0.1'); let hay = Buffer.alloc(0), avisa; s.on('data', (d) => { hay = Buffer.concat([hay, d]); avisa?.(); }).on('error', mal).on('close', () => mal(new Error('cerrado')));
-    const pide = enFila((orden) => new Promise((ok, no) => { const corta = setTimeout(() => no(new Error(`las manos no contestan a: ${orden}`)), 20000); avisa = () => { if (hay.length < 4 || hay.length < 4 + hay.readInt32BE()) return; clearTimeout(corta); const n = hay.readInt32BE(), r = hay.subarray(4, 4 + n); hay = hay.subarray(4 + n); avisa = null; ok(r); }; s.write(`${orden}\n`); }));
+    const manda = enFila((orden) => new Promise((ok, no) => { const corta = setTimeout(() => no(new Error(`las manos no contestan a: ${orden}`)), 20000); avisa = () => { if (hay.length < 4 || hay.length < 4 + hay.readInt32BE()) return; clearTimeout(corta); const n = hay.readInt32BE(), r = hay.subarray(4, 4 + n); hay = hay.subarray(4 + n); avisa = null; ok(r); }; s.write(`${orden}\n`); }));
+    const pide = async (orden) => { const r = await manda(orden); if (r.subarray(0, 6).toString() === 'ERROR ') throw new Error(r.toString().slice(6)); return r; };
     pide('mira 0').then(() => listo(pide), mal); });
   let pide;
   for (let i = 0; !pide; i++) { pide = await abre().catch((e) => { if (i > 20) throw e; }); if (!pide) await duerme(500); }
@@ -135,8 +136,8 @@ export const ACCIONES = {
     if (e.rol !== 'textbox') throw new Error('no es una caja de escribir');
     await dedo(m, e); await m.pide('mira 150');
     // En una caja de números, el teclado solo deja números: se teclea de verdad. En las demás se pone de golpe, que así valen tildes y emojis.
-    const teclas = [2, 3, 4].includes(e.tipo & 15), r = String(await m.pide(`pon ${JSON.stringify(teclas ? '' : texto)}`));
-    if (/^ERROR/.test(r)) throw new Error(r.slice(6));
+    const teclas = [2, 3, 4].includes(e.tipo & 15);
+    await m.pide(`pon ${JSON.stringify(teclas ? '' : texto)}`);
     if (teclas && texto) await m.sh(`input text ${comillas(texto.replaceAll(' ', '%s'))}`);
   },
   tecla: ({ sh }, _, { texto = '' }) => { const n = TECLAS[texto.trim().toLowerCase()]; if (!n) throw new Error(`no conozco la tecla «${texto}». Hay: ${Object.keys(TECLAS).join(', ')}`); return sh(`input keyevent ${n}`); },
