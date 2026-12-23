@@ -144,6 +144,11 @@ describe('Testarudo', { concurrency: 8 }, () => {
     await d.apuntar({ ...a, promesa: '«Enter baja a la fila de abajo»' });
     await d.apuntar({ ...a, promesa: largo });
     assert.equal(d.fallos[0].promesa, 'Enter baja a la fila de abajo');
+    // Si cita el punto entero desde el principio, sale sin el guion de la lista
+    const e = cuaderno(url, undefined, largo);
+    await e.usar({ pasos: [P('No hace nada')] });
+    await e.apuntar({ ...a, promesa: largo });
+    assert.match(e.fallos[0].promesa, /^Interfaz: /);
   });
 
   it('pide otra pasada si son demasiados pasos, y cede si insiste', async () => {
