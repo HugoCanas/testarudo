@@ -99,9 +99,11 @@ export const ACCIONES = {
 };
 const SIN_SITIO = new Set(['teclea', 'tecla', 'recarga', 'atras', 'espera', 'ventana']);
 
-/** Lo que quería decir: la tecla puesta en «en», el botón puesto en «texto», o escribir sin decir dónde (va a donde esté el foco). */
+const ES_TECLA = /^(arrow(up|down|left|right)|enter|tab|escape|backspace|delete|home|end|page(up|down)|f\d{1,2}|(ctrl|control|shift|may[uú]s|alt)\+\S+)$/i;
+/** Lo que quería decir: la tecla puesta en «en» o como si fueran letras, el botón puesto en «texto», o escribir sin decir dónde (va a donde esté el foco). */
 const derecho = (p) => {
-  if (SIN_SITIO.has(p.accion) && !p.texto && p.en) return { accion: p.accion, texto: p.en };
+  if (SIN_SITIO.has(p.accion) && !p.texto && p.en) return derecho({ accion: p.accion, texto: p.en });
+  if (p.accion === 'teclea' && ES_TECLA.test(p.texto?.trim())) return { accion: 'tecla', texto: p.texto };
   if (p.accion === 'escribe' && !p.en) return { accion: 'teclea', texto: p.texto };
   if (['pulsa', 'doble', 'menu', 'pasa', 'lee'].includes(p.accion) && !p.en && p.texto) return { accion: p.accion, en: p.texto };
   return p;
@@ -140,6 +142,14 @@ const donde = (p) => p.evaluate((MAL) => {
   const r = document.documentElement, tapado = [r, document.body].some((e) => /hidden|clip/.test(getComputedStyle(e).overflowX)); // si lo que sobra se recorta, no hay que mover nada
   return { ruta: location.pathname + location.search + location.hash, y: scrollY, sobra: tapado ? 0 : r.scrollWidth - r.clientWidth, caja: [c.x + scrollX, c.y + scrollY], foco: !a || a === document.body ? 'en ningún control' : `en ${a.getAttribute('role') ?? a.tagName.toLowerCase()} "${n}"${/^(date|time|month|week|datetime-local)$/.test(a.type) ? ', que tiene varias partes (día, mes, año, calendario): Tab pasa por todas antes de salir' : ''}`, malos: [...document.querySelectorAll(MAL)].map(nombre) };
 }, MAL).catch(() => ({ ruta: '', y: 0, sobra: 0, foco: '', caja: [0, 0], malos: [] }));
+/** El sitio de cada control con nombre, contado desde el principio de la página. */
+const sitios = async (p) => new Map(await p.evaluate(() => { const veces = {}; return [...document.querySelectorAll('[aria-label],button,a[href],[role]')].slice(0, 500).map((e) => { const c = e.getBoundingClientRect(), n = (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 60); veces[n] = (veces[n] ?? 0) + 1; return [`${n}#${veces[n]}`, [c.x + scrollX, c.y + scrollY]]; }); }).catch(() => []));
+/** Qué se ha movido entre dos momentos: lo que se mueve igual va junto. */
+function movidos(antes, ahora) {
+  const juntos = new Map();
+  for (const [k, b] of ahora) { const a = antes.get(k), n = k.replace(/#\d+$/, ''), d = a && [Math.round(b[0] - a[0]), Math.round(b[1] - a[1])]; if (n && d && Math.hypot(...d) > 2) juntos.set(hacia(d), [...(juntos.get(hacia(d)) ?? []), `«${n}»`]); }
+  return [...juntos].slice(0, 4).map(([d, l]) => `Se mueve ${d}: ${l.slice(0, 5).join(', ')}${l.length > 5 ? ` y ${l.length - 5} más` : ''}`);
+}
 const noCabe = ({ sobra }) => `La página no cabe de ancho: hay que moverla de lado para verla entera (sobran ${sobra} px)`;
 const retrato = (p, mas) => p.screenshot({ animations: 'disabled', caret: 'hide', ...mas }).catch(() => null);
 const SIN_LETRAS = '*,*::before,*::after{color:transparent!important;-webkit-text-fill-color:transparent!important;-webkit-text-stroke-color:transparent!important;text-shadow:none!important;background-clip:border-box!important;transition:none!important}svg text,svg tspan{fill:transparent!important;stroke:transparent!important}';
@@ -202,7 +212,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = 
     let vaiven = 0;
     await quieta(p);
     if (!solos) ({ solos, vaiven } = await vivos(p));
-    let antes = await quieta(p, solos), imagen = await retrato(p), escrito = [];
+    let antes = await quieta(p, solos), imagen = await retrato(p), puestos = await sitios(p), escrito = [];
     const hechos = [], zonas = new Map([[zona(pagina(p), antes, escrito), await retrato(p, { fullPage: true, type: 'jpeg', quality: 60 })]]), alAbrir = sucesos.splice(0), tocables = new Map();
     let sobraba = (await donde(p)).sobra > 1;
     if (sobraba) alAbrir.push(noCabe(await donde(p)));
@@ -210,7 +220,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = 
     apunta(antes);
     await mira?.(p, 'abierta', {});
     for (const [i, crudo] of pasos.entries()) {
-      const paso = derecho(crudo), deprisa = i < sabidos, hecho = { paso, cambios: [], sucesos: [], zona: zona(pagina(p), antes, escrito) };
+      const paso = derecho(crudo), deprisa = i < sabidos - 1, hecho = { paso, cambios: [], sucesos: [], zona: zona(pagina(p), antes, escrito) };
       hechos.push(hecho);
       try {
         const hazlo = ACCIONES[paso.accion];
@@ -253,8 +263,10 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = 
         for (const x of malos.filter((x) => !ya.malos.includes(x))) hecho.sucesos.push(`«${x}» ya no está marcado como no válido`);
         sobraba = ya.sobra > 1;
         hecho.foco = ya.foco;
-        const nueva = await retrato(p);
+        const nueva = await retrato(p), otros = await sitios(p);
         hecho.imagen = distinta(imagen, nueva); imagen = nueva;
+        if (!hecho.cambios.length && !hecho.sucesos.length && !hecho.error) hecho.sucesos.push(...movidos(puestos, otros));
+        puestos = otros;
       }
       antes = ahora;
       apunta(antes);

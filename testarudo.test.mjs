@@ -9,7 +9,7 @@ import { informe, pinta, portada } from './informe.mjs';
 import { cierre, entradas } from './manos-android.mjs';
 import { sirve, web } from './manos-web.mjs';
 import { resumen } from './pantalla.mjs';
-import { cuaderno, ofrece } from './testarudo.mjs';
+import { aMedias, cuaderno, encargo, ofrece } from './testarudo.mjs';
 
 const P = (en) => ({ accion: 'pulsa', en });
 let casa, url;
@@ -33,7 +33,7 @@ describe('Testarudo', { concurrency: 8 }, () => {
 
   it('hace los gestos del ratón y dice cuánto se mueve lo que arrastra', async () => {
     const F = (accion, mas) => ({ accion, en: 'Ficha', ...mas });
-    const { texto } = await cuaderno(url).usar({ pasos: [F('pasa'), F('menu'), F('pulsa', { texto: 'Mayús' }), F('rueda', { texto: 'arriba' }), F('arrastra', { a: '+120,-30' }), { accion: 'tecla', texto: 'ArrowRight' }, F('arrastra')] });
+    const { texto } = await cuaderno(url).usar({ pasos: [F('pasa'), F('menu'), F('pulsa', { texto: 'Mayús' }), F('rueda', { texto: 'arriba' }), F('arrastra', { a: '+120,-30' }), { accion: 'teclea', texto: 'ArrowRight' }, F('arrastra')] });
     for (const t of [/Mesa quieta → Encima/, /Encima → Menú abierto/, /Menú abierto → Con Mayús/, /Con Mayús → Rueda arriba/]) assert.match(texto, t);
     assert.match(texto, /5\. Arrastra «Ficha» 120 px a la derecha y 30 px hacia arriba →[^6]*Lo arrastrado queda 120 px a la derecha y 30 px hacia arriba/);
     assert.match(texto, /6\. Pulsa la tecla ArrowRight → Lo que tiene el foco se mueve 10 px a la derecha/);
@@ -109,6 +109,14 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.match(await apunta({ pasada: 9, paso: 1 }), /no existe/);
   });
 
+  it('si cita media promesa, se la enseña entera antes de apuntar', async () => {
+    const c = cuaderno(url, undefined, '- Ajusta los nodos. Mantén Mayús y arrastra el fondo, o activa el modo de selección, para elegir varios nodos.\n- Otra cosa.'), a = { titulo: 'x', promesa: '«Manten mayus y arrastra el fondo»', pasada: 1, paso: 1, esperado: 'a', obtenido: 'b' };
+    await c.usar({ pasos: [P('No hace nada')] });
+    assert.match((await c.apuntar(a)).texto, /Todavía no lo apunto\. La frase entera es: «Mantén Mayús y arrastra el fondo, o activa el modo de selección, para elegir varios nodos\.»/);
+    assert.match((await c.apuntar(a)).texto, /Se repite siempre/);
+    assert.match(c.fallos[0].promesa, /^Mantén.*varios nodos\.$/);
+  });
+
   it('pide otra pasada si son demasiados pasos, y cede si insiste', async () => {
     const c = cuaderno(url), a = { titulo: 'x', promesa: 'Sumar uno', pasada: 1, paso: 26, esperado: 'a', obtenido: 'b' };
     await c.usar({ pasos: Array.from({ length: 26 }, () => P('Sumar uno')) });
@@ -117,11 +125,17 @@ describe('Testarudo', { concurrency: 8 }, () => {
   });
 
   it('atiende a Hermes y no a una página web', async (t) => {
-    const mcp = await ofrece(cuaderno(url), undefined, 0);
+    const c = cuaderno(url), mcp = await ofrece(c, undefined, 0);
     t.after(() => { mcp.close(); mcp.closeAllConnections(); });
     const pide = (headers) => fetch(`http://127.0.0.1:${mcp.address().port}/mcp`, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
     assert.deepEqual((await (await pide()).json()).result.tools.map((t) => t.name), ['usar', 'apuntar']);
     assert.equal((await pide({ origin: 'https://malo.example' })).status, 405);
+    c.quedan = 4;
+    const r = await (await fetch(`http://127.0.0.1:${mcp.address().port}/mcp`, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'apuntar', arguments: { pasada: 7 } } }) })).json();
+    assert.match(r.result.content[0].text, /La pasada 7 no existe[^]*Te quedan 3 usos/);
+    const sinTurnos = '{"type":"text","text":"hola"}\nesto no es JSON\n{"type":"result","exit_code":1,"text":"Falta apuntar lo de las flechas"}\nsession_id: 1';
+    assert.match(encargo(c, 'x', '', '', aMedias(sinTurnos)), /se quedó sin usos[^]*las flechas/);
+    assert.equal(aMedias(sinTurnos.replace('"exit_code":1', '"exit_code":0')), '');
   });
 
   it('hace el informe con un vídeo por fallo y sin colar código de los títulos, y la lista de webs', async () => {

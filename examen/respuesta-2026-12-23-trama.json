@@ -1,0 +1,171 @@
+[
+ {
+  "titulo": "Mayús+arrastrar el fondo no desplaza el lienzo",
+  "esperado": "Manteniendo Mayús y arrastrando el fondo, la vista se desplaza: el nodo «Entrada 1» y la rejilla se mueven 300 px a la derecha y 150 hacia abajo.",
+  "obtenido": "No cambia nada: el nodo y la rejilla siguen en la misma posición. El propio lienzo lo promete («Mantén Mayús y arrastra el fondo»). El minimapa sí mueve la vista.",
+  "pasos": [
+   {
+    "accion": "pulsa",
+    "en": "Abrir el editor"
+   },
+   {
+    "accion": "pulsa",
+    "en": "Añadir nodo Entrada al lienzo"
+   },
+   {
+    "a": "+300,+150",
+    "accion": "arrastra",
+    "en": "Lienzo del grafo",
+    "texto": "Mayús"
+   }
+  ]
+ },
+ {
+  "titulo": "El estado live sigue announcing «El grafo tiene 1 error» tras corregir el grafo",
+  "esperado": "Al cargar un grafo válido (la plantilla «Resumir un documento», 3 nodos, 2 conexiones, sin errores marcados y con Ejecutar activo), el estado debe dejar de anunciar error (p. ej. «Listo para ejecutar.»).",
+  "obtenido": "El estado aria-live sigue mostrando «El grafo tiene 1 error. Corrígelos antes de ejecutarlo.» aunque el grafo ya es válido y ejecutable (al pulsar Ejecutar sí se ejecuta correctamente). El mensaje de error queda obsoleto tras corregir el grafo.",
+  "pasos": [
+   {
+    "accion": "pulsa",
+    "en": "button \"Abrir el editor de Trama\""
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"Añadir nodo Herramienta al lienzo\""
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"Ejecutar paso a paso, nodo por nodo\""
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"Cargar la plantilla Resumir un documento\""
+   }
+  ]
+ },
+ {
+  "titulo": "El Bucle ejecuta «Máximo de vueltas − 1» vueltas en vez de las pedidas (off-by-one)",
+  "esperado": "«Máximo de vueltas» = N acota el bucle a N vueltas; sin condición de salida el cuerpo debería ejecutarse N veces.",
+  "obtenido": "El cuerpo se ejecuta N−1 veces. Datos medidos: máx=4 → 3 vueltas (traza «9 pasos · 66 tokens · 1326 ms»); máx=2 → 1 vuelta («5 pasos · 8 tokens · 446 ms», Reintentar 440 ms = una sola pasada de Buscar+Redactar). Con máx=1 el cuerpo no llegaría a ejecutarse.",
+  "pasos": [
+   {
+    "accion": "pulsa",
+    "en": "button \"Abrir el editor de Trama\""
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"Añadir nodo Herramienta al lienzo\""
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"Ejecutar paso a paso, nodo por nodo\""
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"Cargar la plantilla Resumir un documento\""
+   },
+   {
+    "accion": "recarga"
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"Abrir el editor de Trama\""
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"Cargar la plantilla Resumir un documento\""
+   },
+   {
+    "accion": "espera",
+    "texto": "3"
+   },
+   {
+    "accion": "recarga"
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"Abrir el editor de Trama\""
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"Cargar la plantilla Agente con herramienta en bucle\""
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"Ejecutar el grafo\""
+   },
+   {
+    "accion": "espera",
+    "texto": "4"
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"Nodo Bucle: Reintentar\""
+   },
+   {
+    "accion": "escribe",
+    "en": "spinbutton \"Máximo de vueltas\"",
+    "texto": "4"
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"Ejecutar el grafo\""
+   },
+   {
+    "accion": "espera",
+    "texto": "5"
+   },
+   {
+    "accion": "escribe",
+    "en": "spinbutton \"Máximo de vueltas\"",
+    "texto": "2"
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"Ejecutar el grafo\""
+   }
+  ]
+ },
+ {
+  "titulo": "Concordancia mal en el aviso de errores: «1 error. Corrígelos»",
+  "esperado": "Con un solo error el aviso concuerda en singular: «El grafo tiene 1 error. Corrígelo antes de ejecutarlo.»",
+  "obtenido": "El aviso dice «El grafo tiene 1 error. Corrígelos antes de ejecutarlo.»: verbo en plural con un solo error",
+  "pasos": [
+   {
+    "accion": "pulsa",
+    "en": "button \"Abrir el editor de Trama\""
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"Añadir nodo Modelo al lienzo\""
+   }
+  ]
+ },
+ {
+  "titulo": "En móvil el minimapa tapa el botón «Borrar la selección» de la barra del lienzo y no se puede pulsar",
+  "esperado": "En la ventana de 390x800 la barra inferior del lienzo debería mostrar el botón «Borrar la selección» (icono de papelera, como en escritorio, donde sí se ve al final de la barra) y poder pulsarse.",
+  "obtenido": "La barra queda cortada tras el separador («+» y «|», sin icono de papelera) y el panel del minimapa se monta encima de esa zona: al pulsar «Borrar la selección» la herramienta responde «NO SE HA PODIDO: no se puede pulsar: lo tapa». En móvil el botón no se ve ni se puede pulsar; un toque ahí caería en el minimapa.",
+  "pasos": [
+   {
+    "accion": "ventana",
+    "texto": "390x800"
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"Abrir el editor de Trama\""
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"Añadir nodo Entrada al lienzo\""
+   },
+   {
+    "accion": "tecla",
+    "texto": "PageDown"
+   },
+   {
+    "accion": "pulsa",
+    "en": "button \"Borrar la selección\""
+   }
+  ]
+ }
+]

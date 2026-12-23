@@ -210,7 +210,7 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}) {
   apunta(antes);
   await mira?.(m, 'abierta', {});
   for (const [i, paso] of (roto ? [] : pasos).entries()) {
-    const deprisa = i < sabidos, estaba = fuera, hecho = { paso, cambios: [], sucesos: [], zona: zona(sitio, antes, escrito) };
+    const deprisa = i < sabidos - 1, estaba = fuera, hecho = { paso, cambios: [], sucesos: [], zona: zona(sitio, antes, escrito) };
     hechos.push(hecho);
     const busca = async (en) => { for (const otra of [false, true]) { if (otra) antes = await ve(); const { e, nada } = localiza(en, antes.filter((x) => !x.tapado)); if (e) return e; if (otra) throw nada; } };
     try {

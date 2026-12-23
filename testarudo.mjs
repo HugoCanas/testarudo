@@ -2,14 +2,14 @@
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { createWriteStream, writeFileSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { graba } from './graba-web.mjs';
 import { informe, portada } from './informe.mjs';
 import * as android from './manos-android.mjs';
 import * as manosWeb from './manos-web.mjs';
-import { huella, resumen } from './pantalla.mjs';
+import { corta, huella, resumen } from './pantalla.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const HERMES = 'D:/IA/hermes/hermes-agent/.hermes/bin/hermes.exe', ENTORNO = { ...process.env, HERMES_HOME: 'D:\\IA\\hermes\\datos' };
@@ -19,6 +19,7 @@ const web = { ...manosWeb, graba };
 
 /** Solo letras y números, para comparar una frase aunque cambien las comillas, las tildes o los espacios. */
 const llano = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const palabras = (t) => llano(t).split(' ').length;
 
 /** Lo que Hermes puede hacer y lo que se va sabiendo de lo que prueba. `donde` es lo que entienden esas manos: la dirección de una web o una app instalable. `promesas` es su encargo. */
 export function cuaderno(donde, manos = web, promesas = '') {
@@ -42,12 +43,16 @@ export function cuaderno(donde, manos = web, promesas = '') {
     const foco = ['tecla', 'teclea'].includes(h.paso.accion) && h.foco ? `. El teclado está ${h.foco}` : '';
     return `NO CAMBIA NADA: ni el texto ni la imagen${h.imagen ? ' (solo un retoque pequeño, como un resalte)' : ''}, y no se descarga nada${foco}`;
   };
-  /** Si esa frase está de verdad en el encargo o en alguna pantalla que se haya visto. */
-  const consta = (frase) => { const trozos = frase.split(/…|\.\.\./).map(llano).filter((x) => x.length > 5), textos = [promesas, [...vistos.keys()].join('\n'), ...pasadas.map((r) => r.texto)].map(llano); return trozos.length > 0 && trozos.every((x) => textos.some((t) => t.includes(x))); };
+  /** La frase entera del encargo, o de alguna pantalla que se haya visto, de donde sale esa cita. Nada si no está en ningún sitio. */
+  const consta = (cita) => {
+    const trozos = cita.split(/…|\.\.\./).map(llano).filter((x) => x.length > 5), textos = [promesas, [...vistos.keys()].join('\n'), ...pasadas.map((r) => r.texto)];
+    if (!trozos.length || !trozos.every((x) => textos.some((t) => llano(t).includes(x)))) return '';
+    return textos.flatMap((t) => t.split(/(?<=[.!?])\s|\n/)).find((f) => llano(f).includes(trozos[0]))?.trim() ?? cita;
+  };
   const lista = () => fallos.map((f, i) => `${i + 1}. ${f.titulo}`).join('\n') || 'ninguno';
 
   return {
-    manos, pasadas, fallos, vistos, tocados, zonas, sinTocar, lista,
+    manos, pasadas, fallos, vistos, tocados, zonas, sinTocar, lista, quedan: Infinity, // los usos que le quedan en esta vuelta
     async usar({ pasos = [], desde, foto, pantalla }) {
       const base = desde ? pasadas[desde - 1] : null;
       if (desde && !base) return { texto: `No hay ninguna pasada ${desde}. Van ${pasadas.length}.` };
@@ -78,12 +83,13 @@ export function cuaderno(donde, manos = web, promesas = '') {
       if (!(hasta >= 1 && hasta <= p.hechos.length)) return { texto: `La pasada ${n} no tiene paso ${paso}: van del 1 al ${p.hechos.length - p.previos}.` };
       const pasos = p.hechos.slice(0, hasta).map((h) => h.paso);
       if (pasos.length > MUCHOS && !largas.has(n)) { largas.add(n); return { texto: `Todavía no lo apunto: hasta ese paso la pasada ${n} tiene ${pasos.length} y así no se ve cuál es el fallo. Haz otra desde cero (sin desde) solo con los pasos que hacen falta y apunta esa. Si hacen falta todos, vuelve a apuntar la ${n}.` }; }
-      const cumple = consta(promesa);
-      if (!cumple && !dudas.has(n)) { dudas.add(n); return { texto: `Todavía no lo apunto: «${promesa}» no está ni en el encargo ni en la pantalla. Copia tal cual la frase que lo promete. Si no hay ninguna, piensa si es un fallo o solo algo que a ti te gustaría: vale si cualquiera lo daría por roto (se cierra, sale un error, se pierde lo que habías hecho, algo no se puede leer o usar). En ese caso, vuelve a apuntarlo igual.` }; }
+      const entera = consta(promesa);
+      if (entera && palabras(entera) > palabras(promesa) + 2 && !dudas.has(n)) { dudas.add(n); return { texto: `Todavía no lo apunto. La frase entera es: «${entera}». Léela otra vez: si así ya no es un fallo, déjalo. Si lo sigue siendo, vuelve a apuntarlo igual.` }; }
+      if (!entera && !dudas.has(n)) { dudas.add(n); return { texto: `Todavía no lo apunto: «${promesa}» no está ni en el encargo ni en la pantalla. Copia tal cual la frase que lo promete. Si no hay ninguna, piensa si es un fallo o solo algo que a ti te gustaría: vale si cualquiera lo daría por roto (se cierra, sale un error, se pierde lo que habías hecho, algo no se puede leer o usar). En ese caso, vuelve a apuntarlo igual.` }; }
       const veces = await Promise.all([pasada(donde, pasos, { solos }), pasada(donde, pasos, { solos })]), igual = (h) => JSON.stringify([h.error, h.cambios, h.sucesos]);
       // La pantalla entera solo se tiene del final de la pasada; si se corta antes, vale lo que contó ese paso.
       if (huella(veces[0]) !== huella(veces[1]) || (hasta === p.hechos.length ? huella(veces[0]) !== huella(p) : igual(veces[0].hechos.at(-1)) !== igual(p.hechos[hasta - 1]))) return { texto: `NO SE REPITE. He hecho los mismos ${pasos.length} pasos dos veces y no siempre sale lo mismo, así que no lo apunto. Puede depender del tiempo de espera o del azar.` };
-      fallos.splice(sustituye ? sustituye - 1 : fallos.length, sustituye ? 1 : 0, { titulo, promesa: cumple ? promesa : '', esperado, obtenido, pasada: n, ...veces[0] });
+      fallos.splice(sustituye ? sustituye - 1 : fallos.length, sustituye ? 1 : 0, { titulo, promesa: corta(entera, 300), esperado, obtenido, pasada: n, ...veces[0] });
       return { texto: `Se repite siempre: apuntado${sustituye ? ` en lugar del ${sustituye}` : ''}. Van ${fallos.length}:\n${lista()}` };
     },
   };
@@ -109,7 +115,8 @@ export function ofrece(c, avisa = () => {}, puerto = PUERTO) {
     if (!['usar', 'apuntar'].includes(name)) return { content: [{ type: 'text', text: `No existe ${name}` }], isError: true };
     const { texto, foto } = await c[name](a).catch((e) => ({ texto: `Error de Testarudo: ${e.message}` }));
     avisa(name, a, texto);
-    return { content: [{ type: 'text', text: texto }, ...(foto ? [{ type: 'image', data: foto.toString('base64'), mimeType: 'image/png' }] : [])] };
+    const aviso = --c.quedan < 7 ? `\n\nTe quedan ${Math.max(0, c.quedan)} usos en esta vuelta. Si has visto algún fallo y no está apuntado, apúntalo ya.` : '';
+    return { content: [{ type: 'text', text: texto + aviso }, ...(foto ? [{ type: 'image', data: foto.toString('base64'), mimeType: 'image/png' }] : [])] };
   };
   const s = createServer(async (q, r) => {
     if (q.method !== 'POST' || q.headers.origin) return r.writeHead(405).end(); // con Origin es una página web, no Hermes
@@ -144,7 +151,11 @@ const corre = (args, salida, cwd) => new Promise((listo) => {
   h.on('close', (n) => { clearTimeout(tope); listo(n); }).on('error', () => { clearTimeout(tope); listo(-1); });
 });
 
-export const encargo = (c, foco, promesas, nota) => `Pruebas ${c.manos.COSA.nombre} usándola como una persona, hasta encontrar lo que falla. Tienes dos herramientas: usar (abre ${c.manos.COSA.la} desde cero, hace los pasos y te cuenta qué cambia en cada uno) y apuntar (guarda un fallo).
+const TURNOS = 45;
+/** Lo que dejó escrito Hermes si se quedó sin turnos. `registro` es el jsonl de esa vuelta. */
+export const aMedias = (registro) => { for (const l of registro.split('\n')) { try { const r = JSON.parse(l); if (r.type === 'result') return r.exit_code ? corta(r.text, 3000) : ''; } catch { /* hay líneas que no son JSON */ } } return ''; };
+
+export const encargo = (c, foco, promesas, nota, medias = '') => `Pruebas ${c.manos.COSA.nombre} usándola como una persona, hasta encontrar lo que falla. Tienes dos herramientas: usar (abre ${c.manos.COSA.la} desde cero, hace los pasos y te cuenta qué cambia en cada uno) y apuntar (guarda un fallo).
 
 ${promesas ? `Esto es lo que pidió su dueño. Lo que habla de código no te toca; lo que promete a quien la usa, sí:\n<<<\n${promesas}\n>>>` : 'No hay encargo escrito: fíjate en lo que prometen sus propios textos.'}
 
@@ -161,7 +172,7 @@ En esta vuelta: ${foco}
 
 Ya apuntados, no los repitas:
 ${c.lista()}
-${c.vistos.size ? `\nSin tocar todavía: ${c.sinTocar().slice(0, 25).join(', ') || 'nada'}\n` : ''}
+${medias ? `\nLa vuelta anterior se quedó sin usos y dejó esto escrito. Si cuenta algún fallo que no esté apuntado, empieza por comprobarlo y apuntarlo:\n<<<\n${medias}\n>>>\n` : ''}${c.vistos.size ? `\nSin tocar todavía: ${c.sinTocar().slice(0, 25).join(', ') || 'nada'}\n` : ''}
 Cuando no se te ocurra nada más que probar en esta vuelta, responde solo FIN.`;
 
 export async function sesion(carpeta, vueltas, avisa = console.log) {
@@ -175,11 +186,14 @@ export async function sesion(carpeta, vueltas, avisa = console.log) {
   const mcp = await ofrece(c, (que, a, t) => { if (que === 'apuntar') guarda(); avisa(que === 'apuntar' ? `   ${/^Se repite/.test(t) ? '✖ fallo' : '– descartado'}: ${a.titulo}` : `   ${a.pasos?.map(manos.dicho).join(' · ').slice(0, 150) || 'mira la pantalla'}`); });
   // Un Hermes que siguiera abierto de antes podría haber dado por muerta esta herramienta. Si está ocupado en otra cosa, no se cierra.
   await corre(['gateway', 'stop']);
+  let medias = '';
   try {
     for (const [i, foco] of focos.entries()) {
       avisa(`Vuelta ${i + 1} de ${focos.length}: ${foco.split(/[:.]/)[0]}`);
-      await writeFile(join(destino, `encargo-${i + 1}.md`), encargo(c, foco, promesas, nota));
-      const antes = c.pasadas.length, fin = await corre(['-p', 'testarudo', 'chat', '-Q', '--query-file', `encargo-${i + 1}.md`, '-t', 'mcp-testarudo', '--max-turns', '45', '--format', 'stream-json'], join(destino, `hermes-${i + 1}.jsonl`), destino);
+      await writeFile(join(destino, `encargo-${i + 1}.md`), encargo(c, foco, promesas, nota, medias));
+      c.quedan = TURNOS;
+      const antes = c.pasadas.length, fin = await corre(['-p', 'testarudo', 'chat', '-Q', '--query-file', `encargo-${i + 1}.md`, '-t', 'mcp-testarudo', '--max-turns', String(TURNOS), '--format', 'stream-json'], join(destino, `hermes-${i + 1}.jsonl`), destino);
+      medias = aMedias(await readFile(join(destino, `hermes-${i + 1}.jsonl`), 'utf8').catch(() => ''));
       avisa(`   ${c.pasadas.length - antes} pasadas, ${c.fallos.length} fallos en total (salida ${fin})`);
       if (c.pasadas.length > antes) continue;
       const pena = `Hermes no ha usado ${manos.COSA.la}. Mira ${join(destino, `hermes-${i + 1}.jsonl`)}`;
