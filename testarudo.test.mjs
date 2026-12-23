@@ -103,6 +103,12 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.match((await c.usar({ desde: 1 })).texto, /^Pasada 3, desde cero \(primero repite/);
   });
 
+  it('lo que queda sin tocar lo dice con su nombre, aunque lleve números', async () => {
+    const c = cuaderno(url);
+    c.vistos.set('link "Llamar al # #"', { rol: 'link', nombre: 'Llamar al 944 63' });
+    assert.deepEqual(c.sinTocar(), ['link "Llamar al 944 63"']);
+  });
+
   it('explica por qué no puede: repetidos, desactivados y nombres que no están', async () => {
     const c = cuaderno(url), dice = async (en) => (await c.usar({ pasos: [P(en)] })).texto;
     assert.match(await dice('Quitar'), /Hay 2 «Quitar»: #1 button en region "Izquierda"; #2 button en region "Derecha"/);

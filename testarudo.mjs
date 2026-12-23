@@ -29,7 +29,7 @@ export function cuaderno(donde, manos = web, promesas = '') {
   const { pasada, dicho } = manos, { la } = manos.COSA;
   const pasadas = [], fallos = [], vistos = new Map(), tocados = new Set(), zonas = new Map(), largas = new Set(), dudas = new Map(), invisibles = new Set();
   let solos, vaiven = 0; // lo que se mueve solo; se averigua en la primera pasada
-  const sinTocar = () => [...vistos.keys()].filter((c) => !tocados.has(c) && !c.startsWith('option '));
+  const sinTocar = () => [...vistos].filter(([c]) => !tocados.has(c) && !c.startsWith('option ')).map(([, e]) => `${e.rol} "${e.nombre}"`); // con su nombre de verdad, que es como se pulsa
   const guarda = (r) => {
     for (const [c, e] of r.tocables) if (!vistos.has(c)) vistos.set(c, e);
     for (const h of r.hechos) if (h.control && !h.error) tocados.add(h.control);
