@@ -4,7 +4,8 @@ import { mkdir, mkdtemp, readFile, symlink, unlink, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
-import { hazDoble } from './doble.mjs';
+import { codigo } from './codigo.mjs';
+import { comprobador, hazDoble } from './doble.mjs';
 import { pasada, prepara, sirve } from './manos-web.mjs';
 import { motor } from './motor.mjs';
 
@@ -111,6 +112,11 @@ it('lo hace leyendo el código, y si lo que contesta no encaja con los tipos de 
   } finally { await unlink(modulos); }
 });
 
+it('si contesta vacío lo dice una vez, sin quejarse de cómo está escrita la comprobación', async () => {
+  const d = await mkdtemp(join(tmpdir(), 'testarudo-')); await mkdir(join(d, 'src')); await writeFile(join(d, 'src', 'pedido.ts'), 'export interface Pedido { id: number }\n'); await symlink('D:\\IA\\tareas\\reparto\\node_modules', join(d, 'node_modules'), 'junction');
+  try { assert.deepEqual(await comprobador(codigo(d))([[{ clave: 'POST /pedidos', tipo: 'Pedido' }, null]]), ["POST /pedidos: lo que contesta no es Pedido. Type 'null' is not assignable to type 'Pedido'."]); } finally { await unlink(join(d, 'node_modules')); }
+});
+
 it('si falla dos veces por lo mismo, puede que lo mal escrito sea el ejemplo: lo rehace', async () => {
   const d = await mkdtemp(join(tmpdir(), 'testarudo-')); await mkdir(join(d, 'app')); await writeFile(join(d, 'app', 'api.js'), "const API = 'https://fotos.example/api'; export const sube = (f) => { const d = new FormData(); d.append('imagen', f); return fetch(`${API}/foto`, { method: 'POST', body: d }); };\n");
   const dichas = [], codigo = "({ responde }) => ({ 'POST /foto': ({ body }) => body.imagen ? { foto: body.imagen.url } : responde(422, { mensaje: 'No se ha enviado ninguna imagen' }) })", ejemplo = (cuerpo) => ({ ejemplos: [{ llamada: 'POST /foto', ruta: '/foto', cuerpo }] });
@@ -127,13 +133,14 @@ it('si el servidor de verdad contesta algo que la app no espera, no lo corrige: 
   await pon('app/src/api.ts', "import type { Aviso } from './models/aviso';\nconst API = 'https://taller.example/api';\nexport const avisos = (): Promise<Aviso[]> => fetch(`${API}/avisos`).then((r) => r.json());\n");
   await pon('servidor/src/AvisoController.php', "<?php\nclass AvisoController {\n  // …\n    'paso' => $cancelado ? null : $n, // null si está cancelado\n}\n");
   await symlink('D:\\IA\\tareas\\reparto\\node_modules', modulos, 'junction');
-  const dichas = [], codigo = "({ datos }) => ({ 'GET /avisos': () => datos.avisos })", que = 'La app espera un número en «paso», pero el servidor manda null si está cancelado', choca = (linea) => ({ quejas: [{ numero: 1, linea, contesta: 'lo mismo', que }] });
+  const dichas = [], codigo = "({ datos }) => ({ 'GET /avisos': () => datos.avisos })", que = 'La app espera un número en «paso», pero el servidor manda null si está cancelado', linea = "'paso' => $cancelado ? null : $n,", choca = (linea, entonces = 'falla igual') => ({ quejas: [{ numero: 1, linea, manda: 'null', entonces, que }] });
   const respuestas = [
     { bases: ['https://taller.example/api'], llamadas: [{ metodo: 'GET', ruta: '/avisos', manda: '', tipo: 'Aviso[]', archivo: 'src/api.ts', grupo: 'avisos' }] },
     { ejemplos: [], tablas: [], comunes: [], grupos: { avisos: ['src/AvisoController.php'] } },
     '({ usuarios: [{ id: 1 }], avisos: [{ id: 1, paso: null }] })', { usuarios: 'usuarios', usuario: 'a', clave: 'b', ve: { usuarios: 'cualquiera', avisos: 'cualquiera' } },
-    codigo, { ejemplos: [{ llamada: 'GET /avisos', ruta: '/avisos', cuerpo: '' }] }, choca("return ['paso' => null]; // inventada"),
-    codigo, choca("'paso' => $cancelado ? null : $n,"),
+    codigo, { ejemplos: [{ llamada: 'GET /avisos', ruta: '/avisos', cuerpo: '' }] }, choca(linea, 'a la app le vale'),
+    codigo, choca("return ['paso' => null]; // inventada"),
+    codigo, choca(linea),
   ];
   try {
     const doble = await hazDoble({ carpeta: join(d, 'app'), servidor: join(d, 'servidor'), destino: join(d, 'sale'), avisa: () => {}, pide: async (texto) => { dichas.push(texto); return respuestas.shift(); } });
@@ -141,7 +148,7 @@ it('si el servidor de verdad contesta algo que la app no espera, no lo corrige: 
     assert.deepEqual([api.info.title, Object.keys(api.paths), Object.keys(api.paths['/avisos'].get.responses)], ['avisos-de-prueba', ['/avisos'], ['200']]); assert.equal(api.paths['/avisos'].get.responses['200'].content['application/json'].example[0].paso, null);
     assert.match(hoja, /1 petición, sacada del código[^]*Donde la app y el servidor no se entienden[^]*pero el servidor manda null[^]*AvisoController\.php:4[^]*<span>GET<\/span>\/avisos[^]*Aviso\[\][^]*&#34;paso&#34;: null/); assert.doesNotMatch(hoja, /taller\.example/, 'la dirección del servidor no sale');
     assert.equal(respuestas.length, 0); assert.deepEqual(doble.dudas, []);
-    assert.match(dichas[6], /1\. GET \/avisos: lo que contesta no es Aviso\[\].*'null' is not assignable to type 'number'/s); assert.match(dichas[7], /Lo he probado y falla/, 'una línea que no está en el servidor no vale de prueba');
+    assert.match(dichas[6], /1\. GET \/avisos: lo que contesta no es Aviso\[\].*'null' is not assignable to type 'number'/s); assert.match(dichas[7], /Lo he probado y falla/, 'si el de verdad contesta bien, el que está mal es el doble'); assert.match(dichas[9], /Lo he probado y falla/, 'una línea que no está en el servidor no vale de prueba');
     assert.deepEqual(doble.choques.map(({ que, donde }) => [que, donde]), [[que, 'src/AvisoController.php:4']]);
   } finally { await unlink(modulos); }
 });

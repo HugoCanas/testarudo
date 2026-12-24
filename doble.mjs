@@ -52,7 +52,8 @@ async function reparte(servidor, grupos, pide) {
 }
 
 const UTIL = `Tienes estas ayudas, que ya existen: datos (las listas de arriba; se pueden cambiar), id('pedidos') da el siguiente número de esa lista, responde(codigo, json) para contestar con otro código que no sea 200, token(usuario) da su ficha de sesión, ahora() da la fecha y hora de este momento en ISO, hace(dias) la de hace esos días (con un número negativo, la de dentro de esos días).
-Cada función recibe { params, query, body, yo }: params son los trozos entre llaves de la ruta y query lo que va detrás de ? (los dos, siempre textos); body es lo que manda la app, ya leído, y si manda un archivo es { url, nombre }; yo es el usuario de la sesión, o undefined si no ha entrado.`;
+Cada función recibe { params, query, body, yo }: params son los trozos entre llaves de la ruta y query lo que va detrás de ? (los dos, siempre textos); body es lo que manda la app, ya leído, y si manda un archivo es { url, nombre }; yo es el usuario de la sesión, o undefined si no ha entrado.
+Lo que sale de otros datos (un total, cuántos hay, si algo está devuelto o retrasado) calcúlalo cada vez que contestes, con la misma regla que el servidor de verdad, y no lo apuntes en ningún sitio: las demás funciones no se enterarían.`;
 
 /** Lo que guarda el servidor: un objeto de JavaScript con sus listas, y con qué usuario se entra. */
 async function inventa(que, app, servidor, archivos, pide) {
@@ -60,6 +61,7 @@ async function inventa(que, app, servidor, archivos, pide) {
   for (let vez = 0; vez < VECES; vez++) {
     dice = soloCodigo(await pide(`Voy a hacer un servidor de mentira para usar una app sin el de verdad. La app le pide esto:\n${que.map((l) => `- ${l.clave} → ${l.tipo}`).join('\n')}\n\nLos tipos de la app:\n${app}\n${servidor ? `Lo que guarda el servidor de verdad y sus datos de ejemplo:\n${junta(servidor, [...new Set([...archivos.ejemplos, ...archivos.tablas])], 70000)}\n` : ''}Escribe lo que tiene guardado: un objeto de JavaScript con una lista por cada cosa ({ usuarios: [...], productos: [...] }), y nada más. Solo el objeto, sin funciones ni explicaciones.
 - Cada elemento lleva su id y los campos con los nombres que espera la app. Para lo que esté en otra lista guarda su id (usuario_id: 1).
+- Lo que sale de otros datos no se guarda, porque se quedaría viejo al cambiarlos: un total, cuántos pedidos tiene alguien, un estado que depende de unas fechas. Eso se calcula luego, al contestar.
 - ${servidor ? 'Si el servidor trae datos de ejemplo, usa esos mismos: los nombres, los precios y todo lo demás. ' : ''}Tiene que haber bastante para que ninguna pantalla salga vacía: de 12 a 16 en la lista principal, variados y con algún caso raro (uno agotado, uno sin foto), y de 2 a 5 en las demás.
 - El primero de la lista de usuarios es el de prueba: uno de los que esta app deja entrar. Tiene de todo: algo de cada cosa que la app enseña de un usuario, en distintos estados. Las contraseñas van sin cifrar.
 - Todo en castellano y creíble. Para las fechas usa hace(dias), que ya existe y da la fecha en ISO de hace esos días: hace(3), y hace(-2) es dentro de dos días.${mal && `\n\nEsto habías escrito:\n${dice}\n\nNo vale: ${mal}`}`, [], undefined, { tope: 16000 }));
@@ -94,10 +96,10 @@ async function revisa(doble, g, ejemplos, tipos) {
 
 /** De lo que la app no espera, lo que el servidor de verdad contesta igual: ahí no se equivoca el doble, es que los dos no se entienden. */
 async function choca(suyo, base, quejas, pide) {
-  const r = await pide(`${base}\nHe hecho el servidor de mentira y a la app no le encaja lo que contesta:\n${quejas.map((q, i) => `${i + 1}. ${q}`).join('\n')}\n\nPuede ser un error del de mentira, o que la app y el servidor de verdad no se entiendan. Mira en el código del servidor de verdad qué contestaría él en ese mismo caso.`, [], objeto({ quejas: lista(objeto({ numero: { type: 'integer' }, linea: frase('La línea del servidor de verdad que decide ese campo, copiada tal cual'), contesta: { type: 'string', enum: ['lo mismo', 'otra cosa'] }, que: frase('Si contesta lo mismo, para quien ha hecho los dos: qué espera la app, qué le manda el servidor de verdad y cuándo. Dos frases cortas, sin copiar código ni nombrar el de mentira') }), { minItems: quejas.length }) }));
-  return r.quejas.flatMap(({ numero, linea, contesta, que }) => {
+  const r = await pide(`${base}\nHe hecho el servidor de mentira y a la app no le encaja lo que contesta:\n${quejas.map((q, i) => `${i + 1}. ${q}`).join('\n')}\n\nPuede ser un error del de mentira, o que la app y el servidor de verdad no se entiendan. Mira en el código del servidor de verdad qué mandaría él en ese mismo caso, y compáralo con lo que espera la app.`, [], objeto({ quejas: lista(objeto({ numero: { type: 'integer' }, linea: frase('La línea del servidor de verdad que decide ese campo, copiada tal cual'), manda: frase('Qué mandaría el servidor de verdad en ese dato: su valor'), entonces: { type: 'string', enum: ['a la app le vale', 'falla igual'], description: 'si lo que manda el servidor de verdad es del tipo que espera la app' }, que: frase('Si falla igual, para quien ha hecho los dos: qué espera la app, qué le manda el servidor de verdad y cuándo. Dos frases cortas, sin copiar código ni nombrar el de mentira') }), { minItems: quejas.length }) }));
+  return r.quejas.flatMap(({ numero, linea, entonces, que }) => {
     const l = linea.trim(), [a, n] = (l.length > 8 && suyo.archivos().map((x) => [x, suyo.abre(join(suyo.raiz, x))[0].split('\n').findIndex((y) => y.includes(l)) + 1]).find(([, i]) => i)) || [];
-    return contesta === 'lo mismo' && a && quejas[numero - 1] ? [{ queja: quejas[numero - 1], que, donde: `${a}:${n}` }] : [];
+    return entonces === 'falla igual' && a && quejas[numero - 1] ? [{ queja: quejas[numero - 1], que, donde: `${a}:${n}` }] : [];
   });
 }
 
@@ -109,7 +111,7 @@ export function comprobador(cod) {
     const suyas = respuestas.map(([l, j]) => [l, Array.isArray(j) ? j.slice(0, 4) : j, [...new Set(l.tipo.match(/[A-Z]\w+/g) ?? [])].filter((n) => !['Array', 'Record', 'Partial', 'Promise', 'Observable', 'Date'].includes(n))]).filter(([l, , n]) => l.tipo !== 'unknown' && l.tipo !== 'void' && n.every(donde));
     if (!suyas.length || !existsSync(tsc)) return [];
     const d = await mkdtemp(join(tmpdir(), 'doble-')), nombres = [...new Set(suyas.flatMap(([, , n]) => n))];
-    await writeFile(join(d, 'tipos.ts'), `${nombres.map((n) => `import type { ${n} } from ${JSON.stringify(join(cod.raiz, donde(n)).replaceAll('\\', '/').replace(/\.tsx?$/, ''))};`).join('\n')}\ntype M<T> = T extends readonly (infer U)[] ? M<U>[] : T extends object ? { -readonly [K in keyof T]: M<T[K]> } : T;\n${suyas.map(([l, j], i) => `const j${i} = ${JSON.stringify(j)} as const; export const r${i}: ${l.tipo} = j${i} as unknown as M<typeof j${i}>;`).join('\n')}\n`);
+    await writeFile(join(d, 'tipos.ts'), `${nombres.map((n) => `import type { ${n} } from ${JSON.stringify(join(cod.raiz, donde(n)).replaceAll('\\', '/').replace(/\.tsx?$/, ''))};`).join('\n')}\ntype M<T> = T extends readonly (infer U)[] ? M<U>[] : T extends object ? { -readonly [K in keyof T]: M<T[K]> } : T;\n${suyas.map(([l, j], i) => `const j${i} = ${JSON.stringify(j ?? null)}${j == null ? '' : ' as const'}; export const r${i}: ${l.tipo} = j${i} as unknown as M<typeof j${i}>;`).join('\n')}\n`);
     const { stdout } = await promisify(execFile)(process.execPath, [tsc, '--noEmit', '--strict', '--skipLibCheck', '--target', 'es2022', '--module', 'esnext', '--moduleResolution', 'bundler', '--experimentalDecorators', '--lib', 'es2022,dom', 'tipos.ts'], { cwd: d, windowsHide: true, maxBuffer: 1e7 }).catch((e) => e);
     const antes = nombres.length + 1; // cada respuesta va en una línea, detrás de los import
     if (/^error TS/m.test(stdout)) throw new Error(`No puedo comprobar los tipos: ${stdout.slice(0, 300)}`);
