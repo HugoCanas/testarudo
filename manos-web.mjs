@@ -6,7 +6,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { cp, readFile, symlink, unlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { basename, extname, join, resolve, sep } from 'node:path';
+import { basename, extname, join, parse, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { nombreDe } from './codigo.mjs';
@@ -368,7 +368,7 @@ export async function web(carpeta, salida) {
     const sobra = new Set(['node_modules', 'dist', '.git', ...(angular ? ['www', '.angular', 'android', 'ios'] : [])].map((d) => join(carpeta, d))), enlace = join(salida, 'node_modules');
     await cp(carpeta, salida, { recursive: true, filter: (r) => !sobra.has(r) });
     await symlink(modulos, enlace, 'junction');
-    try { await promisify(execFile)(process.execPath, [con, 'build', ...(angular ? [] : ['--base', '/', '--outDir', 'dist', '--emptyOutDir'])], { cwd: salida, windowsHide: true, env: { ...process.env, NO_COLOR: '1', NG_CLI_ANALYTICS: 'false' } }); }
+    try { await promisify(execFile)(process.execPath, [con, 'build', ...(angular ? (parse(modulos).root === parse(resolve(salida)).root ? [] : ['--preserve-symlinks']) : ['--base', '/', '--outDir', 'dist', '--emptyOutDir'])], { cwd: salida, windowsHide: true, env: { ...process.env, NO_COLOR: '1', NG_CLI_ANALYTICS: 'false' } }); }
     catch (e) { throw new Error(`${basename(carpeta)} no compila:\n${(e.stderr || e.message).slice(0, 1500)}`); }
     finally { await unlink(enlace); } // si se queda, quien borre la copia podría llevarse por delante los módulos de verdad
     raiz = hecha(salida);

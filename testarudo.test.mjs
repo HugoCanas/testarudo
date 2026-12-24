@@ -1,8 +1,8 @@
 // node --test
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, readdir, readFile, stat, symlink, unlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, parse } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { informe, pinta, portada } from './informe.mjs';
@@ -351,7 +351,7 @@ list "lista": [hay más: desliza abajo]
     await pon('angular.json', '{}'); await pon('package.json', '{"type":"commonjs"}'); await pon('src/texto.txt', 'el de ahora');
     await pon('www/index.html', 'el viejo'); await pon('android/app/enorme.txt', 'no se copia');
     // Un Angular de mentira: deja lo compilado donde lo deja el de verdad
-    await pon('node_modules/@angular/cli/bin/ng.js', "const f = require('node:fs'), donde = f.readFileSync('src/donde.txt', 'utf8'); f.mkdirSync(donde, { recursive: true }); f.writeFileSync(donde + '/index.html', process.argv[2] + ' ' + f.readFileSync('src/texto.txt', 'utf8'));");
+    await pon('node_modules/@angular/cli/bin/ng.js', "const f = require('node:fs'), donde = f.readFileSync('src/donde.txt', 'utf8'); f.mkdirSync(donde, { recursive: true }); f.writeFileSync(donde + '/index.html', process.argv.slice(2).join(' ') + ' ' + f.readFileSync('src/texto.txt', 'utf8'));");
     for (const donde of ['www', 'www/browser', 'dist/clase/browser']) {
       await pon('src/donde.txt', donde);
       const salida = join(d, donde.replaceAll('/', '-')), { raiz } = await web(proyecto, salida);
@@ -359,5 +359,9 @@ list "lista": [hay más: desliza abajo]
       assert.deepEqual((await readdir(salida)).filter((x) => ['node_modules', 'android'].includes(x)), []);
     }
     assert.equal(await readFile(join(proyecto, 'www', 'index.html'), 'utf8'), 'el viejo', 'el proyecto no se toca');
+    const aqui = fileURLToPath(new URL('.', import.meta.url));
+    if (parse(aqui).root === parse(d).root) return; // con la copia en otro disco, Angular no encuentra los archivos de sus módulos si no se le dice esto
+    const otro = await mkdtemp(join(aqui, 'otro-disco-'));
+    try { assert.match(await readFile(join((await web(proyecto, otro)).raiz, 'index.html'), 'utf8'), /^build --preserve-symlinks/); } finally { await rm(otro, { recursive: true }); }
   });
 });
