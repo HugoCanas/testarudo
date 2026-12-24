@@ -70,6 +70,17 @@ uno, tal cual: `examen/arreglador-2026-12-24.jsonl`.
 caso a las flechas, avisos en inglés, un mapa que tapa un botón en el móvil… Los arregló también al primer intento, en 0,9 a 7,5 minutos (casi todos en menos
 de 3). Leí los ocho cambios y miré las fotos de antes y ahora: son los que habría hecho yo.
 
+## Examinador: ¿cumple su enunciado?
+
+Saca del enunciado lo que pide, punto por punto, y Hermes comprueba cada uno: usa el programa, hace las cuentas y, si hace falta, lee el código. Cada punto
+sale con su prueba: los pasos y la foto, o el archivo y la línea. Después otro corrector mira esa prueba y dice si de verdad demuestra lo que se afirma; lo que
+no quede claro se comprueba otra vez desde el principio.
+
+**Su prueba (2026-12-24):** Raciones con cuatro fallos puestos a propósito y su propio enunciado. De 21 puntos encontró los cuatro fallos, cada uno con su archivo y su
+línea, y no acusó a nada que estuviera bien. De paso vio uno de verdad: la pestaña se llama «App». Tardó 45 minutos. Al que revisa las pruebas le faltaban datos y dudaba
+de más; ahora lee el enunciado entero, la pantalla completa y los archivos que se citan. Le di siete dictámenes buenos y cinco falsos: aceptó los siete y rechazó los cinco.
+Falta probarlo con una app de Android.
+
 ## El Doble: usar una app sin su servidor
 
 Una app que habla con un servidor (la API de un trabajo en grupo, por ejemplo) no se puede probar si ese servidor está apagado, y si está encendido,

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { codigo, nombreDe } from './codigo.mjs';
 import { pintaExamen } from './informe.mjs';
 import { apaga, esApp } from './manos-android.mjs';
+import { corta, resumen } from './pantalla.mjs';
 import { cuaderno, cuenta, enciende, hermes, llano, manosDe, ofrece, paraHermes, pregunta } from './testarudo.mjs';
 
 const PDF = 'C:/Program Files/Git/mingw64/bin/pdftotext.exe';
@@ -45,9 +46,12 @@ export function mesa(c, cod, lista, tocan) {
         const q = c.pasadas[pasada - 1], hasta = q && q.previos + (paso ?? q.hechos.length - q.previos);
         if (!q || !(hasta >= 0 && hasta <= q.hechos.length)) return dice(`La pasada ${pasada} no existe o no tiene paso ${paso}.`);
         const r = await c.repite(q.hechos.slice(0, hasta).map((h) => h.paso)); // desde cero: la foto es de ese paso, y no de lo que viniera después
-        Object.assign(prueba, { pasos: r.hechos.map((h) => ({ dicho: c.manos.dicho(h.paso), sale: cuenta(h, r.vaiven) })), foto: r.foto });
+        Object.assign(prueba, { pasos: r.hechos.map((h) => ({ dicho: c.manos.dicho(h.paso), sale: cuenta(h, r.vaiven) })), foto: r.foto, pantalla: corta(resumen(r.pantalla), 3000) });
       }
-      if (archivo) prueba.codigo = (await cod.lee({ archivo, desde: Math.max(1, linea - 3), hasta: linea + 8 })).texto;
+      const lee = async (archivo, l, a, b) => (await cod.lee({ archivo, desde: Math.max(1, l - a), hasta: l + b })).texto, sitios = new Map(archivo ? [[cod.suyo(archivo)[1], linea]] : []);
+      if (archivo) prueba.codigo = await lee(archivo, linea, 3, 8); // en la página basta un trozo; quien lo revisa necesita ver más, y también los archivos que cita la explicación
+      for (const [, f, l = 1] of porque.matchAll(/([\w./-]+\.[a-z]{2,6})(?:[:,]?\s*(?:l[ií]neas?\s*)?(\d+))?/gi)) { const suyo = cod.archivos().find((a) => a === f || a.endsWith(`/${f}`)); if (suyo && !sitios.has(suyo)) sitios.set(suyo, Number(l)); }
+      if (sitios.size) prueba.cerca = (await Promise.all([...sitios].slice(0, 3).map(([f, l]) => lee(f, l, 40, 60)))).join('\n\n');
       if (buscado) prueba.busca = (await cod.busca({ texto: buscado })).texto;
       if (resultado !== 'dudoso' && !Object.keys(prueba).length) return dice('Falta la prueba: di la pasada y el paso donde se ve, o el archivo y la línea.');
       Object.assign(p, { resultado, porque, prueba });
@@ -75,16 +79,27 @@ Cómo trabajar:
 
 Cuando todos tengan su dictamen, responde solo FIN.`;
 
+/** La prueba de un punto, como la lee quien lo revisa. */
+export const evidencia = ({ prueba: { pasos, pantalla, cerca, busca } }) => [
+  pasos && (pasos.map((x, i) => `${i + 1}. ${x.dicho} → ${x.sale}`).join('\n') || 'Al abrir el programa, sin hacer nada.'),
+  pantalla && `Lo que se lee entonces en la pantalla, también lo que no cabe en la foto:\n${pantalla}`,
+  cerca && `El código:\n${cerca}`, busca && `Al buscar en el código: ${busca}`].filter(Boolean).join('\n\n');
+
 /** Otra mirada, sin saber lo que ha costado: ¿la prueba demuestra lo que dice el dictamen? */
-const revisa = (p) => pregunta(`Un enunciado pide esto: «${p.cita}»${p.que === p.cita ? '' : ` (${p.que})`}
+export const revisa = (p, texto) => pregunta(`Este es el enunciado de un trabajo:
+<<<
+${texto.slice(0, 9000)}
+>>>
+
+Una de las cosas que pide es: «${p.cita}»${p.que === p.cita ? '' : ` (${p.que})`}
 
 Alguien ha corregido el programa y dice que ${{ cumple: 'lo cumple', 'a medias': 'lo cumple a medias', falta: 'no lo cumple' }[p.resultado]}: ${p.porque}
 
 Su prueba:
-${p.prueba.pasos ? (p.prueba.pasos.map((x, i) => `${i + 1}. ${x.dicho} → ${x.sale}`).join('\n') || 'Al abrir el programa, sin hacer nada.') : ''}${p.prueba.codigo ? `\nEl código, ${p.prueba.codigo}` : ''}${p.prueba.busca ? `\nAl buscar en el código: ${p.prueba.busca}` : ''}
+${evidencia(p)}
 ${p.prueba.foto ? '\nLa foto es la pantalla al acabar esos pasos.' : ''}
 
-¿La prueba demuestra lo que dice? Compara la frase del enunciado, entera, con lo que se ve de verdad.`, p.prueba.foto ? [p.prueba.foto] : [], { type: 'object', additionalProperties: false, required: ['porque', 'veredicto'], properties: { porque: { type: 'string', description: 'Una o dos frases cortas' }, veredicto: { type: 'string', enum: ['demostrado', 'equivocado', 'incompleto'] } } });
+¿La prueba demuestra lo que dice? Compara la frase del enunciado, entera, con lo que se ve de verdad, dato por dato: si habla de una lista, mira cada fila y haz tú la cuenta. Lo que cuenta es esa frase: si la explicación añade algún detalle que no pide y que no se ve, da igual.`, p.prueba.foto ? [p.prueba.foto] : [], { type: 'object', additionalProperties: false, required: ['porque', 'veredicto'], properties: { porque: { type: 'string', description: 'Una o dos frases cortas' }, veredicto: { type: 'string', enum: ['demostrado', 'equivocado', 'incompleto'] } } });
 
 const TANDA = 6, TURNOS = 50;
 /** Corrige el programa de esa carpeta con ese enunciado y deja el resultado en `destino`. */
@@ -110,7 +125,7 @@ export async function examina({ texto, hoja, carpeta, destino, avisa = console.l
     await ronda(lista.map((_, i) => i + 1), 1);
     for (let vez = 1; vez <= 2; vez++) {
       for (const p of lista.filter((x) => x.resultado && x.resultado !== 'dudoso' && !x.revisado)) {
-        p.revisado = await revisa(p).catch((e) => ({ veredicto: 'incompleto', porque: e.message }));
+        p.revisado = await revisa(p, texto).catch((e) => ({ veredicto: 'incompleto', porque: e.message }));
         avisa(`   revisado ${lista.indexOf(p) + 1}: ${p.revisado.veredicto}${p.revisado.veredicto === 'demostrado' ? '' : ` (${p.revisado.porque})`}`);
       }
       const flojos = lista.flatMap((p, i) => (!p.resultado || (p.revisado && p.revisado.veredicto !== 'demostrado') ? [i + 1] : []));
