@@ -310,6 +310,8 @@ list "lista": [hay más: desliza abajo]
     const entera = [n(0, 'LinearLayout', { es: toca }), n(1, 'TextView', { texto: 'Total: 3' }), ...['A', 'B', 'C', 'D'].map((texto) => n(1, 'Button', { es: toca, texto }))];
     assert.equal(resumen(entradas([{ tipo: 1, paquete: 'com.x', titulo: '', caja: [0, 0, 9, 9], nodos: entera }], 'com.x', 81)), 'text: Total: 3\nbutton "A"\nbutton "B"\nbutton "C"\nbutton "D"');
     assert.equal(resumen(entradas([{ tipo: 1, paquete: 'com.x', titulo: 'Login', caja: [2, 2, 7, 7], nodos: [n(0, 'Button', { es: toca, texto: 'Entrar' })] }], 'com.x', 81)), 'dialog "Login"\n  button "Entrar"');
+    const caja = (mas) => entradas([{ tipo: 1, paquete: 'com.x', titulo: '', caja: [0, 0, 9, 9], nodos: [n(0, 'EditText', { id: 'etUser', es: ['editable'], ...mas })] }], 'com.x', 81);
+    for (const mas of [{}, { pista: 'Usuario' }, { letrero: 'Usuario' }]) assert.equal(localiza('etUser', caja(mas)).e?.rol, 'textbox', 'unos pasos grabados antes de ponerle nombre a la caja se pueden repetir después');
     const menu = [n(0, 'DrawerLayout'), n(1, 'LinearLayout', { es: ['no cuenta'] }), n(2, 'Button', { es: ['pulsable', 'no cuenta'], texto: 'Detrás' }), n(1, 'NavigationView'), n(2, 'Button', { es: toca, texto: 'Mapa' })];
     assert.deepEqual(entradas([{ tipo: 1, paquete: 'com.x', titulo: '', caja: [0, 0, 9, 9], nodos: menu }], 'com.x', 81).map((e) => [e.nombre, e.tapado]), [['Detrás', true], ['Mapa', false]]);
     // El marco de un mapa se deja tocar, pero solo envuelve a sus botones: no es uno más. Un dibujo suelto sin nombre, sí

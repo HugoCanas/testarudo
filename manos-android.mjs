@@ -152,7 +152,7 @@ export function entradas(ventanas, paquete, area) {
     const escondido = (n) => { const l = [n, ...dentro(n)]; return l.some(toca) && l.every((x) => x.es.has('no cuenta') || !(toca(x) || x.texto)); };
     const anda = (n, nivel, lugar, enLista) => {
       const era = detras; detras ||= escondido(n);
-      const clase = n.clase.split(/[.$]/).at(-1), estado = [[n, ...(toca(n) ? dentro(n).filter((h) => !toca(h)) : [])].some((x) => x.es.has('marcado')) && 'checked', n.es.has('elegido') && 'selected', n.es.has('desactivado') && 'disabled'].filter(Boolean), base = { nivel, lugar, caja: n.caja, tipo: n.tipo };
+      const clase = n.clase.split(/[.$]/).at(-1), estado = [[n, ...(toca(n) ? dentro(n).filter((h) => !toca(h)) : [])].some((x) => x.es.has('marcado')) && 'checked', n.es.has('elegido') && 'selected', n.es.has('desactivado') && 'disabled'].filter(Boolean), base = { nivel, lugar, caja: n.caja, tipo: n.tipo, id: n.id };
       let rol = ROLES[clase] ?? (n.es.has('editable') ? 'textbox' : undefined);
       if (rol === 'textbox') pon({ ...base, rol, nombre: n.letrero || n.pista || n.dice || n.id, valor: n.texto, estado, ...(n.letrero && { pista: n.pista }) });
       else if (rol === 'combobox') pon({ ...base, rol, nombre: n.letrero || n.dice || n.id, valor: n.hijos.flatMap(letras).join(' '), estado });

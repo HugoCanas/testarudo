@@ -65,7 +65,7 @@ export function localiza(en, entradas) {
   const nombre = resto.trim(), igual = (a, b) => a.toLowerCase() === b.toLowerCase();
   const conRol = entradas.filter((e) => !rol || e.rol === rol);
   let hay = conRol.filter((e) => (nombre || /""|«»/.test(en) ? e.nombre === nombre : true)); // button "" es el que no tiene nombre; button #2, el segundo que haya
-  if (!hay.length && nombre) hay = conRol.filter((e) => igual(e.nombre, nombre) || (e.pista && igual(e.pista, nombre)));
+  if (!hay.length && nombre) hay = conRol.filter((e) => [e.nombre, e.pista, e.id].some((x) => x && igual(x, nombre)));
   if (!hay.length && nombre) hay = conRol.filter((e) => TOCABLES.has(e.rol) && e.nombre.toLowerCase().includes(nombre.toLowerCase()));
   if (!rol && hay.some((e) => TOCABLES.has(e.rol))) hay = hay.filter((e) => TOCABLES.has(e.rol));
   if (hay.length > 1 && !n) throw new Error(`Hay ${hay.length} «${nombre || rol}»: ${hay.slice(0, 6).map((e, i) => `#${i + 1} ${e.rol} en ${e.lugar || 'la página'}`).join('; ')}. Pon el número detrás: ${en.trim()} #1`);
