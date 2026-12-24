@@ -63,7 +63,10 @@ public class Principal extends Activity {
         });
         boton(v, "Ficha", () -> { }).setOnTouchListener((x, e) -> dedos.onTouchEvent(e));
         caja(v, "Nombre", InputType.TYPE_CLASS_TEXT);
-        caja(v, "Edad", InputType.TYPE_CLASS_NUMBER);
+        LinearLayout conLetrero = new LinearLayout(this);
+        v.addView(conLetrero);
+        TextView letrero = letras(conLetrero, "Años");
+        letrero.setLabelFor(caja(conLetrero, "Edad", InputType.TYPE_CLASS_NUMBER).getId());
         Spinner color = new Spinner(this);
         color.setContentDescription("Color");
         color.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new String[] {"Rojo", "Verde", "Azul"}));
@@ -96,7 +99,7 @@ public class Principal extends Activity {
 
     private Button boton(LinearLayout v, String t, Runnable hace) { Button x = new Button(this); x.setText(t); x.setOnClickListener(e -> hace.run()); v.addView(x); return x; }
 
-    private void caja(LinearLayout v, String pista, int tipo) { EditText x = new EditText(this); x.setHint(pista); x.setInputType(tipo); v.addView(x); }
+    private EditText caja(LinearLayout v, String pista, int tipo) { EditText x = new EditText(this); x.setId(android.view.View.generateViewId()); x.setHint(pista); x.setInputType(tipo); v.addView(x); return x; }
 
     /** Un diálogo que sigue abierto al girar. */
     public static class Aguanta extends android.app.DialogFragment {

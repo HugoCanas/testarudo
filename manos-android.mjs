@@ -154,9 +154,9 @@ export function entradas(ventanas, paquete, area) {
       const era = detras; detras ||= escondido(n);
       const clase = n.clase.split(/[.$]/).at(-1), estado = [[n, ...(toca(n) ? dentro(n).filter((h) => !toca(h)) : [])].some((x) => x.es.has('marcado')) && 'checked', n.es.has('elegido') && 'selected', n.es.has('desactivado') && 'disabled'].filter(Boolean), base = { nivel, lugar, caja: n.caja, tipo: n.tipo };
       let rol = ROLES[clase] ?? (n.es.has('editable') ? 'textbox' : undefined);
-      if (rol === 'textbox') pon({ ...base, rol, nombre: n.pista || n.dice || n.id, valor: n.texto, estado });
-      else if (rol === 'combobox') pon({ ...base, rol, nombre: n.dice || n.id, valor: n.hijos.flatMap(letras).join(' '), estado });
-      else if (rol === 'slider' || rol === 'progressbar') pon({ ...base, rol, nombre: n.dice || n.texto || n.id, valor: n.rango, estado });
+      if (rol === 'textbox') pon({ ...base, rol, nombre: n.letrero || n.pista || n.dice || n.id, valor: n.texto, estado, ...(n.letrero && { pista: n.pista }) });
+      else if (rol === 'combobox') pon({ ...base, rol, nombre: n.letrero || n.dice || n.id, valor: n.hijos.flatMap(letras).join(' '), estado });
+      else if (rol === 'slider' || rol === 'progressbar') pon({ ...base, rol, nombre: n.letrero || n.dice || n.texto || n.id, valor: n.rango, estado });
       else if (rol === 'list' || rol === 'region') {
         // De una lista larga solo existe lo que se ve: hay que decir si sigue.
         const lado = /Pager|Horizontal/.test(clase), sigue = [n.es.has('sigue') && `hay más: desliza ${lado ? 'derecha' : 'abajo'}`, n.es.has('empieza antes') && `hay más ${lado ? 'a la izquierda' : 'arriba'}`].filter(Boolean), nombre = n.dice || (rol === 'list' || sigue.length ? n.id : '');
@@ -168,7 +168,7 @@ export function entradas(ventanas, paquete, area) {
         const dentroToca = dentro(n).filter(toca), nombre = letras(n).join(' · ') || (n.id ? `${n.id}` : '');
         if (nombre || !dentroToca.length) pon({ ...base, rol, nombre, estado: [...estado, ...(letras(n).length || !n.id ? [] : ['sin texto: es un dibujo'])] }); // sin nombre y con botones dentro es solo lo que los envuelve
         if (dentroToca.length) for (const h of n.hijos) if (toca(h) || dentro(h).some(toca)) anda(h, nombre ? nivel + 1 : nivel, !nombre ? lugar : [lugar, `fila "${nombre.slice(0, 60)}"`].filter(Boolean).join(' › '));
-      } else if (n.texto || n.dice) { pon(clase === 'ImageView' ? { ...base, rol: 'img', nombre: n.dice || n.texto } : { ...base, rol: 'text', valor: n.texto || n.dice, estado }); for (const h of n.hijos) anda(h, nivel + 1, lugar); }
+      } else if (n.texto || n.dice) { pon(clase === 'ImageView' ? { ...base, rol: 'img', nombre: n.dice || n.texto } : { ...base, rol: 'text', valor: n.texto || n.dice, estado }); for (const h of n.hijos) if (h.hijos.length || h.texto !== (n.texto || n.dice)) anda(h, nivel + 1, lugar); }
       else { if (clase === 'ImageView' && n.id) pon({ ...base, rol: 'img', nombre: n.id }); for (const h of n.hijos) anda(h, nivel, lugar, enLista && !n.hijos.length); }
       if (n.error) pon({ ...base, rol: 'alert', nombre: n.error, lugar: [lugar, quien(salida.at(-1))].filter(Boolean).join(' › ') });
       detras = era;
@@ -212,8 +212,10 @@ export const ACCIONES = {
     if (!o) { await m.sh('input keyevent 4'); throw new Error(`no tiene la opción «${texto}». Hay: ${l.map((x) => x.nombre || x.valor).filter(Boolean).slice(0, 20).join(', ')}`); }
     await dedo(m, o);
   },
-  async desliza(m, e, { texto = 'abajo' }) {
-    const [dx, dy] = LADOS[/abajo|arriba|derecha|izquierda/i.exec(texto)?.[0].toLowerCase() ?? 'abajo'], [a, b, c, d] = e?.caja ?? m.caja, [x, y] = centro({ caja: [a, b, c, d] }), lx = dx * (c - a) * 0.3, ly = dy * (d - b) * 0.3;
+  async desliza(m, e, { texto = 'abajo' }, mira) {
+    const lado = /abajo|arriba|derecha|izquierda/i.exec(texto)?.[0].toLowerCase() ?? 'abajo', [dx, dy] = LADOS[lado];
+    e ??= (await mira()).filter((x) => !x.tapado && x.estado.some((s) => s.startsWith('hay más') && s.includes(lado))).sort((x, y) => superficie(y.caja) - superficie(x.caja))[0]; // la lista más grande que siga hacia ese lado
+    const [a, b, c, d] = e?.caja ?? m.caja, [x, y] = centro({ caja: [a, b, c, d] }), lx = dx * (c - a) * 0.3, ly = dy * (d - b) * 0.3;
     await dedo(m, { caja: [x - lx, y - ly, x - lx, y - ly] }, { hasta: [x + lx, y + ly], mueve: 400 });
   },
   async arrastra(m, e, { a }, mira, busca) { if (!a) throw new Error('falta decir hasta dónde, en «a»'); const d = distancia(a), [x, y] = centro(e); await dedo(m, e, { hasta: d ? [x + d[0], y + d[1]] : centro(await busca(a)), quieto: 700, mueve: 600 }); },
@@ -260,7 +262,11 @@ export const pasada = (app, pasos, opciones = {}) => enOrden(async () => { for (
 async function haz(app, pasos, { sabidos = 0, mira } = {}, casa) {
   const m = { ...(await movil()), mata: `am kill ${app.paquete}`, abre: `am start -n ${app.paquete}/${app.actividad} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER` }, { sh, pide, adb } = m, area = superficie(m.pantalla);
   const esta = `${app.apk} ${statSync(app.apk).mtimeMs}`; // el Arreglador la vuelve a compilar en el mismo sitio
-  if (instalada !== esta) { await adb('install', '-r', '-t', app.apk); instalada = esta; }
+  if (instalada !== esta) {
+    await adb('install', '-r', '-t', app.apk); instalada = esta;
+    // Instalar despierta a medio Android a la vez: no le cabe todo en la memoria y cierra lo que sea, también la app. Se espera a que deje de abrir y cerrar cosas.
+    for (let antes, i = 0; i < 12; i++) { const van = await sh('logcat -d -b events | grep -cE "am_proc_start|killinfo"'); if (van === antes) break; antes = van; await duerme(1500); }
+  }
   /** Con conexión llega a su doble; a Internet, solo si se ha pedido. Al cortarla se cierran también las llamadas que ya tenía abiertas. */
   m.red = async (hay) => {
     if (casa) { await adb('reverse', ...(hay ? [] : ['--remove']), ...Array(hay ? 2 : 1).fill(`tcp:${DOBLE}`)); if (!hay) casa.closeAllConnections(); }

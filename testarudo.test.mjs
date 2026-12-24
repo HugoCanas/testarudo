@@ -297,14 +297,16 @@ describe('Testarudo', { concurrency: 8 }, () => {
   it('dice con palabras una pantalla de Android y por qué se cierra la app', () => {
     const n = (nivel, clase, mas) => ({ nivel, clase: `android.widget.${clase}`, id: '', caja: [0, 0, 9, 9], es: [], texto: '', pista: '', dice: '', error: '', tipo: 0, rango: '', ...mas }), toca = ['pulsable'];
     assert.equal(resumen(entradas([{ tipo: 1, paquete: 'com.x', titulo: '', caja: [0, 0, 9, 9], nodos: [
-      n(0, 'FrameLayout'), n(1, 'EditText', { id: 'etNombre', es: ['editable'], pista: 'Nombre', error: 'Falta' }), n(1, 'Spinner', { id: 'tipo', es: toca }), n(2, 'TextView', { texto: 'Fuego' }),
+      n(0, 'FrameLayout'), n(1, 'EditText', { id: 'etNombre', es: ['editable'], pista: 'Nombre', error: 'Falta' }), n(1, 'EditText', { id: 'etDni', es: ['editable'], letrero: 'DNI', pista: '12345678Z' }), n(1, 'Spinner', { id: 'tipo', es: toca }), n(2, 'TextView', { texto: 'Fuego' }),
       n(1, 'ListView', { id: 'lista', es: ['sigue'] }), n(2, 'LinearLayout', { es: toca }), n(3, 'TextView', { texto: 'Pikachu' }), n(3, 'TextView', { texto: 'Eléctrico' }), n(3, 'ImageButton', { id: 'borrar', es: toca })] },
     { tipo: 3, paquete: 'com.android.systemui', titulo: 'Barra', caja: [0, 0, 9, 9], nodos: [n(0, 'TextView', { texto: '10:20' })] }], 'com.x', 81)), `textbox "Nombre"
 alert "Falta"
+textbox "DNI" (pista: 12345678Z)
 combobox "tipo": Fuego
 list "lista": [hay más: desliza abajo]
   option "Pikachu · Eléctrico"
     button "borrar": [sin texto: es un dibujo]`);
+    assert.equal(resumen(entradas([{ tipo: 1, paquete: 'com.x', titulo: '', caja: [0, 0, 9, 9], nodos: [n(0, 'LinearLayout', { es: ['elegido'], dice: 'Comprar' }), n(1, 'TextView', { es: ['elegido'], texto: 'Comprar' })] }], 'com.x', 81)), 'text: [selected] Comprar', 'la pestaña elegida y su letrero son lo mismo');
     const entera = [n(0, 'LinearLayout', { es: toca }), n(1, 'TextView', { texto: 'Total: 3' }), ...['A', 'B', 'C', 'D'].map((texto) => n(1, 'Button', { es: toca, texto }))];
     assert.equal(resumen(entradas([{ tipo: 1, paquete: 'com.x', titulo: '', caja: [0, 0, 9, 9], nodos: entera }], 'com.x', 81)), 'text: Total: 3\nbutton "A"\nbutton "B"\nbutton "C"\nbutton "D"');
     assert.equal(resumen(entradas([{ tipo: 1, paquete: 'com.x', titulo: 'Login', caja: [2, 2, 7, 7], nodos: [n(0, 'Button', { es: toca, texto: 'Entrar' })] }], 'com.x', 81)), 'dialog "Login"\n  button "Entrar"');

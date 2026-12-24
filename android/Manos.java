@@ -124,8 +124,9 @@ public class Manos extends Instrumentation {
         if (n.getActionList().contains(AccessibilityAction.ACTION_SCROLL_FORWARD)) es.put("sigue");
         if (n.getActionList().contains(AccessibilityAction.ACTION_SCROLL_BACKWARD)) es.put("empieza antes");
         String id = texto(n.getViewIdResourceName());
+        AccessibilityNodeInfo letrero = n.getLabeledBy(); // el texto que lleva labelFor con esta caja
         sale.put(new JSONObject().put("nivel", nivel).put("clase", texto(n.getClassName())).put("id", id.startsWith("android:") ? "" : id.substring(id.indexOf('/') + 1)).put("caja", caja(n)).put("es", es)
-            .put("texto", n.isShowingHintText() ? "" : texto(n.getText())).put("pista", texto(n.getHintText())).put("dice", texto(n.getContentDescription())).put("error", texto(n.getError()))
+            .put("texto", n.isShowingHintText() ? "" : texto(n.getText())).put("pista", texto(n.getHintText())).put("dice", texto(n.getContentDescription())).put("letrero", letrero == null ? "" : texto(letrero.getText())).put("error", texto(n.getError()))
             .put("tipo", n.getInputType()).put("rango", n.getRangeInfo() == null ? "" : n.getRangeInfo().getCurrent() + " de " + n.getRangeInfo().getMax()));
         for (int i = 0; i < n.getChildCount(); i++) nodo(n.getChild(i), nivel + 1, sale);
     }

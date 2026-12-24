@@ -24,6 +24,11 @@ describe('Manos de Android', () => {
     assert.match(t[4], /está desactivado/);
   });
 
+  it('llama a cada caja como dice su letrero, y si no tiene, por su pista', async () => {
+    const t = await usa(A('escribe', '7', 'Años'), A('escribe', 'Ana', 'Nombre'));
+    assert.match(t[1], /^1\. En «Años» escribe «7» → textbox "Años": vacío → 7/); assert.match(t[2], /textbox "Nombre": vacío → Ana/);
+  });
+
   it('distingue un toque, dos seguidos y mantener', async () => {
     const t = await usa(P('Ficha'), A('doble', '', 'Ficha'), A('manten', '', 'Ficha'));
     assert.match(t[1], /NO CAMBIA NADA/);
@@ -42,11 +47,16 @@ describe('Manos de Android', () => {
 
   it('cada texto va a su caja, aunque se pase deprisa de una a otra', async () => {
     const t = await usa(...[1, 2, 3, 4, 5, 6].flatMap((i) => [A('escribe', `vez ${i}`, 'Nombre'), A('escribe', `${i}`, 'Edad')]));
-    for (const i of [2, 3, 4, 5, 6]) { assert.match(t[i * 2 - 1], new RegExp(`"Nombre": vez ${i - 1} → vez ${i}$`, 'm')); assert.match(t[i * 2], new RegExp(`"Edad": ${i - 1} → ${i}$`, 'm')); }
+    for (const i of [2, 3, 4, 5, 6]) { assert.match(t[i * 2 - 1], new RegExp(`"Nombre": vez ${i - 1} → vez ${i}$`, 'm')); assert.match(t[i * 2], new RegExp(`"Años": ${i - 1} → ${i}$`, 'm')); }
   });
 
   it('oye el segundo aviso, que espera a que se vaya el primero', async () => {
     assert.match((await usa(P('Avisar'), P('Avisar')))[2], /Sale un aviso que se va solo: «Guardado»/);
+  });
+
+  it('si no se le dice qué, desliza la lista que se puede mover, esté donde esté', async () => {
+    const t = await usa(A('desliza', 'abajo'), A('desliza', 'arriba'), A('desliza', 'arriba'));
+    assert.match(t[2], /\+ option "Cosa 1"/); assert.match(t[3], /NO CAMBIA NADA/);
   });
 
   it('desliza una lista larga y toca lo que no se veía', async () => {
