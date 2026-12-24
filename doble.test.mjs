@@ -11,7 +11,7 @@ import { motor } from './motor.mjs';
 
 const DOBLE = {
   bases: ['https://tienda.example/api', 'http://192.168.1.5:8000/api'], usuarios: 'clientes', entra: { usuario: 'ana@x.es', clave: '1234' },
-  datos: `{ clientes: [{ id: 1, nombre: 'Ana', email: 'ana@x.es', clave: '1234' }], productos: [{ id: 1, nombre: 'Mando', foto: 'https://tienda.example/fotos/mando.png', stock: 2 }, { id: 2, nombre: 'Consola', stock: 0 }], pedidos: [] }`,
+  datos: `{ clientes: [{ id: 1, nombre: 'Ana', email: 'ana@x.es', clave: '1234' }], productos: [{ id: 1, nombre: 'Mando', foto: 'https://tienda.example/fotos/mando.png', stock: 2 }, { id: 2, nombre: 'Consola «Año 5»', foto: null, stock: 0 }, { id: 3, nombre: 'Volante', foto: 'https://tienda.example/fotos/3.png' }, { id: 4, nombre: 'Consola «Año 5»', foto: 'https://otra.example/4.png' }], pedidos: [] }`,
   grupos: [
     { nombre: 'productos', codigo: `({ datos }) => ({ 'GET /productos': ({ query }) => datos.productos.filter((p) => p.nombre.toLowerCase().includes((query.q ?? '').toLowerCase())), 'GET /productos/{id}': ({ params }) => datos.productos.find((p) => p.id === Number(params.id)) ?? { responde: 404, json: { mensaje: 'No existe' } }, 'GET /productos/nuevos': () => ['nuevo'] })` },
     { nombre: 'clientes', codigo: `({ datos, token, responde, id }) => ({ 'POST /login': ({ body }) => { const u = datos.clientes.find((c) => c.email === body.email && c.clave === body.clave); return u ? { token: token(u) } : responde(401, { mensaje: 'Mal' }); }, 'GET /yo': ({ yo }) => yo ?? responde(401, {}), 'POST /pedidos': ({ yo, body }) => { const p = { id: id(datos.pedidos), de: yo.id, ...body }; datos.pedidos.push(p); return responde(201, p); }, 'GET /pedidos': () => datos.pedidos, 'DELETE /pedidos/{id}': ({ params }) => { datos.pedidos = datos.pedidos.filter((p) => p.id !== Number(params.id)); }, 'POST /yo/foto': ({ body }) => ({ foto: body.imagen.url }), 'GET /rompe': () => null.nada })` },
@@ -21,7 +21,7 @@ const DOBLE = {
 it('contesta como el servidor de la app, con datos propios para cada navegador, y la app compilada le llama a él', async () => {
   const d = await mkdtemp(join(tmpdir(), 'testarudo-')); await mkdir(join(d, 'web', 'assets'), { recursive: true }); await mkdir(join(d, 'publico', 'fotos'), { recursive: true });
   await writeFile(join(d, 'web', 'index.html'), '<script src="/app.js"></script>'); await writeFile(join(d, 'web', 'app.js'), 'const API = "https://tienda.example/api", LAN = "http://192.168.1.5:8000/api";'); await writeFile(join(d, 'web', 'assets', 'logo.png'), 'LOGO');
-  await writeFile(join(d, 'publico', 'fotos', 'mando.png'), 'MANDO'); await writeFile(join(d, 'secreto.png'), 'SECRETO');
+  await writeFile(join(d, 'publico', 'fotos', 'mando.png'), 'MANDO'); await writeFile(join(d, 'secreto.png'), 'SECRETO'); await mkdir(join(d, 'fixtures', 'imagenes'), { recursive: true }); await writeFile(join(d, 'fixtures', 'imagenes', 'ConsolaAño5.jpg'), 'CONSOLA'); await writeFile(join(d, 'fixtures', 'imagenes', 'VOLANTE.png'), 'VOLANTE');
   const s = await sirve(join(d, 'web'), { doble: { ...DOBLE, publico: join(d, 'publico') } }), aqui = `http://127.0.0.1:${s.address().port}`;
   const pide = async (metodo, ruta, cuerpo, cabeceras = {}) => { const r = await fetch(`${aqui}/api${ruta}`, { method: metodo, headers: { ...(cuerpo && { 'content-type': 'application/json' }), ...cabeceras }, body: cuerpo && JSON.stringify(cuerpo) }), t = await r.text(); return [r.status, t && JSON.parse(t)]; };
   const texto = async (ruta) => (await fetch(aqui + ruta)).text();
@@ -31,7 +31,6 @@ it('contesta como el servidor de la app, con datos propios para cada navegador, 
     assert.match(await texto('/pedidos/3'), /app\.js/); assert.equal(await texto('/assets/logo.png'), 'LOGO');
     // Lo que contesta
     assert.deepEqual(await pide('GET', '/productos?q=MAN'), [200, [{ id: 1, nombre: 'Mando', foto: `${aqui}/fotos/mando.png`, stock: 2 }]]);
-    assert.deepEqual((await pide('GET', '/productos/2'))[1].nombre, 'Consola');
     assert.deepEqual(await pide('GET', '/productos/nuevos'), [200, ['nuevo']], 'la ruta fija gana a la que lleva un número');
     assert.deepEqual(await pide('GET', '/productos/9'), [404, { mensaje: 'No existe' }]);
     assert.equal((await pide('GET', '/nada'))[0], 404); assert.equal((await pide('PUT', '/pedidos'))[0], 405); assert.equal((await pide('GET', '/rompe'))[0], 500);
@@ -48,6 +47,10 @@ it('contesta como el servidor de la app, con datos propios para cada navegador, 
     const { foto } = await (await fetch(`${aqui}/api/yo/foto`, { method: 'POST', body: f, headers: conSesion })).json();
     assert.equal(await (await fetch(foto)).text(), 'FOTO');
     assert.equal(await texto('/fotos/mando.png'), 'MANDO'); assert.match(await texto('/fotos/no-esta.jpg'), /<svg.*no esta/); assert.doesNotMatch(await texto('/..%2fsecreto.png'), /SECRETO/);
+    // Si el servidor no la tiene y en su proyecto hay una que se llama como el producto, esa
+    const suya = async (id) => (await pide('GET', `/productos/${id}`))[1].foto;
+    assert.deepEqual([await suya(2), await suya(3), await suya(4)], [`${aqui}/_fotos/consolaano5.jpg`, `${aqui}/_fotos/volante.png`, 'https://otra.example/4.png']);
+    assert.equal(await texto('/_fotos/consolaano5.jpg'), 'CONSOLA'); assert.equal((await pide('GET', '/productos?q=consola'))[1].length, 2);
     // Con «ionic serve» la app está en otro puerto
     const pre = await fetch(`${aqui}/api/yo`, { method: 'OPTIONS', headers: { origin: 'http://localhost:8100', 'access-control-request-headers': 'authorization,x-lat' } });
     assert.deepEqual([pre.status, pre.headers.get('access-control-allow-origin'), pre.headers.get('access-control-allow-headers')], [204, 'http://localhost:8100', 'authorization,x-lat']);

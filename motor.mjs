@@ -1,12 +1,18 @@
 // El motor del Doble: contesta a lo que pida una app con los datos y las funciones que ha escrito la IA.
+import { existsSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { basename, extname, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import vm from 'node:vm';
+import { SOBRA } from './codigo.mjs';
 
 const base64 = (x) => Buffer.from(JSON.stringify(x)).toString('base64url'), carga = (t) => { try { return JSON.parse(Buffer.from(t.split('.')[1], 'base64url')); } catch { return {}; } };
 const DIBUJO = (texto) => { const n = [...texto].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7); return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><rect width="400" height="400" fill="hsl(${n} 45% 38%)"/><text x="200" y="215" font-family="Segoe UI,sans-serif" font-size="44" font-weight="600" fill="#fff" text-anchor="middle">${texto.slice(0, 14).replace(/[<&]/g, '')}</text></svg>`; };
 
 const ficha = (u) => [base64({ alg: 'none', typ: 'JWT' }), base64({ id: u.id, exp: 4102444800 }), 'doble'].join('.');
+
+const IMAGEN = /\.(png|jpe?g|webp|avif|gif|svg)$/i, tipoDe = (f) => `image/${extname(f).slice(1).toLowerCase().replace('jpg', 'jpeg').replace('svg', 'svg+xml')}`, llano = (t) => t.normalize('NFD').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+/** Las imágenes que hay en esa carpeta, por su nombre sin adornos: «EldenRing.jpeg» es eldenring. */
+const imagenes = (d) => readdirSync(d, { withFileTypes: true }).filter((f) => !SOBRA.test(f.name)).flatMap((f) => (f.isDirectory() ? imagenes(join(d, f.name)) : IMAGEN.test(f.name) ? [[llano(basename(f.name, extname(f.name))), join(d, f.name)]] : []));
 
 /** Pone en marcha un doble. `atiende` contesta a una petición de Node, o devuelve false si no es cosa suya. */
 export function motor(doble) {
@@ -28,15 +34,23 @@ export function motor(doble) {
     try { const x = r.hace({ params: { ...r.forma.exec(camino).groups }, query: Object.fromEntries(url.searchParams), body, yo }); return x?.responde ? x : { responde: x === undefined ? 204 : 200, json: x }; }
     catch (e) { const l = r.codigo.split('\n')[/evalmachine\.<anonymous>:(\d+)/.exec(e.stack)?.[1] - 1]; return { responde: 500, json: { error: true, mensaje: 'Fallo del doble' }, error: `${e.name}: ${e.message}${l ? `, en «${l.trim().slice(0, 160)}»` : ''}`, ruta: `${r.metodo} ${r.ruta}` }; }
   };
+  const fotos = new Map(doble.publico && existsSync(doble.publico) ? imagenes(dirname(doble.publico)) : []);
+  const enPublico = (ruta) => { const f = doble.publico && resolve(doble.publico, `.${decodeURIComponent(ruta)}`); return f?.startsWith(doble.publico + sep) && existsSync(f) ? f : undefined; };
+  const sinFoto = (k, x) => { if (x === null) return /imagen|foto|miniatura|portada|image|photo|picture|thumb|cover/i.test(k); if (typeof x !== 'string' || !IMAGEN.test(x) || !URL.canParse(x, raiz)) return false; const u = new URL(x, raiz); return [raiz.origin, ...origenes].includes(u.origin) && !subidas.has(u.pathname) && !enPublico(u.pathname); };
+  /** Al servidor de verdad las fotos se le cargan aparte. Donde falta una y en su proyecto hay otra que se llama como algo de ese objeto («EldenRing.jpeg» y «Elden Ring»), pone esa. */
+  const conFotos = (json) => JSON.parse(JSON.stringify(json), (_, v) => {
+    if (fotos.size && v && typeof v === 'object' && !Array.isArray(v)) for (const k of Object.keys(v)) if (sinFoto(k, v[k])) { const suya = Object.values(v).filter((x) => typeof x === 'string').map(llano).find((x) => fotos.has(x)); if (suya) v[k] = `${raiz.origin}/_fotos/${suya}${extname(fotos.get(suya))}`; }
+    return v;
+  });
   return {
     monta, contesta, traduce, ficha,
     async atiende(q, r, mio) {
       const url = new URL(q.url, mio), de = q.headers.origin, permiso = de && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(de) ? { 'access-control-allow-origin': de, 'access-control-allow-headers': q.headers['access-control-request-headers'] ?? '*', 'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE' } : {};
       if (subidas.has(url.pathname)) { const { tipo, bytes } = subidas.get(url.pathname); r.writeHead(200, { 'content-type': tipo, ...permiso }).end(bytes); return true; }
       if (!url.pathname.startsWith(`${prefijo}/`)) {
-        if (!/^\.(png|jpe?g|webp|avif|gif|svg)$/i.test(extname(url.pathname))) return false;
-        const f = doble.publico && resolve(doble.publico, `.${decodeURIComponent(url.pathname)}`), bytes = f?.startsWith(doble.publico + sep) && (await readFile(f).catch(() => null)); // las fotos del servidor, si están en este PC
-        r.writeHead(200, { 'content-type': bytes ? `image/${extname(f).slice(1).replace('jpg', 'jpeg').replace('svg', 'svg+xml')}` : 'image/svg+xml', ...permiso }).end(bytes || DIBUJO(basename(url.pathname, extname(url.pathname)).replace(/[-_]/g, ' ')));
+        if (!IMAGEN.test(url.pathname)) return false;
+        const f = url.pathname.startsWith('/_fotos/') ? fotos.get(basename(url.pathname, extname(url.pathname))) : enPublico(url.pathname), bytes = f && (await readFile(f).catch(() => null)); // las fotos del servidor, si están en este PC
+        r.writeHead(200, { 'content-type': bytes ? tipoDe(f) : 'image/svg+xml', ...permiso }).end(bytes || DIBUJO(basename(url.pathname, extname(url.pathname)).replace(/[-_]/g, ' ')));
         return true;
       }
       if (q.method === 'OPTIONS') { r.writeHead(204, permiso).end(); return true; }
@@ -50,7 +64,7 @@ export function motor(doble) {
       } else if (crudo.length) try { body = JSON.parse(crudo); } catch { body = Object.fromEntries(new URLSearchParams(crudo.toString())); }
       const x = contesta(q.headers['x-pasada'] ?? '', q.method, url, q.headers, body);
       if (x.falta || x.error) console.warn(`   el doble: ${x.error ? `${x.ruta} → ${x.error}` : x.json.mensaje}`);
-      r.writeHead(x.responde, { 'content-type': 'application/json', ...permiso }).end(x.json === undefined || x.responde === 204 ? '' : traduce(JSON.stringify(x.json), mio));
+      r.writeHead(x.responde, { 'content-type': 'application/json', ...permiso }).end(x.json === undefined || x.responde === 204 ? '' : traduce(JSON.stringify(conFotos(x.json)), mio));
       return true;
     },
   };

@@ -75,7 +75,8 @@ de 3). Leí los ocho cambios y miré las fotos de antes y ahora: son los que hab
 Una app que habla con un servidor (la API de un trabajo en grupo, por ejemplo) no se puede probar si ese servidor está apagado, y si está encendido,
 probarla cambia datos de verdad. El Doble lee el código de la app y el del servidor, si está al lado en `backend\`, `servidor\`, `server\`, `api\` o
 `symfony\`, y hace uno de mentira que contesta igual: los mismos datos de ejemplo, las mismas reglas y los mismos avisos de error. Lo que se crea, se
-cambia o se borra se queda, y cada navegador empieza con sus propios datos.
+cambia o se borra se queda, y cada navegador empieza con sus propios datos. Si al servidor le falta la foto de algo y en su proyecto hay una con su nombre
+(`EldenRing.jpeg` para «Elden Ring»), pone esa.
 
 Mientras lo escribe se corrige solo: ejecuta cada petición, mira que lo que contesta encaje con los tipos que la app tiene escritos (con su propio
 TypeScript) y que nadie vea lo de otro usuario. Si algo no encaja porque el servidor de verdad contesta otra cosa, no lo tapa: lo apunta.
