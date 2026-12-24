@@ -18,7 +18,7 @@ it('junta lo que se sabe de cada programa, hace los trabajos de uno en uno y lo 
   await pon(join(s, 'sesion.json'), { nombre: 'Una', carpeta: join(casa, 'una'), acaba: '2026-12-20T10:00:00Z', fallos: [{ archivo: 'fallo-1', ahora: { estado: 'ya no' } }, { archivo: 'fallo-2', arreglo: { estado: 'arreglado', pagina: 'arreglos/index.html' } }, { archivo: 'fallo-3', descartado: 'no lo es' }] });
   await pon(join(s, 'fallo-1.png'), 'PNG'); await pon(join(s, 'index.html'), '<p>');
   for (const [cual, cumplen] of [['2026-12-20-09-00', 0], ['2026-12-21-09-00', 1]]) { const x = join(aqui, 'examinados', `una-${cual}`); await pon(join(x, 'index.html'), ''); await pon(join(x, 'examen.json'), { puntos: ['cumple', 'falta'].map((r, i) => ({ resultado: i < cumplen ? r : 'falta' })) }); }
-  const simu = join(aqui, 'simulacros', 'una-2026-12-22-09-00'); for (const f of ['index.html', 'examen.md', 'examen.json']) await pon(join(simu, f), { minutos: 90 });
+  const simu = join(aqui, 'simulacros', 'una-2026-12-22-09-00'); for (const f of ['index.html', 'examen.md', 'examen.json']) await pon(join(simu, f), { minutos: 90 }); for (const x of ['10', '11']) await pon(join(simu, `solucion-2026-12-22-${x}-00`, 'index.html'), ''); await pon(join(simu, 'solucion-2026-12-22-12-00', 'taller', 'a'), ''); // la última se cortó
   const suyo = join(aqui, 'examinados', 'una-2026-12-23-09-00'); await pon(join(suyo, 'index.html'), ''); await pon(join(suyo, 'examen.json'), { hoja: join(simu, 'examen.md'), puntos: [{ resultado: 'cumple', vale: 6 }, { resultado: 'a medias', vale: 3 }, { resultado: 'falta', vale: 1 }] });
   await pon(join(aqui, 'manuales', 'una-2026-12-20-09-00', 'manual.json'), {}); // se cortó: no tiene página
   const memo = join(aqui, 'memorias', 'una-2026-12-20-09-00', 'index.html'); await pon(memo, '');
@@ -27,19 +27,20 @@ it('junta lo que se sabe de cada programa, hace los trabajos de uno en uno y lo 
   await pon(join(d, 'abre.mjs'), 'console.log("Preparo la app"); setTimeout(() => console.log("http://127.0.0.1:5350"), 50); setInterval(() => {}, 1000);');
   await pon(join(d, 'tarda.mjs'), 'console.log("empiezo"); setInterval(() => {}, 1000);'); await pon(join(d, 'rapido.mjs'), 'console.log("hecho", process.argv[2]);'); await pon(join(d, 'mal.mjs'), 'throw new Error("no se puede");');
   let apagada = 0, encendida = false; const vistas = [];
-  const t = await taller({ puerto: 0, aqui, casas: [casa], ensena: (f) => vistas.push(f), qwen: { despierto: async () => encendida, apaga: () => { apagada++; encendida = false; } }, ordenes: { usa: () => [join(d, 'abre.mjs')], prueba: () => [join(d, 'tarda.mjs')], manual: (p) => [join(d, 'rapido.mjs'), p.carpeta], examina: () => [join(d, 'mal.mjs')], corrige: () => [join(d, 'mal.mjs')] } });
+  const t = await taller({ puerto: 0, aqui, casas: [casa], ensena: (f) => vistas.push(f), qwen: { despierto: async () => encendida, apaga: () => { apagada++; encendida = false; } }, ordenes: { usa: () => [join(d, 'abre.mjs')], prueba: () => [join(d, 'tarda.mjs')], manual: (p) => [join(d, 'rapido.mjs'), p.carpeta], examina: () => [join(d, 'mal.mjs')], corrige: () => [join(d, 'mal.mjs')], resuelve: () => [join(d, 'mal.mjs')] } });
   const ve = async (ruta) => (await fetch(t.url + ruta)).json(), manda = async (ruta, x, cabeceras) => { const r = await fetch(t.url + ruta, { method: 'POST', headers: cabeceras, body: typeof x === 'string' ? x : JSON.stringify(x) }); return [r.status, await r.json().catch(() => ({}))]; };
   try {
     const [una, dos, ...mas] = await ve('programas');
     assert.equal(mas.length, 0);
     assert.deepEqual([una.nombre, una.foto, una.prueba.fallos, una.prueba.quedan, una.arregla.hechos, una.examina.cumple, una.manual, una.memoria.pagina, una.tribunal], ['Una', true, 2, 1, 1, 1, undefined, memo, { media: 6.5, preguntas: 2 }]);
-    assert.deepEqual(una.simulacro, { pagina: join(simu, 'index.html'), hoja: join(simu, 'examen.md'), minutos: 90, correccion: join(suyo, 'index.html'), nota: 7.5 }, 'su corrección no se mezcla con la del enunciado de verdad');
+    assert.deepEqual(una.simulacro, { pagina: join(simu, 'index.html'), hoja: join(simu, 'examen.md'), minutos: 90, correccion: join(suyo, 'index.html'), nota: 7.5, solucion: join(simu, 'solucion-2026-12-22-11-00', 'index.html') }, 'su corrección no se mezcla con la del enunciado de verdad');
     assert.deepEqual([dos.nombre, dos.prueba, dos.enunciado, dos.simulacro], ['dos', undefined, undefined, undefined]);
     assert.deepEqual([una.doble, dos.doble], [{ pagina: join(aqui, 'dobles', 'una', 'index.html'), peticiones: 3, choques: 1 }, undefined], 'dos no tiene servidor ni doble');
     assert.equal(await (await fetch(`${t.url}foto?de=${encodeURIComponent(una.carpeta)}`)).text(), 'PNG');
     // Abrir la app con su doble no espera a la cola, y al abrir otra se cierra
     assert.equal((await manda('manda', { que: 'usa', carpeta: una.carpeta }))[0], 200); const primera = t.abierta();
     assert.equal((await manda('manda', { que: 'usa', carpeta: una.carpeta }))[0], 200); await espera(() => primera.signalCode ?? primera.exitCode !== null); assert.notEqual(t.abierta().pid, primera.pid);
+    assert.match((await manda('manda', { que: 'usa', carpeta: una.carpeta }))[1].dice, /^Preparo la app\s+http:\/\/127\.0\.0\.1:5350$/, 'con las de Android hay que decir cómo se abre');
     assert.match((await manda('manda', { que: 'usa', carpeta: dos.carpeta }))[1].fallo, /no tiene doble/); assert.equal((await ve('estado')).cola.length, 0); t.cierra();
     // De uno en uno, y sin repetir el mismo
     for (const x of [[una, 'prueba'], [una, 'prueba'], [dos, 'manual'], [una, 'manual']]) assert.equal((await manda('manda', { que: x[1], carpeta: x[0].carpeta }))[0], 200);
@@ -53,7 +54,7 @@ it('junta lo que se sabe de cada programa, hace los trabajos de uno en uno y lo 
     await espera(() => apagada === 1); // Qwen4 estaba apagado al empezar: al acabar, también
     // El enunciado
     assert.match((await manda('manda', { que: 'examina', carpeta: dos.carpeta }))[1].fallo, /Falta el enunciado/);
-    assert.match((await manda('manda', { que: 'corrige', carpeta: dos.carpeta }))[1].fallo, /no tiene ningún simulacro/);
+    for (const que of ['corrige', 'resuelve']) assert.match((await manda('manda', { que, carpeta: dos.carpeta }))[1].fallo, /no tiene ningún simulacro/);
     assert.equal((await manda(`enunciado?${new URLSearchParams({ de: dos.carpeta, nombre: 'hoja.exe' })}`, 'x'))[0], 400);
     assert.equal((await manda(`enunciado?${new URLSearchParams({ de: dos.carpeta, nombre: 'Práctica 1.TXT' })}`, 'Tiene que sumar'))[0], 200);
     assert.equal(await readFile(join(aqui, 'enunciados', 'dos.txt'), 'utf8'), 'Tiene que sumar');
@@ -74,7 +75,7 @@ it('junta lo que se sabe de cada programa, hace los trabajos de uno en uno y lo 
     assert.deepEqual((await ve('programas')).filter((x) => x.app).map((x) => x.nombre), ['lejos']);
     for (const f of ['ionic/package.json', 'ionic/angular.json', 'ionic/src/index.html', 'android/app/src/main/AndroidManifest.xml', 'backend/composer.json']) await pon(join(d, 'grupo', f), {});
     assert.equal((await manda('trae', { ruta: join(d, 'grupo') }))[0], 200); // la carpeta de un trabajo en grupo: valen las partes que se pueden abrir
-    assert.deepEqual((await ve('programas')).filter((x) => /grupo/.test(x.carpeta)).map((x) => [x.nombre, x.app, x.doble]).sort(), [['grupo-android', true, undefined], ['grupo-ionic', false, {}]], 'la web tiene al lado su servidor: se le puede hacer un doble');
+    assert.deepEqual((await ve('programas')).filter((x) => /grupo/.test(x.carpeta)).map((x) => [x.nombre, x.app, x.doble]).sort(), [['grupo-android', true, {}], ['grupo-ionic', false, {}]], 'tienen al lado su servidor: se les puede hacer un doble');
     // Ni programas de fuera de la lista, ni páginas de otro sitio, ni otras webs
     assert.equal((await manda('manda', { que: 'prueba', carpeta: d }))[0], 400);
     assert.equal((await manda('manda', { que: 'toString', carpeta: una.carpeta }))[0], 400);
