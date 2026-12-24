@@ -17,7 +17,7 @@ está libre para jugar, y un botón lo para todo. Hace los trabajos de uno en un
 | **Simulacro** | Te escribe un examen práctico nuevo sobre tu proyecto, con reloj y puntos. Lo corrige el Examinador | la carpeta (y, si quieres, un examen de clase) a `simulacro.bat` |
 | **El Doble** | Hace un servidor de mentira leyendo tu código, para usar y probar una app sin el de verdad | la carpeta de la app a `doble.bat` |
 
-**Sin probar todavía con la IA de verdad: Examinador, Manual y Simulacro.** Sus pruebas automáticas pasan, pero nadie ha juzgado aún lo que escriben.
+**Sin probar todavía con la IA de verdad: Examinador y Manual.** Sus pruebas automáticas pasan, pero nadie ha juzgado aún lo que escriben.
 
 Sirven para webs (Vite, Angular, Ionic o ya compiladas) y para apps de Android, salvo donde se diga otra cosa. Tus proyectos nunca se tocan: se
 trabaja en copias. Todas menos «Antes y ahora» usan la tarjeta gráfica: no a la vez que un juego.
@@ -114,6 +114,14 @@ contesté a cuatro preguntas de cuatro maneras:
 | «No lo sé» | 0, 0, 0 y 0 |
 
 En las equivocadas explica cuál es el error y cómo es en tu código. Las respuestas y lo que contestó, tal cual: `examen/tribunal-2026-12-24.json`.
+
+## Simulacro: un examen nuevo sobre tu proyecto
+
+Lee tu proyecto y, si se lo das, un examen de clase para copiar su estilo. Escribe cinco ejercicios que el proyecto todavía no hace, con sus puntos, una pista
+y un reloj. Otro profesor los repasa y quita los que ya están hechos, no se pueden hacer o no se entienden.
+
+**Su prueba (2026-12-24), con App-Almi y un examen de clase de muestra:** 4 minutos. Los cinco ejercicios son claros, encajan con la app y dicen qué pasa en los casos
+raros (sin resultados, al cancelar, al repetir). Un defecto: todos valen 2 puntos, aunque unos cuestan más que otros. Falta probar la corrección, que la hace el Examinador.
 
 ## Apps de Android
 
