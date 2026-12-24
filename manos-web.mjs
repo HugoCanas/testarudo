@@ -57,7 +57,7 @@ async function busca(p, en, entradas) {
 const porque = (error) => {
   const t = String(error.message ?? error);
   if (/not enabled/.test(t)) return 'no se puede: está desactivado';
-  const tapa = /<([^>]{1,120})>[^<]*(?:<\/\w+>)?[^\n]*intercepts pointer events/.exec(t);
+  const tapa = /^[^<\n]*<([^>\n]{1,120})>[^\n]*intercepts pointer events/m.exec(t);
   if (tapa) return `no se puede pulsar: lo tapa <${tapa[1]}>`;
   if (/not visible|outside of the viewport/.test(t)) return 'no se puede: no se ve en la pantalla';
   if (/Malformed value/.test(t)) return 'esa caja no admite ese texto: las fechas se escriben 2027-03-15 y las horas 18:30';
@@ -68,12 +68,21 @@ const porque = (error) => {
 const tecla = (t) => TECLAS[t.trim().toLowerCase()] ?? t.trim();
 const conTecla = (texto = '') => texto.split('+').map(tecla).filter((t) => ['Shift', 'Control', 'Alt'].includes(t));
 
+/** Un botón hecho como componente web (los de Ionic) lleva el icono fuera de él en el código, o los clics los recoge su componente: Playwright cree que está tapado. */
+const deComponente = (l) => l.scrollIntoViewIfNeeded({ timeout: 800 }).then(() => l.evaluate((e) => {
+  const c = e.getBoundingClientRect(), punto = [c.x + c.width / 2, c.y + c.height / 2]; let x = document.elementFromPoint(...punto), dentro, hueco = false;
+  while ((dentro = x?.shadowRoot?.elementFromPoint(...punto)) && dentro !== x) x = dentro;
+  if (!x || e.disabled || e.ariaDisabled === 'true') return false;
+  if (x === e.getRootNode().host) return true;
+  for (; x && x !== e; x = x.assignedSlot ?? x.parentElement ?? x.getRootNode().host) hueco ||= !!x.assignedSlot;
+  return !!x && hueco;
+})).catch(() => false);
 const DE_LADO = /izquierda|derecha/i;
 export const ACCIONES = {
-  pulsa: (p, l, { texto }) => l.click({ modifiers: conTecla(texto) }),
-  doble: (p, l) => l.dblclick(),
-  menu: (p, l) => l.click({ button: 'right' }),
-  pasa: (p, l) => l.hover(),
+  pulsa: async (p, l, { texto }) => l.click({ modifiers: conTecla(texto), force: await deComponente(l) }),
+  doble: async (p, l) => l.dblclick({ force: await deComponente(l) }),
+  menu: async (p, l) => l.click({ button: 'right', force: await deComponente(l) }),
+  pasa: async (p, l) => l.hover({ force: await deComponente(l) }),
   async rueda(p, l, { texto = '' }) { const n = (/\d+/.exec(texto)?.[0] ?? 300) * (/arriba|izquierda/i.test(texto) ? -1 : 1); await l?.hover(); await p.mouse.wheel(...(DE_LADO.test(texto) ? [n, 0] : [0, n])); },
   async escribe(p, l, { texto = '' }) {
     if (/^(date|time|month|week|datetime-local|color|range)$/.test(await l.evaluate((e) => e.type ?? ''))) return l.fill(texto);
@@ -374,7 +383,7 @@ export async function web(carpeta, salida) {
 export async function abre(salida) {
   const doble = await readFile(join(salida, 'doble.json'), 'utf8').then(JSON.parse, () => undefined), casa = await sirve(join(salida, 'dist'), { doble });
   if (existsSync(join(salida, 'ionic.config.json'))) ventanas.set(`http://127.0.0.1:${casa.address().port}`, { width: 390, height: 844 });
-  return { nota: doble && `Lo que ${COSA.la} pide a su servidor se lo da uno de mentira con datos de ejemplo, que en cada pasada empiezan igual. Para entrar: ${doble.entra.usuario} con la contraseña ${doble.entra.clave}. Si algo falla porque ese servidor no sabe contestar (lo dice «El doble no tiene» o «Fallo del doble»), no es un fallo de ${COSA.la}.`, donde: `http://127.0.0.1:${casa.address().port}/`, cierra() { casa.close(); casa.closeAllConnections(); } };
+  return { nota: doble && `Lo que ${COSA.la} pide a su servidor se lo da uno de mentira con datos de ejemplo, que en cada pasada empiezan igual. Para entrar: ${doble.entra.usuario} con la contraseña ${doble.entra.clave}. Si algo falla porque ese servidor no sabe contestar (lo dice «El doble no tiene» o «Fallo del doble»), no es un fallo de ${COSA.la}; que una foto no pegue con su nombre, tampoco.`, donde: `http://127.0.0.1:${casa.address().port}/`, cierra() { casa.close(); casa.closeAllConnections(); } };
 }
 
 /** Deja la web lista para probarla: dónde está, qué prometió su encargo y cómo se recoge al acabar. */

@@ -10,7 +10,7 @@ import { cierre, dicho, entradas } from './manos-android.mjs';
 import { abre, pasada, prepara, sirve, web } from './manos-web.mjs';
 import { localiza, resumen } from './pantalla.mjs';
 import { repasa } from './repaso.mjs';
-import { acaba, cuaderno, encargo, ofrece, enClaro } from './testarudo.mjs';
+import { acaba, cuaderno, cuenta, encargo, ofrece, enClaro } from './testarudo.mjs';
 
 const P = (en) => ({ accion: 'pulsa', en });
 let casa, url;
@@ -325,6 +325,17 @@ list "lista": [hay más: desliza abajo]
     await writeFile(join(d, 'package.json'), '{}'); await writeFile(join(d, 'index.html'), '');
     await assert.rejects(web(d), /npm run build/);
     assert.equal((await fetch(`${url}..%2ftestarudo.mjs`)).status, 404);
+  });
+
+  it('pulsa un botón de Ionic, que lleva el icono por fuera en el código, y uno tapado de verdad no', async () => {
+    const d = await mkdtemp(join(tmpdir(), 'testarudo-')); await writeFile(join(d, 'index.html'), `<!doctype html><title>x</title><style>x-boton{display:block;width:120px;height:60px}svg{width:100%;height:60px;background:#ccc}#capa{position:absolute;inset:0;background:#fff8}</style>
+<p id="p">Nada</p><x-boton onclick="p.textContent='Guardado'"><svg></svg></x-boton><div style="position:relative;width:120px"><button onclick="p.textContent='Mal'">Borrar</button><div id="capa"></div></div><x-pestana onclick="p.textContent='Alquileres'"></x-pestana>
+<script>customElements.define('x-pestana', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<button style="pointer-events:none">Alquilar</button>'; } }); customElements.define('x-boton', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<button aria-label="Guardar" style="width:100%;height:100%;padding:0"><slot></slot></button>'; } });</script>`);
+    const s = await sirve(d);
+    try {
+      const { hechos, texto } = await pasada(`http://127.0.0.1:${s.address().port}/`, [P('Guardar'), P('Alquilar'), P('Borrar')]); // se para en el primero que no puede
+      assert.match(cuenta(hechos[0]), /Nada → Guardado/); assert.match(texto, /Alquileres/); assert.match(hechos[2].error, /lo tapa <div id="capa"/);
+    } finally { s.close(); s.closeAllConnections(); }
   });
 
   it('una app de Ionic la abre en una ventana de móvil', async () => {

@@ -17,7 +17,7 @@ export function motor(doble) {
     for (const k of doble.suyos ?? []) for (const x of datos[k]) x.usuario_id = doble.ajeno ? -1 : (x.usuario_id ?? datos[doble.usuarios][0].id); // lo de prueba es del primer usuario; con `ajeno`, de otro
     let suelto = 1000;
     const util = { datos, hace, ahora: () => new Date().toISOString(), id: (l) => { const suya = Array.isArray(l) ? l : datos[l]; return suya ? Math.max(0, ...suya.map((x) => x.id ?? 0)) + 1 : ++suelto; }, responde: (codigo, json) => ({ responde: codigo, json }), token: ficha };
-    const rutas = doble.grupos.flatMap((g) => Object.entries(vm.runInContext(`(${g.codigo}\n)`, caja)(util)).map(([k, hace]) => { const [metodo, ruta] = k.trim().split(/\s+/); return { metodo, ruta, hace, forma: new RegExp(`^${ruta.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{(\w+)\}/g, '(?<$1>[^/]+)')}/?$`), fijas: ruta.split('/').filter((x) => x && !x.startsWith('{')).length }; })).sort((a, b) => b.fijas - a.fijas); // /productos/filtros antes que /productos/{id}
+    const rutas = doble.grupos.flatMap((g) => Object.entries(vm.runInContext(`(${g.codigo}\n)`, caja)(util)).map(([k, hace]) => { const [metodo, ruta] = k.trim().split(/\s+/); return { metodo, ruta, hace, codigo: g.codigo, forma: new RegExp(`^${ruta.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{(\w+)\}/g, '(?<$1>[^/]+)')}/?$`), fijas: ruta.split('/').filter((x) => x && !x.startsWith('{')).length }; })).sort((a, b) => b.fijas - a.fijas); // /productos/filtros antes que /productos/{id}
     return { datos, rutas };
   };
   const contesta = (quien, metodo, url, cabeceras, body) => {
@@ -26,7 +26,7 @@ export function motor(doble) {
     if (!r) return { responde: rutas.some((x) => x.forma.test(camino)) ? 405 : 404, json: { error: true, mensaje: `El doble no tiene ${metodo} ${camino}` }, falta: true };
     const suyo = carga((cabeceras.authorization ?? '').replace(/^Bearer /, '')).id, yo = suyo === undefined ? undefined : (datos[doble.usuarios] ?? []).find((u) => u.id === suyo);
     try { const x = r.hace({ params: { ...r.forma.exec(camino).groups }, query: Object.fromEntries(url.searchParams), body, yo }); return x?.responde ? x : { responde: x === undefined ? 204 : 200, json: x }; }
-    catch (e) { return { responde: 500, json: { error: true, mensaje: 'Fallo del doble' }, error: `${e.name}: ${e.message}`, ruta: `${r.metodo} ${r.ruta}` }; }
+    catch (e) { const l = r.codigo.split('\n')[/evalmachine\.<anonymous>:(\d+)/.exec(e.stack)?.[1] - 1]; return { responde: 500, json: { error: true, mensaje: 'Fallo del doble' }, error: `${e.name}: ${e.message}${l ? `, en «${l.trim().slice(0, 160)}»` : ''}`, ruta: `${r.metodo} ${r.ruta}` }; }
   };
   return {
     monta, contesta, traduce, ficha,
