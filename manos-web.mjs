@@ -171,6 +171,23 @@ function movidos(antes, ahora) {
 const noCabe = ({ sobra }) => `La página no cabe de ancho: hay que moverla de lado para verla entera (sobran ${sobra} px)`;
 const retrato = (p, mas) => p.screenshot({ animations: 'disabled', caret: 'hide', ...mas }).catch(() => null);
 const SIN_LETRAS = '*,*::before,*::after{color:transparent!important;-webkit-text-fill-color:transparent!important;-webkit-text-stroke-color:transparent!important;text-shadow:none!important;background-clip:border-box!important;transition:none!important}svg text,svg tspan{fill:transparent!important;stroke:transparent!important}';
+/** Textos de sitios distintos que salen uno detrás de otro sin hueco: «Forza Horizon 5» y «39,99 €» se leen «Forza Horizon 539,99 €». */
+const pegados = (p) => p.evaluate(() => {
+  const salida = new Set(), nodos = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), r = document.createRange(), PALABRA = /\p{L}{3}/u;
+  const letra = (n, i) => { r.setStart(n, i); r.setEnd(n, i + 1); return r.getBoundingClientRect(); };
+  let a;
+  for (let n; (n = nodos.nextNode()); ) {
+    const texto = n.data.trim(), e = n.parentElement;
+    if (!texto || e.closest('pre,code,sup,sub,svg,script,style,noscript') || !e.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+    const b = { texto, control: e.closest('a,button,li,td,th'), empieza: letra(n, n.data.search(/\S/)), acaba: letra(n, n.data.trimEnd().length - 1) }, x = a?.acaba, y = b.empieza;
+    if (a && Math.abs(y.left - x.right) < 1.5 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 0.6 * Math.min(x.height, y.height)) {
+      const letras = /\p{L}$/u.test(a.texto) && PALABRA.test(a.texto), nombre = a.control === b.control && !/\s/.test(a.texto + b.texto); // «Jueg» y «Almi», de dos colores, es un nombre
+      if (/^\d/.test(texto) ? /[\p{L}\d€$%]$/u.test(a.texto) && PALABRA.test(a.texto) : /^\p{Lu}/u.test(texto) && PALABRA.test(texto) && (letras ? !nombre : /[\d€$%]$/.test(a.texto))) salida.add(`${a.texto.slice(-40)}${texto.slice(0, 40)}`);
+    }
+    a = b;
+  }
+  return [...salida];
+});
 /** Textos que están pero no se ven: si al volver transparentes las letras su trozo de imagen se queda igual, es que ya no se veían. Con `entera`, baja mirando toda la página. */
 // shortcut: solo texto normal y de SVG. Lo escrito en las cajas y lo dibujado en un canvas no se mira.
 async function invisibles(p, entera) {
@@ -305,7 +322,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
     if (sucesos.length) (hechos.at(-1)?.sucesos ?? alAbrir).push(...sucesos.splice(0));
     const final = { hechos, alAbrir, pantalla: antes, foto: await retrato(p), zonas, zona: zona(pagina(p), antes, escrito), tocables, escrito, texto: firma(antes), solos, vaiven };
     await mira?.(p, 'fin', final);
-    if (repasa) final.invisibles = await invisibles(p, !pasos.length).catch(() => []);
+    if (repasa) Object.assign(final, { pegados: await pegados(p).catch(() => []), invisibles: await invisibles(p, !pasos.length).catch(() => []) });
     return final;
   } finally { await nav.close(); }
 }

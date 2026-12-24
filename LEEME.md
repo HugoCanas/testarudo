@@ -147,7 +147,7 @@ sin él solo puede apuntar lo que salta a la vista.
 - **En el móvil, después de la segunda vuelta, un programa sin IA repite lo que ya ha hecho Hermes girando el móvil a cada paso** y volviéndolo a
   poner derecho. Si la app se cierra, busca el giro que la rompe y lo apunta. Lo demás que se pierda se lo cuenta a Hermes, que decide si es un fallo.
 - **El código hace los pasos y dice qué ha cambiado** (las «manos»): el texto de la pantalla, la imagen, lo que se descarga, los
-  errores. También avisa si la página no cabe de ancho, si hay textos que están pero no se ven
+  errores. También avisa si la página no cabe de ancho, si hay textos que están pero no se ven, si dos salen pegados («Forza Horizon 539,99 €»)
   o si un ajuste no hace más que cambiarse a sí mismo. Cada pasada empieza en un navegador
   limpio, así que cualquiera se puede repetir.
 - **Cada aviso tiene que citar la frase que no se cumple**, del encargo o de la pantalla. Si cita media, se le enseña entera antes de apuntarlo.

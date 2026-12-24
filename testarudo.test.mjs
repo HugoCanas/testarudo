@@ -60,6 +60,18 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.doesNotMatch((await c.usar({ pasos: [P('Sumar uno')] })).texto, /NO SE VE/);
   });
 
+  it('dice qué textos salen pegados, y no los confunde con los que van así a propósito', async () => {
+    const d = await mkdtemp(join(tmpdir(), 'testarudo-'));
+    await writeFile(join(d, 'index.html'), `<!doctype html><title>x</title><body style="font:16px sans-serif"><div><strong>Forza Horizon 5</strong><span>39,99 €</span></div><div><strong>Elden Ring</strong> <span>49,99 €</span></div>
+<div style="display:flex;gap:8px"><b>Envío</b><span>5 €</span></div><nav><a href="#a">Inicio</a><a href="#b">Tienda</a></nav><h1><span>Jueg</span><span>Almi</span></h1><p>49<small>,99 €</small></p><p><b>H</b>ola a todos</p><p>10<small>km</small></p>
+<p><span>12</span>h<span>30</span>m</p><pre><i>const</i><b>X1</b></pre><p>Nota<sup>1</sup></p><p>Hecho<br>Otra línea</p><p hidden><b>Nunca</b><i>Visto</i></p><button>Guardar</button>`);
+    const s = await sirve(d), c = cuaderno(`http://127.0.0.1:${s.address().port}/`);
+    try {
+      assert.match((await c.usar({ pasos: [] })).texto, /^SALEN PEGADOS, .+: «Forza Horizon 539,99 €», «InicioTienda»$/m);
+      assert.doesNotMatch((await c.usar({ pasos: [P('Guardar')] })).texto, /PEGADOS/, 'cada uno se cuenta una vez');
+    } finally { s.close(); s.closeAllConnections(); }
+  });
+
   it('dice cuándo un campo queda marcado como no válido, que en la pantalla no sale', async () => {
     const edad = (texto) => ({ accion: 'escribe', en: 'Edad', texto }), { texto } = await cuaderno(url).usar({ pasos: [edad('2,5'), { accion: 'lee', en: 'Edad' }, edad('25')] });
     assert.match(texto, /1\. [^]*«Edad» queda marcado como no válido[^]*2\. [^]*\[marcado como no válido\][^]*3\. [^]*«Edad» ya no está marcado como no válido/);

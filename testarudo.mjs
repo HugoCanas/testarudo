@@ -40,7 +40,7 @@ export const cuenta = (h, vaiven = 0) => {
 /** Lo que Hermes puede hacer y lo que se va sabiendo de lo que prueba. `donde` es lo que entienden esas manos: la dirección de una web o una app instalable. `promesas` es su encargo. */
 export function cuaderno(donde, manos = web, promesas = '') {
   const { pasada, dicho } = manos, { la } = manos.COSA;
-  const pasadas = [], fallos = [], vistos = new Map(), tocados = new Set(), zonas = new Map(), largas = new Set(), dudas = new Map(), invisibles = new Set();
+  const pasadas = [], fallos = [], vistos = new Map(), tocados = new Set(), zonas = new Map(), largas = new Set(), dudas = new Map(), avisados = new Set();
   let solos, vaiven = 0; // lo que se mueve solo; se averigua en la primera pasada
   const sinTocar = () => [...vistos].filter(([c]) => !tocados.has(c) && !c.startsWith('option ')).map(([, e]) => `${e.rol} "${e.nombre}"`); // con su nombre de verdad, que es como se pulsa
   const guarda = (r) => {
@@ -145,7 +145,8 @@ export function cuaderno(donde, manos = web, promesas = '') {
       const t = [`Pasada ${n}, desde cero${base ? ` (primero repite los ${antes.length} pasos de la ${desde})` : n > 1 ? ', sin nada de lo que hicieras en otras' : ''}.`, ...(r.alAbrir.length ? [`Al abrir ${la}: ${r.alAbrir.join('; ')}`] : [])];
       r.hechos.slice(antes.length).forEach((h, i) => t.push(`${i + 1}. ${dicho(h.paso)} → ${cuenta(h, vaiven)}`));
       if (r.hechos.length < antes.length) t.push(`Algo ha fallado al repetir: ${r.hechos.at(-1).error}`);
-      const ocultos = r.invisibles.filter((x) => !invisibles.has(x) && invisibles.add(x)); // cada uno se cuenta una vez
+      const nuevos = (l = []) => l.filter((x) => !avisados.has(x) && avisados.add(x)), ocultos = nuevos(r.invisibles), juntos = nuevos(r.pegados); // cada uno se cuenta una vez
+      if (juntos.length) t.push(`SALEN PEGADOS, dos textos distintos sin espacio en medio: ${juntos.slice(0, 8).map((x) => `«${x}»`).join(', ')}`);
       if (ocultos.length) t.push(`ESTÁ PERO NO SE VE, ni con el ratón encima (transparente, o del color del fondo): ${ocultos.slice(0, 8).map((x) => `«${x}»`).join(', ')}${ocultos.length > 8 ? ` y ${ocultos.length - 8} más` : ''}`);
       if (pantalla || !pasos.length) t.push(`La pantalla ahora:\n${resumen(r.pantalla)}`);
       const faltan = sinTocar();
