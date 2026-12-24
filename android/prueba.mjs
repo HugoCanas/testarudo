@@ -142,6 +142,8 @@ describe('Manos de Android', () => {
     assert.match(t[1], /^1\. Ponte en 43\.263, -2\.935 → /); assert.match(t.slice(3).join(), /Estás en 43\.263 y -2\.935/);
   });
 
+  it('agita el móvil', async () => { assert.match((await usa(A('agita')))[1], /^1\. Agita el móvil → [^]*Agitado/); });
+
   it('adelanta el reloj, y la pasada siguiente vuelve a empezar en hoy', async () => {
     const { sh } = await manos.movil(), fecha = () => sh('date +%F'), dentroDe = (dias) => new Date(Date.now() + dias * 864e5).toISOString().slice(0, 10); // el emulador va con la hora universal
     await manos.pasada(app, [A('reloj', '+2 días'), A('reloj', '+1 día')]); assert.equal(await fecha(), dentroDe(3));

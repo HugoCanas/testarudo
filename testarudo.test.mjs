@@ -403,6 +403,24 @@ list "lista": [hay más: desliza abajo]
     assert.match((await cuaderno(url).usar({ pasos: [R('mañana')] })).texto, /Adelanta el reloj mañana → NO SE HA PODIDO: falta decir cuánto/);
   });
 
+  it('al adelantar el reloj pasa el tiempo también para el doble, y solo en esa pasada', async () => {
+    const d = await mkdtemp(join(tmpdir(), 'testarudo-')), R = (texto) => ({ accion: 'reloj', texto }); await mkdir(join(d, 'dist'));
+    await writeFile(join(d, 'dist', 'index.html'), `<p id="p">Nada</p><button onclick="fetch('https://x.example/api/quedan').then((r) => r.json()).then(([n]) => { p.textContent = 'Quedan ' + n; })">Ver</button>`);
+    await writeFile(join(d, 'doble.json'), JSON.stringify({ bases: ['https://x.example/api'], entra: { usuario: 'ana', clave: '1' }, datos: '{ alquileres: [{ id: 1, hasta: hace(-5) }] }', grupos: [{ codigo: "({ datos }) => ({ 'GET /quedan': () => [Math.round((new Date(datos.alquileres[0].hasta) - new Date()) / 864e5)] })" }] }));
+    const { donde, cierra } = await abre(d);
+    try {
+      const van = (await cuaderno(donde).usar({ pasos: [R('+1 día'), P('Ver'), R('+2 días'), P('Ver')] })).texto;
+      assert.match(van, /2\. Pulsa «Ver» → [^]*Quedan 4[^]*4\. Pulsa «Ver» → [^]*Quedan 2/); assert.match((await cuaderno(donde).usar({ pasos: [P('Ver')] })).texto, /Quedan 5/);
+    } finally { cierra(); }
+  });
+
+  it('agita el móvil', async () => {
+    const d = await mkdtemp(join(tmpdir(), 'testarudo-')); await mkdir(join(d, 'dist'));
+    await writeFile(join(d, 'dist', 'index.html'), `<p id="p">Quieto</p><button>Nada</button><script>addEventListener('devicemotion', ({ accelerationIncludingGravity: { x, y, z } }) => { p.textContent = Math.abs(Math.hypot(x, y, z) - 9.8) > 15 ? 'Agitado' : 'Se mueve poco'; })</script>`);
+    const { donde, cierra } = await abre(d);
+    try { assert.match((await cuaderno(donde).usar({ pasos: [{ accion: 'agita' }] })).texto, /1\. Agita el móvil → [^]*Agitado/); } finally { cierra(); }
+  });
+
   it('compila una copia de los proyectos de Angular y de Ionic, esté donde esté lo compilado', async () => {
     const d = await mkdtemp(join(tmpdir(), 'testarudo-')), proyecto = join(d, 'clase'), pon = async (r, t) => { await mkdir(join(proyecto, r, '..'), { recursive: true }); await writeFile(join(proyecto, r), t); };
     await pon('angular.json', '{}'); await pon('package.json', '{"type":"commonjs"}'); await pon('src/texto.txt', 'el de ahora');

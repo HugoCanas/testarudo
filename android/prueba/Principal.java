@@ -4,6 +4,10 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.location.LocationManager;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -33,6 +37,11 @@ public class Principal extends Activity {
         v.setFitsSystemWindows(true);
         setContentView(v);
         TextView cuenta = letras(v, "Llevas 0"), gesto = letras(v, "Sin gestos");
+        SensorManager sensores = getSystemService(SensorManager.class);
+        sensores.registerListener(new SensorEventListener() {
+            @Override public void onSensorChanged(SensorEvent e) { if (Math.abs(e.values[0]) > 15) gesto.setText("Agitado"); }
+            @Override public void onAccuracyChanged(Sensor s, int n) { }
+        }, sensores.getDefaultSensor(Sensor.TYPE_ACCELEROMETER), SensorManager.SENSOR_DELAY_UI);
         LinearLayout fila = new LinearLayout(this), otra = new LinearLayout(this);
         v.addView(fila); v.addView(otra);
         boton(fila, "Sumar uno", () -> cuenta.setText("Llevas " + ++n));

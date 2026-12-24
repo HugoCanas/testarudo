@@ -96,6 +96,11 @@ async function revisa(doble, g, ejemplos, tipos) {
     const sin = (x) => (JSON.stringify(x.json) ?? '').replace(/"usuario_id":[^,}]*/g, ''), t = sin(r);
     if (metodo === 'GET' && !r.error && /"id":/.test(t) && doble.suyos?.some((k) => url.pathname.split('/').includes(k)) && t === sin(ajeno.contesta('', metodo, url, cabeceras, body))) mal.push(`${metodo} ${e.ruta}: a otro usuario le enseña lo mismo que al primero, y cada uno solo puede ver lo suyo (mira usuario_id)`);
   }
+  // Y cuando algo no va bien: si contesta con un 200, la app se cree que ha ido bien
+  for (const l of g.llamadas) for (const [cuando, toca, c] of [['con un número que no existe', l.ruta.includes('{') && l.metodo !== 'DELETE', cabeceras], ['sin haber entrado', l.metodo === 'GET' && doble.suyos?.some((k) => l.ruta.split('/').includes(k)), {}]]) if (toca) {
+    const r = m.contesta('', l.metodo, new URL(prefijo + l.ruta.replace(/\{\w+\}/g, '987654321'), doble.bases[0]), c, {});
+    if (r.error || r.responde < 400 || typeof r.json === 'string') mal.push(`${l.clave} ${cuando} ${r.error ? `se rompe: ${r.error}` : `contesta ${r.responde} ${`${JSON.stringify(r.json)}`.slice(0, 300)}`}, y tendría que contestar el mismo error que el servidor de verdad: responde(codigo, { ... })`);
+  }
   return { mal, quejas: await tipos(bien), hechos };
 }
 

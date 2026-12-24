@@ -18,19 +18,23 @@ const imagenes = (d) => readdirSync(d, { withFileTypes: true }).filter((f) => !S
 export function motor(doble) {
   const cajas = new Map(), subidas = new Map(), origenes = doble.bases.map((x) => new URL(x).origin), raiz = new URL(doble.bases[0]), prefijo = raiz.pathname.replace(/\/$/, ''), traduce = (t, mio) => origenes.reduce((s, o) => s.replaceAll(o, mio), t);
   // Cada navegador de Testarudo tiene los suyos (cabecera x-pasada), para empezar siempre igual. Los demás comparten unos.
+  let adelanto = 0; // cuánto tiempo se hace como que ha pasado
   const monta = () => {
-    const hace = (dias) => new Date(Date.now() - dias * 864e5).toISOString(), caja = vm.createContext({ hace }), datos = vm.runInContext(`(${doble.datos}\n)`, caja); // vm no es una caja fuerte: aquí solo entra lo que ha escrito la IA de este PC
+    const reloj = { va: 0 }, ahora = () => Date.now() + reloj.va, hace = (dias) => new Date(ahora() - dias * 864e5).toISOString(), caja = vm.createContext({ hace });
+    caja.Date = new Proxy(vm.runInContext('Date', caja), { construct: (D, a, N) => Reflect.construct(D, a.length ? a : [ahora()], N), get: (D, k) => (k === 'now' ? ahora : D[k]) });
+    const datos = vm.runInContext(`(${doble.datos}\n)`, caja); // vm no es una caja fuerte: aquí solo entra lo que ha escrito la IA de este PC
     for (const k of doble.suyos ?? []) for (const x of datos[k]) x.usuario_id = doble.ajeno ? -1 : (x.usuario_id ?? datos[doble.usuarios][0].id); // lo de prueba es del primer usuario; con `ajeno`, de otro
     let suelto = 1000;
-    const util = { datos, hace, ahora: () => new Date().toISOString(), id: (l) => { const suya = Array.isArray(l) ? l : datos[l]; return suya ? Math.max(0, ...suya.map((x) => x.id ?? 0)) + 1 : ++suelto; }, responde: (codigo, json) => ({ responde: codigo, json }), token: ficha };
+    const util = { datos, hace, ahora: () => new Date(ahora()).toISOString(), id: (l) => { const suya = Array.isArray(l) ? l : datos[l]; return suya ? Math.max(0, ...suya.map((x) => x.id ?? 0)) + 1 : ++suelto; }, responde: (codigo, json) => ({ responde: codigo, json }), token: ficha };
     const rutas = doble.grupos.flatMap((g) => Object.entries(vm.runInContext(`(${g.codigo}\n)`, caja)(util)).map(([k, hace]) => { const [metodo, ruta] = k.trim().split(/\s+/); return { metodo, ruta, hace, codigo: g.codigo, forma: new RegExp(`^${ruta.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{(\w+)\}/g, '(?<$1>[^/]+)')}/?$`), fijas: ruta.split('/').filter((x) => x && !x.startsWith('{')).length }; })).sort((a, b) => b.fijas - a.fijas); // /productos/filtros antes que /productos/{id}
-    return { datos, rutas };
+    return { datos, rutas, reloj };
   };
   const contesta = (quien, metodo, url, cabeceras, body) => {
     if (!cajas.has(quien)) { cajas.set(quien, monta()); if (cajas.size > 12) cajas.delete(cajas.keys().next().value); }
-    const { datos, rutas } = cajas.get(quien), camino = url.pathname.slice(prefijo.length), r = rutas.find((x) => x.metodo === metodo && x.forma.test(camino));
+    const { datos, rutas, reloj } = cajas.get(quien), camino = url.pathname.slice(prefijo.length), r = rutas.find((x) => x.metodo === metodo && x.forma.test(camino));
     if (!r) return { responde: rutas.some((x) => x.forma.test(camino)) ? 405 : 404, json: { error: true, mensaje: `El doble no tiene ${metodo} ${camino}` }, falta: true };
     const suyo = carga((cabeceras.authorization ?? '').replace(/^Bearer /, '')).id, yo = suyo === undefined ? undefined : (datos[doble.usuarios] ?? []).find((u) => u.id === suyo);
+    reloj.va = Number(cabeceras['x-adelanto'] ?? adelanto); // lo guardado se ha puesto antes, con la fecha de hoy
     try { const x = r.hace({ params: { ...r.forma.exec(camino).groups }, query: Object.fromEntries(url.searchParams), body, yo }); return x?.responde ? x : { responde: x === undefined ? 204 : 200, json: x }; }
     catch (e) { const l = r.codigo.split('\n')[/evalmachine\.<anonymous>:(\d+)/.exec(e.stack)?.[1] - 1]; return { responde: 500, json: { error: true, mensaje: 'Fallo del doble' }, error: `${e.name}: ${e.message}${l ? `, en «${l.trim().slice(0, 160)}»` : ''}`, ruta: `${r.metodo} ${r.ruta}` }; }
   };
@@ -44,6 +48,8 @@ export function motor(doble) {
   });
   return {
     monta, contesta, traduce, ficha,
+    /** Hace como que ha pasado ese tiempo (en milisegundos, desde hoy). Los navegadores lo dicen en cada petición, con la cabecera x-adelanto. */
+    adelanta(ms) { adelanto = ms; },
     async atiende(q, r, mio) {
       const url = new URL(q.url, mio), de = q.headers.origin, permiso = de && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(de) ? { 'access-control-allow-origin': de, 'access-control-allow-headers': q.headers['access-control-request-headers'] ?? '*', 'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE' } : {};
       if (subidas.has(url.pathname)) { const { tipo, bytes } = subidas.get(url.pathname); r.writeHead(200, { 'content-type': tipo, ...permiso }).end(bytes); return true; }

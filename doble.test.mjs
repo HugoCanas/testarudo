@@ -69,6 +69,34 @@ it('admite el código como lo escriba la IA, y solo guarda los datos de los últ
   assert.deepEqual([json[0], json[1]], [8, 8]); assert.equal(new Set(json).size, 3, 'de algo que no tiene lista propia, cada vez uno nuevo');
 });
 
+it('si se adelanta el reloj también pasa el tiempo para el servidor, y lo que había guardado sigue siendo del día que era', () => {
+  const m = motor({ bases: ['https://x.example'], datos: '{ alquileres: [{ id: 1, hasta: hace(-2) }] }', grupos: [{ codigo: "({ datos, ahora }) => ({ 'GET /quedan': () => [Math.round((new Date(datos.alquileres[0].hasta) - new Date()) / 864e5), Math.round((Date.now() - Date.parse(ahora())) / 1000), new Date(0).getFullYear(), new Date() instanceof Date] })" }] });
+  const quedan = (cabeceras = {}) => [...m.contesta('', 'GET', new URL('https://x.example/quedan'), cabeceras, {}).json];
+  assert.deepEqual(quedan({ 'x-adelanto': `${3 * 864e5}` }), [-1, 0, 1970, true], 'también si se adelanta antes de pedirle nada');
+  assert.deepEqual(quedan(), [2, 0, 1970, true]);
+  m.adelanta(864e5); assert.deepEqual(quedan(), [1, 0, 1970, true], 'en el móvil lo dicen las manos');
+});
+
+it('si no hay página que devolver, lo que no es suyo no existe, y sigue contestando', async () => {
+  const s = await sirve(await mkdtemp(join(tmpdir(), 'testarudo-')), { doble: DOBLE }), aqui = `http://127.0.0.1:${s.address().port}`;
+  try { assert.equal((await fetch(`${aqui}/otra/cosa`)).status, 404); assert.equal((await fetch(`${aqui}/api/productos`)).status, 200); } finally { s.close(); s.closeAllConnections(); }
+});
+
+it('cuando algo no va bien tiene que dar un error de verdad: lo que no existe, y lo de alguien sin haber entrado', async () => {
+  const d = await mkdtemp(join(tmpdir(), 'testarudo-')); await mkdir(join(d, 'app', 'src'), { recursive: true });
+  await writeFile(join(d, 'app', 'src', 'api.ts'), "const API = 'https://tienda.example/api';\nexport const pedidos = () => fetch(`${API}/pedidos`), pedido = (id: number) => fetch(`${API}/pedidos/${id}`);\n");
+  const con = (error) => `({ datos, responde }) => ({ 'GET /pedidos': ({ yo }) => yo ? datos.pedidos.filter((p) => p.usuario_id === yo.id) : ${error(401)}, 'GET /pedidos/{id}': ({ params, yo }) => datos.pedidos.find((p) => p.id === Number(params.id) && p.usuario_id === yo?.id) ?? ${error(404)} })`, dichas = [];
+  const respuestas = [
+    { bases: ['https://tienda.example/api'], llamadas: ['/pedidos', '/pedidos/{id}'].map((ruta) => ({ metodo: 'GET', ruta, manda: '', tipo: 'unknown', archivo: 'src/api.ts', grupo: 'pedidos' })) },
+    "({ usuarios: [{ id: 5, nombre: 'Ana', clave: '1' }], pedidos: [{ id: 1, total: 9 }] })", { usuarios: 'usuarios', usuario: 'Ana', clave: '1', ve: { usuarios: 'solo su dueño', pedidos: 'solo su dueño' } },
+    con((n) => `({ _codigo: ${n}, _datos: { mensaje: 'No' } })`), { ejemplos: [{ llamada: 'GET /pedidos', ruta: '/pedidos', cuerpo: '' }, { llamada: 'GET /pedidos/{id}', ruta: '/pedidos/1', cuerpo: '' }] },
+    con((n) => `responde(${n}, 'No')`), con((n) => `responde(${n}, { mensaje: 'No' })`),
+  ];
+  const doble = await hazDoble({ carpeta: join(d, 'app'), destino: join(d, 'sale'), avisa: () => {}, pide: async (texto) => { dichas.push(texto); return respuestas.shift(); } });
+  assert.equal(respuestas.length, 0); assert.deepEqual(doble.dudas, []);
+  assert.match(dichas[5], /GET \/pedidos sin haber entrado contesta 200 \{"_codigo":401/); assert.match(dichas[5], /GET \/pedidos\/\{id\} con un número que no existe contesta 200 \{"_codigo":404/); assert.match(dichas[6], /GET \/pedidos\/\{id\} con un número que no existe contesta 404 "No"/);
+});
+
 it('lee lo que comparten los controladores aunque la IA no lo elija, y comprueba que cada usuario ve solo lo suyo', async () => {
   const d = await mkdtemp(join(tmpdir(), 'testarudo-')), pon = async (r, t) => { await mkdir(join(d, r, '..'), { recursive: true }); await writeFile(join(d, r), t); };
   await pon('app/src/api.ts', "const API = 'https://tienda.example/api';\nexport const pedidos = () => fetch(`${API}/pedidos`), productos = () => fetch(`${API}/productos`);\n");

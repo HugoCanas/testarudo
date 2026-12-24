@@ -14,7 +14,7 @@ import { motor } from './motor.mjs';
 import { cambiada, cambios, control, corta, distancia, distinta, firma, frase, fueraDe, hacia, llamado, localiza, LUGARES, molde, salto, sinCifras, TOCABLES, zona } from './pantalla.mjs';
 
 const pide = createRequire('D:/IA/agentes/navegador/package.json'); // el Playwright de los agentes, para no instalar otro
-const { chromium } = pide('playwright'), moviles = new Map(); // dónde hay una app de móvil hecha como web, y la carpeta con sus archivos
+const { chromium } = pide('playwright'), moviles = new Map(), cabeceras = new WeakMap(); // dónde hay una app de móvil hecha como web, y la carpeta con sus archivos; y lo que manda cada navegador en sus peticiones
 const PERMISOS = ['clipboard-read', 'clipboard-write'], DE_MOVIL = (u) => moviles.has(u.origin);
 const { PNG } = pide('playwright-core/lib/utilsBundle');
 
@@ -123,10 +123,15 @@ export const ACCIONES = {
     await c.clearPermissions(); await c.grantPermissions([...PERMISOS, ...(da ? ['geolocation'] : [])]);
     if (da) await c.setGeolocation({ latitude, longitude, accuracy: 10 });
   },
-  reloj: async (p, _, { texto }) => p.context().clock.setSystemTime(await p.evaluate(() => Date.now()) + salto(texto)),
+  async reloj(p, _, { texto }) {
+    const c = p.context(), seran = (await p.evaluate(() => Date.now())) + salto(texto);
+    await c.clock.setSystemTime(seran);
+    await c.setExtraHTTPHeaders({ ...cabeceras.get(c), 'x-adelanto': `${seran - Date.now()}` }); // para su doble pasa el mismo tiempo
+  },
+  agita: (p) => p.evaluate(async () => { for (let i = 0; i < 8; i++) { const v = i % 2 ? -25 : 25, acceleration = { x: v, y: v, z: v }; dispatchEvent(new DeviceMotionEvent('devicemotion', { acceleration, accelerationIncludingGravity: acceleration })); await new Promise((ok) => setTimeout(ok, 60)); } }),
   lee: () => {},
 };
-const CORTADA = /cort|sin/i, SIN_SITIO = new Set(['teclea', 'tecla', 'recarga', 'atras', 'espera', 'ventana', 'conexion', 'ubicacion', 'reloj']);
+const CORTADA = /cort|sin/i, SIN_SITIO = new Set(['teclea', 'tecla', 'recarga', 'atras', 'espera', 'ventana', 'conexion', 'ubicacion', 'reloj', 'agita']);
 
 const ES_TECLA = /^(arrow(up|down|left|right)|enter|tab|escape|backspace|delete|home|end|page(up|down)|f\d{1,2}|(ctrl|control|shift|may[uú]s|alt)\+\S+)$/i;
 /** Lo que quería decir: la tecla puesta en «en» o como si fueran letras, el botón puesto en «texto», o escribir sin decir dónde (va a donde esté el foco). */
@@ -143,7 +148,7 @@ export function dicho({ accion, en = '', texto = '', a = '', archivo }) {
   const e = llamado(en), t = `«${texto}»`;
   const con = conTecla(texto).length ? ` con ${texto} pulsada` : '', d = distancia(a);
   return { pulsa: `Pulsa ${e}${con}`, menu: `Haz clic derecho en ${e}`, pasa: `Pasa el ratón por encima de ${e}`, rueda: DE_LADO.test(texto) ? `Desliza de lado${en ? ` ${e}` : ''} para ver lo de la ${DE_LADO.exec(texto)[0].toLowerCase()}` : `Gira la rueda hacia ${/arriba/i.test(texto) ? 'arriba' : 'abajo'}${en ? ` sobre ${e}` : ''}`, doble: `Haz doble clic en ${e}`, escribe: texto ? `En ${e} escribe ${t}` : `Borra lo que pone en ${e}`, teclea: `Teclea ${t}`, tecla: `Pulsa la tecla ${texto}`, elige: `En ${e} elige ${t}`,
-    arrastra: `Arrastra ${e} ${d ? hacia(d) : `hasta ${llamado(a)}`}${con}`, sube: `Pulsa ${e} y elige un archivo ${archivo ?? 'datos.csv'} con ${t}`, recarga: 'Recarga la página', atras: 'Vuelve atrás en el navegador', espera: `Espera ${texto || 1} s`, ventana: `Pon la ventana a ${texto}`, conexion: CORTADA.test(texto) ? 'Quita la conexión a Internet' : 'Vuelve a poner la conexión a Internet', ubicacion: /\d/.test(texto) ? `Ponte en ${texto}` : 'No des permiso para saber dónde estás', reloj: `Adelanta el reloj ${texto}`, lee: `Mira ${e}` }[accion] ?? accion;
+    arrastra: `Arrastra ${e} ${d ? hacia(d) : `hasta ${llamado(a)}`}${con}`, sube: `Pulsa ${e} y elige un archivo ${archivo ?? 'datos.csv'} con ${t}`, recarga: 'Recarga la página', atras: 'Vuelve atrás en el navegador', espera: `Espera ${texto || 1} s`, ventana: `Pon la ventana a ${texto}`, conexion: CORTADA.test(texto) ? 'Quita la conexión a Internet' : 'Vuelve a poner la conexión a Internet', ubicacion: /\d/.test(texto) ? `Ponte en ${texto}` : 'No des permiso para saber dónde estás', reloj: `Adelanta el reloj ${texto}`, agita: 'Agita el móvil', lee: `Mira ${e}` }[accion] ?? accion;
 }
 
 const aria = async (p, solos) => lineas(await p.locator('body').ariaSnapshot().catch(() => '')).map((e) => (solos?.has(molde(e)) ? { ...e, nombre: sinCifras(e.nombre), valor: sinCifras(e.valor) } : e));
@@ -238,11 +243,12 @@ async function invisibles(p, entera) {
  */
 export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, movimiento } = {}) {
   // Sin eso suaviza las letras de dos maneras, según el momento, y parece que cambia la imagen.
-  const nav = await chromium.launch({ args: ['--disable-lcd-text'] }), sucesos = [], esperando = [], casa = new URL(url).origin;
+  const nav = await chromium.launch({ args: ['--disable-lcd-text'] }), sucesos = [], esperando = [], casa = new URL(url).origin, suya = { 'x-pasada': randomUUID() };
   try {
     // Sin animaciones: un contador que sube despacio, o que espera a que bajes hasta él, se leería a medias y nunca saldría igual dos veces.
     // shortcut: lo que solo falla con las animaciones puestas no se ve. Al repasar un fallo sí se prueba con ellas (`movimiento`).
-    const ctx = await nav.newContext({ viewport: moviles.has(casa) ? { width: 390, height: 844 } : { width: 1280, height: 800 }, locale: 'es-ES', reducedMotion: movimiento ? 'no-preference' : 'reduce', serviceWorkers: 'block', extraHTTPHeaders: { 'x-pasada': randomUUID() }, permissions: PERMISOS });
+    const ctx = await nav.newContext({ viewport: moviles.has(casa) ? { width: 390, height: 844 } : { width: 1280, height: 800 }, locale: 'es-ES', reducedMotion: movimiento ? 'no-preference' : 'reduce', serviceWorkers: 'block', extraHTTPHeaders: suya, permissions: PERMISOS });
+    cabeceras.set(ctx, suya);
     // De casa no sale nada: ni páginas de fuera ni envíos a otros servidores (un formulario de contacto mandaría mensajes de verdad).
     await ctx.route((u) => u.origin !== casa && /^https?:$/.test(u.protocol), (r) => {
       const q = r.request();
@@ -393,11 +399,11 @@ export function sirve(raiz, { doble, puerto = 0 } = {}) {
     const aqui = `http://${q.headers.host}`; // desde el emulador, este PC se llama 10.0.2.2
     if (mio && !existsSync(join(raiz, new URL(q.url, aqui).pathname.slice(1) || 'index.html')) && (await mio.atiende(q, r, aqui))) return;
     const ruta = decodeURIComponent(new URL(q.url, 'http://x').pathname), archivo = resolve(raiz, `.${ruta.endsWith('/') ? `${ruta}index.html` : ruta}`);
-    const cuerpo = (archivo.startsWith(raiz + sep) && (await readFile(archivo).catch(() => null))) || (extname(ruta) ? null : await readFile(join(raiz, 'index.html')));
+    const cuerpo = (archivo.startsWith(raiz + sep) && (await readFile(archivo).catch(() => null))) || (extname(ruta) ? null : await readFile(join(raiz, 'index.html')).catch(() => null)); // la carpeta de una app de Android no tiene
     if (mio && cuerpo && /^(\.m?js|\.html|)$/.test(extname(ruta))) return r.writeHead(200, { 'content-type': TIPOS[extname(ruta)] ?? TIPOS['.html'] }).end(mio.traduce(cuerpo.toString(), aqui)); // la app compilada llama al servidor de verdad: que llame aquí
     r.writeHead(cuerpo ? 200 : 404, { 'content-type': TIPOS[extname(archivo)] ?? (cuerpo && !extname(ruta) ? TIPOS['.html'] : 'application/octet-stream') }).end(cuerpo ?? '');
   });
-  return new Promise((listo, mal) => s.on('error', mal).listen(puerto, '127.0.0.1', () => listo(s)));
+  return new Promise((listo, mal) => s.on('error', mal).listen(puerto, '127.0.0.1', () => listo(Object.assign(s, { adelanta: mio?.adelanta }))));
 }
 
 export const NG = '@angular/cli/bin/ng.js', DE_ANGULAR = ['www', '.angular', 'android', 'ios']; // lo segundo lo generan Angular, Ionic y Capacitor

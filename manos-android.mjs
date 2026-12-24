@@ -224,17 +224,18 @@ export const ACCIONES = {
   aspecto: ({ sh }, _, { texto = '' }) => sh(renace(`settings put system font_scale ${/grande/i.test(texto) ? 1.5 : 1}; cmd uimode night ${/oscuro/i.test(texto) ? 'yes' : 'no'}`)),
   conexion: ({ red }, _, { texto = '' }) => red(!CORTADA.test(texto)),
   ubicacion({ adb }, _, { texto = '' }) { const [latitud, longitud] = texto.match(/-?\d+(\.\d+)?/g) ?? []; if (!longitud) throw new Error('falta decir dónde: 43.263,-2.935'); return adb('emu', 'geo', 'fix', longitud, latitud); }, // el permiso lo pide la app en la pantalla
-  reloj: async ({ sh }, _, { texto }) => sh(`cmd alarm set-time ${(await sh('date +%s')) * 1000 + salto(texto)}`),
+  reloj: ({ adelanta }, _, { texto }) => adelanta(salto(texto)),
+  async agita({ adb }) { for (const v of ['25:25:25', '-25:-25:-25', '25:25:25', '-25:-25:-25', '0:9.8:0']) await adb('emu', 'sensor', 'set', 'acceleration', v); }, // el último lo deja quieto y de pie
   espera: (m, _, { texto = '1' }) => duerme(Math.min(Number.parseFloat(texto) || 1, 10) * 1000),
   lee: () => {},
 };
-const CORTADA = /cort|sin/i, SIN_SITIO = new Set(['tecla', 'atras', 'gira', 'sal', 'aspecto', 'conexion', 'ubicacion', 'reloj', 'espera']);
+const CORTADA = /cort|sin/i, SIN_SITIO = new Set(['tecla', 'atras', 'gira', 'sal', 'aspecto', 'conexion', 'ubicacion', 'reloj', 'agita', 'espera']);
 
 /** El paso, dicho para una persona. */
 export function dicho({ accion, en = '', texto = '', a = '' }) {
   const e = llamado(en), d = distancia(a);
   return { pulsa: `Toca ${e}`, doble: `Toca dos veces ${e}`, manten: `Mantén pulsado ${e}`, escribe: texto ? `En ${e} escribe «${texto}»` : `Borra lo que pone en ${e}`, tecla: `Pulsa la tecla ${texto}`, elige: `En ${e} elige «${texto}»`, desliza: `Desliza para ver lo de más ${texto || 'abajo'}${en ? ` en ${e}` : ''}`,
-    arrastra: `Arrastra ${e} ${d ? hacia(d) : `hasta ${llamado(a)}`}`, atras: 'Pulsa el botón Atrás', gira: `Gira el móvil${texto ? ` a ${texto}` : ''}`, sal: `Sal a la pantalla de inicio y vuelve a la app${/rato/i.test(texto) ? ' después de un buen rato (Android la ha cerrado)' : ''}`, aspecto: `Pon el móvil con ${texto || 'aspecto normal'}`, conexion: CORTADA.test(texto) ? 'Quita la conexión a Internet' : 'Vuelve a poner la conexión a Internet', ubicacion: `Ponte en ${texto}`, reloj: `Adelanta el reloj ${texto}`, espera: `Espera ${texto || 1} s`, lee: `Mira ${e}` }[accion] ?? accion;
+    arrastra: `Arrastra ${e} ${d ? hacia(d) : `hasta ${llamado(a)}`}`, atras: 'Pulsa el botón Atrás', gira: `Gira el móvil${texto ? ` a ${texto}` : ''}`, sal: `Sal a la pantalla de inicio y vuelve a la app${/rato/i.test(texto) ? ' después de un buen rato (Android la ha cerrado)' : ''}`, aspecto: `Pon el móvil con ${texto || 'aspecto normal'}`, conexion: CORTADA.test(texto) ? 'Quita la conexión a Internet' : 'Vuelve a poner la conexión a Internet', ubicacion: `Ponte en ${texto}`, reloj: `Adelanta el reloj ${texto}`, agita: 'Agita el móvil', espera: `Espera ${texto || 1} s`, lee: `Mira ${e}` }[accion] ?? accion;
 }
 
 /** Por qué se ha cerrado la app: el error y la línea del código de la app donde salta. */
@@ -265,7 +266,9 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}, casa) {
     if (casa) { await adb('reverse', ...(hay ? [] : ['--remove']), ...Array(hay ? 2 : 1).fill(`tcp:${DOBLE}`)); if (!hay) casa.closeAllConnections(); }
     await sh(`cmd connectivity airplane-mode ${hay && app.internet ? 'disable' : 'enable'}`);
   };
-  await m.red(true); await sh(`cmd alarm set-time ${Date.now()}`);
+  let van = 0;
+  m.adelanta = (ms) => { van += ms; casa?.adelanta(van); return sh(`cmd alarm set-time ${Date.now() + van}`); }; // para su doble pasa el mismo tiempo
+  await m.red(true); await m.adelanta(0);
   let sucesos = [], fuera = '', muda, fondo, rehace = '', oido = 0;
   const ve = async (quieta = 300) => {
     const j = JSON.parse(await pide(`mira ${quieta}`)), encima = j.ventanas.find((v) => v.tipo === 1);
