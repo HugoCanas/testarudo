@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { enteroDe } from './doble.mjs';
-import { inventadas, memoria } from './memoria.mjs';
+import { inventadas, memoria, pantallasDe } from './memoria.mjs';
 
 /** Contesta a cualquier pregunta con la forma que pide. */
 const rellena = (f) => (f.type === 'object' ? Object.fromEntries(Object.entries(f.properties).map(([k, v]) => [k, rellena(v)])) : f.type === 'array' ? Array.from({ length: f.minItems ?? 1 }, () => rellena(f.items)) : f.enum?.[0] ?? 'Texto de prueba');
@@ -44,4 +44,16 @@ test('escribe la memoria de un trabajo en grupo con lo que hay en su código, y 
 test('se da cuenta de los nombres que la IA se inventa', () => {
   assert.deepEqual(inventadas('Usa `PedidoPresenter` y guarda en localStorage lo de cestaService, con id_pedido y nada_raro.', 'class PedidoPresenter { cestaService; } id_pedido'), ['localStorage', 'nada_raro']);
   assert.deepEqual(inventadas('Pide a la API los pedidos del cliente (JSON) y dice OK.', ''), []);
+});
+
+test('las fotos de las pantallas salen de lo último que ha usado el programa, y de lo de antes solo lo que falte', async () => {
+  const d = await mkdtemp(join(tmpdir(), 'memoria-')), pon = async (f, x) => { await mkdir(dirname(join(d, f)), { recursive: true }); await writeFile(join(d, f), JSON.stringify(x)); };
+  assert.deepEqual(await pantallasDe('C:\\app', d), []);
+  await pon('sesiones/app-2026-12-24-04-38/sesion.json', { carpeta: 'C:\\app', acaba: '2026-12-24', fallos: [], zonas: [{ z: '/tienda | form Buscar' }, { z: '/tienda' }, { z: '/producto/4' }, { z: '/mapa' }] });
+  await pon('manuales/app-2026-12-24-10-20/manual.json', { carpeta: 'C:\\app', apartados: [{ ruta: '/producto/9', foto: '1-final.jpg', escenas: [{ ruta: '/tienda', foto: '1-1.jpg' }] }, { ruta: '/producto/3', foto: '2-final.jpg', escenas: [] }] });
+  await pon('manuales/otra-2026-12-24-11-20/manual.json', { carpeta: 'C:\\otra', apartados: [{ ruta: '/x', foto: '1-final.jpg', escenas: [] }] }); await pon('manuales/app-2026-12-24-11-30/a-medias.json', {});
+  const mira = async () => (await pantallasDe('C:\\app', d)).map(({ ruta, de }) => `${ruta} ${de.slice(d.length + 1).replaceAll('\\', '/')}`), M = 'manuales/app-2026-12-24-10-20';
+  assert.deepEqual(await mira(), [`/tienda ${M}/1-1.jpg`, `/producto/{id} ${M}/1-final.jpg`, '/mapa sesiones/app-2026-12-24-04-38/zona-4.jpg']);
+  await pon('sesiones/app-2026-12-24-12-00/sesion.json', { carpeta: 'C:\\app', acaba: '2026-12-25', fallos: [], zonas: [{ z: '/tienda' }] });
+  assert.deepEqual(await mira(), ['/tienda sesiones/app-2026-12-24-12-00/zona-1.jpg', `/producto/{id} ${M}/1-final.jpg`]);
 });

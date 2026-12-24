@@ -53,6 +53,7 @@ it('guarda apartados que se pueden repetir, con lo que se escribe y el botón en
     assert.deepEqual(color(PNG.sync.write(Object.assign(new PNG({ width: 40, height: 40 }), { data: Buffer.alloc(6400, 255) }))), 'rgb(32 36 46)');
     const { html, pdf, video } = await guarda(d, { nombre: 'Compra: 1/2', que: 'Una lista', marca: color(dos.vista), mide: [1280, 800], foto: uno.foto, apartados: l.apartados }), t = await readFile(html, 'utf8');
     assert.match(t, /En «Cosa» escribe «Pan &#60;de&#62; molde»/);
+    assert.deepEqual(JSON.parse(await readFile(join(d, 'manual.json'), 'utf8')).apartados.map((a) => [a.ruta, ...a.escenas.map((e) => e.ruta)].join()), ['/,/', '/,/', '/,/'], 'de qué pantalla es cada foto: la Memoria las usa');
     assert.deepEqual(t.match(/Sigue donde acaba [^.]*/g), ['Sigue donde acaba <a href="#a1">Añadir una cosa</a>']);
     assert.ok((await stat(pdf)).size > 20000);
     assert.equal(/<video src="Presentaci%C3%B3n%20de%20Compra%201%202\.mp4"/.test(t), !!video, 'el vídeo, en la página');

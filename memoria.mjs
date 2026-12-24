@@ -49,11 +49,19 @@ const LENGUAS = { ts: 'TypeScript', tsx: 'TypeScript', js: 'JavaScript', jsx: 'J
 const clave = (r) => `${r.metodo} ${r.ruta}`.trim();
 const porClave = (l, clave, forma) => objeto(Object.fromEntries(l.map((x) => [clave(x), forma(x)])));
 
-/** Las pantallas de una parte, con la foto que guardó Testarudo al usarla. Si no la ha usado, solo la primera. */
+/** Las pantallas que se conocen de un programa, con la foto que les hizo el Manual o Testarudo al usarlo. Manda lo último; de lo de antes, solo lo que falte. */
+export async function pantallasDe(carpeta, casa = AQUI) {
+  const l = new Map(), dir = join(casa, 'manuales'), s = (await leidas(join(casa, 'sesiones')).catch(() => [])).findLast((x) => x.carpeta === carpeta && x.zonas?.length), cuando = (x) => x.d.slice(-16);
+  const m = (existsSync(dir) ? readdirSync(dir) : []).map((d) => ({ d, ...json(join(dir, d, 'manual.json')) })).filter((x) => x.carpeta === carpeta).sort((a, b) => cuando(a).localeCompare(cuando(b))).at(-1);
+  const fotos = [s && { d: s.d, l: s.zonas.map(({ z }, i) => [z.split(' | ')[0], join(casa, 'sesiones', s.d, `zona-${i + 1}.jpg`)]) }, m && { d: m.d, l: m.apartados.flatMap((a) => [...a.escenas, a].map((x) => [x.ruta, join(dir, m.d, x.foto)])) }];
+  for (const [ruta, de] of fotos.filter(Boolean).sort((a, b) => cuando(b).localeCompare(cuando(a))).flatMap((x) => x.l)) { const k = ruta.replace(/\d+/g, '{id}'); if (!l.has(k)) l.set(k, { ruta: k, de }); }
+  return [...l.values()];
+}
+
+/** Las pantallas de una parte. Si no la ha usado nadie, solo la primera. */
 async function fotografia(p, destino) {
-  const s = (await leidas(join(AQUI, 'sesiones')).catch(() => [])).findLast((x) => x.carpeta === p.carpeta && x.zonas?.length), l = new Map();
-  for (const [i, { z }] of (s?.zonas ?? []).entries()) { const [ruta] = z.split(' | '), k = ruta.replace(/\d+/g, '#'); if (!l.has(k)) l.set(k, { ruta: k.replaceAll('#', '{id}'), de: join(AQUI, 'sesiones', s.d, `zona-${i + 1}.jpg`) }); }
-  if (l.size) return Promise.all([...l.values()].map(async ({ ruta, de }, i) => { const foto = `${p.nombre}-${i + 1}.jpg`; await copyFile(de, join(destino, foto)); return { ruta, foto }; }));
+  const l = await pantallasDe(p.carpeta);
+  if (l.length) return Promise.all(l.map(async ({ ruta, de }, i) => { const foto = `${p.nombre}-${i + 1}.jpg`; await copyFile(de, join(destino, foto)); return { ruta, foto }; }));
   if (!/^(Web|App híbrida)/.test(p.tipo)) return [];
   const manos = manosDe(p.carpeta), { donde, cierra } = await manos.prepara(p.carpeta, join(destino, `copia-${p.nombre}`));
   try { const foto = `${p.nombre}-1.png`; await writeFile(join(destino, foto), (await manos.pasada(donde, [])).foto); return [{ ruta: '/', foto }]; } finally { cierra(); }
@@ -179,7 +187,7 @@ figure{margin:1.5rem 0 2rem}figcaption{color:var(--floja);font-size:.95rem;margi
 .pantallas{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,13rem),1fr));gap:2.5rem 1.75rem;margin-top:1.5rem}.pantallas figure{margin:0}.pantallas img{width:100%;box-shadow:0 0 0 1px var(--raya)}.movil .pantallas img{aspect-ratio:390/844;object-fit:cover;object-position:top;border-radius:14px}.pantallas b{display:block;color:var(--tinta);font-size:1.0625rem}
 .falta{border:1px solid var(--raya);border-radius:12px;padding:1.5rem 1.75rem}.falta h2{font-size:1.5rem}.falta ul{margin:.75rem 0 0;padding-left:1.2rem}footer{margin-top:4rem;color:var(--floja);font-size:.95rem}
 @media print{
-  .falta{display:none}main{width:auto;padding:0}.que{font-size:13pt}section{margin-top:0;break-before:page}#hace{break-before:auto;margin-top:12mm}h2{font-size:22pt}h3{font-size:14.5pt;margin:8mm 0 1.5mm}h4{font-size:11pt;margin:5mm 0 .5mm}main p{margin:1mm 0 2.5mm}
+  .falta{display:none}main{width:auto;padding:0}.que{font-size:13pt}section{margin-top:0;break-before:page}#hace{break-before:auto;break-inside:avoid;margin-top:12mm}h2{font-size:22pt}h3{font-size:14.5pt;margin:8mm 0 1.5mm}h4{font-size:11pt;margin:5mm 0 .5mm}main p{margin:1mm 0 2.5mm}
   table{font-size:9pt;line-height:1.35}th,td{padding:1.3mm 4mm 1.3mm 0}thead th{font-size:8.5pt}tr,figure,.hace li,pre{break-inside:avoid}h2,h3,h4,h4+p,p:has(+pre),.grupo{break-after:avoid}.grupo th{padding-top:3.5mm}.cuadro{margin:1.5mm 0 4mm;container-type:normal}.rutas tbody th{width:56mm}.columnas tbody th{width:48mm}.columnas td:nth-child(2){width:42mm}.archivos tbody th{width:62mm}.archivos td:nth-child(2){width:14mm}.tecnologias tbody th{width:44mm}.tecnologias td:nth-child(2){width:19mm}
   .ancha{width:auto;margin-inline:0;translate:none}.ancha figcaption{font-size:9pt}.planos{max-height:228mm;width:auto;margin-inline:auto}.ancha .planos{max-height:196mm}.plano{overflow:visible}figure{margin:3mm 0 5mm}
   .pantallas{grid-template-columns:repeat(4,1fr);gap:6mm 5mm}.pantallas figcaption{font-size:8.5pt;line-height:1.35}.pantallas b{font-size:9.5pt}.pantallas img{box-shadow:none;border:1px solid var(--raya)}pre{border:1px solid var(--raya);background:none;padding:2mm 3mm}

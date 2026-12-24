@@ -38,7 +38,8 @@ async function escenas(c, r, previos) {
     else l.push((abierta = { foto: e.foto, cajas: [uno.antes.caja], hechos: [uno] })); // lo de antes ya no se ve entero: otra foto
     if (!ESCRIBIR.has(paso.accion)) abierta = undefined; // lo que se pulsa cambia la pantalla
   } });
-  return { otra, final, l: l.map(({ foto, cajas, hechos }) => ({ foto, pasos: hechos.map(({ hecho, antes }, k) => ({ ...comoSeDice(c.manos, hecho), caja: cajas[k], ...(k < hechos.length - 1 && { antes: { ...antes, queda: !!antes.caja?.every((v, x) => Math.abs(v - cajas[k][x]) < 0.5) } }) })) })) };
+  const sitio = ({ zona }) => zona.split(' | ')[0];
+  return { otra, final, ruta: sitio(otra), l: l.map(({ foto, cajas, hechos }) => ({ foto, ruta: sitio(hechos[0].hecho), pasos: hechos.map(({ hecho, antes }, k) => ({ ...comoSeDice(c.manos, hecho), caja: cajas[k], ...(k < hechos.length - 1 && { antes: { ...antes, queda: !!antes.caja?.every((v, x) => Math.abs(v - cajas[k][x]) < 0.5) } }) })) })) };
 }
 
 /** Las herramientas para escribir el manual: usar el programa y guardar apartados. */
@@ -70,9 +71,9 @@ export function libro(c) {
       if (suyos.length > MUCHOS) return { texto: `Son ${suyos.length} pasos y un apartado tiene como mucho ${MUCHOS}. Guarda antes los primeros como otro apartado, y entonces aquí solo saldrán los que siguen.` };
       let previos = 0;
       for (let van = todos.length - suyos.length; van; previos++) if (!CALLADOS.has(r.hechos[previos].paso.accion)) van--;
-      const { otra, final: foto, l } = await escenas(c, r, previos);
+      const { otra, final: foto, ruta, l } = await escenas(c, r, previos);
       if (!mismo(otra, r)) return { texto: `Al repetir la pasada ${n} no ha salido lo mismo. Haz otra que salga siempre igual.` };
-      const a = { titulo, para, final, pasada: n, todos, tras, escenas: l, foto, vista: otra.foto, paso: r.hechos.slice(previos).map((h) => `${dicho(h.paso)} → ${cuenta(h)}`), controles: r.hechos.map((h) => h.control) };
+      const a = { titulo, para, final, pasada: n, todos, tras, escenas: l, foto, ruta, vista: otra.foto, paso: r.hechos.slice(previos).map((h) => `${dicho(h.paso)} → ${cuenta(h)}`), controles: r.hechos.map((h) => h.control) };
       if (viejo) for (const x of apartados) if (x.tras === viejo) x.tras = a;
       apartados.splice(viejo ? sustituye - 1 : apartados.length, viejo ? 1 : 0, a);
       sueltas = 0;
@@ -254,8 +255,8 @@ export async function imprime(p, path) {
 /** Guarda en `destino` lo que se ha escrito, con sus fotos, y saca de ahí la página, el PDF y el vídeo. */
 export async function guarda(destino, { foto, apartados, ...m }, avisa = console.log) {
   const pon = async (f, n) => { const a = `${n}.${f[0] === 0xff ? 'jpg' : 'png'}`; await writeFile(join(destino, a), f); return a; };
-  const l = await Promise.all(apartados.map(async ({ titulo, para, final, tras, foto, escenas, capitulo, video }, i) => ({ titulo, para, final, ...(capitulo && { capitulo }), ...(video && { video }), ...(tras && { tras: apartados.indexOf(tras) }), foto: await pon(foto, `${i + 1}-final`), escenas: await Promise.all(escenas.map(async (e, k) => ({
-    foto: await pon(e.foto, `${i + 1}-${k + 1}`), pasos: await Promise.all(e.pasos.map(async ({ antes, ...p }, j) => (antes ? { ...p, antes: { ...antes, foto: await pon(antes.foto, `${i + 1}-${k + 1}-antes-${j + 1}`) } } : p))) }))) })));
+  const l = await Promise.all(apartados.map(async ({ titulo, para, final, tras, foto, ruta, escenas, capitulo, video }, i) => ({ titulo, para, final, ruta, ...(capitulo && { capitulo }), ...(video && { video }), ...(tras && { tras: apartados.indexOf(tras) }), foto: await pon(foto, `${i + 1}-final`), escenas: await Promise.all(escenas.map(async (e, k) => ({
+    ruta: e.ruta, foto: await pon(e.foto, `${i + 1}-${k + 1}`), pasos: await Promise.all(e.pasos.map(async ({ antes, ...p }, j) => (antes ? { ...p, antes: { ...antes, foto: await pon(antes.foto, `${i + 1}-${k + 1}-antes-${j + 1}`) } } : p))) }))) })));
   await writeFile(join(destino, 'manual.json'), JSON.stringify({ ...m, portada: await pon(foto, 'portada'), apartados: l }, null, 1));
   const video = await presenta(destino).catch((e) => avisa(`   Se queda sin vídeo: ${e.message.split('\n')[0]}`));
   return pintaManual(destino, video);
@@ -313,7 +314,7 @@ export async function manual({ carpeta, destino, avisa = console.log }) {
     const primera = await tapa(l.apartados, foto, promesas, nombre);
     for (const x of [primera, ...l.apartados]) Object.assign(x, await sinFaltas(x).catch(() => ({})));
     const mide = [16, 20].map((x) => foto.readUInt32BE(x)); // lo dice el propio PNG
-    return await guarda(destino, { ...primera, foto: nitida, marca: color(foto), mide, movil: mide[1] > mide[0], apartados: await arregla(l.apartados, primera.nombre) }, avisa);
+    return await guarda(destino, { ...primera, carpeta, foto: nitida, marca: color(foto), mide, movil: mide[1] > mide[0], apartados: await arregla(l.apartados, primera.nombre) }, avisa);
   } finally { cierra(); }
 }
 
