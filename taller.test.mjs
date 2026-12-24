@@ -21,6 +21,7 @@ it('junta lo que se sabe de cada programa, hace los trabajos de uno en uno y lo 
   const simu = join(aqui, 'simulacros', 'una-2026-12-22-09-00'); for (const f of ['index.html', 'examen.md', 'examen.json']) await pon(join(simu, f), { minutos: 90 });
   const suyo = join(aqui, 'examinados', 'una-2026-12-23-09-00'); await pon(join(suyo, 'index.html'), ''); await pon(join(suyo, 'examen.json'), { hoja: join(simu, 'examen.md'), puntos: [{ resultado: 'cumple', vale: 6 }, { resultado: 'a medias', vale: 3 }, { resultado: 'falta', vale: 1 }] });
   await pon(join(aqui, 'manuales', 'una-2026-12-20-09-00', 'manual.json'), {}); // se cortó: no tiene página
+  const memo = join(aqui, 'memorias', 'una-2026-12-20-09-00', 'index.html'); await pon(memo, '');
   await pon(join(aqui, 'tribunales', 'una.json'), [{ intentos: [{ nota: 2 }, { nota: 8 }] }, { intentos: [{ nota: 5 }] }, {}]);
   await pon(join(aqui, 'dobles', 'una', 'doble.json'), { grupos: [{ llamadas: [1, 2] }, { llamadas: [3] }], choques: [{}], dudas: [] }); await pon(join(aqui, 'dobles', 'una', 'index.html'), '');
   await pon(join(d, 'abre.mjs'), 'console.log("Preparo la app"); setTimeout(() => console.log("http://127.0.0.1:5350"), 50); setInterval(() => {}, 1000);');
@@ -31,7 +32,7 @@ it('junta lo que se sabe de cada programa, hace los trabajos de uno en uno y lo 
   try {
     const [una, dos, ...mas] = await ve('programas');
     assert.equal(mas.length, 0);
-    assert.deepEqual([una.nombre, una.foto, una.prueba.fallos, una.prueba.quedan, una.arregla.hechos, una.examina.cumple, una.manual, una.tribunal], ['Una', true, 2, 1, 1, 1, undefined, { media: 6.5, preguntas: 2 }]);
+    assert.deepEqual([una.nombre, una.foto, una.prueba.fallos, una.prueba.quedan, una.arregla.hechos, una.examina.cumple, una.manual, una.memoria.pagina, una.tribunal], ['Una', true, 2, 1, 1, 1, undefined, memo, { media: 6.5, preguntas: 2 }]);
     assert.deepEqual(una.simulacro, { pagina: join(simu, 'index.html'), hoja: join(simu, 'examen.md'), minutos: 90, correccion: join(suyo, 'index.html'), nota: 7.5 }, 'su corrección no se mezcla con la del enunciado de verdad');
     assert.deepEqual([dos.nombre, dos.prueba, dos.enunciado, dos.simulacro], ['dos', undefined, undefined, undefined]);
     assert.deepEqual([una.doble, dos.doble], [{ pagina: join(aqui, 'dobles', 'una', 'index.html'), peticiones: 3, choques: 1 }, undefined], 'dos no tiene servidor ni doble');
