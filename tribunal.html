@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>El Tribunal</title>
+<style>
+:root{color-scheme:light dark;--pizarra:#1d4a3b;--fondo:light-dark(#fff,#111513);--tinta:light-dark(#18201c,#e9efeb);--floja:light-dark(#53605a,#a3b0a9);--raya:light-dark(#cfd8d3,#323b36);--plano:light-dark(#f1f5f3,#1a201d);--vivo:light-dark(#1d4a3b,#93d3b8);--bien:light-dark(#17663a,#86d6a4);--medio:light-dark(#7a5200,#efc164);--mal:light-dark(#b3261e,#ff9c94)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fondo);color:var(--tinta);font:1.0625rem/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+.pizarra{background:var(--pizarra);color:#f4f8f5}
+.pizarra>div,main{width:min(92rem,100% - 2.5rem);margin-inline:auto}
+.pizarra>div{padding-block:clamp(1.5rem,3.5vw,2.75rem) clamp(2rem,4.5vw,3.5rem)}
+.paso{margin:0 0 1rem;color:#c5dacf;font-variant-numeric:tabular-nums}
+h1{margin:0;max-width:44ch;font:600 clamp(1.5rem,3.1vw,2.5rem)/1.25 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.015em;text-wrap:pretty}
+h1:focus,h2:focus{outline:0}
+main{padding-block:clamp(1.5rem,3vw,2.5rem) 4rem}
+.mesa{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:2rem clamp(1.5rem,3.5vw,3.5rem);align-items:start}
+h2{font:600 1.35rem/1.3 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;margin:0 0 .5rem;text-wrap:balance}
+label{display:block;font-weight:600;margin-bottom:.5rem;text-wrap:pretty}
+textarea{display:block;width:100%;min-height:10rem;max-height:60vh;field-sizing:content;resize:vertical;padding:.85rem 1rem;font:inherit;color:inherit;background:var(--fondo);border:1.5px solid var(--floja);border-radius:8px}
+.botones{display:flex;flex-wrap:wrap;gap:.6rem .9rem;align-items:center;margin-top:.9rem}
+.botones small{color:var(--floja);font-size:.9375rem}
+button{font:inherit;font-weight:600;padding:.6rem 1.25rem;border-radius:8px;border:1.5px solid var(--vivo);background:var(--vivo);color:light-dark(#fff,#0f1a15);cursor:pointer}
+button[type=button].otro{background:none;color:var(--vivo)}
+button:hover{filter:brightness(1.12)}button.otro:hover{background:var(--plano)!important;filter:none}
+button[aria-disabled=true]{opacity:.65;cursor:progress}
+:focus-visible{outline:3px solid var(--vivo);outline-offset:2px}
+.dicho{margin:0 0 1.5rem;padding:.85rem 1rem;background:var(--plano);border-radius:8px;white-space:pre-line;overflow-wrap:anywhere}
+.dicho+.dicho{margin-top:-1rem}
+.comentario{margin:0 0 1.25rem;max-width:62ch}
+.ideas{list-style:none;margin:0 0 1.5rem;padding:0;display:grid;gap:.9rem}
+.ideas li{display:grid;grid-template-columns:1.6rem 1fr;gap:.6rem}
+.ideas svg{width:1.45rem;height:1.45rem;margin-top:.1rem}
+.ideas b{font-weight:600}.ideas small{display:block;color:var(--floja);font-size:.9375rem}
+.dicha{--c:var(--bien)}.medias{--c:var(--medio)}.falta{--c:var(--mal)}.ideas svg,.ideas b{color:var(--c)}
+.ojo{margin:0 0 1.5rem;padding:.85rem 1rem;border-radius:8px;background:light-dark(#fdeceb,#3d1c19)}
+details{margin:0 0 1.5rem}summary{cursor:pointer;font-weight:600}details p{max-width:62ch;margin:.6rem 0 0}
+.codigo{position:sticky;top:1rem}
+.codigo h2{font:600 .9375rem/1.4 "Cascadia Code",Consolas,monospace;overflow-wrap:anywhere}
+.lineas{max-height:min(38rem,calc(100dvh - 6rem));overflow:auto;overscroll-behavior:contain;background:var(--plano);border-radius:8px;padding-block:.75rem}
+.lineas ol{list-style:none;margin:0;padding:0;width:max-content;min-width:100%;font:.875rem/1.6 "Cascadia Code",Consolas,monospace;tab-size:4}
+.lineas li{display:grid;grid-template-columns:3.5rem 1fr;padding-right:1.25rem}
+.lineas li::before{content:attr(value);color:var(--floja);text-align:right;padding-right:1rem;user-select:none}
+.lineas code{font:inherit;white-space:pre}
+.lineas .aqui{background:light-dark(#ffeb99,#574a12)}
+.acta{list-style:none;margin:0 0 2rem;padding:0;max-width:62rem}
+.acta>li{display:grid;grid-template-columns:4rem 1fr;gap:1rem;padding-block:1.1rem;border-top:1px solid var(--raya)}
+.acta>li>b{font:600 1.5rem/1.25 "Segoe UI Variable Display","Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:var(--c)}
+.acta p{margin:0 0 .5rem;font-weight:600}.acta ul{margin:.6rem 0 0}.acta code{font:.9em "Cascadia Code",Consolas,monospace;color:var(--floja);overflow-wrap:anywhere}
+[hidden]{display:none!important}
+@media (max-width:62rem){.mesa{grid-template-columns:minmax(0,1fr)}.codigo{position:static;order:-1}.lineas{max-height:17rem}}
+@media (prefers-reduced-motion:no-preference){.pizarra h1,#nota>*{animation:entra .35s cubic-bezier(.16,1,.3,1)}@keyframes entra{from{opacity:.01;translate:0 .5rem}}}
+@media (forced-colors:active){.lineas .aqui{outline:2px solid Highlight}}
+</style>
+</head>
+<body>
+<header class="pizarra"><div><p class="paso" id="paso" role="status">&nbsp;</p><h1 id="pregunta" tabindex="-1">Estoy leyendo tu proyecto…</h1></div></header>
+<main>
+  <div class="mesa" id="mesa" hidden>
+    <section aria-label="Tu respuesta">
+      <form id="hoja">
+        <label for="dicho" id="pide">Contesta como si lo tuvieras delante</label>
+        <textarea id="dicho" name="dicho" required aria-describedby="atajo"></textarea>
+        <div class="botones"><button id="responde">Responder</button><button type="button" class="otro" id="nose">No lo sé</button><small id="atajo">También con Ctrl + Intro</small></div>
+      </form>
+      <div id="nota" aria-live="polite"></div>
+    </section>
+    <section class="codigo" aria-labelledby="archivo"><h2 id="archivo"></h2><div class="lineas" id="lineas" tabindex="0" role="region" aria-labelledby="archivo"></div></section>
+  </div>
+  <div id="fin" hidden></div>
+</main>
+<script type="module">
+const $ = (id) => document.getElementById(id), nada = (t) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`), coma = (x) => x.toLocaleString('es-ES', { maximumFractionDigits: 1 });
+const SIGNO = { dicha: ['dicha', 'Lo has dicho', 'M5 13l4 4L19 7'], 'a medias': ['medias', 'A medias', 'M5 12h14'], falta: ['falta', 'Te ha faltado', 'M6 6l12 12M18 6L6 18'] };
+const IDEA = ({ nota, clave, porque }) => { const [clase, dice, d] = SIGNO[nota]; return `<li class="${clase}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg><div><b>${dice}:</b> ${nada(clave)}${porque && nota !== 'dicha' ? `<small>${nada(porque)}</small>` : ''}</div></li>`; };
+let d, n = 0, dichos = [], notas = [], puesta = -1, vieja = false;
+
+const llama = async (ruta, cuerpo) => { const r = await fetch(ruta, cuerpo && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) }), j = await r.json(); if (!r.ok) throw new Error(j.fallo ?? 'algo ha ido mal'); return j; };
+const pizarra = (paso, titulo) => { $('paso').textContent = paso; if ($('pregunta').textContent !== titulo) { const h = $('pregunta').cloneNode(); h.textContent = titulo; $('pregunta').replaceWith(h); } }; // una nueva, para que entre con su animación
+
+/** Mira si hay preguntas nuevas. Se preparan mientras se contesta. */
+async function mira() {
+  try { d = await llama('/preguntas'); } catch { pizarra('', 'El tribunal se ha cerrado'); $('mesa').hidden = true; return; }
+  document.title = `${d.nombre}: el Tribunal`;
+  if (puesta < n && $('fin').hidden) enseña();
+  else if (puesta === n) cuenta();
+  if (d.preparando) setTimeout(mira, 2000);
+}
+const cuenta = () => { const total = d.preparando ? d.tantas : d.preguntas.length; $('paso').textContent = `${d.nombre} · pregunta ${n + 1} de ${total}${vieja ? ' · esta ya te la hice y no la clavaste' : ''}`; };
+
+function enseña() {
+  const p = d.preguntas[n];
+  if (!p) {
+    $('mesa').hidden = true;
+    if (d.preparando) return pizarra(`${d.nombre} · ${d.archivos} archivos, ${d.lineas.toLocaleString('es-ES')} líneas`, n ? 'Pienso la siguiente pregunta…' : 'He leído tu proyecto. Pienso las primeras preguntas…');
+    return n ? acaba() : pizarra(d.nombre, d.fallo ? `No he podido preparar preguntas: ${d.fallo}` : 'No me quedan preguntas nuevas sobre este proyecto');
+  }
+  puesta = n; dichos = []; vieja = p.repetida;
+  pizarra('', p.pregunta); cuenta();
+  $('mesa').hidden = $('hoja').hidden = false; $('nota').replaceChildren(); $('dicho').value = '';
+  $('archivo').textContent = `${p.archivo}, línea ${p.linea}`;
+  $('lineas').innerHTML = `<ol>${p.lineas.map((l, i) => `<li value="${p.desde + i}"${p.desde + i === p.linea ? ' class="aqui"' : ''}><code>${nada(l) || ' '}</code></li>`).join('')}</ol>`;
+  const a = $('lineas').querySelector('.aqui'); $('lineas').scrollTo(0, a.offsetTop - $('lineas').offsetTop - $('lineas').clientHeight * 0.4);
+  scrollTo(0, 0); $('dicho').focus({ preventScroll: true });
+}
+
+async function responde(caja, boton, forma) {
+  if (boton.ariaDisabled === 'true') return;
+  const dice = boton.textContent; boton.ariaDisabled = 'true'; boton.textContent = 'Lo estoy leyendo…'; caja.readOnly = true;
+  try { const c = await llama('/responde', { n, dichos: [...dichos, caja.value] }); dichos.push(caja.value); forma.hidden = true; pinta(c); }
+  catch (e) { alert(e.message); } finally { boton.ariaDisabled = 'false'; boton.textContent = dice; caja.readOnly = false; }
+}
+const conIntro = (e, forma) => { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); forma.requestSubmit(); } };
+
+/** Lo que dice el tribunal. Si insiste, lo que falta no se enseña todavía. */
+function pinta(c, soltar = !c.insiste) {
+  const bien = c.ideas.filter((x) => x.nota === 'dicha').length, total = c.ideas.length, caja = $('nota');
+  caja.innerHTML = `${dichos.map((t) => `<p class="dicho">${nada(t)}</p>`).join('')}<h2 tabindex="-1">${bien === total ? 'Lo has dicho todo' : `Has dicho ${bien} de las ${total} ideas`}</h2>
+${c.comentario && `<p class="comentario">${nada(c.comentario)}</p>`}${c.error && `<p class="ojo"><b>Eso no es así:</b> ${nada(c.error)}</p>`}
+<ul class="ideas">${c.ideas.filter((x) => soltar || x.nota === 'dicha').map(IDEA).join('')}</ul>
+${soltar ? `<details><summary>Cómo lo diría alguien que lo entiende</summary><p>${nada(c.respuesta)}</p></details><div class="botones"><button id="sigue">${n + 1 < (d.preparando ? d.tantas : d.preguntas.length) ? 'Siguiente pregunta' : 'Ver la nota'}</button></div>`
+    : `<form id="otra"><label for="mas">${nada(c.insiste)}</label><textarea id="mas" name="mas" required style="min-height:6rem"></textarea><div class="botones"><button>Añadir a lo dicho</button><button type="button" class="otro" id="deja">Dejarlo así</button></div></form>`}`;
+  caja.querySelector('h2').focus();
+  if (soltar) { notas[n] = c; $('sigue').onclick = () => { n++; enseña(); }; return; }
+  const f = $('otra'); f.onsubmit = (e) => { e.preventDefault(); responde($('mas'), f.querySelector('button'), f); }; $('mas').onkeydown = (e) => conIntro(e, f); $('deja').onclick = () => pinta(c, true);
+}
+
+function acaba() {
+  const media = notas.reduce((s, c) => s + c.nota, 0) / notas.length, flojas = notas.filter((c) => c.nota < 7).length;
+  pizarra(`${d.nombre} · ${notas.length} ${notas.length === 1 ? 'pregunta' : 'preguntas'}`, `Sacas un ${coma(media)}. ${flojas ? `${flojas === 1 ? 'Hay una' : `Hay ${flojas}`} para repasar.` : 'Estás listo para defenderlo.'}`);
+  $('mesa').hidden = true; $('fin').hidden = false;
+  $('fin').innerHTML = `<ol class="acta">${notas.map((c, i) => { const p = d.preguntas[i], mal = c.ideas.filter((x) => x.nota !== 'dicha'); return `<li class="${c.nota >= 7 ? 'dicha' : c.nota >= 5 ? 'medias' : 'falta'}"><b>${coma(c.nota)}</b><div><p>${nada(p.pregunta)}</p><code>${nada(p.archivo)}, línea ${p.linea}</code>${mal.length ? `<ul class="ideas">${mal.map(IDEA).join('')}</ul>` : ''}</div></li>`; }).join('')}</ol><button id="mas10">${flojas ? 'Otra ronda, empezando por las que has fallado' : 'Otra ronda'}</button>`;
+  $('mas10').onclick = async () => { d = await llama('/otra', {}); n = 0; puesta = -1; notas = []; $('fin').hidden = true; mira(); };
+  scrollTo(0, 0); $('pregunta').focus();
+}
+
+$('hoja').onsubmit = (e) => { e.preventDefault(); responde($('dicho'), $('responde'), $('hoja')); };
+$('dicho').onkeydown = (e) => conIntro(e, $('hoja'));
+$('nose').onclick = async () => { const c = await llama('/responde', { n, dichos: [] }); $('hoja').hidden = true; pinta(c); };
+mira();
+</script>
+</body>
+</html>

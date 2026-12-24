@@ -1,0 +1,450 @@
+[
+ {
+  "pregunta": "Después de meter un curso nuevo, de cambiarle el nombre o de borrarlo con la pulsación larga, la lista de esta pantalla se queda actualizada sin que llames a ningún sitio para pintarla. Cuéntame el camino que recorre ese cambio, desde que se guarda en la base de datos hasta que se ve en el ListView.",
+  "archivo": "Inicio.java",
+  "linea": 100,
+  "respuesta": "buena",
+  "dicho": "Pues en el onViewCreated dejo puesto un observe a la consulta de los cursos, que devuelve un LiveData. Cuando metes, cambias o borras un curso Room se entera de que ha cambiado la tabla y avisa solo, entonces salta el onChanged con la lista nueva, se la paso al adaptador y este hace notifyDataSetChanged y se vuelve a pintar la lista.",
+  "nota": 10,
+  "ideas": [
+   {
+    "clave": "En onViewCreated se conecta una sola vez un observe a un LiveData de la tabla Curso.",
+    "nota": "dicha"
+   },
+   {
+    "clave": "Room avisa a ese LiveData cada vez que la tabla cambia (insert, update o delete).",
+    "nota": "dicha"
+   },
+   {
+    "clave": "onChanged recibe la lista nueva y se la pasa al adaptador con setCursos.",
+    "nota": "dicha"
+   },
+   {
+    "clave": "setCursos guarda la lista y llama a notifyDataSetChanged para que el ListView vuelva a dibujar las filas.",
+    "nota": "dicha"
+   }
+  ],
+  "error": "",
+  "comentario": "Tienes el camino completo y bien encadenado: observe en onViewCreated, aviso de Room al cambiar la tabla, onChanged y notifyDataSetChanged. Lo que te falta afinar es el detalle de dentro del adaptador (setCursos guarda la lista y luego avisa) y por qué el observe va ligado a getViewLifecycleOwner y no a la Activity.",
+  "insiste": ""
+ },
+ {
+  "pregunta": "Después de meter un curso nuevo, de cambiarle el nombre o de borrarlo con la pulsación larga, la lista de esta pantalla se queda actualizada sin que llames a ningún sitio para pintarla. Cuéntame el camino que recorre ese cambio, desde que se guarda en la base de datos hasta que se ve en el ListView.",
+  "archivo": "Inicio.java",
+  "linea": 100,
+  "respuesta": "vaga",
+  "dicho": "Porque la base de datos está conectada con la lista y entonces cuando cambia algo se actualiza automáticamente.",
+  "nota": 2.5,
+  "ideas": [
+   {
+    "clave": "En onViewCreated se conecta una sola vez un observe a un LiveData de la tabla Curso.",
+    "nota": "a medias"
+   },
+   {
+    "clave": "Room avisa a ese LiveData cada vez que la tabla cambia (insert, update o delete).",
+    "nota": "a medias"
+   },
+   {
+    "clave": "onChanged recibe la lista nueva y se la pasa al adaptador con setCursos.",
+    "nota": "falta"
+   },
+   {
+    "clave": "setCursos guarda la lista y llama a notifyDataSetChanged para que el ListView vuelva a dibujar las filas.",
+    "nota": "falta"
+   }
+  ],
+  "error": "«La base de datos está conectada con la lista» no es exacto: no existe ninguna conexión directa entre Room y el ListView. El ListView solo conoce a CursosAdapter; la BD le avisa al LiveData, el LiveData dispara onChanged, y ese le pasa los datos al adaptador, que es el que le dice al ListView que se redibuje.",
+  "comentario": "Te has quedado en el «se actualiza solo», que es el síntoma, pero no has explicado el camino: quién observa, quién avisa y quién redibuja las filas. Faltan las dos últimas piezas, el adaptador y notifyDataSetChanged.",
+  "insiste": "¿Y quién le dice al ListView que tiene que volver a pintar las filas, y con qué método se lo dice?"
+ },
+ {
+  "pregunta": "Después de meter un curso nuevo, de cambiarle el nombre o de borrarlo con la pulsación larga, la lista de esta pantalla se queda actualizada sin que llames a ningún sitio para pintarla. Cuéntame el camino que recorre ese cambio, desde que se guarda en la base de datos hasta que se ve en el ListView.",
+  "archivo": "Inicio.java",
+  "linea": 100,
+  "respuesta": "mal",
+  "dicho": "El CursoDialog, cuando guarda, llama a la pantalla de Inicio para decirle que vuelva a hacer la consulta y entonces se recarga el fragment entero.",
+  "nota": 0,
+  "ideas": [
+   {
+    "clave": "En onViewCreated se conecta una sola vez un observe a un LiveData de la tabla Curso.",
+    "nota": "falta"
+   },
+   {
+    "clave": "Room avisa a ese LiveData cada vez que la tabla cambia (insert, update o delete).",
+    "nota": "falta"
+   },
+   {
+    "clave": "onChanged recibe la lista nueva y se la pasa al adaptador con setCursos.",
+    "nota": "falta"
+   },
+   {
+    "clave": "setCursos guarda la lista y llama a notifyDataSetChanged para que el ListView vuelva a dibujar las filas.",
+    "nota": "falta"
+   }
+  ],
+  "error": "Dice que el CursoDialog llama a Inicio para que vuelva a hacer la consulta y se recarga el fragment entero. No es así: el diálogo no llama a nadie, solo guarda en la base de datos; el observe que se registró una vez en onViewCreated se dispara solo porque Room notifica al LiveData, y lo que cambia es la lista del adaptador, no se recrea el fragment.",
+  "comentario": "Vas bien al pensar que hay que avisar a la pantalla de que algo ha cambiado, pero en tu proyecto ese aviso no lo da el diálogo: lo da la propia base de datos al LiveData. Te falta el tramo final, cómo esa lista nueva llega al adaptador y cómo el ListView se entera de que tiene que pintarse otra vez.",
+  "insiste": "Si el diálogo no llama a nadie, ¿qué recibe onChanged y qué le hace al adaptador para que el ListView dibuje de nuevo?"
+ },
+ {
+  "pregunta": "Después de meter un curso nuevo, de cambiarle el nombre o de borrarlo con la pulsación larga, la lista de esta pantalla se queda actualizada sin que llames a ningún sitio para pintarla. Cuéntame el camino que recorre ese cambio, desde que se guarda en la base de datos hasta que se ve en el ListView.",
+  "archivo": "Inicio.java",
+  "linea": 100,
+  "respuesta": "nada",
+  "dicho": "No lo sé, no me acuerdo.",
+  "nota": 0,
+  "ideas": [
+   {
+    "clave": "En onViewCreated se conecta una sola vez un observe a un LiveData de la tabla Curso.",
+    "nota": "falta"
+   },
+   {
+    "clave": "Room avisa a ese LiveData cada vez que la tabla cambia (insert, update o delete).",
+    "nota": "falta"
+   },
+   {
+    "clave": "onChanged recibe la lista nueva y se la pasa al adaptador con setCursos.",
+    "nota": "falta"
+   },
+   {
+    "clave": "setCursos guarda la lista y llama a notifyDataSetChanged para que el ListView vuelva a dibujar las filas.",
+    "nota": "falta"
+   }
+  ],
+  "error": "",
+  "comentario": "No has podido contar el camino del cambio, así que no hay nada falso, pero te falta tener clara la cadena completa: quién te avisa de que la tabla cambió y quién vuelve a pintar las filas del ListView.",
+  "insiste": "Cuando guardas el curso nuevo en la base de datos, ¿quién se entera de que la tabla ha cambiado y quién tiene que volver a dibujar las filas del ListView?"
+ },
+ {
+  "pregunta": "Cuando pulsas Aceptar con usuario y contraseña correctos, la app te da la bienvenida y, si venías de una pantalla que estaba protegida, te deja dentro de ella; y todo eso lo provoca un diálogo que no crea ni conoce ninguna Activity. ¿Cómo llega esa orden hasta la pantalla hasta que se ve el cambio?",
+  "archivo": "LoginDialogFrag.java",
+  "linea": 71,
+  "respuesta": "buena",
+  "dicho": "El dialogo en el onAttach se guarda la activity que lo abre como si fuera un ILogin, que es una interfaz. MainActivity la implementa. Cuando el usuario esta bien, el dialogo llama a alIniciarSesion y le pasa el usuario y a donde queria ir, y la MainActivity se queda el usuario y cambia el fragment por el de esa pantalla si habia destino.",
+  "nota": 10,
+  "ideas": [
+   {
+    "clave": "En onAttach el diálogo guarda el contexto, que es la Activity que lo muestra, como ILogin.",
+    "nota": "dicha"
+   },
+   {
+    "clave": "MainActivity implementa ILogin y escribe el método alIniciarSesion.",
+    "nota": "dicha"
+   },
+   {
+    "clave": "Al validar bien el login, el diálogo llama a receptor.alIniciarSesion pasándole el usuario y el destino que trajo en los argumentos.",
+    "nota": "dicha"
+   },
+   {
+    "clave": "MainActivity guarda ese usuario y, si el destino no es null, mete en su hueco el fragment de esa pantalla.",
+    "nota": "dicha"
+   }
+  ],
+  "error": "",
+  "comentario": "Tienes la cadena completa: el diálogo no conoce ninguna Activity, habla con la interfaz, y quien tiene el hueco de los fragments es MainActivity, que es quien hace el cambio visible. Te ha faltado decir de dónde sale ese destino que pasas, que no lo inventas tú en el momento del login.",
+  "insiste": ""
+ },
+ {
+  "pregunta": "Cuando pulsas Aceptar con usuario y contraseña correctos, la app te da la bienvenida y, si venías de una pantalla que estaba protegida, te deja dentro de ella; y todo eso lo provoca un diálogo que no crea ni conoce ninguna Activity. ¿Cómo llega esa orden hasta la pantalla hasta que se ve el cambio?",
+  "archivo": "LoginDialogFrag.java",
+  "linea": 71,
+  "respuesta": "vaga",
+  "dicho": "Con una interfaz que comunica el diálogo con la activity.",
+  "nota": 1.2,
+  "ideas": [
+   {
+    "clave": "En onAttach el diálogo guarda el contexto, que es la Activity que lo muestra, como ILogin.",
+    "nota": "a medias"
+   },
+   {
+    "clave": "MainActivity implementa ILogin y escribe el método alIniciarSesion.",
+    "nota": "falta"
+   },
+   {
+    "clave": "Al validar bien el login, el diálogo llama a receptor.alIniciarSesion pasándole el usuario y el destino que trajo en los argumentos.",
+    "nota": "falta"
+   },
+   {
+    "clave": "MainActivity guarda ese usuario y, si el destino no es null, mete en su hueco el fragment de esa pantalla.",
+    "nota": "falta"
+   }
+  ],
+  "error": "",
+  "comentario": "Has acertado con lo esencial del mecanismo: una interfaz como puente entre el diálogo y la Activity. Pero eso es solo el nombre del puente: te falta contar la cadena completa, cómo el diálogo se queda con esa referencia, qué le pasa exactamente al validar, y qué hace la Activity al recibirlo para que se vea el cambio en pantalla.",
+  "insiste": "¿En qué momento del ciclo de vida se queda el diálogo con la referencia a la Activity, y qué datos concretos le pasa cuando el usuario pulsa Aceptar?"
+ },
+ {
+  "pregunta": "Cuando pulsas Aceptar con usuario y contraseña correctos, la app te da la bienvenida y, si venías de una pantalla que estaba protegida, te deja dentro de ella; y todo eso lo provoca un diálogo que no crea ni conoce ninguna Activity. ¿Cómo llega esa orden hasta la pantalla hasta que se ve el cambio?",
+  "archivo": "LoginDialogFrag.java",
+  "linea": 71,
+  "respuesta": "mal",
+  "dicho": "El diálogo crea un Intent con el usuario y hace startActivity para abrir MainActivity otra vez, ya con la sesión iniciada.",
+  "nota": 0,
+  "ideas": [
+   {
+    "clave": "En onAttach el diálogo guarda el contexto, que es la Activity que lo muestra, como ILogin.",
+    "nota": "falta"
+   },
+   {
+    "clave": "MainActivity implementa ILogin y escribe el método alIniciarSesion.",
+    "nota": "falta"
+   },
+   {
+    "clave": "Al validar bien el login, el diálogo llama a receptor.alIniciarSesion pasándole el usuario y el destino que trajo en los argumentos.",
+    "nota": "falta"
+   },
+   {
+    "clave": "MainActivity guarda ese usuario y, si el destino no es null, mete en su hueco el fragment de esa pantalla.",
+    "nota": "falta"
+   }
+  ],
+  "error": "El diálogo no crea un Intent ni hace startActivity: es un DialogFragment que ya muestra la propia Activity, así que no vuelve a abrir MainActivity (se crearía otra instancia y se perdería el estado). La orden no viaja por un Intent, sino por la referencia ILogin guardada en onAttach: el diálogo llama a receptor.alIniciarSesion(usuario, destino) y es MainActivity, ya dentro, la que guarda el usuario y sustituye el contenido de su hueco por el fragment del destino.",
+  "comentario": "Vas bien al intuir que hay que llevar el usuario hasta la Activity, pero has cambiado el mecanismo: aquí no hay Intent ni startActivity, hay una interfaz (ILogin) que el diálogo recibe en onAttach y usa para avisar. Te falta entender quién ejecuta el cambio de pantalla: no el diálogo, sino MainActivity al recibir la llamada.",
+  "insiste": "¿Y quién está mostrando el diálogo en el momento en que el usuario pulsa Aceptar, y cómo puede ese diálogo hablar con él sin lanzar ninguna Activity nueva?"
+ },
+ {
+  "pregunta": "Cuando pulsas Aceptar con usuario y contraseña correctos, la app te da la bienvenida y, si venías de una pantalla que estaba protegida, te deja dentro de ella; y todo eso lo provoca un diálogo que no crea ni conoce ninguna Activity. ¿Cómo llega esa orden hasta la pantalla hasta que se ve el cambio?",
+  "archivo": "LoginDialogFrag.java",
+  "linea": 71,
+  "respuesta": "nada",
+  "dicho": "No lo sé, no me acuerdo.",
+  "nota": 0,
+  "ideas": [
+   {
+    "clave": "En onAttach el diálogo guarda el contexto, que es la Activity que lo muestra, como ILogin.",
+    "nota": "falta"
+   },
+   {
+    "clave": "MainActivity implementa ILogin y escribe el método alIniciarSesion.",
+    "nota": "falta"
+   },
+   {
+    "clave": "Al validar bien el login, el diálogo llama a receptor.alIniciarSesion pasándole el usuario y el destino que trajo en los argumentos.",
+    "nota": "falta"
+   },
+   {
+    "clave": "MainActivity guarda ese usuario y, si el destino no es null, mete en su hueco el fragment de esa pantalla.",
+    "nota": "falta"
+   }
+  ],
+  "error": "",
+  "comentario": "No has explicado nada del recorrido, así que no puedo apoyarme en lo que sabes. Te falta la cadena completa: cómo el diálogo se queda con la Activity al engancharse, qué le pide cuando el login va bien y cómo esa Activity sustituye el fragment de su hueco.",
+  "insiste": "¿Qué crees que hay en la variable receptor justo después de que el diálogo se enganche, y qué le harías cuando el usuario y la contraseña sean correctos?"
+ },
+ {
+  "pregunta": "Al pulsar «Sacar foto» se abre la cámara del móvil, que es otra aplicación, y cuando vuelves la foto tuya acaba apareciendo en la cuadrícula de abajo. Explícame cómo le dices a esa otra app dónde que la deje y cómo llega después hasta la lista.",
+  "archivo": "Camara.java",
+  "linea": 183,
+  "respuesta": "buena",
+  "dicho": "Creo el archivo vacío en la carpeta de mi app y le doy a la cámara una uri de las de content con el FileProvider, porque la cámara es otra app y no puede entrar en mis carpetas. Cuando vuelve salta el lanzador que registré en el onCreate, si ha ido bien enseño la foto y sale el diálogo para ponerle nombre, y al guardar hace el insert en la tabla de fotos en el otro hilo. Como la cuadrícula está con un observe de las fotos, se pinta sola.",
+  "nota": 8.8,
+  "ideas": [
+   {
+    "clave": "Se crea un File en la carpeta de la app y se le pasa a la cámara una Uri content:// generada con FileProvider, porque la otra app no puede usar tu ruta directa.",
+    "nota": "dicha"
+   },
+   {
+    "clave": "El lanzador se registra en onCreate y su callback avisa de si la foto se hizo bien; entonces se ve en grande y se abre NombreFotoDialog.",
+    "nota": "dicha"
+   },
+   {
+    "clave": "El diálogo hace un insert en la tabla Foto con la ruta del archivo, el nombre y el usuario, en el hilo de disco.",
+    "nota": "dicha"
+   },
+   {
+    "clave": "El observe de loadAllFotos detecta ese insert y la cuadrícula se repinta a través del adaptador.",
+    "nota": "a medias"
+   }
+  ],
+  "error": "Un detalle: no crea el archivo en disco, solo el objeto File con la ruta; quien escribe los bytes es la cámara al guardar en esa Uri.",
+  "comentario": "Tienes la cadena completa y bien contada: FileProvider + Uri content://, lanzador, diálogo, insert en segundo plano y observe. Lo que te queda por afinar es el último eslabón, cómo ese insert provoca que la lista se vuelva a leer y el adaptador pinte de nuevo.",
+  "insiste": "Después del insert, ¿qué hace que ese LiveData vuelva a consultar la base y avise al observe?"
+ },
+ {
+  "pregunta": "Al pulsar «Sacar foto» se abre la cámara del móvil, que es otra aplicación, y cuando vuelves la foto tuya acaba apareciendo en la cuadrícula de abajo. Explícame cómo le dices a esa otra app dónde que la deje y cómo llega después hasta la lista.",
+  "archivo": "Camara.java",
+  "linea": 183,
+  "respuesta": "vaga",
+  "dicho": "Le paso la ruta y luego la leo y la pongo en la lista.",
+  "nota": 2.5,
+  "ideas": [
+   {
+    "clave": "Se crea un File en la carpeta de la app y se le pasa a la cámara una Uri content:// generada con FileProvider, porque la otra app no puede usar tu ruta directa.",
+    "nota": "a medias"
+   },
+   {
+    "clave": "El lanzador se registra en onCreate y su callback avisa de si la foto se hizo bien; entonces se ve en grande y se abre NombreFotoDialog.",
+    "nota": "falta"
+   },
+   {
+    "clave": "El diálogo hace un insert en la tabla Foto con la ruta del archivo, el nombre y el usuario, en el hilo de disco.",
+    "nota": "falta"
+   },
+   {
+    "clave": "El observe de loadAllFotos detecta ese insert y la cuadrícula se repinta a través del adaptador.",
+    "nota": "a medias"
+   }
+  ],
+  "error": "«Le paso la ruta» no es así: a la cámara no se le da el File ni su ruta directa, se le pasa una Uri content:// construida con FileProvider.getUriForFile, porque otra app no puede escribir en tu ruta. Y «luego la leo» tampoco: al volver no lees el archivo, lo guardas en la base de datos (ruta, nombre y usuario) y la cuadrícula se entera por el observe.",
+  "comentario": "Vale que intente contarlo de principio a fin (le digo dónde, vuelvo, aparece en la lista), pero te estás quedando en el «qué» y no en el «cómo»: falta el FileProvider con su Uri content://, el callback del lanzador al volver de la cámara y el observe que repinta la cuadrícula.",
+  "insiste": "¿Y qué le pasas exactamente a la cámara, un File o algo construido con FileProvider, y quién te avisa cuando la app de la cámara ya cerró?"
+ },
+ {
+  "pregunta": "Al pulsar «Sacar foto» se abre la cámara del móvil, que es otra aplicación, y cuando vuelves la foto tuya acaba apareciendo en la cuadrícula de abajo. Explícame cómo le dices a esa otra app dónde que la deje y cómo llega después hasta la lista.",
+  "archivo": "Camara.java",
+  "linea": 183,
+  "respuesta": "mal",
+  "dicho": "La cámara guarda la foto en la galería del móvil y cuando vuelvo busco la última foto de la galería y la copio a la lista.",
+  "nota": 1.2,
+  "ideas": [
+   {
+    "clave": "Se crea un File en la carpeta de la app y se le pasa a la cámara una Uri content:// generada con FileProvider, porque la otra app no puede usar tu ruta directa.",
+    "nota": "falta"
+   },
+   {
+    "clave": "El lanzador se registra en onCreate y su callback avisa de si la foto se hizo bien; entonces se ve en grande y se abre NombreFotoDialog.",
+    "nota": "a medias"
+   },
+   {
+    "clave": "El diálogo hace un insert en la tabla Foto con la ruta del archivo, el nombre y el usuario, en el hilo de disco.",
+    "nota": "falta"
+   },
+   {
+    "clave": "El observe de loadAllFotos detecta ese insert y la cuadrícula se repinta a través del adaptador.",
+    "nota": "falta"
+   }
+  ],
+  "error": "Dos cosas que no se ajustan al código: la foto NO va a la galería del móvil, porque guardarEnGaleria(fotoActual) está comentada; se guarda en la carpeta privada de la app (getExternalFilesDir). Y tampoco se busca «la última foto de la galería»: la ruta ya se decide antes, se pasa como Uri content:// a la cámara y el resultado llega por el callback del lanzador.",
+  "comentario": "Vale que intentes explicar el viaje de la foto, pero te estás inventando un mecanismo (buscar la última foto de la galería) que no está en tu código: la foto se guarda en la carpeta privada de la app y tú ya sabes dónde va a estar. Te falta entender cómo se le comunica la ubicación a la cámara y cómo se entera tu app de que la foto ya está.",
+  "insiste": "¿Quién decide el nombre y la carpeta del archivo donde se guardará la foto: tu app o la cámara? Y cuando pulsas «Sacar foto», ¿cómo se entera tu fragmento de que la cámara ha terminado?"
+ },
+ {
+  "pregunta": "Al pulsar «Sacar foto» se abre la cámara del móvil, que es otra aplicación, y cuando vuelves la foto tuya acaba apareciendo en la cuadrícula de abajo. Explícame cómo le dices a esa otra app dónde que la deje y cómo llega después hasta la lista.",
+  "archivo": "Camara.java",
+  "linea": 183,
+  "respuesta": "nada",
+  "dicho": "No lo sé, no me acuerdo.",
+  "nota": 0,
+  "ideas": [
+   {
+    "clave": "Se crea un File en la carpeta de la app y se le pasa a la cámara una Uri content:// generada con FileProvider, porque la otra app no puede usar tu ruta directa.",
+    "nota": "falta"
+   },
+   {
+    "clave": "El lanzador se registra en onCreate y su callback avisa de si la foto se hizo bien; entonces se ve en grande y se abre NombreFotoDialog.",
+    "nota": "falta"
+   },
+   {
+    "clave": "El diálogo hace un insert en la tabla Foto con la ruta del archivo, el nombre y el usuario, en el hilo de disco.",
+    "nota": "falta"
+   },
+   {
+    "clave": "El observe de loadAllFotos detecta ese insert y la cuadrícula se repinta a través del adaptador.",
+    "nota": "falta"
+   }
+  ],
+  "error": "",
+  "comentario": "No has podido explicar el recorrido de la foto, que es justo la parte que más se nota en tu proyecto: cómo le indicas a la cámara dónde dejar el archivo y cómo ese archivo acaba pintado en la cuadrícula. Repasa el hilo completo: creación del archivo, Uri, lanzador, diálogo, guardado y recarga.",
+  "insiste": "¿Por qué no le puedes pasar la ruta directa del archivo a la app de la cámara, y para qué sirve entonces FileProvider?"
+ },
+ {
+  "pregunta": "Ese Toast está dentro de un método que se llama desde guardar(), y ahí ya estás trabajando en otro hilo. ¿Por qué lo envuelves en getMainThread().execute() en vez de dejarlo escrito tal cual, y qué ocurriría si lo llamaras directamente desde guardar()?",
+  "archivo": "RegisterActivity.java",
+  "linea": 204,
+  "respuesta": "buena",
+  "dicho": "Porque guardar va por el hilo de disco, que es donde se puede tocar la base de datos, y un Toast es de la interfaz y solo se puede sacar desde el hilo principal. Si lo pongo directamente ahí la app se cierra con un error.",
+  "nota": 10,
+  "ideas": [
+   {
+    "clave": "El Toast es interfaz y hay que pintarlo en el hilo principal.",
+    "nota": "dicha"
+   },
+   {
+    "clave": "La consulta y el guardado van en el hilo de disco porque Room no deja hacerlos en el principal.",
+    "nota": "dicha"
+   },
+   {
+    "clave": "Sin ese cambio de hilo la app revienta al intentar tocar la interfaz desde el hilo secundario.",
+    "nota": "dicha"
+   }
+  ],
+  "error": "",
+  "comentario": "Lo tienes claro: separas bien el hilo de disco (base de datos) del hilo principal (interfaz) y sabes que tocar la UI desde el secundario tumba la app. Solo te haría falta nombrar también la consulta de repetido, que está dentro de ese mismo runnable del hilo de disco y va ahí por el mismo motivo.",
+  "insiste": ""
+ },
+ {
+  "pregunta": "Ese Toast está dentro de un método que se llama desde guardar(), y ahí ya estás trabajando en otro hilo. ¿Por qué lo envuelves en getMainThread().execute() en vez de dejarlo escrito tal cual, y qué ocurriría si lo llamaras directamente desde guardar()?",
+  "archivo": "RegisterActivity.java",
+  "linea": 204,
+  "respuesta": "vaga",
+  "dicho": "Porque los Toast tienen que ir en el hilo principal.",
+  "nota": 3.3,
+  "ideas": [
+   {
+    "clave": "El Toast es interfaz y hay que pintarlo en el hilo principal.",
+    "nota": "dicha"
+   },
+   {
+    "clave": "La consulta y el guardado van en el hilo de disco porque Room no deja hacerlos en el principal.",
+    "nota": "falta"
+   },
+   {
+    "clave": "Sin ese cambio de hilo la app revienta al intentar tocar la interfaz desde el hilo secundario.",
+    "nota": "falta"
+   }
+  ],
+  "error": "",
+  "comentario": "Sabes que el Toast es interfaz y hay que pintarlo en el hilo principal, que es la razón de peso. Te falta el otro lado: por qué estás ya en un hilo secundario cuando llamas a avisar(), y qué pasa exactamente si quitas el cambio de hilo.",
+  "insiste": "¿Desde dónde llamas a avisar() y en qué hilo estás cuando llega? ¿Y qué crees que pasa si lo llamas tal cual, sin el execute()?"
+ },
+ {
+  "pregunta": "Ese Toast está dentro de un método que se llama desde guardar(), y ahí ya estás trabajando en otro hilo. ¿Por qué lo envuelves en getMainThread().execute() en vez de dejarlo escrito tal cual, y qué ocurriría si lo llamaras directamente desde guardar()?",
+  "archivo": "RegisterActivity.java",
+  "linea": 204,
+  "respuesta": "mal",
+  "dicho": "Lo pongo ahí para que el Toast tarde menos y no se solape con otros; si lo quito saldría igual pero más tarde.",
+  "nota": 0,
+  "ideas": [
+   {
+    "clave": "El Toast es interfaz y hay que pintarlo en el hilo principal.",
+    "nota": "falta"
+   },
+   {
+    "clave": "La consulta y el guardado van en el hilo de disco porque Room no deja hacerlos en el principal.",
+    "nota": "falta"
+   },
+   {
+    "clave": "Sin ese cambio de hilo la app revienta al intentar tocar la interfaz desde el hilo secundario.",
+    "nota": "falta"
+   }
+  ],
+  "error": "Es falso que sin getMainThread().execute() el Toast salga igual pero más tarde: un Toast creado y mostrado desde un hilo que no es el principal lanza excepción (el hilo no tiene Looper preparado) y la app se cae en ese momento, no se retrasa. Tampoco tiene nada que ver con la velocidad ni con solapar avisos.",
+  "comentario": "Has pensado el cambio de hilo como una cuestión de rendimiento, cuando aquí el motivo es de seguridad de hilos: la interfaz solo se toca desde el principal. Faltaba por completo explicar por qué la consulta y el guardado sí van al hilo de disco.",
+  "insiste": "¿Qué hilo tiene preparado su Looper para poder mostrar un Toast, y qué pasa si llamas a Toast.show() desde el hilo de disco de guardar()?"
+ },
+ {
+  "pregunta": "Ese Toast está dentro de un método que se llama desde guardar(), y ahí ya estás trabajando en otro hilo. ¿Por qué lo envuelves en getMainThread().execute() en vez de dejarlo escrito tal cual, y qué ocurriría si lo llamaras directamente desde guardar()?",
+  "archivo": "RegisterActivity.java",
+  "linea": 204,
+  "respuesta": "nada",
+  "dicho": "No lo sé, no me acuerdo.",
+  "nota": 0,
+  "ideas": [
+   {
+    "clave": "El Toast es interfaz y hay que pintarlo en el hilo principal.",
+    "nota": "falta"
+   },
+   {
+    "clave": "La consulta y el guardado van en el hilo de disco porque Room no deja hacerlos en el principal.",
+    "nota": "falta"
+   },
+   {
+    "clave": "Sin ese cambio de hilo la app revienta al intentar tocar la interfaz desde el hilo secundario.",
+    "nota": "falta"
+   }
+  ],
+  "error": "",
+  "comentario": "No hay nada malo en no recordarlo, pero esta es la parte central del proyecto: hay que saber por qué se cambia de hilo y qué pasa si no se hace. Repasa AppExecutors y prueba a quitar el getMainThread() para ver el error con tus propios ojos.",
+  "insiste": "¿Qué hilo está ejecutando el código dentro de getDiskIO().execute(), y quién puede pintar un Toast?"
+ }
+]

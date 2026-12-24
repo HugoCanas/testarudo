@@ -92,6 +92,27 @@ ninguna mal. Luego usé la app con él, con las mismas manos que Testarudo: entr
 nuevo empieza sin pedidos. Con un DNI que ya estaba, sale el mismo aviso que da el servidor. Y encontró un desajuste que está de verdad en el código: de una
 reparación cancelada el servidor manda `paso: null`, y la app espera un número. Es la única app de verdad con la que lo he probado.
 
+## Tribunal: defender tu propio código
+
+Lee el proyecto entero y prepara las preguntas que haría un profesor: cómo funciona algo, por qué está escrito así, qué pasaría si quitas una línea y qué está
+mal resuelto. Cada una sale con el trozo de código delante. Contestas escribiendo, como si hablaras, y te dice qué ideas has dicho, cuáles te faltan y qué has
+dicho que no es verdad; si te falta algo, te lo vuelve a preguntar de otra forma. Son diez por sesión, y al día siguiente empieza por las que peor te salieron.
+Las preguntas las repasa antes otro profesor, que no sabe quién las ha escrito y quita lo que no sea cierto en tu código.
+
+**Su prueba (2026-12-24), con App-Almi.** Preparó doce preguntas (la primera a los 2 minutos; mientras contestas prepara las demás) y las comprobé con el código
+delante: todas van de cosas que están ahí, aunque una habla de algo que ese día estaba apagado en el código. De las 41 ideas que espera oír, una está mal en parte:
+dice que la clave de los mapas se limita por IP, y en Android es por paquete y firma. Dos señalaban fallos de verdad que nadie había visto. Para saber si corrige bien
+contesté a cuatro preguntas de cuatro maneras:
+
+| Mi respuesta | Notas |
+|---|---|
+| Buena, con palabras de alumno y alguna falta | 10, 10, 8,8 y 10 |
+| Vaga | 2,5, 1,3, 2,5 y 3,3 |
+| Equivocada | 0, 0, 1,3 y 0 |
+| «No lo sé» | 0, 0, 0 y 0 |
+
+En las equivocadas explica cuál es el error y cómo es en tu código. Las respuestas y lo que contestó, tal cual: `examen/tribunal-2026-12-24.json`.
+
 ## Apps de Android
 
 **Arrastra la carpeta del proyecto de Android Studio, o un `.apk` suelto.** Prueba la última que hayas compilado con Run, y avisa si
