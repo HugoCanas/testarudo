@@ -16,9 +16,9 @@ const CAPA = ({ rotulo, tecla, x, y, clic, fin }) => {
     h.popover = 'manual'; h.ariaHidden = 'true';
     h.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;margin:0;border:0;padding:0;background:none;pointer-events:none;overflow:hidden';
     h.attachShadow({ mode: 'open' }).innerHTML = `<style>
-      #c{position:absolute;left:0;top:0;transform:translate(640px,420px);transition:transform .42s cubic-bezier(.22,1,.36,1);filter:drop-shadow(0 1px 2px #0008)}
+      #c{position:absolute;left:0;top:0;transform:translate(50vw,50vh);transition:transform .42s cubic-bezier(.22,1,.36,1);filter:drop-shadow(0 1px 2px #0008)}
       #o{position:absolute;left:0;top:0;width:44px;height:44px;margin:-22px;border-radius:50%;border:4px solid #e5352b;opacity:0}
-      #r{position:absolute;inset-inline:0;bottom:22px;margin-inline:auto;width:fit-content;max-width:min(1000px,94%);box-sizing:border-box;padding:11px 20px;border-radius:10px;background:#14181fee;color:#fff;font:600 21px/1.35 "Segoe UI",system-ui,sans-serif;text-align:center;text-wrap:balance}
+      #r{position:absolute;inset-inline:0;bottom:22px;margin-inline:auto;width:fit-content;max-width:min(1000px,94%);box-sizing:border-box;padding:11px 20px;border-radius:10px;background:#14181fee;color:#fff;font:600 clamp(15px,2.4vw,21px)/1.35 "Segoe UI",system-ui,sans-serif;text-align:center;text-wrap:balance}
       #r.arriba{bottom:auto;top:22px} #r b{color:#ff8a80} #r kbd{font:inherit;padding:1px 9px;border-radius:5px;background:#fff;color:#14181f}
     </style><div id="o"></div><svg id="c" width="30" height="36" viewBox="0 0 20 24"><path d="M2 1.5v18l4.6-4.3 3 7 3.3-1.4-3-6.9h6.4z" fill="#14181f" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><div id="r"></div>`;
     document.documentElement.append(h);
@@ -34,15 +34,15 @@ const CAPA = ({ rotulo, tecla, x, y, clic, fin }) => {
 
 /** Graba la página. No vale el vídeo de Playwright: alarga las animaciones y luego los pasos no cuadran con la imagen. */
 async function filma(p) {
-  const cdp = await p.context().newCDPSession(p), fotos = [];
+  const cdp = await p.context().newCDPSession(p), fotos = [], { width: w, height: h } = p.viewportSize();
   cdp.on('Page.screencastFrame', ({ data, metadata: { timestamp }, sessionId }) => {
     const t = timestamp * 1000, u = fotos.at(-1);
     if (u && t - u.t < 30) u.data = data; else fotos.push({ t, data }); // salen 25 por segundo: de las que llegan juntas vale la última
     cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
   });
-  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, maxWidth: 1280, maxHeight: 800 });
+  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, maxWidth: w, maxHeight: h });
   return async (archivo) => {
-    const acaba = Date.now(), ff = spawn(FFMPEG, [...'-loglevel error -f image2pipe -c:v mjpeg -i pipe:0 -y -an -r 25 -c:v vp8 -qmin 0 -qmax 50 -crf 8 -deadline realtime -speed 8 -b:v 1M -vf pad=1280:800:(ow-iw)/2:(oh-ih)/2:0x14181f'.split(' '), archivo], { windowsHide: true, stdio: ['pipe', 'ignore', 'inherit'] });
+    const acaba = Date.now(), ff = spawn(FFMPEG, [...`-loglevel error -f image2pipe -c:v mjpeg -i pipe:0 -y -an -r 25 -c:v vp8 -qmin 0 -qmax 50 -crf 8 -deadline realtime -speed 8 -b:v 1M -vf pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:0x14181f`.split(' '), archivo], { windowsHide: true, stdio: ['pipe', 'ignore', 'inherit'] });
     for (let t = fotos[0].t, i = 0; t < acaba; t += 40) { while (fotos[i + 1]?.t <= t) i++; if (!ff.stdin.write(Buffer.from(fotos[i].data, 'base64'))) await once(ff.stdin, 'drain'); }
     ff.stdin.end();
     const [salida] = await once(ff, 'close');
@@ -53,10 +53,10 @@ async function filma(p) {
 
 /** Repite los pasos de un fallo despacio y los graba. Devuelve en qué segundo empieza cada paso. */
 export async function graba(url, f, carpeta, nombre) {
-  let guarda, empieza;
+  let guarda, empieza, mide;
   const tiempos = [], n = f.hechos.length, pausa = Math.max(260, Math.min(850, 15000 / n)), capa = (p, d) => p.evaluate(CAPA, d).catch(() => {});
   const r = await pasada(url, f.hechos.map((h) => h.paso), { solos: f.solos, movimiento: f.movimiento, async mira(p, momento, { i, paso, hecho }) {
-    if (momento === 'abierta') { guarda = await filma(p); await capa(p, { rotulo: f.titulo }); await p.waitForTimeout(1500); }
+    if (momento === 'abierta') { mide = p.viewportSize(); guarda = await filma(p); await capa(p, { rotulo: f.titulo }); await p.waitForTimeout(1500); }
     if (momento === 'antes') {
       tiempos.push(Date.now());
       const tecla = paso.accion === 'tecla' && paso.texto, t = hecho.toque;
@@ -67,5 +67,5 @@ export async function graba(url, f, carpeta, nombre) {
     if (momento === 'despues') await p.waitForTimeout(pausa * 0.6);
     if (momento === 'fin') { tiempos.push(Date.now()); await capa(p, { fin: [['Tendría que pasar:', f.esperado], ...(f.obtenido ? [['Pasa:', f.obtenido]] : [])] }); await p.waitForTimeout(4200); empieza = await guarda(join(carpeta, `${nombre}.webm`)); }
   } });
-  return { tiempos: tiempos.map((t) => (t - empieza) / 1000), igual: mismo(r, f), video: `${nombre}.webm`, ancho: 1280, alto: 800 };
+  return { tiempos: tiempos.map((t) => (t - empieza) / 1000), igual: mismo(r, f), video: `${nombre}.webm`, ancho: mide.width, alto: mide.height };
 }

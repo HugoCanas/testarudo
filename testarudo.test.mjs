@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, parse } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { graba } from './graba-web.mjs';
 import { informe, pinta, portada } from './informe.mjs';
 import { cierre, dicho, entradas } from './manos-android.mjs';
 import { abre, pasada, prepara, sirve, web } from './manos-web.mjs';
@@ -350,6 +351,9 @@ list "lista": [hay más: desliza abajo]
     assert.match(await mide(), /Mide 1280 por 800/);
     await writeFile(join(d, 'ionic.config.json'), '{}');
     assert.match(await mide(), /Mide 390 por 844/);
+    const { donde, cierra } = await abre(d), v = await graba(donde, { titulo: 'x', esperado: 'y', hechos: [{ paso: { accion: 'espera', texto: '0' }, cambios: [], sucesos: [] }] }, d, 'v').finally(cierra);
+    assert.deepEqual([v.ancho, v.alto], [390, 844]);
+    assert.ok((await readFile(join(d, 'v.webm'))).includes(Buffer.from('b0820186ba82034c', 'hex')), 'el vídeo mide 390 por 844: así lo escribe un .webm');
   });
 
   it('compila una copia de los proyectos de Angular y de Ionic, esté donde esté lo compilado', async () => {
