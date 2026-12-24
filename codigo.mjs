@@ -1,18 +1,22 @@
 // Leer el código de un proyecto sin salir de su carpeta: lo que comparten el Arreglador y el Examinador.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { extname, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { corta } from './pantalla.mjs';
 
-const TEXTO = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.css', '.html', '.json', '.svg', '.md', '.java', '.kt', '.kts', '.xml', '.gradle', '.py', '.cs']);
-const SOBRA = /^(node_modules|dist|build|coverage|package-lock\.json|\..*)$/; // lo que baja o genera una herramienta
+const TEXTO = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.css', '.html', '.json', '.svg', '.md', '.java', '.kt', '.kts', '.xml', '.gradle', '.py', '.cs', '.php', '.twig', '.scss', '.yaml', '.yml', '.sql']);
+const SOBRA = /^(node_modules|dist|build|www|vendor|var|coverage|package-lock\.json|\..*)$/; // lo que baja o genera una herramienta
 const CLAVE = /\bAIza[\w-]{30,}/g; // las claves de Google no salen en ningún informe
 
 export const PRUEBA = /\.(test|spec)\.\w+$|(^|\/)(tests?|__tests__|androidTest)\//;
 
+/** Cómo se llama el programa de esa carpeta. Si se llama como su herramienta (ionic, android, backend), lleva delante el de la carpeta de arriba. */
+export const nombreDe = (carpeta) => { const n = basename(carpeta).replace(/\.apk$/i, ''); return /^(ionic|android|angular|symfony|backend|frontend|server|servidor|cliente?|client|api|web|app)$/i.test(n) ? `${basename(dirname(carpeta))}-${n}` : n; };
+
 export function codigo(raiz) {
   raiz = resolve(raiz);
-  const corto = (r) => r.slice(raiz.length + 1).replaceAll(sep, '/'), numera = (l, i) => l.map((x, k) => `${i + k}  ${x}`).join('\n');
-  const busca = (d) => readdirSync(d, { withFileTypes: true }).filter((f) => !SOBRA.test(f.name)).flatMap((f) => (f.isDirectory() ? busca(join(d, f.name)) : f.isFile() && TEXTO.has(extname(f.name).toLowerCase()) ? [corto(join(d, f.name))] : []));
+  const corto = (r) => r.slice(raiz.length + 1).replaceAll(sep, '/'), numera = (l, i) => l.map((x, k) => `${i + k}│${x}`).join('\n');
+  const movil = readdirSync(raiz).some((f) => /^capacitor\.config\./.test(f)) ? ['android', 'ios'].map((d) => join(raiz, d)) : []; // los genera Capacitor
+  const busca = (d) => readdirSync(d, { withFileTypes: true }).filter((f) => !SOBRA.test(f.name) && !movil.includes(join(d, f.name))).flatMap((f) => (f.isDirectory() ? busca(join(d, f.name)) : f.isFile() && TEXTO.has(extname(f.name).toLowerCase()) ? [corto(join(d, f.name))] : []));
   const suyo = (archivo = '') => {
     const r = resolve(raiz, archivo), c = corto(r);
     if (!r.startsWith(raiz + sep) || c.split('/').some((x) => SOBRA.test(x)) || !TEXTO.has(extname(r).toLowerCase())) throw new Error(`«${archivo}» no es un archivo del proyecto`);

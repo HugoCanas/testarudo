@@ -4,3 +4,10 @@ examen/sueltas/
 sesiones/
 __pycache__/
 *.apk
+examinados/
+manuales/
+tribunales/
+enunciados/
+taller.json
+simulacros/
+dobles/

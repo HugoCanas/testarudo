@@ -1,0 +1,53 @@
+// node --test arregla.test.mjs
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, symlink, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { it } from 'node:test';
+import { banco, conSangria, taller } from './arregla.mjs';
+import { sirve } from './manos-web.mjs';
+
+it('acepta un trozo copiado con otra sangría y corrige la del nuevo', () => {
+  const t = 'a {\n  b {\n    c;\n\n    d;\n  }\n}\nx c; y\n';
+  assert.deepEqual(conSangria(t, '      c;\n\n      d;', '      c;\n      if (e) {\n        f;\n      }\n\n      d;'), ['a {\n  b {\n    c;\n    if (e) {\n      f;\n    }\n\n    d;\n  }\n}\nx c; y\n', 3]);
+  assert.deepEqual(conSangria(t, 'b {\n  c;\n', 'b {\n  g;\n')?.[0], 'a {\n  b {\n    g;\n\n    d;\n  }\n}\nx c; y\n', 'también si le faltan');
+  assert.equal(conSangria(t, '}', ''), undefined, 'si está dos veces, no');
+  assert.equal(conSangria(t, 'c', 'z'), undefined, 'un trozo de línea, tampoco');
+  assert.equal(conSangria(t, '\n', 'z'), undefined);
+});
+
+it('deja cambiar solo la copia, no las pruebas, y dice si compila, si pasan las pruebas y qué hacen ahora los pasos', async () => {
+  const d = await mkdtemp(join(tmpdir(), 'testarudo-')), proyecto = join(d, 'proyecto'), modulos = join(proyecto, 'node_modules'), pon = (r, t) => writeFile(join(proyecto, r), t), lee = (...r) => readFile(join(...r), 'utf8');
+  await mkdir(join(proyecto, 'src'), { recursive: true });
+  await symlink('D:\\IA\\tareas\\reparto\\node_modules', modulos, 'junction');
+  let t, casas = [];
+  try {
+    await pon('package.json', '{"type":"module"}'); await pon('index.html', '<p id="n">0</p><button id="b">Sumar</button><script type="module" src="/src/main.js"></script>');
+    await pon('src/suma.js', 'export const suma = (n) => {\r\n  return n;\r\n};\r\nexport const doble = (n) => n * 2;\r\n');
+    await pon('src/main.js', "import { suma } from './suma.js';\nconst n = document.getElementById('n');\ndocument.getElementById('b').onclick = () => { n.textContent = suma(Number(n.textContent)); };\n");
+    await pon('src/suma.test.js', "import { expect, it } from 'vitest';\nimport { doble, suma } from './suma.js';\nit('dobla', () => expect(doble(2)).toBe(4));\nit('ya estaba roja', () => expect(suma(1)).toBe(2));\n");
+    t = await taller(proyecto, join(d, 'copia'));
+    const base = await t.revisa();
+    assert.deepEqual(base.pruebas.map((p) => p.bien), [true, false]);
+    casas = await Promise.all([join(d, 'copia', 'dist'), join(d, 'copia', 'dist')].map(sirve));
+    const [antes, ahora] = casas.map((s) => `http://127.0.0.1:${s.address().port}/`), b = banco(t, { esperado: 'Suma uno', pasos: [{ accion: 'pulsa', en: 'Sumar' }] }, antes, ahora, base), dice = async (que, a = {}) => (await b[que](a)).texto;
+    assert.match(await dice('busca', { texto: 'SUMA(Number' }), /^src\/main\.js:3: /);
+    assert.match(await dice('lee', { archivo: 'src/suma.js', desde: 2, hasta: 2 }), /líneas 2 a 2 de 5:\n2│ {2}return n;/);
+    for (const [a, mal] of [[{ archivo: '..\\proyecto\\src\\suma.js' }, /no es un archivo del proyecto/], [{ archivo: 'node_modules/vite/package.json' }, /no es un archivo del proyecto/], [{ archivo: 'src/suma.test.js' }, /pruebas no se cambian/], [{ archivo: 'package.json' }, /Solo se puede cambiar/], [{ archivo: 'src/suma.js', viejo: 'n' }, /está \d+ veces/], [{ archivo: 'src/suma.js', viejo: 'no está' }, /no está en src\/suma\.js/]]) await assert.rejects(b.cambia({ viejo: 'x', nuevo: 'y', ...a }), mal);
+    // Rompe lo que iba bien y no arregla nada
+    await b.cambia({ archivo: 'src/suma.js', viejo: 'n * 2', nuevo: 'n * 3' });
+    assert.match(await dice('comprueba'), /HAY 1 PRUEBAS QUE ANTES PASABAN[^]*dobla[^]*TODO SALE EXACTAMENTE IGUAL/);
+    await b.deshaz();
+    assert.equal(await t.cambiado(), '');
+    assert.match(await dice('cambia', { archivo: 'src/suma.js', viejo: '{\n  return n;\n}', nuevo: '{\n  return n + 1;\n}' }), /2│ {2}return n \+ 1;/);
+    assert.equal(await lee(d, 'copia', 'src/suma.js'), 'export const suma = (n) => {\r\n  return n + 1;\r\n};\r\nexport const doble = (n) => n * 2;\r\n');
+    assert.match(await dice('comprueba'), /^Compila\.[^]*Pasan las 2 pruebas[^]*1\. Pulsa «Sumar» →/);
+    assert.match(await lee(proyecto, 'src/suma.js'), /return n;/, 'el proyecto sigue igual');
+    await pon('arreglo.patch', await t.cambiado()); // y el parche vale para el proyecto, con sus saltos de línea de Windows
+    execFileSync('git', ['apply', 'arreglo.patch'], { cwd: proyecto });
+    assert.equal(await lee(proyecto, 'src/suma.js'), await lee(d, 'copia', 'src/suma.js'));
+  } finally { for (const s of casas) { s.close(); s.closeAllConnections(); } await t?.cierra(); await unlink(modulos); }
+  assert.ok(existsSync('D:\\IA\\tareas\\reparto\\node_modules\\vite'));
+});

@@ -326,6 +326,11 @@ export async function graba(app, f, carpeta, nombre) {
   return { tiempos: tiempos.map((t) => (t - empieza) / 1000), toques, igual: mismo(r, f), video: `${nombre}.webm`, ancho: 540, alto: 1200 };
 }
 
+/** Lo mismo que en las manos de la web: una foto y dónde está en ella lo que toca cada paso. Mientras se escribe, aquí no se mueve nada. */
+export async function enfoca(m, hechos) {
+  return { foto: Buffer.from(await m.pide('foto png')), cajas: hechos.map(({ hecho: { toque: t, hoja: [w, h] = [] } }) => (t ? [t.x / w, t.y / h, t.w / w, t.h / h].map((v) => Math.round(v * 1e4) / 100) : null)) };
+}
+
 /** Lo que cambia en lo que se le dice a Hermes según lo que se pruebe. */
 export const COSA = {
   nombre: 'una app de Android', la: 'la app', vuelve: 'usa sal con rato',

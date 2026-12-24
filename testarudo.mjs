@@ -6,8 +6,9 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { freemem } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { nombreDe } from './codigo.mjs';
 import { graba } from './graba-web.mjs';
-import { informe, portada } from './informe.mjs';
+import { informe, leidas, portada } from './informe.mjs';
 import * as android from './manos-android.mjs';
 import * as manosWeb from './manos-web.mjs';
 import { cambios, corta, huella, localiza, mismo, resumen } from './pantalla.mjs';
@@ -16,7 +17,7 @@ const AQUI = dirname(fileURLToPath(import.meta.url));
 const HERMES = 'D:/IA/hermes/hermes-agent/.hermes/bin/hermes.exe', ENTORNO = { ...process.env, HERMES_HOME: 'D:\\IA\\hermes\\datos' };
 const PUERTO = 5320; // el mismo que en el perfil de Hermes: D:\IA\hermes\datos\profiles\testarudo\config.yaml
 
-const web = { ...manosWeb, graba };
+export const web = { ...manosWeb, graba };
 export const manosDe = (carpeta) => (android.esApp(carpeta) ? android : web);
 
 /** Solo letras y números, para comparar una frase aunque cambien las comillas, las tildes o los espacios. */
@@ -224,13 +225,21 @@ export async function enciende(ligero) {
   for (let i = 0; i < 60; i++) { await new Promise((ok) => setTimeout(ok, 3000)); if (await despierto()) return; }
   throw new Error(`Qwen4 no arranca. Si hay un juego abierto, ciérralo. Si no, mira D:\\IA\\basalt\\basalt${ligero ? '-menos-ram' : ''}.log`);
 }
-/** Le hace una pregunta a Qwen4, con fotos si hace falta, y devuelve su respuesta con la forma que se le pide (un esquema JSON). */
-export async function pregunta(texto, fotos, forma) {
-  const r = await fetch(`${QWEN}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen4', temperature: 0, max_tokens: 6000,
-    messages: [{ role: 'user', content: [...fotos.map((f) => ({ type: 'image_url', image_url: { url: `data:image/png;base64,${f.toString('base64')}` } })), { type: 'text', text: texto }] }],
-    response_format: { type: 'json_schema', json_schema: { name: 'respuesta', strict: true, schema: forma } } }) }), j = await r.json();
+/** La forma de una respuesta, para leerla. El servidor usa el esquema solo para que lo que salga encaje: al modelo no le llega ni una de sus explicaciones. */
+export function enClaro(f) {
+  if (f.type === 'object') return `{${Object.entries(f.properties).map(([k, v]) => `"${k}": ${enClaro(v)}`).join(', ')}}`;
+  if (f.type === 'array') return `[${enClaro(f.items)}, …]${f.description ? ` (${f.description})` : ''}`;
+  if (f.enum?.length > 12) return `‹${f.description ? `${f.description}. ` : ''}uno de los que ya has visto, tal cual: "${f.enum[0]}"…›`;
+  return f.enum ? `${f.enum.map((x) => JSON.stringify(x)).join(' o ')}${f.description ? ` (${f.description})` : ''}` : `‹${f.description ?? f.type}›`;
+}
+/** Le hace una pregunta a Qwen4, con fotos si hace falta, y devuelve su respuesta con la forma que se le pide (un esquema JSON). Sin forma, el texto tal cual, y con `piensa` se lo piensa antes: tarda más y acierta más. */
+export async function pregunta(texto, fotos, forma, { tope = 6000, piensa = false } = {}) {
+  const r = await fetch(`${QWEN}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen4', temperature: 0, max_tokens: tope,
+    messages: [{ role: 'user', content: [...fotos.map((f) => ({ type: 'image_url', image_url: { url: `data:image/png;base64,${f.toString('base64')}` } })), { type: 'text', text: forma ? `${texto}\n\nContesta solo con un JSON así, con lo que explica cada ‹…› en su sitio:\n${enClaro(forma)}` : texto }] }],
+    ...(!forma && { chat_template_kwargs: { enable_thinking: piensa } }), ...(forma && { response_format: { type: 'json_schema', json_schema: { name: 'respuesta', strict: true, schema: forma } } }) }) }), j = await r.json();
   if (j.choices?.[0].finish_reason !== 'stop') throw new Error(`Qwen4 no ha contestado: ${j.error?.message ?? j.choices?.[0].finish_reason ?? r.status}`);
-  return JSON.parse(j.choices[0].message.content);
+  const dice = j.choices[0].message.content;
+  return forma ? JSON.parse(dice) : dice;
 }
 
 const TOPE = 25 * 60000; // una vuelta dura de 4 a 10 minutos: si pasa de aquí, Hermes está colgado
@@ -281,7 +290,7 @@ Cuando no se te ocurra nada más que probar en esta vuelta, responde solo FIN.`;
 export async function sesion(carpeta, vueltas, avisa = console.log) {
   carpeta = resolve(carpeta);
   const manos = manosDe(carpeta), focos = manos.FOCOS.slice(0, vueltas);
-  const nombre = basename(carpeta).replace(/\.apk$/i, ''), dia = new Date().toLocaleString('sv-SE').replace(/[ :]/g, '-').slice(0, 16), destino = join(AQUI, 'sesiones', `${nombre}-${dia}`);
+  const nombre = nombreDe(carpeta), dia = new Date().toLocaleString('sv-SE').replace(/[ :]/g, '-').slice(0, 16), destino = join(AQUI, 'sesiones', `${nombre}-${dia}`);
   const { donde, promesas, nota, cierra } = await manos.prepara(carpeta, join(destino, 'copia'));
   await mkdir(destino, { recursive: true });
   const c = cuaderno(donde, manos, promesas), empieza = Date.now();
@@ -316,7 +325,7 @@ export async function sesion(carpeta, vueltas, avisa = console.log) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const abre = process.argv.includes('--abre'), carpetas = process.argv.slice(2).filter((x) => !x.startsWith('--')), vueltas = /^\d+$/.test(carpetas.at(-1)) ? Number(carpetas.pop()) : undefined;
+  const [abre, arregla] = ['--abre', '--arregla'].map((x) => process.argv.includes(x)), carpetas = process.argv.slice(2).filter((x) => !x.startsWith('--')), vueltas = /^\d+$/.test(carpetas.at(-1)) ? Number(carpetas.pop()) : undefined;
   const sesiones = join(AQUI, 'sesiones');
   let hecho;
   for (const carpeta of carpetas) {
@@ -330,6 +339,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       await informe(s);
       console.log(`\n${c.fallos.length} fallos en ${minutos.toFixed(1)} min, con ${c.pasadas.length} pasadas${s.corte ? `. INCOMPLETA, ${s.hechas} de ${s.vueltas} vueltas: ${s.corte}` : ''}\n${c.lista()}\n${join(destino, 'index.html')}`);
       s.cierra();
+      if (arregla && !android.esApp(s.carpeta)) await (await import('./arregla.mjs')).arreglaSesion(sesiones, (await leidas(sesiones)).find((x) => x.d === basename(destino))).catch((e) => console.error(`No lo he podido arreglar: ${e.message}`));
       hecho = hecho === undefined ? join(destino, 'index.html') : null; // con varias webs se abre la lista
     } catch (e) { console.error(`No se ha podido: ${e.message}`); process.exitCode = 1; } // una web que falla no para las demás
     await portada(sesiones);

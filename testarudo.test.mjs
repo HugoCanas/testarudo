@@ -7,10 +7,10 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { informe, pinta, portada } from './informe.mjs';
 import { cierre, dicho, entradas } from './manos-android.mjs';
-import { prepara, sirve, web } from './manos-web.mjs';
+import { abre, pasada, prepara, sirve, web } from './manos-web.mjs';
 import { localiza, resumen } from './pantalla.mjs';
 import { repasa } from './repaso.mjs';
-import { acaba, cuaderno, encargo, ofrece } from './testarudo.mjs';
+import { acaba, cuaderno, encargo, ofrece, enClaro } from './testarudo.mjs';
 
 const P = (en) => ({ accion: 'pulsa', en });
 let casa, url;
@@ -83,6 +83,7 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.doesNotMatch(texto, /Al abrir la web/);
     assert.match(texto, /1\. Pon la ventana[^2]*no cabe de ancho: hay que moverla de lado para verla entera \(sobran 2\d\d px\)/);
     assert.equal(texto.match(/no cabe de ancho/g).length, 2, 'se dice al empezar a no caber, no en cada paso');
+    assert.match(texto, /3\. Pon la ventana[^4]*La página cabe entera de ancho/, 'si no se dice que cabe, el juez no sabe que está arreglado');
     // Lo ha medido el programa: se apunta a la primera, sin discutir qué promete la frase
     const c = cuaderno(url, undefined, '- Interfaz: un lienzo de 400×400 con los puntos, que se redibuja mientras entrena; y tres botones.');
     await c.usar({ pasos: [V('390x800')] });
@@ -183,6 +184,11 @@ describe('Testarudo', { concurrency: 8 }, () => {
     await c.usar({ pasos: Array.from({ length: 26 }, () => P('Sumar uno')) });
     assert.match((await c.apuntar(a)).texto, /Todavía no lo apunto/);
     assert.match((await c.apuntar(a)).texto, /Se repite siempre/);
+  });
+
+  it('le explica a Qwen4 qué va en cada campo, que con el esquema solo no le llega', () => {
+    const forma = { type: 'object', required: ['que', 'lista'], properties: { que: { type: 'string', enum: ['cumple', 'falta'] }, lista: { type: 'array', description: 'De dos a cuatro', items: { type: 'object', properties: { donde: { type: 'string', enum: Array.from({ length: 40 }, (_, i) => `archivo-${i}.ts`) }, vale: { type: ['number', 'null'], description: 'Los puntos, si lo dice' }, n: { type: 'integer' } } } } } };
+    assert.equal(enClaro(forma), '{"que": "cumple" o "falta", "lista": [{"donde": ‹uno de los que ya has visto, tal cual: "archivo-0.ts"…›, "vale": ‹Los puntos, si lo dice›, "n": ‹integer›}, …] (De dos a cuatro)}');
   });
 
   it('atiende a Hermes y no a una página web', async (t) => {
@@ -319,5 +325,28 @@ list "lista": [hay más: desliza abajo]
     await writeFile(join(d, 'package.json'), '{}'); await writeFile(join(d, 'index.html'), '');
     await assert.rejects(web(d), /npm run build/);
     assert.equal((await fetch(`${url}..%2ftestarudo.mjs`)).status, 404);
+  });
+
+  it('una app de Ionic la abre en una ventana de móvil', async () => {
+    const d = await mkdtemp(join(tmpdir(), 'testarudo-')); await mkdir(join(d, 'dist')); await writeFile(join(d, 'dist', 'index.html'), '<p id="p"></p><script>p.textContent = `Mide ${innerWidth} por ${innerHeight}`</script>');
+    const mide = async () => { const { donde, cierra } = await abre(d); try { return (await pasada(donde, [])).texto; } finally { cierra(); } };
+    assert.match(await mide(), /Mide 1280 por 800/);
+    await writeFile(join(d, 'ionic.config.json'), '{}');
+    assert.match(await mide(), /Mide 390 por 844/);
+  });
+
+  it('compila una copia de los proyectos de Angular y de Ionic, esté donde esté lo compilado', async () => {
+    const d = await mkdtemp(join(tmpdir(), 'testarudo-')), proyecto = join(d, 'clase'), pon = async (r, t) => { await mkdir(join(proyecto, r, '..'), { recursive: true }); await writeFile(join(proyecto, r), t); };
+    await pon('angular.json', '{}'); await pon('package.json', '{"type":"commonjs"}'); await pon('src/texto.txt', 'el de ahora');
+    await pon('www/index.html', 'el viejo'); await pon('android/app/enorme.txt', 'no se copia');
+    // Un Angular de mentira: deja lo compilado donde lo deja el de verdad
+    await pon('node_modules/@angular/cli/bin/ng.js', "const f = require('node:fs'), donde = f.readFileSync('src/donde.txt', 'utf8'); f.mkdirSync(donde, { recursive: true }); f.writeFileSync(donde + '/index.html', process.argv[2] + ' ' + f.readFileSync('src/texto.txt', 'utf8'));");
+    for (const donde of ['www', 'www/browser', 'dist/clase/browser']) {
+      await pon('src/donde.txt', donde);
+      const salida = join(d, donde.replaceAll('/', '-')), { raiz } = await web(proyecto, salida);
+      assert.equal(await readFile(join(raiz, 'index.html'), 'utf8'), 'build el de ahora');
+      assert.deepEqual((await readdir(salida)).filter((x) => ['node_modules', 'android'].includes(x)), []);
+    }
+    assert.equal(await readFile(join(proyecto, 'www', 'index.html'), 'utf8'), 'el viejo', 'el proyecto no se toca');
   });
 });

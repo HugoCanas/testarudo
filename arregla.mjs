@@ -1,0 +1,187 @@
+// El Arreglador: Hermes y Qwen4 intentan arreglar en una copia lo que encontró Testarudo en una web de Vite.
+// Un arreglo solo vale si el proyecto compila, pasa sus pruebas y, al repetir los pasos, el fallo ya no sale. El proyecto de verdad no se toca.
+// node arregla.mjs CARPETA [número de fallo...] [--abre]   (los fallos de su última sesión)
+import { execFile, spawn } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { cp, mkdir, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { codigo, PRUEBA, nombreDe } from './codigo.mjs';
+import { leidas, pinta, pintaArreglos, portada } from './informe.mjs';
+import { corta } from './pantalla.mjs';
+import { compara, juzga } from './repaso.mjs';
+import { cuenta, enciende, hermes, ofrece, paraHermes, web } from './testarudo.mjs';
+
+/** El archivo con el trozo cambiado aunque lo hayan copiado con otra sangría, y en qué línea. Tienen que ser líneas enteras y estar una sola vez. */
+export function conSangria(todo, viejo, nuevo) {
+  const l = todo.split('\n'), [v, n] = [viejo, nuevo].map((x) => x.replace(/\n$/, '').split('\n')), con = v.findIndex((x) => x.trim()), en = con < 0 ? [] : l.flatMap((_, i) => (v.every((x, k) => l[i + k]?.trim() === x.trim()) ? [i] : []));
+  if (en.length !== 1) return;
+  const margen = (x) => /^\s*/.exec(x)[0].length, sobra = margen(v[con]) - margen(l[en[0] + con]);
+  return [l.toSpliced(en[0], v.length, ...n.map((x) => (sobra > 0 ? x.slice(Math.min(sobra, margen(x))) : x && l[en[0] + con].slice(0, -sobra) + x))).join('\n'), en[0] + 1];
+}
+
+/** Ejecuta un programa en esa carpeta. Nunca lanza: devuelve si ha ido bien, lo que ha escrito y eso mismo con las quejas. */
+const ejecuta = (cwd, programa, ...args) => new Promise((listo) => execFile(programa, args, { cwd, windowsHide: true, timeout: 180000, maxBuffer: 2 ** 26, env: { ...process.env, NO_COLOR: '1', CI: '1' } }, (e, dice, mal) => listo({ bien: !e, dice, texto: `${dice}${mal}`.trim() })));
+const git = (sitio, ...args) => ejecuta(sitio, 'git', '-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', '-c', 'user.name=Testarudo', '-c', 'user.email=testarudo@localhost', ...args);
+
+/** Copia el proyecto en `sitio`, con su propio git para poder deshacer y sacar el parche. Los módulos se comparten con un enlace: hay que llamar a `cierra`. */
+export async function taller(carpeta, sitio) {
+  const sobra = new Set(['node_modules', 'dist', '.git', '.agentes'].map((d) => join(carpeta, d))), modulos = join(sitio, 'node_modules'), nodo = (...a) => ejecuta(sitio, process.execPath, ...a);
+  if (!existsSync(join(carpeta, 'node_modules', 'vite'))) throw new Error('De momento solo sé arreglar webs hechas con Vite y con sus módulos instalados');
+  await cp(carpeta, sitio, { recursive: true, filter: (r) => !sobra.has(r) });
+  await writeFile(join(sitio, '.gitignore'), 'node_modules\ndist\n.pruebas.json\n.vitest\n');
+  await symlink(join(carpeta, 'node_modules'), modulos, 'junction');
+  for (const a of [['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'Como estaba']]) { const r = await git(sitio, ...a); if (!r.bien) throw new Error(`git ${a[0]}: ${r.texto}`); }
+  return {
+    sitio,
+    /** Compila, pasa las pruebas y construye la web, todo a la vez. */
+    async revisa() {
+      const hay = (m) => existsSync(join(modulos, m)), notas = join(sitio, '.pruebas.json');
+      await rm(notas, { force: true });
+      const [tipos, , vite] = await Promise.all([
+        hay('typescript') && existsSync(join(sitio, 'tsconfig.json')) ? nodo('node_modules/typescript/bin/tsc', '--noEmit') : { bien: true, texto: '' },
+        hay('vitest') && nodo('node_modules/vitest/vitest.mjs', 'run', '--reporter=json', `--outputFile=${notas}`, '--no-cache'),
+        nodo('node_modules/vite/bin/vite.js', 'build', '--base', '/', '--outDir', 'dist', '--emptyOutDir')]);
+      const r = JSON.parse(await readFile(notas, 'utf8').catch(() => '{"testResults":[]}')), todas = r.testResults.flatMap((a) => (a.assertionResults.length ? a.assertionResults.map((t) => ({ nombre: t.fullName, bien: t.status !== 'failed', dice: t.failureMessages?.join('\n') ?? '' })) : [{ nombre: a.name.slice(sitio.length + 1), bien: a.status !== 'failed', dice: a.message }]));
+      return { tipos: tipos.bien ? '' : tipos.texto, construye: vite.bien ? '' : vite.texto, pruebas: todas };
+    },
+    cambiado: async () => (await git(sitio, 'add', '-A'), (await git(sitio, 'diff', '--cached', '--no-color')).dice),
+    deshaz: async () => { await git(sitio, 'reset', '-q', '--hard'); await git(sitio, 'clean', '-fdq'); },
+    guarda: async (que) => { await git(sitio, 'add', '-A'); await git(sitio, 'commit', '-q', '-m', que); },
+    cierra: () => unlink(modulos), // si el enlace se queda, quien borre la copia podría llevarse por delante los módulos de verdad
+  };
+}
+
+const texto = (t) => ({ texto: t });
+/** Las herramientas de Hermes para arreglar: leer y cambiar la copia, y comprobar el cambio. No hay terminal ni forma de salir de la copia. */
+export function banco(t, f, antes, ahora, base) {
+  const c = codigo(t.sitio);
+  const suspensos = new Set(base.pruebas.filter((p) => !p.bien).map((p) => p.nombre));
+  let ultima; // lo último que se comprobó, para no repetirlo al acabar
+  return {
+    ...c, quedan: Infinity, prisa: 'Deja hecho lo que tengas y usa comprueba.', ultima: () => ultima,
+    herramientas: [
+      ...c.herramientas,
+      { name: 'cambia', description: 'Cambia un trozo de un archivo por otro. El trozo viejo tiene que estar una sola vez, copiado tal cual y sin los números de línea. Con viejo vacío, crea un archivo nuevo.', inputSchema: { type: 'object', required: ['archivo', 'viejo', 'nuevo'], properties: { archivo: { type: 'string' }, viejo: { type: 'string' }, nuevo: { type: 'string' } } } },
+      { name: 'deshaz', description: 'Deja todo como estaba antes de tu primer cambio.', inputSchema: { type: 'object', properties: {} } },
+      { name: 'comprueba', description: 'Compila, pasa las pruebas del proyecto y repite los pasos del fallo. Dice qué hace ahora cada paso y enseña una foto del final.', inputSchema: { type: 'object', properties: {} } },
+    ],
+    async cambia({ archivo, viejo, nuevo }) {
+      const [r, corto] = c.suyo(archivo);
+      if (PRUEBA.test(corto)) throw new Error('Las pruebas no se cambian: dicen cómo tiene que funcionar');
+      if (!/^(src|public)\/|^index\.html$/.test(corto)) throw new Error('Solo se puede cambiar lo que hay en src, en public y el index.html');
+      ultima = undefined;
+      if (!viejo) { if (existsSync(r)) throw new Error(`${corto} ya existe: di en viejo qué trozo cambias`); await mkdir(dirname(r), { recursive: true }); writeFileSync(r, nuevo); return texto(`Creado ${corto}`); }
+      const [todo, crlf] = c.abre(r), [va, viene] = [viejo, nuevo].map((x) => x.replaceAll('\r\n', '\n')), veces = todo.split(va).length - 1;
+      const [queda, i] = veces === 1 ? [todo.replace(va, () => viene), todo.slice(0, todo.indexOf(va)).split('\n').length] : (!veces && conSangria(todo, va, viene)) || [];
+      if (queda === undefined) throw new Error(veces ? `Ese trozo está ${veces} veces en ${corto}: copia más líneas de alrededor` : `Ese trozo no está en ${corto}. Vuelve a leerlo y copia las líneas enteras`);
+      const l = queda.split('\n'), a = Math.max(1, i - 3);
+      writeFileSync(r, crlf ? queda.replaceAll('\n', '\r\n') : queda);
+      return texto(`Cambiado ${corto}. Ahora queda así:\n${c.numera(l.slice(a - 1, i + nuevo.split('\n').length + 3).slice(0, 80), a)}`);
+    },
+    async deshaz() { await t.deshaz(); ultima = undefined; return texto('Hecho: todo está como al principio'); },
+    async comprueba() {
+      const r = await t.revisa(), malas = r.pruebas.filter((p) => !p.bien && !suspensos.has(p.nombre)), faltan = base.pruebas.length - r.pruebas.length;
+      const dice = [r.tipos ? `NO COMPILA:\n${corta(r.tipos, 2500)}` : 'Compila.', malas.length || faltan > 0 ? `HAY ${malas.length || faltan} PRUEBAS QUE ANTES PASABAN Y AHORA NO:\n${malas.slice(0, 4).map((p) => `- ${p.nombre}\n  ${corta(p.dice.replace(/\n\s+at .*/g, ''), 900)}`).join('\n') || 'no llegan a ejecutarse'}` : `Pasan las ${r.pruebas.filter((p) => p.bien).length} pruebas del proyecto.`];
+      let v;
+      if (r.construye) dice.push(`NO SE CONSTRUYE LA WEB:\n${corta(r.construye, 1500)}`);
+      else {
+        v = await compara(web, antes, ahora, f.pasos);
+        dice.push(`Los pasos del fallo, ahora:\n${v.b.hechos.map((h, i) => `${i + 1}. ${web.dicho(h.paso)} → ${corta(cuenta(h, v.b.vaiven), 1200)}`).join('\n')}`, v.estado === 'sigue' ? 'TODO SALE EXACTAMENTE IGUAL QUE ANTES DE TU CAMBIO: el fallo sigue.' : `Mira tú si el último paso ya hace lo que tendría que pasar: «${f.esperado}»`);
+      }
+      ultima = { compila: !r.tipos && !r.construye, malas: malas.map((p) => p.nombre), pasan: r.pruebas.filter((p) => p.bien).length, faltan: Math.max(0, faltan), v };
+      return { texto: dice.join('\n\n'), foto: v?.b.foto };
+    },
+  };
+}
+
+const encargo = (f, hoy, archivos, promesas, previo) => `Arreglas un fallo de una web. Trabajas en una copia del proyecto: lo que cambies no toca el original. Tienes cinco herramientas: busca, lee, cambia, deshaz y comprueba (sus nombres enteros empiezan por mcp__testarudo__).
+
+El fallo:
+- ${f.titulo}${f.promesa ? `\n- Lo que promete la web: «${f.promesa}»` : ''}
+- Tendría que pasar: ${f.esperado}
+- Pasa: ${f.obtenido}
+
+Los pasos con los que se ve, y lo que hace hoy cada uno:
+${hoy}
+
+Los archivos del proyecto, con sus líneas:
+${archivos}
+${promesas ? `\nLo que pidió su dueño:\n<<<\n${corta(promesas, 5000)}\n>>>\n` : ''}
+Cómo trabajar:
+1. Busca la causa: encuentra y lee el código que hace eso, hasta saber por qué pasa. Antes de eso no cambies nada.
+2. Haz el cambio más pequeño que quite la causa. No reescribas archivos enteros, no añadas nada que no haga falta y no toques lo que ya va bien.
+3. Usa comprueba. Si algo falla, lee lo que dice y corrígelo. Si te equivocaste de causa, usa deshaz y empieza por otra.
+4. Cuando comprueba diga que compila y que pasan las pruebas, y el último paso haga lo que tendría que pasar, acaba: responde solo con una o dos frases para quien usa la web, con qué lo causaba y qué has cambiado.
+${previo ? `\nYa lo ha intentado otro y no salió bien:\n${previo}\nNo repitas lo mismo.\n` : ''}`;
+
+/**
+ * Intenta arreglar esos fallos ({ titulo, promesa, esperado, obtenido, pasos }) uno detrás de otro, en la misma copia. Cada uno que sale bien se queda; lo que sale mal se deshace.
+ * Deja en `destino` la copia (`taller`), los registros de Hermes y un parche por arreglo.
+ */
+export async function arregla({ carpeta, fallos, destino, promesas = '', avisa = console.log, turnos = 40, intentos = 2 }) {
+  const t = await taller(resolve(carpeta), join(destino, 'taller')), salida = [];
+  try {
+    let base = await t.revisa();
+    if (base.construye) throw new Error(`El proyecto no se construye ni antes de tocarlo:\n${corta(base.construye, 800)}`);
+    await cp(join(t.sitio, 'dist'), join(destino, 'antes'), { recursive: true });
+    const [vieja, nueva] = await Promise.all([join(destino, 'antes'), join(t.sitio, 'dist')].map(web.sirve)), [antes, ahora] = [vieja, nueva].map((s) => `http://127.0.0.1:${s.address().port}/`);
+    try {
+      for (const [k, f] of fallos.entries()) {
+        const n = f.numero ?? k + 1, empieza = Date.now(), hoy = await web.pasada(ahora, f.pasos);
+        const cada = f.pasos.map((p, i) => `${i + 1}. ${web.dicho(p)} → ${hoy.hechos[i] ? corta(cuenta(hoy.hechos[i], hoy.vaiven), 700) : 'no se llega'}`).join('\n'), lista = codigo(t.sitio).archivos().map((a) => `${a} (${readFileSync(join(t.sitio, a), 'utf8').split('\n').length})${PRUEBA.test(a) ? ', prueba' : ''}`).join('\n');
+        avisa(`${n}. ${f.titulo}`);
+        let previo = '', r, visto;
+        for (let vez = 1; vez <= intentos; vez++) {
+          const b = banco(t, f, antes, ahora, base), mcp = await ofrece(Object.assign(b, { quedan: turnos }), (que, a) => avisa(`   ${que} ${a.archivo ?? a.texto ?? ''}${a.desde ? `:${a.desde}` : ''}`));
+          await paraHermes();
+          const h = await hermes(destino, `arreglo-${n}-${vez}`, encargo(f, cada, lista, promesas, previo), turnos).finally(async () => { await paraHermes(); mcp.close(); mcp.closeAllConnections(); });
+          const parche = await t.cambiado();
+          if (parche && !b.ultima()) await b.comprueba();
+          const u = parche ? b.ultima() : undefined, seguro = u?.compila && !u.malas.length && !u.faltan && u.v.estado !== 'sigue', dice = seguro ? await juzga(web, f, u.v).catch((e) => ({ veredicto: 'dudoso', porque: e.message })) : null;
+          visto = u?.v;
+          r = { numero: n, titulo: f.titulo, esperado: f.esperado, estado: !parche ? 'sin cambios' : !u.compila ? 'no compila' : u.malas.length || u.faltan ? 'rompe pruebas' : u.v.estado === 'sigue' ? 'no cambia nada' : dice.veredicto, explica: h.dice, juez: dice?.porque, corte: h.corte, parche, intento: vez, pasan: u?.pasan, minutos: (Date.now() - empieza) / 60000 };
+          avisa(`   intento ${vez}: ${r.estado}${r.juez ? ` (${r.juez})` : ''}${h.corte ? ` · se cortó: ${h.corte}` : ''}`);
+          if (r.estado === 'arreglado') break;
+          previo = `Cambió esto:\n${corta(parche, 2500) || '(nada)'}\nResultado: ${r.estado}${u?.malas.length ? `, dejan de pasar: ${u.malas.slice(0, 5).join('; ')}` : ''}${r.juez ? `. ${r.juez}` : ''}`;
+          await t.deshaz();
+        }
+        if (r.estado === 'arreglado') {
+          await writeFile(join(destino, `arreglo-${n}.patch`), r.parche);
+          const graba = async (donde, v, archivo) => (await writeFile(join(destino, `${archivo}.png`), v.foto), web.graba(donde, { ...f, hechos: v.hechos, solos: v.solos, movimiento: visto.movimiento }, destino, archivo));
+          Object.assign(r, { antes: await graba(antes, visto.a, `antes-${n}`), ahora: await graba(ahora, visto.b, `ahora-${n}`), frases: f.pasos.map(web.dicho) });
+          await t.guarda(f.titulo);
+        }
+        base = await t.revisa(); // también si no salió: lo construido era del intento que se ha deshecho
+        salida.push(r);
+      }
+    } finally { for (const s of [vieja, nueva]) { s.close(); s.closeAllConnections(); } }
+  } finally { await t.cierra(); }
+  await writeFile(join(destino, 'arreglos.json'), JSON.stringify({ nombre: nombreDe(resolve(carpeta)), carpeta: resolve(carpeta), arreglos: salida }, null, 1));
+  return { arreglos: salida, pagina: await pintaArreglos(destino) };
+}
+
+/** Intenta arreglar lo que encontró esa sesión (una de `leidas`) y que todavía sale, y lo deja apuntado en ella. Devuelve la página, o nada si no había qué arreglar. */
+export async function arreglaSesion(sesiones, s, numeros = []) {
+  const donde = join(sesiones, s.d), sello = `arreglos-${new Date().toLocaleString('sv-SE').replace(/[ :]/g, '-').slice(0, 16)}`;
+  const fallos = s.fallos.map((f) => ({ ...f, numero: Number(f.archivo.split('-')[1]) })).filter((f) => f.ahora?.estado !== 'ya no' && (!numeros.length || numeros.includes(f.numero)));
+  if (!fallos.length) return;
+  const promesas = await readFile(join(s.carpeta, '.agentes', 'TAREA.md'), 'utf8').catch(() => readFile(join(s.carpeta, 'README.md'), 'utf8')).catch(() => '');
+  const { arreglos, pagina } = await arregla({ carpeta: s.carpeta, fallos, destino: join(donde, sello), promesas });
+  const entera = JSON.parse(await readFile(join(donde, 'sesion.json'), 'utf8'));
+  for (const a of arreglos) entera.fallos.find((f) => f.archivo === `fallo-${a.numero}`).arreglo = { estado: a.estado, pagina: `${sello}/index.html#a${a.numero}` };
+  await writeFile(join(donde, 'sesion.json'), JSON.stringify(entera, null, 1));
+  await pinta(donde);
+  await portada(sesiones);
+  console.log(`\n${arreglos.filter((x) => x.estado === 'arreglado').length} de ${arreglos.length} arreglados en ${s.nombre}\n${pagina}`);
+  return pagina;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [suya, ...resto] = process.argv.slice(2).filter((x) => !x.startsWith('--')), sesiones = join(dirname(fileURLToPath(import.meta.url)), 'sesiones'), s = suya && (await leidas(sesiones)).findLast((x) => x.carpeta === resolve(suya));
+  if (!s) { console.log(suya ? 'Testarudo todavía no ha probado esa carpeta. Arrástrala primero a testarudo.bat.' : 'Falta la carpeta de la web.'); process.exit(1); }
+  await enciende();
+  const pagina = await arreglaSesion(sesiones, s, resto.map(Number));
+  if (!pagina) console.log('No hay nada que arreglar: los fallos que encontró Testarudo ya no salen.');
+  else if (process.argv.includes('--abre')) spawn('explorer.exe', [pagina]);
+}

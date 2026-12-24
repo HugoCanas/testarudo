@@ -1,16 +1,20 @@
 // Las manos de Testarudo en una web, sin IA: abre la página desde cero, hace los pasos como una persona y cuenta qué cambia en cada uno.
 // Para probar otra cosa (un móvil, un programa de Windows) hacen falta otras manos con esta misma función `pasada`.
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, readdirSync } from 'node:fs';
 import { cp, readFile, symlink, unlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { basename, extname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { nombreDe } from './codigo.mjs';
+import { motor } from './motor.mjs';
 import { cambiada, cambios, control, corta, distancia, distinta, firma, frase, fueraDe, hacia, llamado, localiza, LUGARES, molde, sinCifras, TOCABLES, zona } from './pantalla.mjs';
 
 const pide = createRequire('D:/IA/agentes/navegador/package.json'); // el Playwright de los agentes, para no instalar otro
-const { chromium } = pide('playwright');
+const { chromium } = pide('playwright'), ventanas = new Map(); // dónde hay una app de móvil hecha como web, y de qué tamaño se abre
 const { PNG } = pide('playwright-core/lib/utilsBundle');
 
 const TECLAS = { ctrl: 'Control', control: 'Control', mayús: 'Shift', mayus: 'Shift', shift: 'Shift', alt: 'Alt', intro: 'Enter', espacio: 'Space', suprimir: 'Delete', supr: 'Delete', retroceso: 'Backspace', esc: 'Escape', tabulador: 'Tab', izquierda: 'ArrowLeft', derecha: 'ArrowRight', arriba: 'ArrowUp', abajo: 'ArrowDown', inicio: 'Home', fin: 'End' };
@@ -197,7 +201,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
   try {
     // Sin animaciones: un contador que sube despacio, o que espera a que bajes hasta él, se leería a medias y nunca saldría igual dos veces.
     // shortcut: lo que solo falla con las animaciones puestas no se ve. Al repasar un fallo sí se prueba con ellas (`movimiento`).
-    const ctx = await nav.newContext({ viewport: { width: 1280, height: 800 }, locale: 'es-ES', reducedMotion: movimiento ? 'no-preference' : 'reduce', serviceWorkers: 'block', permissions: ['clipboard-read', 'clipboard-write'] });
+    const ctx = await nav.newContext({ viewport: ventanas.get(casa) ?? { width: 1280, height: 800 }, locale: 'es-ES', reducedMotion: movimiento ? 'no-preference' : 'reduce', serviceWorkers: 'block', extraHTTPHeaders: { 'x-pasada': randomUUID() }, permissions: ['clipboard-read', 'clipboard-write'] });
     // De casa no sale nada: ni páginas de fuera ni envíos a otros servidores (un formulario de contacto mandaría mensajes de verdad).
     await ctx.route((u) => u.origin !== casa && /^https?:$/.test(u.protocol), (r) => {
       const q = r.request();
@@ -269,7 +273,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
         if (hecho.sitio && ya.ruta !== hecho.sitio.ruta) hecho.sucesos.push(`La dirección pasa a ser ${ya.ruta}${hecho.cambios.length || Math.abs(ya.y - hecho.sitio.y) > 40 ? '' : ya.hueco ? ', pero en la página no hay nada que se llame así: ese enlace no lleva a ningún sitio' : ya.aqui ? ', y a lo que lleva ya estaba a la vista' : ''}`);
         if (hecho.sitio && Math.abs(ya.y - hecho.sitio.y) > 40) hecho.sucesos.push(`La página se desplaza hacia ${ya.y > hecho.sitio.y ? 'abajo' : 'arriba'}`);
         if (ya.sobra > 1 && !sobraba) hecho.sucesos.push(noCabe(ya));
-        if (paso.accion === 'ventana') hecho.sucesos.push(...(await deLado(p)));
+        if (paso.accion === 'ventana') hecho.sucesos.push(...(ya.sobra > 1 ? [] : ['La página cabe entera de ancho']), ...(await deLado(p)));
         const malos = hecho.sitio?.malos ?? ya.malos;
         for (const x of ya.malos.filter((x) => !malos.includes(x))) hecho.sucesos.push(`«${x}» queda marcado como no válido`);
         for (const x of malos.filter((x) => !ya.malos.includes(x))) hecho.sucesos.push(`«${x}» ya no está marcado como no válido`);
@@ -297,6 +301,21 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
   } finally { await nav.close(); }
 }
 
+/** Una foto de ahora y en qué parte de ella está lo que toca cada uno de esos pasos, en tanto por ciento: [x, y, ancho, alto], o nada si no se ve. El último es el que se va a dar; los otros ya se dieron y pueden haberse movido. */
+export async function enfoca(p, hechos) {
+  const cajas = await p.evaluate((l) => {
+    const marcas = (window.testarudoMarcas ??= {}), u = l.at(-1);
+    if (u.t) { const e = document.elementFromPoint(u.t.vx, u.t.vy), c = e?.getBoundingClientRect(); if (e) marcas[u.i] = [e, u.t.vx - u.t.w / 2 - c.x, u.t.vy - u.t.h / 2 - c.y]; }
+    return l.map(({ i, t }) => {
+      const [e, dx, dy] = (t && marcas[i]) || [], c = e?.isConnected && e.getBoundingClientRect();
+      if (!c) return null;
+      const [x, y, b, d] = [Math.max(0, c.x + dx), Math.max(0, c.y + dy), Math.min(innerWidth, c.x + dx + t.w), Math.min(innerHeight, c.y + dy + t.h)];
+      return (b - x) * (d - y) > (t.w * t.h) / 2 ? [x / innerWidth, y / innerHeight, (b - x) / innerWidth, (d - y) / innerHeight].map((v) => Math.round(v * 1e4) / 100) : null;
+    });
+  }, hechos.map(({ i, hecho }) => ({ i, t: hecho.toque })));
+  return { foto: await retrato(p), cajas };
+}
+
 /** Lo que cambia en lo que se le dice a Hermes según lo que se pruebe. */
 export const COSA = {
   nombre: 'una web', la: 'la web', vuelve: 'recarga',
@@ -314,29 +333,36 @@ export const FOCOS = [
   'Mezcla cosas: haz seguidas dos o tres acciones que se puedan estorbar (filtrar y luego crear, editar y luego borrar, copiar y luego cambiar el original, repetir lo mismo dos veces).',
 ];
 
-/** Sirve una carpeta ya compilada, solo en este PC. */
-export function sirve(raiz) {
+/** Sirve una carpeta ya compilada, solo en este PC. Con un doble del servidor de la app, contesta él a lo que le pida. */
+export function sirve(raiz, { doble, puerto = 0 } = {}) {
+  const mio = doble && motor(doble);
   const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.wasm': 'application/wasm', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.webm': 'video/webm' };
   const s = createServer(async (q, r) => {
+    const aqui = `http://127.0.0.1:${s.address().port}`;
+    if (mio && !existsSync(join(raiz, new URL(q.url, aqui).pathname.slice(1) || 'index.html')) && (await mio.atiende(q, r, aqui))) return;
     const ruta = decodeURIComponent(new URL(q.url, 'http://x').pathname), archivo = resolve(raiz, `.${ruta.endsWith('/') ? `${ruta}index.html` : ruta}`);
     const cuerpo = (archivo.startsWith(raiz + sep) && (await readFile(archivo).catch(() => null))) || (extname(ruta) ? null : await readFile(join(raiz, 'index.html')));
+    if (mio && cuerpo && /^(\.m?js|\.html|)$/.test(extname(ruta))) return r.writeHead(200, { 'content-type': TIPOS[extname(ruta)] ?? TIPOS['.html'] }).end(mio.traduce(cuerpo.toString(), aqui)); // la app compilada llama al servidor de verdad: que llame aquí
     r.writeHead(cuerpo ? 200 : 404, { 'content-type': TIPOS[extname(archivo)] ?? (cuerpo && !extname(ruta) ? TIPOS['.html'] : 'application/octet-stream') }).end(cuerpo ?? '');
   });
-  return new Promise((listo) => s.listen(0, '127.0.0.1', () => listo(s)));
+  return new Promise((listo, mal) => s.on('error', mal).listen(puerto, '127.0.0.1', () => listo(s)));
 }
 
-/** Deja en `salida`\dist la web compilada y dice qué se pidió al hacerla. Si usa Vite, compila una copia del código de ahora: lo que haya en dist puede ser viejo, y hay webs que al compilar escriben en su propia carpeta. */
+/** Dónde deja la web compilada cada herramienta: dist (Vite), build, www (Ionic) o dist\NOMBRE\browser (Angular). */
+const hecha = (d) => ['dist', 'build', 'www', 'www/browser', ...(existsSync(join(d, 'dist')) ? readdirSync(join(d, 'dist')).map((x) => `dist/${x}/browser`) : [])].map((x) => join(d, x)).find((x) => existsSync(join(x, 'index.html')));
+
+/** Deja en `salida`\dist la web compilada y dice qué se pidió al hacerla. Si usa Vite o Angular (también con Ionic), compila una copia del código de ahora: lo que haya en dist puede ser viejo, y hay webs que al compilar escriben en su propia carpeta. */
 export async function web(carpeta, salida) {
-  const modulos = join(carpeta, 'node_modules'), vite = join(modulos, 'vite', 'bin', 'vite.js');
-  let raiz = [join(carpeta, 'dist'), join(carpeta, 'build'), carpeta].find((d) => existsSync(join(d, 'index.html')));
-  if (existsSync(vite)) {
-    const sobra = new Set(['node_modules', 'dist', '.git'].map((d) => join(carpeta, d))), enlace = join(salida, 'node_modules');
+  const modulos = join(carpeta, 'node_modules'), angular = existsSync(join(carpeta, 'angular.json')), con = join(modulos, angular ? '@angular/cli/bin/ng.js' : 'vite/bin/vite.js');
+  let raiz = hecha(carpeta) ?? (existsSync(join(carpeta, 'index.html')) ? carpeta : undefined);
+  if (existsSync(con)) {
+    const sobra = new Set(['node_modules', 'dist', '.git', ...(angular ? ['www', '.angular', 'android', 'ios'] : [])].map((d) => join(carpeta, d))), enlace = join(salida, 'node_modules');
     await cp(carpeta, salida, { recursive: true, filter: (r) => !sobra.has(r) });
     await symlink(modulos, enlace, 'junction');
-    try { await promisify(execFile)(process.execPath, [vite, 'build', '--base', '/', '--outDir', 'dist', '--emptyOutDir'], { cwd: salida, windowsHide: true, env: { ...process.env, NO_COLOR: '1' } }); }
+    try { await promisify(execFile)(process.execPath, [con, 'build', ...(angular ? [] : ['--base', '/', '--outDir', 'dist', '--emptyOutDir'])], { cwd: salida, windowsHide: true, env: { ...process.env, NO_COLOR: '1', NG_CLI_ANALYTICS: 'false' } }); }
     catch (e) { throw new Error(`${basename(carpeta)} no compila:\n${(e.stderr || e.message).slice(0, 1500)}`); }
     finally { await unlink(enlace); } // si se queda, quien borre la copia podría llevarse por delante los módulos de verdad
-    raiz = join(salida, 'dist');
+    raiz = hecha(salida);
   }
   if (!raiz || (raiz === carpeta && existsSync(join(carpeta, 'package.json')))) throw new Error(`En ${carpeta} no hay una web compilada (dist\\index.html). Antes hay que hacer: npm run build`);
   if (raiz !== join(salida, 'dist')) { await cp(raiz, join(salida, 'dist'), { recursive: true, filter: (r) => !/[\\/](node_modules|\.git)$/.test(r) }); raiz = join(salida, 'dist'); }
@@ -346,12 +372,14 @@ export async function web(carpeta, salida) {
 
 /** Abre la copia que dejó `prepara`: la web tal como estaba entonces. */
 export async function abre(salida) {
-  const casa = await sirve(join(salida, 'dist'));
-  return { donde: `http://127.0.0.1:${casa.address().port}/`, cierra() { casa.close(); casa.closeAllConnections(); } };
+  const doble = await readFile(join(salida, 'doble.json'), 'utf8').then(JSON.parse, () => undefined), casa = await sirve(join(salida, 'dist'), { doble });
+  if (existsSync(join(salida, 'ionic.config.json'))) ventanas.set(`http://127.0.0.1:${casa.address().port}`, { width: 390, height: 844 });
+  return { nota: doble && `Lo que ${COSA.la} pide a su servidor se lo da uno de mentira con datos de ejemplo, que en cada pasada empiezan igual. Para entrar: ${doble.entra.usuario} con la contraseña ${doble.entra.clave}. Si algo falla porque ese servidor no sabe contestar (lo dice «El doble no tiene» o «Fallo del doble»), no es un fallo de ${COSA.la}.`, donde: `http://127.0.0.1:${casa.address().port}/`, cierra() { casa.close(); casa.closeAllConnections(); } };
 }
 
 /** Deja la web lista para probarla: dónde está, qué prometió su encargo y cómo se recoge al acabar. */
-export async function prepara(carpeta, salida) {
-  const { promesas } = await web(carpeta, salida);
+export async function prepara(carpeta, salida, dobles = fileURLToPath(new URL('dobles', import.meta.url))) {
+  const { promesas } = await web(carpeta, salida), suyo = join(dobles, nombreDe(resolve(carpeta)), 'doble.json');
+  if (existsSync(suyo)) await cp(suyo, join(salida, 'doble.json'));
   return { promesas, ...(await abre(salida)) };
 }

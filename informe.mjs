@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 
 const { jpegjs } = createRequire('D:/IA/agentes/navegador/package.json')('playwright-core/lib/utilsBundle');
-const seguro = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const seguro = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const fecha = (iso) => new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' }), cuantos = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 const ESTILO = `:root{color-scheme:light dark;--fondo:light-dark(#fff,#12151b);--tinta:light-dark(#171a21,#eceef2);--floja:light-dark(#565d6b,#a4abb9);--raya:light-dark(#d9dce3,#2d323d);--plano:light-dark(#f1f3f6,#1b1f28);--rojo:light-dark(#c4231a,#ff7d72);--azul:light-dark(#1d4fd8,#8fb0ff);--titulos:Bahnschrift,"DIN Alternate","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
@@ -75,7 +75,7 @@ footer{padding-block:2rem 3rem;color:var(--floja);border-top:1px solid var(--ray
 @media (max-width:40rem){.par:not(.de-pie){grid-template-columns:minmax(0,1fr)}}
 @media (forced-colors:active){.pasos button[aria-current]{outline:2px solid Highlight}.foto i{background:Highlight;forced-color-adjust:none}}
 `;
-const pagina = (titulo, cuerpo, clase = '') => `<!DOCTYPE html>
+export const pagina = (titulo, cuerpo, clase = '') => `<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${titulo}</title>
 <style>
 ${ESTILO}</style></head><body${clase && ` class="${clase}"`}>
@@ -84,7 +84,7 @@ ${cuerpo}</body></html>`;
 const FALLO = (f, i, s) => `
 <article class="fallo" id="fallo-${i + 1}">
   <h2><span class="num">${i + 1}</span>${seguro(f.titulo)}</h2>
-  ${f.ahora ? `<a class="estado ${ESTADO[f.ahora.estado][1]}" href="../repaso.html#${encodeURIComponent(s)}-${f.archivo}">${ESTADO[f.ahora.estado][0]} el ${fecha(f.ahora.cuando)}: ver el antes y el después</a>` : ''}
+  ${f.ahora ? `<a class="estado ${ESTADO[f.ahora.estado][1]}" href="../repaso.html#${encodeURIComponent(s)}-${f.archivo}">${ESTADO[f.ahora.estado][0]} el ${fecha(f.ahora.cuando)}: ver el antes y el después</a>` : f.arreglo?.estado === 'arreglado' ? `<a class="estado ok" href="${f.arreglo.pagina}">Hermes lo ha arreglado en una copia: ver el arreglo</a>` : ''}
   <div class="cine${f.alto > f.ancho ? ' de-pie' : ''}">
     <div class="cinta"><video src="${f.video}" poster="${f.archivo}.png" width="${f.ancho}" height="${f.alto}" style="aspect-ratio:${f.ancho}/${f.alto}" controls muted playsinline preload="metadata"${i ? ' loading="lazy"' : ''} aria-label="Vídeo del fallo ${i + 1}: ${seguro(f.titulo)}"></video>${f.toques ? '<i class="dedo" hidden></i>' : ''}</div>
     <div class="pasos">
@@ -204,18 +204,20 @@ export async function portada(sesiones) {
   await writeFile(join(sesiones, 'index.html'), pagina('Testarudo', `<header><div><h1>${n ? `${cuantos(n, 'fallo', 'fallos')} en ${cuantos(malas.length, ...que)}` : webs.length ? 'Nada que falle' : 'Todavía no ha probado nada'}</h1>
 <p>${webs.length ? `Testarudo ha usado ${cuantos(webs.length, ...que)} como una persona, durante ${Math.round(webs.reduce((x, w) => x + w.minutos, 0))} minutos en total. De cada fallo hay un vídeo y los pasos para repetirlo.` : 'Arrastra una carpeta encima de testarudo.bat.'}</p>${ya && `<p>Al repetir sus pasos en la versión de ahora: ${ya}. <a href="repaso.html">Ver el antes y el después</a></p>`}</div></header>
 <main>${malas.map((w) => `<article class="web"><a class="foto-web" href="${w.d}/index.html" tabindex="-1" aria-hidden="true"><img src="${w.d}/${w.fallos[0].archivo}.png" alt="" width="1280" height="800" loading="lazy"></a>
-<div><h2><a href="${w.d}/index.html">${seguro(w.nombre)}</a></h2><p>${cuantos(w.fallos.length, 'fallo', 'fallos')} · ${Math.round(w.minutos)} min · ${fecha(w.acaba)}${w.corte ? ' · incompleto' : ''}</p><ol>${w.fallos.map((f, i) => `<li><a href="${w.d}/index.html#fallo-${i + 1}">${seguro(f.titulo)}</a>${f.ahora ? ` <small>(${ESTADO[f.ahora.estado][0].toLowerCase()})</small>` : ''}</li>`).join('')}</ol></div></article>`).join('\n')}
+<div><h2><a href="${w.d}/index.html">${seguro(w.nombre)}</a></h2><p>${cuantos(w.fallos.length, 'fallo', 'fallos')} · ${Math.round(w.minutos)} min · ${fecha(w.acaba)}${w.corte ? ' · incompleto' : ''}</p><ol>${w.fallos.map((f, i) => `<li><a href="${w.d}/index.html#fallo-${i + 1}">${seguro(f.titulo)}</a>${f.ahora ? ` <small>(${ESTADO[f.ahora.estado][0].toLowerCase()})</small>` : f.arreglo?.estado === 'arreglado' ? ` <small>(<a href="${w.d}/${f.arreglo.pagina}">hay un arreglo hecho</a>)</small>` : ''}</li>`).join('')}</ol></div></article>`).join('\n')}
 ${webs.length > malas.length ? `<section><h2>Sin fallos</h2><p>En estas no ha encontrado nada. No quiere decir que no lo haya.</p><ul class="sueltos">${webs.filter((w) => !w.fallos.length).map((w) => `<li><a href="${w.d}/index.html">${seguro(w.nombre)}</a>${w.corte ? ' (incompleto)' : ''}</li>`).join('')}</ul></section>` : ''}</main>
 <footer>Hecho en este PC con Hermes y Qwen4.</footer>`, suyos.length && suyos.every((f) => f.ahora?.estado === 'ya no') ? 'bien' : ''));
   return join(sesiones, 'index.html');
 }
 
 const NOTA = { cumple: ['ok', 'Cumple'], 'a medias': ['duda', 'A medias'], falta: ['', 'Falta'], dudoso: ['duda', 'No se sabe'] };
+/** Los puntos que lleva: lo que está a medias vale la mitad. Sin puntos en el enunciado, nada. */
+export const nota = (puntos) => (puntos.every((p) => p.vale) ? puntos.reduce((s, p) => s + p.vale * ({ cumple: 1, 'a medias': 0.5 }[p.resultado] ?? 0), 0) : undefined);
 /** La corrección de un programa, punto por punto: sale entera de examen.json. */
 export async function pintaExamen(destino) {
   const { nombre, puntos, alto, minutos } = JSON.parse(await readFile(join(destino, 'examen.json'), 'utf8')), van = (r) => puntos.filter((p) => p.resultado === r).length, seguros = puntos.map((p) => ({ ...p, duda: p.revisado && p.revisado.veredicto !== 'demostrado' }));
-  const conNota = puntos.every((p) => p.vale), n = (x) => x.toLocaleString('es-ES', { maximumFractionDigits: 2 }), suma = (l, f) => n(l.reduce((s, p) => s + p.vale * f(p), 0));
-  const cuerpo = `<header><div><h1>${conNota ? `${suma(puntos, (p) => ({ cumple: 1, 'a medias': 0.5 })[p.resultado] ?? 0)} de ${suma(puntos, () => 1)} puntos` : `Cumple ${van('cumple')} de ${puntos.length}`}</h1><p>${seguro(nombre)}, comparado con su enunciado usándolo de verdad. ${['a medias', 'falta', 'dudoso'].filter(van).map((r) => `${van(r)} ${{ 'a medias': 'a medias', falta: van(r) === 1 ? 'falta' : 'faltan', dudoso: 'sin poder comprobar' }[r]}`).join(', ') || 'No falta nada'}.</p>
+  const sale = nota(puntos), n = (x) => x.toLocaleString('es-ES', { maximumFractionDigits: 2 });
+  const cuerpo = `<header><div><h1>${sale !== undefined ? `${n(sale)} de ${n(puntos.reduce((s, p) => s + p.vale, 0))} puntos` : `Cumple ${van('cumple')} de ${puntos.length}`}</h1><p>${seguro(nombre)}, comparado con su enunciado usándolo de verdad. ${['a medias', 'falta', 'dudoso'].filter(van).map((r) => `${van(r)} ${{ 'a medias': 'a medias', falta: van(r) === 1 ? 'falta' : 'faltan', dudoso: 'sin poder comprobar' }[r]}`).join(', ') || 'No falta nada'}.</p>
 <ol class="indice">${puntos.map((p, i) => `<li><a href="#p${i + 1}"><span>${i + 1}</span><span>${NOTA[p.resultado][1]}: ${seguro(p.que)}</span></a></li>`).join('')}</ol></div></header><main>${seguros.map((p, i) => `<article class="fallo" id="p${i + 1}"><h3>${i + 1}. ${seguro(p.que)}</h3><span class="estado ${NOTA[p.resultado][0]}">${NOTA[p.resultado][1]}${p.vale ? ` · vale ${n(p.vale)}` : ''}</span>
 <div class="punto${alto === 'movil' ? ' de-pie' : ''}"><dl><div><dt>El enunciado</dt><dd>«${seguro(p.cita)}»</dd></div><div><dt>Lo que hace</dt><dd>${seguro(p.porque)}</dd></div>${p.duda ? `<div><dt>Ojo</dt><dd>Al revisarlo no quedó demostrado: ${seguro(p.revisado.porque)}</dd></div>` : ''}${p.prueba.pasos?.length ? `<div><dt>Los pasos</dt><dd><ol>${p.prueba.pasos.map((x) => `<li>${seguro(x.dicho)}</li>`).join('')}</ol></dd></div>` : ''}${p.prueba.busca ? `<div><dt>En el código</dt><dd>${seguro(p.prueba.busca)}</dd></div>` : ''}</dl>
 <div>${p.prueba.foto ? `<img src="${p.prueba.foto}" alt="La pantalla al acabar esos pasos" loading="lazy">` : ''}${p.prueba.codigo ? `<pre>${seguro(p.prueba.codigo)}</pre>` : ''}</div></div></article>`).join('')}</main><footer>Lo ha corregido una IA en este PC en ${Math.round(minutos)} minutos. Puede equivocarse: cada punto lleva su prueba para que lo compruebes.</footer>`;

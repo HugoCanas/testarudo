@@ -1,13 +1,33 @@
 # Testarudo
 
-Una IA local que usa tus programas como una persona hasta que encuentra lo que falla. Sirve para webs y para apps de Android.
+Una IA local que usa tus programas como una persona. Empezó buscando lo que falla; con las mismas manos ahora también lo arregla en una copia,
+corrige un trabajo con su enunciado, escribe manuales y te pone exámenes. Todo se hace en este PC, sin mandar tu código a ningún sitio.
 
-**Arrastra la carpeta de la web encima de `testarudo.bat`.** Pueden ser varias. Si es un proyecto de Vite, compila una copia del
-código de ahora y prueba esa: el proyecto no se toca. Si no, hace falta que esté compilada (`dist\` o `build\`). Al acabar abre el informe: un vídeo de cada fallo, los pasos para repetirlo y un mapa de lo que ha visto. Con doble clic en el
-`.bat` se abre la lista de todas las webs probadas.
+**Doble clic en `taller.bat`**: salen todos tus programas en una página, con un botón para cada cosa. Arriba pone siempre si la tarjeta gráfica
+está libre para jugar, y un botón lo para todo. Hace los trabajos de uno en uno, y si encendió él la IA, la apaga al acabar.
 
-Enciende Qwen4 él solo y usa la tarjeta gráfica: no a la vez que un juego. Las webs pequeñas han tardado de 20 a 25 minutos y las
-grandes de 50 a 90. Desde la terminal se puede pedir que dé menos vueltas, con el número al final:
+| | Para qué | Sin el Taller: arrastra… |
+|---|---|---|
+| **Testarudo** | Usa el programa hasta encontrar lo que falla. Un vídeo de cada fallo y los pasos | la carpeta a `testarudo.bat` |
+| **Antes y ahora** | Después de arreglar: repite cada fallo en la versión de entonces y en la de ahora | la carpeta a `repasar.bat` |
+| **Arreglador** | Arregla en una copia los fallos que encontró. Decides tú si te quedas el cambio | la carpeta a `arreglar.bat` |
+| **Examinador** | Compara un programa con su enunciado, punto por punto, con la prueba de cada cosa y la nota | el enunciado y la carpeta, juntos, a `examinar.bat` |
+| **Manual** | Escribe el manual de usuario, con una foto de cada paso, en una página y en PDF | la carpeta a `manual.bat` |
+| **Tribunal** | Te hace las preguntas que te haría un profesor sobre tu código y te dice qué te ha faltado | la carpeta a `tribunal.bat` |
+| **Simulacro** | Te escribe un examen práctico nuevo sobre tu proyecto, con reloj y puntos. Lo corrige el Examinador | la carpeta (y, si quieres, un examen de clase) a `simulacro.bat` |
+| **El Doble** | Hace un servidor de mentira leyendo tu código, para usar y probar una app sin el de verdad | la carpeta de la app a `doble.bat` |
+
+Sirven para webs (Vite, Angular, Ionic o ya compiladas) y para apps de Android, salvo donde se diga otra cosa. Tus proyectos nunca se tocan: se
+trabaja en copias. Todas menos «Antes y ahora» usan la tarjeta gráfica: no a la vez que un juego.
+
+## Testarudo: encontrar lo que falla
+
+Si es un proyecto de Vite, de Angular o de Ionic, compila una copia del código de ahora y prueba esa. Si no, hace falta que la web esté compilada
+(`dist\`, `build\` o `www\`). Al acabar abre el informe: un vídeo de cada fallo, los pasos para repetirlo y un mapa de lo que ha visto. Con doble
+clic en `testarudo.bat`, sin arrastrar nada, se abre la lista de todo lo probado.
+
+Las webs pequeñas han tardado de 20 a 25 minutos y las grandes de 50 a 90. Desde la terminal se puede pedir que dé menos vueltas, con el
+número al final:
 
     node testarudo.mjs D:\IA\tareas\celdas D:\IA\tareas\reparto 3
 
@@ -27,6 +47,23 @@ De cada fallo dice una de estas cosas:
 - **Sigue saliendo**: el texto y la imagen salen exactamente igual que entonces.
 - **Hay que mirarlo**, o los pasos ya no se pueden dar: ha cambiado algo, pero un programa no puede saber si es justo eso. Si Qwen4 está encendido lo
   mira él, con las fotos y lo que cuenta cada paso, y escribe por qué. Solo se le hace caso cuando dice que está arreglado; si no, te lo deja a ti.
+
+## Arreglador: arreglarlo en una copia
+
+Hermes recibe el aviso de Testarudo (lo que promete el programa, lo que hace y los pasos), busca la causa en el código, cambia una copia y pide que
+se compruebe. Comprobar es compilar, pasar las pruebas del proyecto y repetir los pasos del fallo. Luego Qwen4, que no sabe cómo lo ha hecho,
+compara la versión de antes con la de ahora y dice si está arreglado. Si no, se deshace y lo intenta otra vez sabiendo lo que salió mal.
+
+Al acabar abre una página con los dos vídeos de cada fallo, el cambio exacto y la orden para aplicarlo. **A tu proyecto no llega nada si no la
+ejecutas tú.** Las pruebas no se pueden cambiar, para que no «arregle» la prueba en vez del programa. De momento solo sabe con webs de Vite.
+
+Con `testarudo-y-arregla.bat` prueba una o varias webs y arregla lo que encuentre, para dejarlo puesto por la noche.
+
+**Su examen (2026-12-24): 18 de 18.** Son los fallos puestos a propósito que Testarudo encontró en los exámenes de abajo, uno por copia. Los arregló
+todos al primer intento, en 0,9 a 2,3 minutos cada uno, y en ninguno se nota ya el fallo con una comprobación que él no ve. En 15 dejó justo el código
+que había antes de estropearlo. Son fallos de una línea que puse yo, así que con los de verdad costará más; y dos de los 18 (F2 y R10) los repetí
+después de arreglar la herramienta, que rechazaba un cambio por dos espacios de más y no decía cuándo la página sí cabe de ancho. Lo que hizo en cada
+uno, tal cual: `examen/arreglador-2026-12-24.jsonl`.
 
 ## Apps de Android
 
