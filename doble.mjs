@@ -15,8 +15,9 @@ import { enciende, pregunta } from './testarudo.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url)), PUERTO = 5350, VECES = 3;
 const LLAMA = /\bfetch\s*\(|\baxios\b|\bHttpClient\b|XMLHttpRequest/, TIPOS = /(^|\/)(models?|types?|interfaces?|environments?|api|services?|interceptors?)\//;
-const frase = (description) => ({ type: 'string', description }), objeto = (properties) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties }), lista = (items, mas = {}) => ({ type: 'array', items, ...mas });
-const junta = (cod, archivos, tope = 90000) => { let t = ''; for (const a of archivos) { const x = `=== ${a}\n${cod.abre(join(cod.raiz, a))[0].trim()}\n\n`; if (t.length + x.length <= tope) t += x; } return t; };
+export const frase = (description) => ({ type: 'string', description }), objeto = (properties) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties }), lista = (items, mas = {}) => ({ type: 'array', items, ...mas });
+/** El texto de esos archivos, uno detrás de otro, hasta donde quepa. */
+export const junta = (cod, archivos, tope = 90000) => { let t = ''; for (const a of archivos) { const x = `=== ${a}\n${cod.abre(join(cod.raiz, a))[0].trim()}\n\n`; if (t.length + x.length <= tope) t += x; } return t; };
 /** El código que haya escrito: lo de dentro de ``` si lo ha puesto así. */
 const soloCodigo = (t) => (/```\w*\n([^]*?)```/.exec(t)?.[1] ?? t).trim().replace(/^(export\s+default|module\.exports\s*=|(export\s+)?const\s+\w+\s*=)\s*/, '').replace(/;\s*$/, '');
 const COMO = { GET: 'pide', POST: 'manda', PUT: 'cambia', PATCH: 'cambia', DELETE: 'borra' };
@@ -199,6 +200,8 @@ Las claves son: ${suyas.map((l) => `'${l.clave}'`).join(', ')}. Los cambios se g
 }
 
 /** La carpeta del servidor de la app, si está al lado, como en los trabajos en grupo. */
+/** La carpeta del trabajo entero: si al lado de la app está su servidor, la que los tiene a los dos. */
+export const enteroDe = (app) => (servidorDe(app) ? dirname(app) : app);
 export const servidorDe = (app) => ['backend', 'servidor', 'server', 'api', 'symfony'].map((d) => join(dirname(app), d)).find(existsSync);
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

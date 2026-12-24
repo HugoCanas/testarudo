@@ -44,7 +44,7 @@ export async function taller(carpeta, sitio) {
         !angular && hay('typescript') && existsSync(join(sitio, 'tsconfig.json')) ? nodo('node_modules/typescript/bin/tsc', '--noEmit') : { bien: true, texto: '' }, // Angular ya mira los tipos al construir
         hay('vitest') && nodo(...(angular ? ['--preserve-symlinks', `node_modules/${NG}`, 'test', '--no-watch', '--reporters=json', '--output-file=.pruebas.json'] : ['node_modules/vitest/vitest.mjs', 'run', '--reporter=json', `--outputFile=${notas}`, '--no-cache'])),
         compila(sitio, join(carpeta, 'node_modules')).then(() => '', (e) => e.message)]);
-      const r = JSON.parse(await readFile(notas, 'utf8').catch(() => '{"testResults":[]}')), todas = r.testResults.flatMap((a) => (a.assertionResults.length ? a.assertionResults.map((t) => ({ nombre: t.fullName, bien: t.status !== 'failed', dice: t.failureMessages?.join('\n') ?? '' })) : [{ nombre: a.name.slice(sitio.length + 1), bien: a.status !== 'failed', dice: a.message }]));
+      const r = JSON.parse(await readFile(notas, 'utf8').catch(() => '{"testResults":[]}')), todas = r.testResults.flatMap((a) => (a.assertionResults.length ? a.assertionResults.map((t) => ({ archivo: a.name, nombre: t.fullName, bien: t.status !== 'failed', dice: t.failureMessages?.join('\n') ?? '' })) : [{ nombre: a.name.slice(sitio.length + 1), bien: a.status !== 'failed', dice: a.message }]));
       return { tipos: tipos.bien ? '' : tipos.texto, construye, pruebas: todas };
     },
     cambiado: async () => (await git(sitio, 'add', '-A'), (await git(sitio, 'diff', '--cached', '--no-color')).dice),

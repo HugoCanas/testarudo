@@ -12,7 +12,7 @@ import { mismo } from './pantalla.mjs';
 import { presenta } from './presenta.mjs';
 import { cuaderno, cuenta, enciende, hermes, manosDe, ofrece, paraHermes, pregunta } from './testarudo.mjs';
 
-const pide = createRequire('D:/IA/agentes/navegador/package.json'), { chromium } = pide('playwright'), { PNG } = pide('playwright-core/lib/utilsBundle');
+const pide = createRequire('D:/IA/agentes/navegador/package.json'), { chromium } = pide('playwright'), { PNG, jpegjs } = pide('playwright-core/lib/utilsBundle');
 
 const MUCHOS = 10, ESCRIBIR = new Set(['escribe', 'teclea', 'elige']), CALLADOS = new Set(['lee', 'espera']);
 /** Repite los pasos y hace una foto por escena: lo que se va escribiendo y el botón que se pulsa después salen juntos, cada uno con su número. Los primeros `previos` solo preparan y no salen. */
@@ -137,7 +137,7 @@ Di cómo se llama el programa (tal y como sale en su pantalla; si no sale, ${nom
 
 /** El color que manda en la foto, oscurecido lo justo para que se lean encima letras blancas. Si todo es gris, casi negro. */
 export function color(foto) {
-  const { data } = PNG.sync.read(foto), suma = new Map();
+  const { data } = foto[0] === 0xff ? jpegjs.decode(foto) : PNG.sync.read(foto), suma = new Map();
   for (let i = 0; i < data.length; i += 28) { const v = [data[i], data[i + 1], data[i + 2]], vivo = (Math.max(...v) - Math.min(...v)) / 255, k = v.map((x) => x >> 4).join(); if (vivo > 0.25) { const s = suma.get(k) ?? [0, v]; s[0] += vivo ** 2; suma.set(k, s); } }
   let [, v] = [...suma.values()].sort((a, b) => b[0] - a[0])[0] ?? [0, [32, 36, 46]];
   const luz = (c) => c.map((x) => ((x / 255) <= 0.04045 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4)).reduce((s, x, i) => s + x * [0.2126, 0.7152, 0.0722][i], 0);
@@ -145,7 +145,8 @@ export function color(foto) {
   return `rgb(${v.map(Math.round).join(' ')})`;
 }
 
-const ESTILO = `:root{color-scheme:light dark;--fondo:light-dark(#fff,#14161b);--tinta:light-dark(#1a1d24,#eceef2);--floja:light-dark(#555b68,#a7adba);--raya:light-dark(#d8dbe2,#30343f)}
+/** La portada, el índice y las letras: lo que comparten el manual y la memoria. */
+export const TAPA = `:root{color-scheme:light dark;--fondo:light-dark(#fff,#14161b);--tinta:light-dark(#1a1d24,#eceef2);--floja:light-dark(#555b68,#a7adba);--raya:light-dark(#d8dbe2,#30343f)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--fondo);color:var(--tinta);font:1.0625rem/1.6 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
 .tapa{background:var(--marca);color:#fff;padding-top:clamp(3rem,9vw,7rem);overflow:hidden}
@@ -157,11 +158,19 @@ h1{font-size:clamp(3rem,9vw,6rem);line-height:.98;font-weight:700}
 .movil .tapa img{width:min(70%,19rem);aspect-ratio:9/14;border-radius:22px 22px 0 0}
 main{padding-block:clamp(2.5rem,6vw,5rem)}
 .que{font-size:clamp(1.2rem,2vw,1.45rem);line-height:1.5;max-width:60ch;margin:0 0 2.5rem;text-wrap:pretty}
-video{display:block;width:100%;height:auto;margin:0 0 3rem;border-radius:8px;background:var(--marca)}
 .indice{list-style:none;padding:0;margin:0;columns:2 22rem;column-gap:3rem}
 .indice a{display:grid;grid-template-columns:2.25rem 1fr;color:inherit;text-decoration:none;padding:.5rem 0;break-inside:avoid;border-bottom:1px solid var(--raya)}
 .indice a:hover{text-decoration:underline;text-underline-offset:.2em}
 .indice span:first-child,h2 span{color:light-dark(var(--marca),color-mix(in oklch,var(--marca),#fff 55%));font-variant-numeric:tabular-nums;font-weight:700}
+:focus-visible{outline:3px solid var(--marca);outline-offset:3px}
+/* en papel, la portada llena la primera hoja */
+@page{size:A4;margin:17mm 15mm 18mm;@bottom-center{content:counter(page);font:9pt "Segoe UI",sans-serif;color:#555b68}}
+@page:first{margin:0;@bottom-center{content:none}}
+@media print{
+  body{font-size:10.5pt}.tapa{height:297mm;padding-top:38mm;break-after:page}.tapa>div{width:auto;margin-inline:18mm}.tapa img{margin-top:24mm;width:100%;aspect-ratio:auto}.movil .tapa img{width:88mm}h1{font-size:50pt}.tapa p{font-size:18pt}.indice a{grid-template-columns:2.25rem 1fr auto}.indice a::after{content:attr(data-hoja);color:var(--floja);font-variant-numeric:tabular-nums}
+}`;
+const ESTILO = `${TAPA}
+video{display:block;width:100%;height:auto;margin:0 0 3rem;border-radius:8px;background:var(--marca)}
 section{margin-top:clamp(4rem,9vw,7rem);scroll-margin-top:1.5rem}
 h2{font-size:clamp(1.65rem,3.4vw,2.35rem);line-height:1.12;font-weight:650;display:grid;grid-template-columns:auto 1fr;gap:.65em}
 section>p a{color:inherit;text-underline-offset:.2em}section>p{max-width:65ch;margin:.75rem 0 1.75rem;color:var(--floja);font-size:1.125rem;text-wrap:pretty}
@@ -178,17 +187,21 @@ ol.pasos{list-style:none;padding:0;margin:0;display:grid;gap:.7rem}
 section:not(.de-pie) .final{display:grid;grid-template-columns:minmax(14rem,1fr) minmax(0,2.4fr);gap:1rem 2.25rem}
 .movil .fila{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr));gap:2.25rem 2rem}
 .movil .escena,.movil .final{display:grid!important;grid-template-columns:none!important;grid-template-rows:subgrid;grid-row:span 2;margin:0;gap:.9rem}.movil .foto b{width:1.6rem;height:1.6rem;font-size:.95rem}
-:focus-visible{outline:3px solid var(--marca);outline-offset:3px}
 @media (max-width:52rem){.escena,section:not(.de-pie) .final{grid-template-columns:minmax(0,1fr)}}
-@page{size:A4;margin:17mm 15mm 18mm;@bottom-center{content:counter(page);font:9pt "Segoe UI",sans-serif;color:#555b68}}
-@page:first{margin:0;@bottom-center{content:none}}
 @media print{
-  body{font-size:10.5pt}.tapa{height:297mm;padding-top:38mm;break-after:page}.tapa>div{width:auto;margin-inline:18mm}.tapa img{margin-top:24mm;width:100%;aspect-ratio:auto}.movil .tapa img{width:88mm}h1{font-size:50pt}.tapa p{font-size:18pt}
   video{display:none}main{width:auto;padding:0}.que{font-size:13pt}section{margin-top:14mm}h2{font-size:19pt}section>p{font-size:11pt;margin:2mm 0 5mm}
   .foto img,.final img{box-shadow:none;border:1px solid var(--raya)}h2,section>p,.final figcaption,.pasos{break-after:avoid}.escena,.final{break-inside:avoid}
   .escena{grid-template-columns:minmax(0,1fr);gap:3.5mm}section:not(.de-pie) .final{grid-template-columns:1fr 2.1fr;gap:6mm}.escena+.escena,.final{margin-top:6mm}.pasos{gap:1.6mm}.pasos li{grid-template-columns:6mm 1fr;gap:2.5mm}.pasos li::before{width:6mm;height:6mm;font-size:9.5pt}
   .movil .fila{grid-template-columns:repeat(3,1fr);gap:7mm 6mm}
 }`;
+
+/** Imprime la página en un PDF con el número de hoja de cada cosa en su índice: Chromium no sabe ponerlo, pero deja apuntado dentro del PDF a qué hoja va cada enlace. */
+export async function imprime(p, path) {
+  const como = { preferCSSPageSize: true, printBackground: true, tagged: true, outline: true }, t = (await p.pdf(como)).toString('latin1'), hojas = [...t.matchAll(/(\d+) 0 obj\n<<\/Type \/Page\n/g)].map((m) => m[1]);
+  const van = Object.fromEntries([...t.matchAll(/\/([\w-]+) \[(\d+) 0 R \/XYZ/g)].map(([, id, hoja]) => [id, hojas.indexOf(hoja) + 1]));
+  await p.evaluate((v) => { for (const a of document.querySelectorAll('.indice a')) a.dataset.hoja = v[a.hash.slice(1)] ?? ''; }, van);
+  await p.pdf({ ...como, path });
+}
 
 /** Guarda en `destino` lo que se ha escrito, con sus fotos, y saca de ahí la página, el PDF y el vídeo. */
 export async function guarda(destino, { foto, apartados, ...m }, avisa = console.log) {
@@ -213,7 +226,7 @@ ${a.escenas.map((e) => { const van = e.pasos.map((p) => ({ ...p, n: ++n })); ret
 <main><p class="que">${seguro(que)}</p>${video ? `<video src="${encodeURIComponent(basename(video))}" controls preload="metadata" width="1920" height="1080" aria-label="${seguro(nombre)}, paso a paso, en vídeo y sin sonido. Es lo mismo que cuentan los apartados de abajo"></video>` : ''}<nav aria-label="Índice"><ol class="indice">${apartados.map((a, i) => `<li><a href="#a${i + 1}"><span>${i + 1}</span><span>${seguro(a.titulo)}</span></a></li>`).join('')}</ol></nav>
 ${apartados.map(SECCION).join('\n')}</main></body></html>`);
   const nav = await chromium.launch();
-  try { const p = await nav.newPage({ colorScheme: 'light' }); await p.goto(pathToFileURL(html).href); await p.pdf({ path: pdf, preferCSSPageSize: true, printBackground: true, tagged: true, outline: true }); } finally { await nav.close(); }
+  try { const p = await nav.newPage({ colorScheme: 'light' }); await p.goto(pathToFileURL(html).href); await imprime(p, pdf); } finally { await nav.close(); }
   return { html, pdf, video };
 }
 

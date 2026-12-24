@@ -231,4 +231,4 @@ export const PLANOS = `.planos{display:block;max-width:100%;height:auto;--papel:
 .planos .clave,.planos .ajena{font-weight:700}.planos text.ajena,.planos text.clave:not(.columna){font-size:9.5px;fill:var(--suave)}
 .planos .caja{fill:var(--papel);stroke:var(--raya)}.planos .cabeza{fill:color-mix(in oklab,var(--c,#8a90a0) 22%,var(--papel));stroke:color-mix(in oklab,var(--c,#8a90a0) 60%,var(--raya))}
 .planos .linea path{fill:none;stroke:var(--linea);stroke-width:1.4}.planos .linea.nula path:first-of-type{stroke-dasharray:5 4}
-${['#257de0,#338ced', '#f47230,#e76624', '#00b894,#00a888', '#f2a600,#d28e05', '#ee7fac,#e24d8b', '#6a4ce2,#9887ef'].map((c, i) => `.planos [data-color="${i + 1}"]{--c:light-dark(${c})}`).join('')}`;
+${['#257de0,#338ced', '#f47230,#e76624', '#00b894,#00a888', '#f2a600,#d28e05', '#ee7fac,#e24d8b', '#6a4ce2,#9887ef'].map((c, i) => `[data-color="${i + 1}"]{--c:light-dark(${c})}`).join('')}`;

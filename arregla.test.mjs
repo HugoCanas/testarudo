@@ -84,7 +84,7 @@ bootstrapApplication(App);
 `);
     t = await taller(proyecto, join(d, 'copia'));
     const base = await t.revisa();
-    assert.deepEqual([base.construye, base.pruebas], ['', [{ nombre: 'dobla', bien: true, dice: '' }]]);
+    assert.deepEqual([base.construye, base.pruebas], ['', [{ archivo: join(t.sitio, 'src/suma.spec.ts').replaceAll('\\', '/'), nombre: 'dobla', bien: true, dice: '' }]]);
     casa = await abre(t.sitio);
     const b = banco(t, { esperado: 'Suma uno', pasos: [{ accion: 'pulsa', en: 'Sumar' }] }, casa.donde, casa.donde, base), dice = async (que, a = {}) => (await b[que](a)).texto;
     await b.cambia({ archivo: 'src/suma.ts', viejo: '=> n;', nuevo: "=> n + 'uno';" });
