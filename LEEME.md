@@ -1,7 +1,7 @@
 # Testarudo
 
 Una IA local que usa tus programas como una persona. Empezó buscando lo que falla; con las mismas manos ahora también lo arregla en una copia,
-corrige un trabajo con su enunciado, escribe manuales y te pone exámenes. Todo se hace en este PC, sin mandar tu código a ningún sitio.
+corrige un trabajo con su enunciado, escribe el manual y la memoria, prepara la defensa y te pone exámenes. Todo se hace en este PC, sin mandar tu código a ningún sitio.
 
 **Doble clic en `taller.bat`**: salen todos tus programas en una página, con un botón para cada cosa. Arriba pone siempre si la tarjeta gráfica
 está libre para jugar, y un botón lo para todo. Hace los trabajos de uno en uno, y si encendió él la IA, la apaga al acabar.
@@ -13,11 +13,12 @@ está libre para jugar, y un botón lo para todo. Hace los trabajos de uno en un
 | **Arreglador** | Arregla en una copia los fallos que encontró. Decides tú si te quedas el cambio | la carpeta a `arreglar.bat` |
 | **Examinador** | Compara un programa con su enunciado, punto por punto, con la prueba de cada cosa y la nota | el enunciado y la carpeta, juntos, a `examinar.bat` |
 | **Manual** | Escribe el manual de usuario, con una foto de cada paso, en una página y en PDF. También hace un vídeo que lo enseña | la carpeta a `manual.bat` |
+| **Memoria** | Escribe la documentación técnica que piden al entregar: el dibujo de la base de datos, lo que contesta el servidor, las pantallas y las pruebas. En PDF y en un texto que puedes retocar | la carpeta (o la del trabajo en grupo entero) a `memoria.bat` |
+| **Defensa** | Hace las diapositivas para defender el proyecto, en un PowerPoint que puedes cambiar, con lo que hay que decir en cada una | la carpeta a `defensa.bat` |
 | **Tribunal** | Te hace las preguntas que te haría un profesor sobre tu código y te dice qué te ha faltado | la carpeta a `tribunal.bat` |
 | **Simulacro** | Te escribe un examen práctico nuevo sobre tu proyecto, con reloj y puntos. Lo corrige el Examinador | la carpeta (y, si quieres, un examen de clase) a `simulacro.bat` |
+| **Solucionario** | Resuelve ese examen en una copia, comprueba cada punto usándola y te explica cada cambio | la carpeta a `solucionario.bat` |
 | **El Doble** | Hace un servidor de mentira leyendo tu código, para usar y probar una app sin el de verdad | la carpeta de la app a `doble.bat` |
-
-**Sin probar todavía con la IA de verdad: Examinador y Manual.** Sus pruebas automáticas pasan, pero nadie ha juzgado aún lo que escriben.
 
 Sirven para webs (Vite, Angular, Ionic o ya compiladas) y para apps de Android, salvo donde se diga otra cosa. Tus proyectos nunca se tocan: se
 trabaja en copias. Todas menos «Antes y ahora» usan la tarjeta gráfica: no a la vez que un juego.
@@ -80,6 +81,32 @@ no quede claro se comprueba otra vez desde el principio.
 línea, y no acusó a nada que estuviera bien. De paso vio uno de verdad: la pestaña se llama «App». Tardó 45 minutos. Al que revisa las pruebas le faltaban datos y dudaba
 de más; ahora lee el enunciado entero, la pantalla completa y los archivos que se citan. Le di siete dictámenes buenos y cinco falsos: aceptó los siete y rechazó los cinco.
 Falta probarlo con una app de Android.
+
+## Manual: cómo se usa, con fotos y un vídeo
+
+Hermes usa el programa tarea por tarea y guarda los pasos de cada una. Un programa sin IA los repite desde cero, hace la foto de cada paso y señala lo que hay que
+tocar. Sale por capítulos, en una página y en PDF, con un vídeo de dos minutos que enseña lo principal.
+
+**Su prueba (2026-12-24), con la app Ionic de JuegAlmi y su doble:** 24 minutos y 23 apartados, desde registrarse hasta cancelar una reparación. El PDF tiene 18 páginas y el
+vídeo dura 2:03. La primera vez se le llenó la memoria y solo guardó 5 apartados; por eso ahora trabaja en vueltas cortas y guarda cada uno en cuanto lo tiene.
+
+## Memoria: la documentación técnica
+
+Las tablas y sus relaciones, las rutas del servidor, las versiones, las pantallas y las pruebas las saca del código un programa sin IA, así que son las que hay. Qwen4 solo
+escribe para qué sirve cada cosa, con el archivo delante, y si nombra algo que no existe se le vuelve a preguntar. Entiende servidores de Symfony con Doctrine, apps de Android con
+Room y webs de Vite, Angular e Ionic. No enseña claves ni direcciones de servidores. Deja una página, un PDF, un texto (`.md`) para retocarla y los dibujos sueltos.
+
+**Su prueba (2026-12-24), con el trabajo en grupo entero (Ionic, Android y Symfony):** poco más de un minuto y 40 páginas. Comparé la base de datos con sus migraciones: las 25 tablas y
+las 134 columnas son iguales. Lo que escribe la IA lo leí, pero léelo tú antes de entregarlo: lo firmas tú.
+
+## Defensa: las diapositivas y lo que hay que decir
+
+Junta lo que ya saben las otras: la Memoria (qué hay en el código), el Manual (pasos que se sabe que funcionan, para la demostración) y Testarudo (lo que falla). Hace un
+PowerPoint normal, con sus cuadros de texto para cambiarlos, un guion en PDF con el minuto en que va cada una, y una página
+para repasarlo.
+
+**Su prueba (2026-12-24), con JuegAlmi:** 2 minutos (con la Memoria y el Manual ya hechos) y 12 diapositivas para 15 minutos. El PowerPoint lo he mirado dibujándolo con un programa,
+porque en este PC no hay Office: ábrelo una vez antes del día de la defensa.
 
 ## El Doble: usar una app sin su servidor
 
@@ -162,6 +189,8 @@ sin él solo puede apuntar lo que salta a la vista.
   errores. También avisa si la página no cabe de ancho, si hay textos que están pero no se ven, si dos salen pegados («Forza Horizon 539,99 €»)
   o si un ajuste no hace más que cambiarse a sí mismo. Cada pasada empieza en un navegador
   limpio, así que cualquiera se puede repetir.
+- **También pueden quedarse sin conexión, ponerse en un sitio del mapa, adelantar el reloj y agitar el móvil**, en la web y en el móvil. Así se comprueba qué pasa sin
+  Internet, a qué distancia dice que estás o si avisa cuando faltan dos días (para el doble pasa el mismo tiempo). Una app de Ionic sin conexión se abre igual, como en el móvil: solo falla lo que pide a su servidor.
 - **Cada aviso tiene que citar la frase que no se cumple**, del encargo o de la pantalla. Si cita media, se le enseña entera antes de apuntarlo.
 - **Un fallo solo se apunta si sale dos veces más** al repetir los mismos pasos sin IA. Si hay algo en marcha, como un contador, los números no
   cuentan: salen distintos cada vez aunque el fallo sea el mismo.
