@@ -9,21 +9,21 @@ import { apaga } from './manos-android.mjs';
 import { cambios, corta as recorta, distinta } from './pantalla.mjs';
 import { cuenta, despierto, manosDe, pregunta } from './testarudo.mjs';
 
-/** Hace los mismos pasos en las dos versiones y dice en qué se diferencian. */
-export async function compara(manos, antes, ahora, pasos) {
-  const r = await enfrenta(manos, antes, ahora, pasos);
+/** Hace los mismos pasos en las dos versiones y dice en qué se diferencian. `suyos` son esos pasos con los nombres que tienen ahora las cosas, si alguno ha cambiado. */
+export async function compara(manos, antes, ahora, pasos, suyos = pasos) {
+  const r = await enfrenta(manos, antes, ahora, pasos, suyos);
   if (!manos.COSA.anima || !['sigue', 'mira'].includes(r.estado)) return r;
   // Las manos usan la web sin animaciones. Si así no está claro, puede que lo arreglado sea justo una animación.
-  const con = await enfrenta(manos, antes, ahora, pasos, { movimiento: true });
+  const con = await enfrenta(manos, antes, ahora, pasos, suyos, { movimiento: true });
   return con.estado === 'ya no' || (r.estado === 'sigue' && con.estado !== 'sigue') ? { ...con, movimiento: true } : r;
 }
 
-async function enfrenta(manos, antes, ahora, pasos, mas) {
-  const [a, primera] = await Promise.all([antes, ahora].map((donde) => manos.pasada(donde, pasos, mas)));
+async function enfrenta(manos, antes, ahora, pasos, suyos, mas) {
+  const [a, primera] = await Promise.all([manos.pasada(antes, pasos, mas), manos.pasada(ahora, suyos, mas)]);
   let b = primera;
   // Donde había un «Funciones» ahora puede haber dos, porque se ha añadido otro más abajo.
   // shortcut: vale el primero. Si el nuevo está delante, saldrá que los pasos ya no se pueden dar o que pasa otra cosa.
-  for (let vez = 0; vez < 3 && /^Hay \d+ «/.test(b.hechos.at(-1)?.error); vez++) { const i = b.hechos.length - 1; pasos = pasos.with(i, { ...pasos[i], en: `${pasos[i].en} #1` }); b = await manos.pasada(ahora, pasos, mas); }
+  for (let vez = 0; vez < 3 && /^Hay \d+ «/.test(b.hechos.at(-1)?.error); vez++) { const i = b.hechos.length - 1; suyos = suyos.with(i, { ...suyos[i], en: `${suyos[i].en} #1` }); b = await manos.pasada(ahora, suyos, mas); }
   // Con algo en marcha (un contador, un entrenamiento) los números salen distintos cada vez: entonces no cuentan. El tanto por ciento de imagen se mira aparte.
   const viva = [a, b].some((r) => r.hechos.some((h) => h.viva)), sin = (t) => (viva ? t.replace(/\d[\d.,]*/g, '#') : t.replace(/un [\d,]+ %/g, ''));
   const cambian = pasos.flatMap((_, i) => {
@@ -35,12 +35,12 @@ async function enfrenta(manos, antes, ahora, pasos, mas) {
   const foto = distinta(a.foto, b.foto), corta = a.hechos.length < pasos.length || (!!b.hechos.at(-1)?.error && !a.hechos.at(-1)?.error); // si ni la de entonces llega al final, los pasos ya no valen y que salga igual no dice nada
   const otra = sin(a.texto) !== sin(b.texto) || (!mas && foto > (viva ? 0.08 : 0.0005)); // con las animaciones puestas la foto nunca sale igual
   // El fallo se ve en el último paso. Si ese hace otra cosa, ya no sale; si lo distinto está en otra parte, o si ese paso solo mira, lo tiene que decir alguien.
-  return { a, b, pasos, cambian, foto, previa: () => manos.pasada(ahora, pasos.slice(0, -1), mas).then((p) => p.foto), estado: corta ? 'corta' : cambian.some((c) => c.paso === pasos.length - 1) && pasos.at(-1).accion !== 'lee' ? 'ya no' : cambian.length || otra ? 'mira' : 'sigue' };
+  return { a, b, pasos: suyos, cambian, foto, previa: () => manos.pasada(ahora, suyos.slice(0, -1), mas).then((p) => p.foto), estado: corta ? 'corta' : cambian.some((c) => c.paso === pasos.length - 1) && pasos.at(-1).accion !== 'lee' ? 'ya no' : cambian.length || otra ? 'mira' : 'sigue' };
 }
 
 /** Le enseña a Qwen4 las dos versiones y le pregunta si el fallo sigue ahí: { porque, veredicto }. */
 export async function juzga(manos, f, { a, b, pasos, cambian, previa }) {
-  const cada = pasos.map((p, i) => { const c = cambian.find((x) => x.paso === i); return `${i + 1}. ${manos.dicho(p)}: ${c ? `\n   ANTES: ${recorta(c.antes, 1500)}\n   AHORA: ${recorta(c.ahora, 1500)}` : b.hechos[i] ? `igual en las dos (${recorta(cuenta(b.hechos[i], b.vaiven), 300)})` : 'ya no se ha llegado a este paso'}`; });
+  const cada = pasos.map((p, i) => { const c = cambian.find((x) => x.paso === i), dicho = manos.dicho(p), viejo = manos.dicho(a.hechos[i]?.paso ?? p); return `${i + 1}. ${dicho}${viejo === dicho ? '' : ` (en la de antes, ${viejo})`}: ${c ? `\n   ANTES: ${recorta(c.antes, 1500)}\n   AHORA: ${recorta(c.ahora, 1500)}` : b.hechos[i] ? `igual en las dos (${recorta(cuenta(b.hechos[i], b.vaiven), 300)})` : 'ya no se ha llegado a este paso'}`; });
   const final = cambios(a.pantalla, b.pantalla, true);
   return pregunta(`Alguien encontró este fallo en un programa:
 - Título: ${f.titulo}${f.promesa ? `\n- Lo que promete el programa: «${f.promesa}»` : ''}

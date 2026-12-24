@@ -104,15 +104,17 @@ export async function repaso(t, base) {
 /** Las herramientas de Hermes para arreglar: cambiar la copia y comprobar el cambio repitiendo los pasos del fallo. */
 export function banco(t, f, antes, ahora, base, servidor) {
   const { manos } = t, e = editor(t, servidor, () => { ultima = undefined; });
-  let ultima; // lo último que se comprobó, para no repetirlo al acabar
+  let ultima, suyos = f.pasos; // lo último que se comprobó, para no repetirlo al acabar, y los pasos con los nombres que tienen ahora las cosas
   return {
     ...e, prisa: 'Deja hecho lo que tengas y usa comprueba.', ultima: () => ultima,
-    herramientas: [...e.herramientas, { name: 'comprueba', description: 'Compila, pasa las pruebas del proyecto y repite los pasos del fallo. Dice qué hace ahora cada paso y enseña una foto del final.', inputSchema: { type: 'object', properties: {} } }],
-    async comprueba() {
+    herramientas: [...e.herramientas, { name: 'comprueba', description: 'Compila, pasa las pruebas del proyecto y repite los pasos del fallo. Dice qué hace ahora cada paso y enseña una foto del final.', inputSchema: { type: 'object', properties: { llaman: { type: 'array', description: 'Solo si con el arreglo algo de los pasos se llama ahora de otra forma: con qué nombre hay que buscarlo', items: { type: 'object', required: ['paso', 'en'], properties: { paso: { type: 'integer' }, en: { type: 'string', description: 'Tal cual sale en la lista de lo que se puede tocar' } } } } } } }],
+    deshaz() { suyos = f.pasos; return e.deshaz(); },
+    async comprueba({ llaman } = {}) {
+      if (llaman) suyos = f.pasos.map((p, i) => ({ ...p, en: llaman.find((x) => x.paso === i + 1)?.en ?? p.en }));
       const { dice, abre, ...r } = await repaso(t, base);
       let v, pega = [];
       if (abre) {
-        v = await compara(manos, antes, ahora, f.pasos);
+        v = await compara(manos, antes, ahora, f.pasos, suyos);
         pega = (v.b.pegados ?? []).filter((x) => !v.a.pegados.includes(x)); // en las apps no se mira
         dice.push(`Los pasos del fallo, ahora:\n${v.b.hechos.map((h, i) => `${i + 1}. ${manos.dicho(h.paso)} → ${corta(cuenta(h, v.b.vaiven), 1200)}`).join('\n')}`, v.estado === 'sigue' ? 'TODO SALE EXACTAMENTE IGUAL QUE ANTES DE TU CAMBIO: el fallo sigue.' : `Mira tú si el último paso ya hace lo que tendría que pasar: «${f.esperado}»`);
         if (pega.length) dice.push(`TU CAMBIO ESTROPEA OTRA COSA: ahora salen pegados, uno detrás de otro sin espacio, textos que antes estaban separados: ${pega.slice(0, 5).map((x) => `«${x}»`).join(', ')}. Arréglalo también (suele ser la hoja de estilos: lo que has cambiado ya no coloca igual lo de dentro).`);
@@ -139,7 +141,7 @@ ${servidor ? '\nEl código del servidor de verdad está en servidor/: puedes bus
 Cómo trabajar:
 1. Busca la causa: encuentra y lee el código que hace eso, hasta saber por qué pasa. Antes de eso no cambies nada.
 2. Haz el cambio más pequeño que quite la causa. No reescribas archivos enteros, no añadas nada que no haga falta y no toques lo que ya va bien.
-3. Usa comprueba. Si algo falla, lee lo que dice y corrígelo. Si te equivocaste de causa, usa deshaz y empieza por otra.
+3. Usa comprueba. Si algo falla, lee lo que dice y corrígelo. Si te equivocaste de causa, usa deshaz y empieza por otra. Si bien arreglado algo de los pasos se llama de otra forma, díselo a comprueba con llaman: no quites ni escondas nada solo para que el nombre cuadre.
 4. Cuando comprueba diga que compila y que pasan las pruebas, y el último paso haga lo que tendría que pasar, acaba: responde solo con una o dos frases para quien usa ${manos.COSA.la}, con qué lo causaba y qué has cambiado.
 ${previo ? `\nYa lo ha intentado otro y no salió bien:\n${previo}\nNo repitas lo mismo.\n` : ''}`;
 
@@ -178,6 +180,7 @@ export async function arregla({ carpeta, fallos, destino, promesas = '', avisa =
           Object.assign(r, { antes: await graba(antes, visto.a, `antes-${n}`), ahora: await graba(ahora, visto.b, `ahora-${n}`), frases: f.pasos.map(manos.dicho) });
           await t.guarda(f.titulo);
         }
+        await manos.apaga?.(); // el emulador coge más memoria cuanto más rato lleva
         base = await t.revisa(); // también si no salió: lo construido era del intento que se ha deshecho
         salida.push(r);
       }

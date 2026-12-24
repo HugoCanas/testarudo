@@ -50,6 +50,12 @@ it('deja cambiar solo la copia, no las pruebas, y dice si compila, si pasan las 
     await b.cambia({ archivo: 'index.html', viejo: '</i> <b>', nuevo: '</i><b>' });
     assert.match(await dice('comprueba'), /ESTROPEA OTRA COSA[^]*«Precio9 €»/); assert.deepEqual(b.ultima().pega, ['Precio9 €']);
     await b.deshaz();
+    // Si con el arreglo el control se llama de otra forma, se dice cómo y los pasos se repiten con ese nombre. Lo que hay que hacer con él no se puede cambiar
+    await b.cambia({ archivo: 'index.html', viejo: '>Sumar<', nuevo: '>Añadir uno<' });
+    assert.match(await dice('comprueba'), /No está «Sumar»/);
+    const otro = await dice('comprueba', { llaman: [{ paso: 1, en: 'button "Añadir uno"', accion: 'tecla' }] });
+    assert.match(otro, /1\. Pulsa «Añadir uno» →/); assert.doesNotMatch(otro, /No está/); assert.equal(b.ultima().v.a.hechos[0].error, undefined, 'la de antes se usa con el nombre de antes');
+    await b.deshaz();
     assert.match(await dice('cambia', { archivo: 'src/suma.js', viejo: '{\n  return n;\n}', nuevo: '{\n  return n + 1;\n}' }), /2│ {2}return n \+ 1;/);
     assert.equal(await lee(d, 'copia', 'src/suma.js'), 'export const suma = (n) => {\r\n  return n + 1;\r\n};\r\nexport const doble = (n) => n * 2;\r\n');
     assert.match(await dice('comprueba'), /^Compila\.[^]*Pasan las 2 pruebas[^]*1\. Pulsa «Sumar» →/);
