@@ -1,6 +1,7 @@
 // El resultado de una sesión: un vídeo de cada fallo, con sus pasos, y el mapa de las pantallas por las que ha pasado.
 // Los datos quedan en sesion.json y la página sale solo de ahí: para quitar un aviso falso se le pone "descartado": "por qué" y se vuelve a pintar.
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 
@@ -228,6 +229,13 @@ export async function pintaExamen(destino) {
   return f;
 }
 
+/** La orden para quedarse un cambio, con su botón de copiar. Si el proyecto es una carpeta de un repositorio más grande hay que decirle cuál: si no, git se salta el parche y no avisa. */
+export function orden(carpeta, parche) {
+  let dentro = ''; try { dentro = execFileSync('git', ['-C', carpeta, 'rev-parse', '--show-prefix'], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { /* no usa git, y vale igual */ }
+  return `<p class="orden"><code>git -C "${seguro(carpeta)}" apply ${dentro && `--directory="${seguro(dentro)}" `}"${seguro(parche)}"</code> <button type="button" class="juntos">Copiar la orden</button></p>`;
+}
+export const COPIA = `<script type="module">for (const b of document.querySelectorAll('.orden button')) b.addEventListener('click', async () => { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = 'Copiada'; });</script>`;
+
 const COMO = { arreglado: ['Arreglado', 'ok'], sigue: ['Lo ha cambiado, pero sigue fallando', ''], dudoso: ['Ha cambiado algo, pero no está claro que lo arregle', 'duda'], 'no compila': ['Lo que hizo no compila', ''], 'rompe pruebas': ['Lo que hizo rompe otras cosas', ''], 'no cambia nada': ['Lo que hizo no cambia nada', ''], 'sin cambios': ['No ha encontrado la causa', ''] };
 /** Lo que propone el Arreglador: sale de arreglos.json. */
 export async function pintaArreglos(destino) {
@@ -240,9 +248,9 @@ export async function pintaArreglos(destino) {
 <main>${arreglos.map((a) => `<article class="fallo" id="a${a.numero}"><h3>${seguro(a.titulo)}</h3><span class="estado ${COMO[a.estado][1]}">${COMO[a.estado][0]}</span>
 ${a.antes ? pareja({ ...a, ...a.antes }, `antes-${a.numero}`, a.ahora, `ahora-${a.numero}`) : ''}<dl${a.antes ? '' : ' class="solo"'}><div><dt>Tendría que pasar</dt><dd>${seguro(a.esperado)}</dd></div>
 ${a.explica ? `<div><dt>Qué ha hecho</dt><dd>${seguro(a.explica)}</dd></div>` : ''}${a.juez ? `<div><dt>${a.antes ? 'Cómo queda' : 'Por qué no vale'}</dt><dd>${seguro(a.juez)}</dd></div>` : ''}${a.antes ? `<div><dt>Comprobado</dt><dd>Compila${a.pasan ? ` y pasan las ${a.pasan} pruebas del proyecto` : '; el proyecto no tiene pruebas'}.</dd></div></dl></div>
-<pre class="parche">${parche(a.parche)}</pre><p class="orden"><code>git -C "${seguro(carpeta)}" apply "${seguro(join(destino, `arreglo-${a.numero}.patch`))}"</code> <button type="button" class="juntos">Copiar la orden</button></p>` : '</dl>'}</article>`).join('')}</main>
+<pre class="parche">${parche(a.parche)}</pre>${orden(carpeta, join(destino, `arreglo-${a.numero}.patch`))}` : '</dl>'}</article>`).join('')}</main>
 <footer>Hecho por Hermes y Qwen4 en este PC. Los arreglos están hechos uno encima de otro: si quieres varios, aplícalos en orden.</footer>
-${JUNTOS}<script type="module">for (const b of document.querySelectorAll('.orden button')) b.addEventListener('click', async () => { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = 'Copiada'; });</script>`, bien.length === arreglos.length ? 'bien' : ''));
+${JUNTOS}${COPIA}`, bien.length === arreglos.length ? 'bien' : ''));
   return f;
 }
 

@@ -10,7 +10,7 @@ import { CLAVE, codigo, nombreDe, PRUEBA } from './codigo.mjs';
 import { ultima } from './defensa.mjs';
 import { frase, objeto, servidorDe } from './doble.mjs';
 import { mesa, revisa } from './examina.mjs';
-import { pagina, seguro } from './informe.mjs';
+import { COPIA, orden, pagina, seguro } from './informe.mjs';
 import { apaga, esApp } from './manos-android.mjs';
 import { inventadas } from './memoria.mjs';
 import { corta } from './pantalla.mjs';
@@ -175,9 +175,9 @@ export async function pintaSolucion(destino) {
 <ul class="puntos">${e.criterios.map((c) => `<li${c.bien ? '' : ' class="mal"'}><details><summary><span><span class="oculto">${c.bien ? 'Se cumple:' : 'No está demostrado:'}</span> ${seguro(c.que)}</span><small>${c.puntos ? n(c.puntos) : ''}</small></summary>${c.porque ? `<p>${seguro(c.porque)}</p>` : ''}${c.pasos?.length ? `<ol>${c.pasos.map((x) => `<li>${seguro(x)}</li>`).join('')}</ol>` : ''}${c.codigo ? `<pre>${seguro(c.codigo)}</pre>` : ''}${c.foto ? `<img src="${c.foto}" alt="La pantalla al acabar esos pasos" loading="lazy">` : ''}</details></li>`).join('')}</ul></div>
 ${e.archivos ? `<h3>Cómo se hace</h3><p>${seguro(e.idea)}</p><ol class="hazlo">${e.archivos.map((a) => `<li><h4>${seguro(a.archivo)}${a.nuevo ? ' <small>(archivo nuevo)</small>' : ''}</h4>${a.trozos.map((x) => `<div class="trozo"><p>${seguro(x.que)} <span class="porque">${seguro(x.porque)}</span></p><pre class="parche" tabindex="0">${parche(x.texto)}</pre></div>`).join('')}</li>`).join('')}</ol>
 <h3>Dónde es fácil equivocarse</h3><p>${seguro(e.cuidado)}</p><h3>Lo que te pueden preguntar</h3><div class="preguntas">${e.preguntas.map((q) => `<details><summary>${seguro(q.pregunta)}</summary><p>${seguro(q.respuesta)}</p></details>`).join('')}</div>
-<h3>Para tenerlo en tu proyecto</h3><p>Guarda antes una copia. Los ejercicios están hechos uno encima de otro: si quieres varios, ponlos en orden.</p><p class="orden"><code>git -C "${seguro(carpeta)}" apply "${seguro(join(destino, `ejercicio-${e.numero}.patch`))}"</code> <button type="button" class="juntos">Copiar la orden</button></p>` : '<p>Hermes no ha conseguido que funcione entero, así que aquí no hay solución.</p>'}</article>`).join('')}</main>
+<h3>Para tenerlo en tu proyecto</h3><p>Guarda antes una copia. Los ejercicios están hechos uno encima de otro: si quieres varios, ponlos en orden.</p>${orden(carpeta, join(destino, `ejercicio-${e.numero}.patch`))}` : '<p>Hermes no ha conseguido que funcione entero, así que aquí no hay solución.</p>'}</article>`).join('')}</main>
 <footer>Hecho por Hermes y Qwen4 en este PC. Tu proyecto sigue como estaba. ${app ? `La copia con todo hecho se puede abrir con Android Studio: ${seguro(copia)}` : ''}</footer>
-<script type="module">for (const b of document.querySelectorAll('.orden button')) b.addEventListener('click', async () => { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = 'Copiada'; });</script>`, bien === ejercicios.length ? 'bien' : ''));
+${COPIA}`, bien === ejercicios.length ? 'bien' : ''));
   return f;
 }
 

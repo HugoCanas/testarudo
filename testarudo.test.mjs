@@ -1,12 +1,13 @@
 // node --test
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, parse } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { graba } from './graba-web.mjs';
-import { informe, pinta, portada } from './informe.mjs';
+import { informe, orden, pinta, portada } from './informe.mjs';
 import { cierre, dicho, entradas } from './manos-android.mjs';
 import { abre, pasada, prepara, sirve, web } from './manos-web.mjs';
 import { localiza, resumen } from './pantalla.mjs';
@@ -292,6 +293,18 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.match(localiza('button ""', [l[0]]).nada.message, /No está/);
     assert.equal(dicho({ accion: 'pulsa', en: 'button "" #2' }), 'Toca uno que no tiene nombre (#2)');
     assert.equal(dicho({ accion: 'pulsa', en: 'list "Cosas" › option "Cosa 1"' }), 'Toca «Cosa 1»');
+  });
+
+  it('la orden para quedarse un cambio vale tal como se copia, también si el proyecto es una carpeta de un repositorio más grande', async () => {
+    const d = await mkdtemp(join(tmpdir(), 'testarudo-')), parche = join(d, 'uno.patch');
+    await writeFile(parche, 'diff --git a/src/a.txt b/src/a.txt\n--- a/src/a.txt\n+++ b/src/a.txt\n@@ -1,2 +1,2 @@\n uno\n-dos\n+DOS\n');
+    for (const [raiz, dentro] of [['sin git', ''], ['suyo', ''], ['grupo', 'la app\\ionic']]) {
+      const carpeta = join(d, raiz, dentro); await mkdir(join(carpeta, 'src'), { recursive: true }); await writeFile(join(carpeta, 'src', 'a.txt'), 'uno\ndos\n');
+      if (raiz !== 'sin git') execFileSync('git', ['init', '-q', join(d, raiz)]);
+      const copiada = /<code>(.*?)<\/code>/s.exec(orden(carpeta, parche))[1].replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n));
+      execFileSync('powershell.exe', ['-NoProfile', '-Command', copiada], { stdio: 'pipe' });
+      assert.match(await readFile(join(carpeta, 'src', 'a.txt'), 'utf8'), /^uno\s+DOS\s+$/, `${raiz}: ${copiada}`);
+    }
   });
 
   it('dice con palabras una pantalla de Android y por qué se cierra la app', () => {
