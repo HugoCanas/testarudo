@@ -32,7 +32,8 @@ export function guion({ nombre, que, movil, portada, apartados }) {
   va('ventana', 0, 0, [movil ? 0 : 0.62]); // en la portada, la ventana asoma por abajo
   g.titulos.push({ t: 0, hasta: t, texto: nombre, nombre: true });
   g.rotulos.push({ t: 0, hasta: t, texto: frase });
-  for (const a of apartados) {
+  const elegidos = apartados.filter((a) => a.video);
+  for (const a of elegidos.length ? elegidos : apartados) {
     const pasos = a.escenas.flatMap((e) => e.pasos.map(({ dicho, caja, antes }) => ({ dicho, f: antes?.foto ?? e.foto, caja: (antes ?? { caja }).caja?.map((v) => v / 100), queda: antes?.queda }))), titulo = { t: t + 0.3, texto: a.titulo }, primera = pasos[0]?.f ?? a.foto;
     g.titulos.push(titulo);
     if (movil) { g.fotos.push({ t: t + 0.1, d: 0.4, f: primera }); t += 0.3 + lee(a.titulo); }

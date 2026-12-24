@@ -14,6 +14,16 @@ import { cuaderno, cuenta, enciende, hermes, manosDe, ofrece, paraHermes, pregun
 
 const pide = createRequire('D:/IA/agentes/navegador/package.json'), { chromium } = pide('playwright'), { PNG, jpegjs } = pide('playwright-core/lib/utilsBundle');
 
+const sinTildes = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+/** El paso, dicho para una persona. Con `oculto` si lo que se toca no lleva escrito ese nombre, como un icono: habrá que decirlo de otra manera. */
+function comoSeDice(manos, { paso, letrero }) {
+  // El nombre de un botón con foto lleva también lo que dice la foto: «Elden Ring Elden Ring 49,99 €»
+  const dicho = manos.dicho(paso).replace(/(?<=[\s«])(\S.{2,}?) \1(?=[\s»])/gu, '$1');
+  if (letrero === undefined) return { dicho };
+  const l = letrero.split('\n').map((x) => x.trim()).filter(Boolean), nombre = /«([^»]*)»/.exec(dicho)?.[1] ?? '', cuantos = l.length > 1 && /^\d+$/.test(l.at(-1)) && nombre.endsWith(` ${l.at(-1)}`) ? l.at(-1).length + 1 : 0;
+  return { dicho: dicho.replace(`«${nombre}»`, () => `«${nombre.slice(0, nombre.length - cuantos)}»`), ...(!sinTildes(l.join(' ')).includes(sinTildes(nombre)) && { oculto: true }) }; // sin la bolita que dice cuántos hay
+}
+
 const MUCHOS = 10, ESCRIBIR = new Set(['escribe', 'teclea', 'elige']), CALLADOS = new Set(['lee', 'espera']);
 /** Repite los pasos y hace una foto por escena: lo que se va escribiendo y el botón que se pulsa después salen juntos, cada uno con su número. Los primeros `previos` solo preparan y no salen. */
 async function escenas(c, r, previos) {
@@ -28,8 +38,7 @@ async function escenas(c, r, previos) {
     else l.push((abierta = { foto: e.foto, cajas: [uno.antes.caja], hechos: [uno] })); // lo de antes ya no se ve entero: otra foto
     if (!ESCRIBIR.has(paso.accion)) abierta = undefined; // lo que se pulsa cambia la pantalla
   } });
-  // El nombre de un botón con foto lleva también lo que dice la foto: «Elden Ring Elden Ring 49,99 €»
-  return { otra, final, l: l.map(({ foto, cajas, hechos }) => ({ foto, pasos: hechos.map(({ hecho, antes }, k) => ({ dicho: c.manos.dicho(hecho.paso).replace(/(?<=[\s«])(\S.{2,}?) \1(?=[\s»])/gu, '$1'), caja: cajas[k], ...(k < hechos.length - 1 && { antes: { ...antes, queda: !!antes.caja?.every((v, x) => Math.abs(v - cajas[k][x]) < 0.5) } }) })) })) };
+  return { otra, final, l: l.map(({ foto, cajas, hechos }) => ({ foto, pasos: hechos.map(({ hecho, antes }, k) => ({ ...comoSeDice(c.manos, hecho), caja: cajas[k], ...(k < hechos.length - 1 && { antes: { ...antes, queda: !!antes.caja?.every((v, x) => Math.abs(v - cajas[k][x]) < 0.5) } }) })) })) };
 }
 
 /** Las herramientas para escribir el manual: usar el programa y guardar apartados. */
@@ -108,7 +117,6 @@ ${a.paso.map((x, i) => `${i + 1}. ${x}`).join('\n')}
 
 La foto es la pantalla al acabar. Escribe las tres cosas para quien no ha visto nunca el programa. Lo que ya sea verdad y se entienda, déjalo igual. Lo que no se vea en la foto ni en los pasos, quítalo. Trata de tú a quien lee.`, [a.vista], { type: 'object', additionalProperties: false, required: ['titulo', 'para', 'final'], properties: { titulo: TEXTO('Lo que se consigue, empezando por un verbo en infinitivo, sin punto final'), para: TEXTO('Para qué sirve, en una o dos frases'), final: TEXTO('Qué se ve al acabar, en una frase corta: 20 palabras como mucho') } });
 
-const sinTildes = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 /** Si son la misma palabra con las tildes cambiadas o con una sola letra distinta. */
 function parecidas(x, y) {
   const [a, b] = [x, y].map(sinTildes), corta = Math.min(a.length, b.length);
@@ -135,6 +143,38 @@ ${l.map((a, i) => `${i + 1}. ${a.titulo}: ${a.para}`).join('\n')}
 
 Di cómo se llama el programa (tal y como sale en su pantalla; si no sale, ${nombre}) y qué es, para alguien que no lo conoce: qué hace y para qué le sirve. Nada de cómo está programado.`, [foto], { type: 'object', additionalProperties: false, required: ['nombre', 'que'], properties: { nombre: TEXTO('Solo el nombre'), que: TEXTO('Dos o tres frases, sin repetir el nombre al empezar') } });
 
+/** La foto con un recuadro rojo alrededor de `caja` (en tantos por ciento). */
+export function marcada(foto, caja) {
+  const f = foto[0] === 0xff ? jpegjs.decode(foto) : PNG.sync.read(foto), { data, width: w, height: h } = f, g = Math.ceil(w / 130), [x, y, x2, y2] = [caja[0] * w, caja[1] * h, (caja[0] + caja[2]) * w, (caja[1] + caja[3]) * h].map((v) => Math.round(v / 100));
+  for (let j = Math.max(0, y - g); j < Math.min(h, y2 + g); j++) for (let i = Math.max(0, x - g); i < Math.min(w, x2 + g); i++) if (i < x || i >= x2 || j < y || j >= y2) data.set([255, 0, 0, 255], (j * w + i) * 4);
+  return jpegjs.encode(f, 85).data;
+}
+/** Dice de otra manera lo que no se encuentra por su nombre: un icono sin letrero, o algo que se llama igual que lo que se acaba de pulsar. */
+async function nombra(apartados, nombre) {
+  const dichos = new Map(); // el mismo icono, siempre con las mismas palabras
+  let ultimo;
+  for (const a of apartados) for (const e of a.escenas) for (const p of e.pasos) {
+    const suyo = /«[^»]*»/.exec(p.dicho)?.[0], caja = p.antes?.caja ?? p.caja, igual = p.dicho === ultimo, escribe = /^En /.test(p.dicho), clave = `${igual}${suyo}${caja?.map(Math.round)}`;
+    ultimo = p.dicho;
+    if (!suyo || !caja || !(p.oculto || igual)) continue;
+    if (!dichos.has(clave)) dichos.set(clave, (await pregunta(`La foto es la pantalla de «${nombre}», con un recuadro rojo alrededor de algo que hay que ${escribe ? 'rellenar' : 'tocar'}. ${igual ? `Pone ${suyo}, igual que lo que se acaba de tocar: hay que decir dónde está este` : `No lleva ningún letrero: por dentro se llama ${suyo}, pero eso no se ve`}.\n\nDile a quien no ha visto nunca el programa cómo encontrarlo.`, [marcada(p.antes?.foto ?? e.foto, caja)], { type: 'object', additionalProperties: false, required: ['cosa'], properties: { cosa: TEXTO(igual ? 'Dónde está, como se le diría a alguien, en minúscula, sin repetir su nombre y con ocho palabras como mucho. Por ejemplo: en el aviso que acaba de salir; abajo a la derecha, junto al total' : `Qué es, qué dibujo tiene y en qué parte de la pantalla está: lo que va detrás de «${escribe ? 'Escribe en' : 'Pulsa'}», con su artículo y en minúscula, diez palabras como mucho. Por ejemplo: el icono del sobre, abajo a la derecha`) } })).cosa.trim().replace(/^(pulsa|toca|escribe en|en(?= (el|la|los|las) (caja|barra|icono)))\s+/i, '').replace(/\.$/, ''));
+    const cosa = `${igual ? `${suyo}, ` : ''}${dichos.get(clave)}`;
+    p.dicho = p.dicho.replace(suyo, () => (escribe && cosa.includes(',') ? `${cosa},` : cosa));
+  }
+}
+
+const lista = (l) => l.map((a) => `- ${a.titulo}: ${a.para}`).join('\n');
+/** Pone los apartados por capítulos y en orden: cada uno una sola vez y nunca antes que el que le hace falta. Los que no estén en ninguno van con el suyo, o al final. */
+export function ordena(apartados, capitulos) {
+  const van = [], mete = (a, capitulo) => { if (!a || van.includes(a)) return; mete(a.tras, capitulo); van.push(Object.assign(a, { capitulo })); };
+  for (const c of capitulos) for (const t of c.apartados) mete(apartados.find((a) => a.titulo === t && !van.includes(a)), c.titulo);
+  for (const a of apartados) mete(a, a.tras?.capitulo ?? capitulos.at(-1).titulo);
+  return capitulos.flatMap((c) => van.filter((a) => a.capitulo === c.titulo));
+}
+const capitulos = async (l, nombre) => (await pregunta(`Este es el manual de usuario de «${nombre}». Estos son sus apartados, sin ordenar:\n${lista(l)}\n\nRepártelos en capítulos, entre tres y siete, según para qué se usan. Primero el capítulo de lo que hace falta para empezar, y al final el de lo que menos se usa. Dentro de cada capítulo, en el orden en que se necesitan: antes darse de alta que entrar, antes ver algo que cambiarlo, y lo de anular o salir al final. Cada apartado va en un solo capítulo y no puede faltar ninguno.`, [], { type: 'object', additionalProperties: false, required: ['capitulos'], properties: { capitulos: { type: 'array', minItems: 3, maxItems: 7, items: { type: 'object', additionalProperties: false, required: ['titulo', 'apartados'], properties: { titulo: TEXTO('De una a tres palabras: Comprar, Tu cuenta'), apartados: { type: 'array', minItems: 1, items: { enum: l.map((a) => a.titulo) } } } } } } })).capitulos;
+/** Con un manual largo, el vídeo solo enseña lo que mejor cuenta para qué sirve el programa. */
+const paraVideo = async (l, nombre) => (await pregunta(`Un vídeo de dos minutos va a enseñar «${nombre}» a gente que no lo conoce. Estas son las cosas que se pueden enseñar:\n${lista(l)}\n\nElige entre cinco y siete: las que mejor cuentan para qué sirve y por qué merece la pena, y que cada una enseñe algo distinto. Mejor hacer algo que solo mirar. Entrar, salir o darse de alta no le interesa a nadie en un vídeo.`, [], { type: 'object', additionalProperties: false, required: ['elegidos'], properties: { elegidos: { type: 'array', minItems: 5, maxItems: 7, items: { enum: l.map((a) => a.titulo) } } } })).elegidos;
+
 /** El color que manda en la foto, oscurecido lo justo para que se lean encima letras blancas. Si todo es gris, casi negro. */
 export function color(foto) {
   const { data } = foto[0] === 0xff ? jpegjs.decode(foto) : PNG.sync.read(foto), suma = new Map();
@@ -159,20 +199,22 @@ h1{font-size:clamp(3rem,9vw,6rem);line-height:.98;font-weight:700}
 main{padding-block:clamp(2.5rem,6vw,5rem)}
 .que{font-size:clamp(1.2rem,2vw,1.45rem);line-height:1.5;max-width:60ch;margin:0 0 2.5rem;text-wrap:pretty}
 .indice{list-style:none;padding:0;margin:0;columns:2 22rem;column-gap:3rem}
+.indice ol{list-style:none;padding:0;margin:0}.indice>li:has(ol){break-inside:avoid;padding-bottom:1.75rem}.indice b{font-weight:650}
 .indice a{display:grid;grid-template-columns:2.25rem 1fr;color:inherit;text-decoration:none;padding:.5rem 0;break-inside:avoid;border-bottom:1px solid var(--raya)}
 .indice a:hover{text-decoration:underline;text-underline-offset:.2em}
-.indice span:first-child,h2 span{color:light-dark(var(--marca),color-mix(in oklch,var(--marca),#fff 55%));font-variant-numeric:tabular-nums;font-weight:700}
+.indice span:first-child,section>.n span{color:light-dark(var(--marca),color-mix(in oklch,var(--marca),#fff 55%));font-variant-numeric:tabular-nums;font-weight:700}
 :focus-visible{outline:3px solid var(--marca);outline-offset:3px}
 /* en papel, la portada llena la primera hoja */
 @page{size:A4;margin:17mm 15mm 18mm;@bottom-center{content:counter(page);font:9pt "Segoe UI",sans-serif;color:#555b68}}
 @page:first{margin:0;@bottom-center{content:none}}
 @media print{
-  body{font-size:10.5pt}.tapa{height:297mm;padding-top:38mm;break-after:page}.tapa>div{width:auto;margin-inline:18mm}.tapa img{margin-top:24mm;width:100%;aspect-ratio:auto}.movil .tapa img{width:88mm}h1{font-size:50pt}.tapa p{font-size:18pt}.indice a{grid-template-columns:2.25rem 1fr auto}.indice a::after{content:attr(data-hoja);color:var(--floja);font-variant-numeric:tabular-nums}
+  body{font-size:10.5pt}.tapa{height:297mm;padding-top:38mm;break-after:page}.tapa>div{width:auto;margin-inline:18mm}.tapa img{margin-top:24mm;width:100%;aspect-ratio:auto}.movil .tapa img{width:88mm}h1{font-size:50pt}.tapa p{font-size:18pt}.indice:has(ol){columns:2;column-gap:10mm}.indice>li:has(ol){padding-bottom:6mm}.indice a{grid-template-columns:2.25rem 1fr auto}.indice a::after{content:attr(data-hoja);color:var(--floja);font-variant-numeric:tabular-nums}
 }`;
 const ESTILO = `${TAPA}
 video{display:block;width:100%;height:auto;margin:0 0 3rem;border-radius:8px;background:var(--marca)}
 section{margin-top:clamp(4rem,9vw,7rem);scroll-margin-top:1.5rem}
-h2{font-size:clamp(1.65rem,3.4vw,2.35rem);line-height:1.12;font-weight:650;display:grid;grid-template-columns:auto 1fr;gap:.65em}
+section>.n{font:650 clamp(1.65rem,3.4vw,2.35rem)/1.12 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.025em;text-wrap:balance;margin:0;display:grid;grid-template-columns:auto 1fr;gap:.65em}
+.capitulo{font-size:clamp(2.4rem,6vw,4rem);line-height:1;font-weight:700;padding-top:clamp(1.5rem,3vw,2.25rem);border-top:3px solid var(--marca)}.capitulo+.n{margin-top:clamp(2rem,4vw,3rem)}
 section>p a{color:inherit;text-underline-offset:.2em}section>p{max-width:65ch;margin:.75rem 0 1.75rem;color:var(--floja);font-size:1.125rem;text-wrap:pretty}
 .escena{display:grid;grid-template-columns:minmax(14rem,1fr) minmax(0,2.4fr);gap:1rem 2.25rem;align-items:start}
 .escena+.escena,.final{margin-top:2.25rem}
@@ -181,7 +223,7 @@ ol.pasos{list-style:none;padding:0;margin:0;display:grid;gap:.7rem}
 .pasos li::before,.foto b{content:attr(value);display:grid;place-items:center;width:1.8rem;height:1.8rem;border-radius:50%;background:var(--marca);color:#fff;font-weight:700;font-size:1rem;line-height:1;font-variant-numeric:tabular-nums}
 .foto{position:relative;container-type:inline-size}
 .foto img,.final img{display:block;width:100%;height:auto;border-radius:8px;box-shadow:0 0 0 1px var(--raya)}
-.foto i{position:absolute;border:2.5px solid var(--marca);border-radius:7px;box-shadow:0 0 0 2px #fffc;font-style:normal}
+.foto i{position:absolute;box-sizing:content-box;padding:4px;margin:-6.5px 0 0 -6.5px;border:2.5px solid var(--marca);border-radius:7px;box-shadow:0 0 0 2px #fffc;font-style:normal}
 .foto b{position:absolute;inset:0 0 auto auto;translate:55% -55%;width:clamp(1.05rem,2.5cqi,1.8rem);height:clamp(1.05rem,2.5cqi,1.8rem);font-size:clamp(.68rem,1.45cqi,1rem);box-shadow:0 0 0 2px #fff}
 .final{margin-inline:0}.final figcaption{margin-bottom:.8rem;font-weight:600;max-width:65ch;text-wrap:pretty}
 section:not(.de-pie) .final{display:grid;grid-template-columns:minmax(14rem,1fr) minmax(0,2.4fr);gap:1rem 2.25rem}
@@ -189,10 +231,16 @@ section:not(.de-pie) .final{display:grid;grid-template-columns:minmax(14rem,1fr)
 .movil .escena,.movil .final{display:grid!important;grid-template-columns:none!important;grid-template-rows:subgrid;grid-row:span 2;margin:0;gap:.9rem}.movil .foto b{width:1.6rem;height:1.6rem;font-size:.95rem}
 @media (max-width:52rem){.escena,section:not(.de-pie) .final{grid-template-columns:minmax(0,1fr)}}
 @media print{
-  video{display:none}main{width:auto;padding:0}.que{font-size:13pt}section{margin-top:14mm}h2{font-size:19pt}section>p{font-size:11pt;margin:2mm 0 5mm}
-  .foto img,.final img{box-shadow:none;border:1px solid var(--raya)}h2,section>p,.final figcaption,.pasos{break-after:avoid}.escena,.final{break-inside:avoid}
+  video{display:none}main{width:auto;padding:0}.que{font-size:13pt}section{margin-top:12mm;break-inside:avoid}section>.n{font-size:17pt}.capitulo{font-size:30pt;padding-top:5mm;border-top-width:1.5pt;break-after:avoid}.capitulo+.n{margin-top:7mm}section>p{font-size:11pt;margin:2mm 0 5mm}
+  .foto img,.final img{box-shadow:none;border:1px solid var(--raya)}section>.n,section>p,.final figcaption,.pasos{break-after:avoid}.escena,.final{break-inside:avoid}
   .escena{grid-template-columns:minmax(0,1fr);gap:3.5mm}section:not(.de-pie) .final{grid-template-columns:1fr 2.1fr;gap:6mm}.escena+.escena,.final{margin-top:6mm}.pasos{gap:1.6mm}.pasos li{grid-template-columns:6mm 1fr;gap:2.5mm}.pasos li::before{width:6mm;height:6mm;font-size:9.5pt}
-  .movil .fila{grid-template-columns:repeat(3,1fr);gap:7mm 6mm}
+  .movil .fila{grid-template-columns:repeat(4,1fr);gap:6mm 5mm}.movil .escena,.movil .final{font-size:9.5pt;line-height:1.45}
+  .movil .foto i{border-width:1.4px;padding:1.5px;margin:-2.9px 0 0 -2.9px;border-radius:4px;box-shadow:0 0 0 1px #fffc}.movil .foto b{width:4.1mm;height:4.1mm;font-size:7.5pt;box-shadow:0 0 0 1px #fff}
+  .movil .fila:has(>:nth-child(5)):not(:has(>:nth-child(6))){grid-template-columns:repeat(5,1fr);column-gap:3.5mm}
+  /* con pocas fotos, los pasos van al lado y no encima: así caben dos apartados en cada hoja. Chromium parte las rejillas aunque se le pida que no; un inline-block, nunca */
+  .movil section:not(:has(.fila>:nth-child(4))){display:inline-block;width:100%;margin:0 0 12mm;.fila{grid-template:auto auto 1fr/1fr;grid-auto-columns:39mm;gap:0 5mm;
+    >*{display:contents!important;>:is(.pasos,figcaption){grid-column:1;margin:0 0 2mm;font-size:10pt}>:is(.foto,img){grid-row:1/-1;align-self:start}}
+    >:nth-child(1)>:is(.foto,img){grid-column:2}>:nth-child(2)>:is(.foto,img){grid-column:3}>:nth-child(3)>:is(.foto,img){grid-column:4}}}
 }`;
 
 /** Imprime la página en un PDF con el número de hoja de cada cosa en su índice: Chromium no sabe ponerlo, pero deja apuntado dentro del PDF a qué hoja va cada enlace. */
@@ -206,7 +254,7 @@ export async function imprime(p, path) {
 /** Guarda en `destino` lo que se ha escrito, con sus fotos, y saca de ahí la página, el PDF y el vídeo. */
 export async function guarda(destino, { foto, apartados, ...m }, avisa = console.log) {
   const pon = async (f, n) => { const a = `${n}.${f[0] === 0xff ? 'jpg' : 'png'}`; await writeFile(join(destino, a), f); return a; };
-  const l = await Promise.all(apartados.map(async ({ titulo, para, final, tras, foto, escenas }, i) => ({ titulo, para, final, ...(tras && { tras: apartados.indexOf(tras) }), foto: await pon(foto, `${i + 1}-final`), escenas: await Promise.all(escenas.map(async (e, k) => ({
+  const l = await Promise.all(apartados.map(async ({ titulo, para, final, tras, foto, escenas, capitulo, video }, i) => ({ titulo, para, final, ...(capitulo && { capitulo }), ...(video && { video }), ...(tras && { tras: apartados.indexOf(tras) }), foto: await pon(foto, `${i + 1}-final`), escenas: await Promise.all(escenas.map(async (e, k) => ({
     foto: await pon(e.foto, `${i + 1}-${k + 1}`), pasos: await Promise.all(e.pasos.map(async ({ antes, ...p }, j) => (antes ? { ...p, antes: { ...antes, foto: await pon(antes.foto, `${i + 1}-${k + 1}-antes-${j + 1}`) } } : p))) }))) })));
   await writeFile(join(destino, 'manual.json'), JSON.stringify({ ...m, portada: await pon(foto, 'portada'), apartados: l }, null, 1));
   const video = await presenta(destino).catch((e) => avisa(`   Se queda sin vídeo: ${e.message.split('\n')[0]}`));
@@ -217,17 +265,28 @@ export async function guarda(destino, { foto, apartados, ...m }, avisa = console
 export async function pintaManual(destino, video) {
   const { nombre, que, marca, mide: [w, h], movil, portada, apartados } = JSON.parse(await readFile(join(destino, 'manual.json'), 'utf8')), html = join(destino, 'index.html'), pdf = join(destino, `Manual de ${nombre.replace(/[\\/:*?"<>|\s]+/g, ' ').trim()}.pdf`);
   const img = (f, alt) => `<img src="${f}" alt="${seguro(alt)}" width="${w}" height="${h}">`;
-  const SECCION = (a, i) => { let n = 0; return `<section id="a${i + 1}"${movil ? ' class="de-pie"' : ''}><h2><span>${i + 1}</span>${seguro(a.titulo)}</h2><p>${seguro(a.para)}${a.tras >= 0 ? ` Sigue donde acaba <a href="#a${a.tras + 1}">${seguro(apartados[a.tras].titulo)}</a>.` : ''}</p><div class="fila">
+  const EMPIEZA = (a, i) => a.capitulo && a.capitulo !== apartados[i - 1]?.capitulo, H = apartados[0].capitulo ? 'h3' : 'h2';
+  const SECCION = (a, i) => { let n = 0; return `<section id="a${i + 1}"${movil ? ' class="de-pie"' : ''}>${EMPIEZA(a, i) ? `<h2 class="capitulo">${seguro(a.capitulo)}</h2>` : ''}<${H} class="n"><span>${i + 1}</span>${seguro(a.titulo)}</${H}><p>${seguro(a.para)}${a.tras >= 0 ? ` Sigue donde acaba <a href="#a${a.tras + 1}">${seguro(apartados[a.tras].titulo)}</a>.` : ''}</p><div class="fila">
 ${a.escenas.map((e) => { const van = e.pasos.map((p) => ({ ...p, n: ++n })); return `<div class="escena"><ol class="pasos">${van.map((p) => `<li value="${p.n}"><span>${seguro(p.dicho)}</span></li>`).join('')}</ol><div class="foto">${img(e.foto, `La pantalla en el paso ${van.map((p) => p.n).join(', ')}`)}${van.map((p) => (p.caja ? `<i style="left:${p.caja[0]}%;top:${p.caja[1]}%;width:${p.caja[2]}%;height:${p.caja[3]}%" aria-hidden="true"><b>${p.n}</b></i>` : '')).join('')}</div></div>`; }).join('\n')}
 <figure class="final"><figcaption>${seguro(a.final)}</figcaption>${img(a.foto, 'La pantalla al acabar')}</figure></div></section>`; };
   await writeFile(html, `<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${seguro(nombre)}: manual de usuario</title><style>${ESTILO}</style></head>
 <body style="--marca:${marca}"${movil ? ' class="movil"' : ''}><header class="tapa"><div><h1>${seguro(nombre)}</h1><p>Manual de usuario</p>${img(portada, `${nombre} al abrirlo`)}</div></header>
-<main><p class="que">${seguro(que)}</p>${video ? `<video src="${encodeURIComponent(basename(video))}" controls preload="metadata" width="1920" height="1080" aria-label="${seguro(nombre)}, paso a paso, en vídeo y sin sonido. Es lo mismo que cuentan los apartados de abajo"></video>` : ''}<nav aria-label="Índice"><ol class="indice">${apartados.map((a, i) => `<li><a href="#a${i + 1}"><span>${i + 1}</span><span>${seguro(a.titulo)}</span></a></li>`).join('')}</ol></nav>
+<main><p class="que">${seguro(que)}</p>${video ? `<video src="${encodeURIComponent(basename(video))}" controls preload="metadata" width="1920" height="1080" aria-label="${seguro(nombre)}, paso a paso, en vídeo y sin sonido. Todo lo que sale está en los apartados de abajo"></video>` : ''}<nav aria-label="Índice"><ol class="indice">${apartados.map((a, i) => `${EMPIEZA(a, i) ? `${i ? '</ol></li>' : ''}<li><b>${seguro(a.capitulo)}</b><ol>` : ''}<li><a href="#a${i + 1}"><span>${i + 1}</span><span>${seguro(a.titulo)}</span></a></li>`).join('')}${apartados[0].capitulo ? '</ol></li>' : ''}</ol></nav>
 ${apartados.map(SECCION).join('\n')}</main></body></html>`);
   const nav = await chromium.launch();
   try { const p = await nav.newPage({ colorScheme: 'light' }); await p.goto(pathToFileURL(html).href); await imprime(p, pdf); } finally { await nav.close(); }
   return { html, pdf, video };
+}
+
+const LARGO = 8; // con más apartados que estos hacen falta capítulos, y el vídeo se haría eterno
+/** Lo último antes de pintarlo: los iconos dichos para que se encuentren y, si es largo, capítulos y lo que sale en el vídeo. */
+export async function arregla(apartados, nombre) {
+  await nombra(apartados, nombre).catch(() => {});
+  if (apartados.length <= LARGO) return apartados;
+  const l = await capitulos(apartados, nombre).then((c) => ordena(apartados, c)).catch(() => apartados), van = await paraVideo(l, nombre).catch(() => []);
+  for (const a of l) a.video = van.includes(a.titulo);
+  return l;
 }
 
 const TURNOS = 40, VUELTAS = 3; // más vueltas y cortas: con una larga se le llenaba la memoria y no llegaba a guardar
@@ -254,7 +313,7 @@ export async function manual({ carpeta, destino, avisa = console.log }) {
     const primera = await tapa(l.apartados, foto, promesas, nombre);
     for (const x of [primera, ...l.apartados]) Object.assign(x, await sinFaltas(x).catch(() => ({})));
     const mide = [16, 20].map((x) => foto.readUInt32BE(x)); // lo dice el propio PNG
-    return await guarda(destino, { ...primera, foto: nitida, marca: color(foto), mide, movil: mide[1] > mide[0], apartados: l.apartados }, avisa);
+    return await guarda(destino, { ...primera, foto: nitida, marca: color(foto), mide, movil: mide[1] > mide[0], apartados: await arregla(l.apartados, primera.nombre) }, avisa);
   } finally { cierra(); }
 }
 

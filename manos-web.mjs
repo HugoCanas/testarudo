@@ -275,6 +275,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
           await l.scrollIntoViewIfNeeded().catch(() => {});
           const c = await caja(), s = await p.evaluate(() => [scrollX, scrollY]);
           if (!deprisa && lejos && c && (lejos.x !== c.x || lejos.y !== c.y)) { imagen = await retrato(p); puestos = await sitios(p); } // bajar hasta el botón no es algo que haga el botón
+          hecho.letrero = await l.evaluate((e) => [...(e.labels ?? []), ...(e.getAttribute('aria-labelledby') ?? '').split(/\s+/).map((id) => document.getElementById(id)), e].map((x) => x?.innerText ?? '').concat(e.placeholder ?? '', /^(submit|button|reset)$/.test(e.type) ? e.value : '').join('\n')).catch(() => undefined); // lo que se lee en él, sin lo que solo oye quien no ve
           if (c) hecho.toque = { x: c.x + s[0], y: c.y + s[1], w: c.width, h: c.height, vx: c.x + c.width / 2, vy: c.y + c.height / 2 };
         }
         await mira?.(p, 'antes', { i, paso, hecho });

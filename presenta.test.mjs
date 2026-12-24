@@ -18,6 +18,8 @@ it('hace un vídeo que se puede ver y que enseña cada paso cuando toca', { skip
   const g = guion(m), [, escribe, pulsa, final] = g.rotulos;
   assert.deepEqual(g.rotulos.map((r) => [r.n, r.texto]), [[undefined, 'Una lista de la compra.'], [1, 'En «Cosa» escribe «Pan»'], [2, 'Pulsa «Añadir»'], [undefined, 'El pan sale en la lista']]);
   for (const [i, r] of g.rotulos.entries()) assert.ok(r.hasta - r.t >= r.texto.length / 17 && (g.rotulos[i + 1]?.t ?? g.dura) >= r.hasta, `da tiempo a leer «${r.texto}» y no se pisa con el siguiente`);
+  const largo = guion({ ...m, apartados: [m.apartados[0], { ...m.apartados[0], titulo: 'Vaciar la lista', video: true }] });
+  assert.deepEqual(largo.titulos.map((x) => x.texto), ['Compra: 1/2', 'Vaciar la lista', 'Compra: 1/2'], 'si el manual es largo, solo lo elegido para el vídeo');
   await writeFile(join(d, 'manual.json'), JSON.stringify(m));
   const video = await presenta(d);
   assert.equal(video, join(d, 'Presentación de Compra 1 2.mp4'));

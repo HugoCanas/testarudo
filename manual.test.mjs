@@ -8,7 +8,7 @@ import { it } from 'node:test';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { prepara } from './manos-web.mjs';
-import { color, corrigeFaltas, guarda, libro } from './manual.mjs';
+import { color, corrigeFaltas, guarda, libro, ordena } from './manual.mjs';
 import { cuaderno } from './testarudo.mjs';
 
 const { PNG, jpegjs } = createRequire('D:/IA/agentes/navegador/package.json')('playwright-core/lib/utilsBundle');
@@ -67,7 +67,8 @@ it('espera a que se vean las imágenes y no repite el nombre que ya dice la foto
   // La foto no se pide hasta que se baja hasta ella, y tarda, como en una tienda
   const lento = createServer((_, r) => setTimeout(() => r.end(PNG.sync.write(roja)), 700)).listen(0, '127.0.0.1');
   await once(lento, 'listening');
-  await writeFile(join(web, 'index.html'), `<!doctype html><title>x</title><body style="margin:0"><div style="height:4000px">Arriba</div><button aria-label="Pan de molde Pan de molde 1,20 €" onclick="l.textContent=1"><img src="http://127.0.0.1:${lento.address().port}/roja.png" loading="lazy" width="400" height="400" alt=""></button><p id="l">0</p>`);
+  await writeFile(join(web, 'index.html'), `<!doctype html><title>x</title><body style="margin:0"><div style="height:4000px">Arriba</div><button aria-label="Pan de molde Pan de molde 1,20 €" onclick="l.textContent=1"><img src="http://127.0.0.1:${lento.address().port}/roja.png" loading="lazy" width="400" height="400" alt=""></button><p id="l">0</p>
+<button onclick="l.textContent=2">Mis pedidos <b style="display:block">4</b></button><label>Talla <input id="t" oninput="l.textContent=this.value"></label>`);
   const { donde, cierra } = await prepara(web, join(d, 'copia'));
   try {
     const c = Object.assign(cuaderno(donde), { donde }), l = libro(c);
@@ -76,7 +77,17 @@ it('espera a que se vean las imágenes y no repite el nombre que ya dice la foto
     const [{ foto, pasos: [{ dicho, caja: [x, y, w, h] }] }] = l.apartados[0].escenas, { data, width, height } = jpegjs.decode(foto), i = (Math.round(((y + h / 2) / 100) * height) * width + Math.round(((x + w / 2) / 100) * width)) * 4;
     assert.ok(data[i] > 200 && data[i + 1] < 30, `en medio del botón está la foto: ${data.subarray(i, i + 3).join()}`);
     assert.equal(dicho, 'Pulsa «Pan de molde 1,20 €»');
+    // Lo que no lleva letrero se marca para decirlo de otra manera, y la bolita con cuántos hay no es parte del nombre
+    await l.usar({ pasos: [{ accion: 'escribe', en: 'Talla', texto: 'M' }, { accion: 'pulsa', en: 'button "Mis pedidos 4"' }, { accion: 'pulsa', en: 'Pan de molde' }] });
+    await l.apartado({ pasada: 2, titulo: 'Ver los pedidos', para: 'x', final: 'x' });
+    assert.deepEqual(l.apartados[1].escenas.flatMap((e) => e.pasos.map((p) => [p.dicho, !!p.oculto])), [['En «Talla» escribe «M»', false], ['Pulsa «Mis pedidos»', false], ['Pulsa «Pan de molde»', true]]);
   } finally { cierra(); lento.close(); lento.closeAllConnections(); }
+});
+
+it('pone los apartados por capítulos, cada uno una vez y nunca antes del que le hace falta', () => {
+  const entrar = { titulo: 'Entrar' }, ver = { titulo: 'Ver un juego', tras: entrar }, pagar = { titulo: 'Pagar', tras: ver }, pedidos = { titulo: 'Tus pedidos', tras: entrar }, cancelar = { titulo: 'Cancelar', tras: pedidos }, cuenta = { titulo: 'Crear una cuenta' };
+  const l = ordena([entrar, ver, pagar, pedidos, cancelar, cuenta], [{ titulo: 'Empezar', apartados: ['Crear una cuenta', 'Entrar'] }, { titulo: 'Comprar', apartados: ['Pagar', 'Ver un juego', 'Entrar', 'Uno que no existe'] }, { titulo: 'Nada', apartados: [] }, { titulo: 'Tu cuenta', apartados: ['Tus pedidos'] }]);
+  assert.deepEqual(l.map((a) => [a.capitulo, a.titulo]), [['Empezar', 'Crear una cuenta'], ['Empezar', 'Entrar'], ['Comprar', 'Ver un juego'], ['Comprar', 'Pagar'], ['Tu cuenta', 'Tus pedidos'], ['Tu cuenta', 'Cancelar']]);
 });
 
 it('corrige las faltas que le señalan, pero no deja cambiar una palabra por otra ni lo que pone en un botón', () => {
