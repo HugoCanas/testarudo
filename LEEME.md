@@ -65,6 +65,30 @@ que había antes de estropearlo. Son fallos de una línea que puse yo, así que 
 después de arreglar la herramienta, que rechazaba un cambio por dos espacios de más y no decía cuándo la página sí cabe de ancho. Lo que hizo en cada
 uno, tal cual: `examen/arreglador-2026-12-24.jsonl`.
 
+## El Doble: usar una app sin su servidor
+
+Una app que habla con un servidor (la API de un trabajo en grupo, por ejemplo) no se puede probar si ese servidor está apagado, y si está encendido,
+probarla cambia datos de verdad. El Doble lee el código de la app y el del servidor, si está al lado en `backend\`, `servidor\`, `server\`, `api\` o
+`symfony\`, y hace uno de mentira que contesta igual: los mismos datos de ejemplo, las mismas reglas y los mismos avisos de error. Lo que se crea, se
+cambia o se borra se queda, y cada navegador empieza con sus propios datos.
+
+Mientras lo escribe se corrige solo: ejecuta cada petición, mira que lo que contesta encaje con los tipos que la app tiene escritos (con su propio
+TypeScript) y que nadie vea lo de otro usuario. Si algo no encaja porque el servidor de verdad contesta otra cosa, no lo tapa: lo apunta.
+
+Deja dos cosas en `dobles\LA-APP\`:
+
+- `index.html`, la documentación de la API: cada petición con un ejemplo, y arriba lo que la app y el servidor no tienen igual. En `openapi.json` está lo
+  mismo para abrirlo en Postman o en Swagger.
+- El doble, que usan solos Testarudo, el Examinador y el Manual cuando les toca esa app.
+
+`doble.bat` abre la app con él en `http://127.0.0.1:5350` (la segunda vez ya no usa la tarjeta gráfica). Si estás programando con `ionic serve` o
+`npm run dev`, pon esa dirección en vez de la del servidor. Para hacerlo otra vez porque ha cambiado el código: `node doble.mjs CARPETA --otra-vez`.
+
+**Su prueba (2026-12-24), con JuegAlmi, el trabajo en grupo:** 9 minutos desde cero. Encontró las 27 peticiones, las mismas que conté yo a mano, y no dejó
+ninguna mal. Luego usé la app con él, con las mismas manos que Testarudo: entrar, comprar, alquilar, devolver (cobra lo que toca) y registrarse, y el usuario
+nuevo empieza sin pedidos. Con un DNI que ya estaba, sale el mismo aviso que da el servidor. Y encontró un desajuste que está de verdad en el código: de una
+reparación cancelada el servidor manda `paso: null`, y la app espera un número. Es la única app de verdad con la que lo he probado.
+
 ## Apps de Android
 
 **Arrastra la carpeta del proyecto de Android Studio, o un `.apk` suelto.** Prueba la última que hayas compilado con Run, y avisa si

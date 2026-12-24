@@ -70,9 +70,11 @@ dl{margin:0;display:grid;gap:.9rem}dt{font-weight:600;color:var(--floja)}dd{marg
 pre{margin:0;padding:1rem;background:var(--plano);border-radius:8px;overflow:auto;font:.875rem/1.5 "Cascadia Code",Consolas,monospace}.punto img+pre{margin-top:1rem}
 .solo{max-width:65ch}.parche{margin-top:1.5rem}.parche ins,.parche del{text-decoration:none;display:inline-block;min-width:100%}.parche ins{background:light-dark(#dff3e5,#173a26)}.parche del{background:light-dark(#fbe3e1,#46201d)}.orden{display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center}.orden code{overflow-wrap:anywhere}.orden .juntos{margin:0}
 .juntos{font:inherit;font-weight:600;color:inherit;margin-top:1rem;padding:.55rem 1.1rem;border:1.5px solid currentColor;border-radius:8px;background:none;cursor:pointer}.juntos:hover{background:var(--plano)}
+.api header{background:#1d4fd8}.llamada{padding-block:1.15rem;border-top:1px solid var(--raya)}.llamada h3{font:600 1.0625rem/1.4 "Cascadia Code",Consolas,monospace;display:grid;grid-template-columns:5rem minmax(0,1fr);margin:0;overflow-wrap:anywhere}.llamada h3 span{color:var(--azul)}
+.llamada p{margin:.35rem 0 .6rem;max-width:none}.llamada code,.choques code{font:.9em "Cascadia Code",Consolas,monospace;overflow-wrap:anywhere}.llamada>:not(h3){margin-inline-start:5rem}.llamada details+details{margin-top:.6rem}.llamada pre{margin-top:.7rem;max-height:26rem}.choques{margin-top:0}
 footer{padding-block:2rem 3rem;color:var(--floja);border-top:1px solid var(--raya)}
 @media (max-width:60rem){.cine,.web,.debajo,.punto{grid-template-columns:minmax(0,1fr)}.pasos ol{max-height:none}}
-@media (max-width:40rem){.par:not(.de-pie){grid-template-columns:minmax(0,1fr)}}
+@media (max-width:40rem){.llamada>:not(h3){margin-inline-start:0}.par:not(.de-pie){grid-template-columns:minmax(0,1fr)}}
 @media (forced-colors:active){.pasos button[aria-current]{outline:2px solid Highlight}.foto i{background:Highlight;forced-color-adjust:none}}
 `;
 export const pagina = (titulo, cuerpo, clase = '') => `<!DOCTYPE html>
@@ -241,5 +243,22 @@ ${a.explica ? `<div><dt>Qué ha hecho</dt><dd>${seguro(a.explica)}</dd></div>` :
 <pre class="parche">${parche(a.parche)}</pre><p class="orden"><code>git -C "${seguro(carpeta)}" apply "${seguro(join(destino, `arreglo-${a.numero}.patch`))}"</code> <button type="button" class="juntos">Copiar la orden</button></p>` : '</dl>'}</article>`).join('')}</main>
 <footer>Hecho por Hermes y Qwen4 en este PC. Los arreglos están hechos uno encima de otro: si quieres varios, aplícalos en orden.</footer>
 ${JUNTOS}<script type="module">for (const b of document.querySelectorAll('.orden button')) b.addEventListener('click', async () => { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = 'Copiada'; });</script>`, bien.length === arreglos.length ? 'bien' : ''));
+  return f;
+}
+
+/** La API de una app, sacada por el Doble: cada petición con un ejemplo de verdad, y dónde no se entienden la app y su servidor. Sale de doble.json. */
+export async function pintaDoble(destino) {
+  const { nombre, bases, entra, grupos, choques, dudas } = JSON.parse(await readFile(join(destino, 'doble.json'), 'utf8')), prefijo = new URL(bases[0]).pathname.replace(/\/$/, ''), n = grupos.reduce((s, g) => s + g.llamadas.length, 0);
+  const breve = (x) => (Array.isArray(x) ? [...x.slice(0, 1).map(breve), ...(x.length > 1 ? [`… y ${x.length - 1} más`] : [])] : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, breve(v)])) : x);
+  const json = (x) => seguro(bases.reduce((t, b) => t.replaceAll(new URL(b).origin, ''), JSON.stringify(breve(x), null, 2) ?? '')), titulo = (g) => seguro(g.titulo[0].toUpperCase() + g.titulo.slice(1));
+  const LLAMADA = (l, suyos) => `<article class="llamada"><h3><span>${l.metodo}</span>${seguro(l.ruta)}</h3>
+<p>${l.manda ? `Manda <code>${seguro(l.manda)}</code>. ` : ''}${l.tipo === 'unknown' ? '' : `Devuelve <code>${seguro(l.tipo)}</code>. `}${suyos[0]?.sesion ? 'Hay que haber entrado.' : ''}</p>
+${suyos.map((e) => `<details><summary>Ejemplo: ${seguro(e.ruta)}</summary><pre tabindex="0">${l.metodo} ${seguro(prefijo + e.ruta)}${Object.keys(e.manda ?? {}).length ? `\n${json(e.manda)}` : ''}\n\n${e.codigo}${e.json === undefined ? '' : `\n${json(e.json)}`}</pre></details>`).join('')}</article>`;
+  const f = join(destino, 'index.html');
+  await writeFile(f, pagina(`${nombre}: su API`, `<header><div><h1>Lo que ${seguro(nombre)} le pide a su servidor</h1><p>${cuantos(n, 'petición, sacada', 'peticiones, sacadas')} del código. Los ejemplos son respuestas de su doble, un servidor de mentira que contesta como el de verdad: para usar la app con él, entra con ${seguro(entra.usuario)} y la contraseña ${seguro(entra.clave)}. Para tenerla en Postman o en Swagger, importa <a href="openapi.json">openapi.json</a>.</p>
+<ol class="indice">${grupos.map((g) => `<li><a href="#${g.nombre}"><span>${g.llamadas.length}</span><span>${titulo(g)}</span></a></li>`).join('')}</ol></div></header>
+<main>${choques.length ? `<section class="choques"><h2>Donde la app y el servidor no se entienden</h2><p>Los tipos que tiene escritos la app no son lo que contesta el servidor. TypeScript no lo puede avisar, porque se fía de lo que dice la app.</p><ul class="fuera">${choques.map((c) => `<li><b>${seguro(c.que)}</b><code>${seguro(c.donde)}</code></li>`).join('')}</ul></section>` : ''}
+${grupos.map((g) => `<section id="${g.nombre}"><h2>${titulo(g)}</h2>${g.llamadas.map((l) => LLAMADA(l, g.ejemplos.filter((e) => e.llamada === l.clave).slice(0, 2))).join('')}</section>`).join('')}</main>
+<footer>Lo ha escrito una IA en este PC leyendo el código${dudas.length ? `. Esto no lo ha sabido hacer bien: ${seguro(dudas.join(' · ')).slice(0, 900)}` : ' y puede equivocarse'}.</footer>`, 'api'));
   return f;
 }
