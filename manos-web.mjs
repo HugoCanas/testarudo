@@ -255,6 +255,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
     alAbrir.push(...(await deLado(p)));
     const apunta = (l) => l.filter((e) => TOCABLES.has(e.rol)).forEach((e) => tocables.set(control(e, escrito), e));
     apunta(antes);
+    const juntos = new Set(await pegados(p).catch(() => []));
     await mira?.(p, 'abierta', {});
     for (const [i, crudo] of pasos.entries()) {
       const paso = derecho(crudo), deprisa = i < sabidos - 1, hecho = { paso, cambios: [], sucesos: [], zona: zona(pagina(p), antes, escrito) };
@@ -313,6 +314,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
       }
       antes = ahora;
       apunta(antes);
+      for (const x of await pegados(p).catch(() => [])) juntos.add(x);
       const z = zona(pagina(p), antes, escrito);
       if (!zonas.has(z)) zonas.set(z, await retrato(p, { fullPage: true, type: 'jpeg', quality: 60 }));
       await mira?.(p, 'despues', { i, paso, hecho });
@@ -320,9 +322,9 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
     }
     await Promise.all(esperando);
     if (sucesos.length) (hechos.at(-1)?.sucesos ?? alAbrir).push(...sucesos.splice(0));
-    const final = { hechos, alAbrir, pantalla: antes, foto: await retrato(p), zonas, zona: zona(pagina(p), antes, escrito), tocables, escrito, texto: firma(antes), solos, vaiven };
+    const final = { hechos, alAbrir, pantalla: antes, foto: await retrato(p), zonas, zona: zona(pagina(p), antes, escrito), tocables, escrito, texto: firma(antes), solos, vaiven, pegados: [...juntos] };
     await mira?.(p, 'fin', final);
-    if (repasa) Object.assign(final, { pegados: await pegados(p).catch(() => []), invisibles: await invisibles(p, !pasos.length).catch(() => []) });
+    if (repasa) final.invisibles = await invisibles(p, !pasos.length).catch(() => []);
     return final;
   } finally { await nav.close(); }
 }

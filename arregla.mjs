@@ -7,6 +7,7 @@ import { cp, mkdir, readFile, rm, symlink, unlink, writeFile } from 'node:fs/pro
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { codigo, PRUEBA, nombreDe } from './codigo.mjs';
+import { servidorDe } from './doble.mjs';
 import { leidas, pinta, pintaArreglos, portada } from './informe.mjs';
 import { compila, DE_ANGULAR, NG } from './manos-web.mjs';
 import { corta } from './pantalla.mjs';
@@ -54,9 +55,9 @@ export async function taller(carpeta, sitio) {
 }
 
 const texto = (t) => ({ texto: t });
-/** Las herramientas de Hermes para arreglar: leer y cambiar la copia, y comprobar el cambio. No hay terminal ni forma de salir de la copia. */
-export function banco(t, f, antes, ahora, base) {
-  const c = codigo(t.sitio);
+/** Las herramientas de Hermes para arreglar: leer y cambiar la copia, y comprobar el cambio. No hay terminal ni forma de salir de la copia. Si la app llama a un servidor que está al lado, también puede leerlo. */
+export function banco(t, f, antes, ahora, base, servidor) {
+  const c = codigo(t.sitio), s = servidor && codigo(servidor), SUYO = /^servidor\//;
   const suspensos = new Set(base.pruebas.filter((p) => !p.bien).map((p) => p.nombre));
   let ultima; // lo último que se comprobó, para no repetirlo al acabar
   return {
@@ -67,7 +68,15 @@ export function banco(t, f, antes, ahora, base) {
       { name: 'deshaz', description: 'Deja todo como estaba antes de tu primer cambio.', inputSchema: { type: 'object', properties: {} } },
       { name: 'comprueba', description: 'Compila, pasa las pruebas del proyecto y repite los pasos del fallo. Dice qué hace ahora cada paso y enseña una foto del final.', inputSchema: { type: 'object', properties: {} } },
     ],
+    async busca(a) {
+      const [aqui, alli] = [await c.busca(a), s && (await s.busca(a)).texto];
+      if (!alli || / no está en el código$/.test(alli)) return aqui;
+      const suyo = alli.replace(/^(?=\S+:\d+: )/gm, 'servidor/');
+      return texto(/ no está en el código$/.test(aqui.texto) ? suyo : `${aqui.texto}\n${suyo}`);
+    },
+    lee: (a) => (s && SUYO.test(a.archivo) ? s.lee({ ...a, archivo: a.archivo.replace(SUYO, '') }) : c.lee(a)),
     async cambia({ archivo, viejo, nuevo }) {
+      if (SUYO.test(archivo)) throw new Error('El servidor no se cambia: solo puedes leerlo. Haz que la app entienda lo que manda');
       const [r, corto] = c.suyo(archivo);
       if (PRUEBA.test(corto)) throw new Error('Las pruebas no se cambian: dicen cómo tiene que funcionar');
       if (!/^(src|public)\/|^index\.html$/.test(corto)) throw new Error('Solo se puede cambiar lo que hay en src, en public y el index.html');
@@ -84,19 +93,21 @@ export function banco(t, f, antes, ahora, base) {
     async comprueba() {
       const r = await t.revisa(), malas = r.pruebas.filter((p) => !p.bien && !suspensos.has(p.nombre)), faltan = base.pruebas.length - r.pruebas.length;
       const dice = [...(r.tipos ? [`NO COMPILA:\n${corta(r.tipos, 2500)}`] : r.construye ? [] : ['Compila.']), malas.length || faltan > 0 ? `HAY ${malas.length || faltan} PRUEBAS QUE ANTES PASABAN Y AHORA NO:\n${malas.slice(0, 4).map((p) => `- ${p.nombre}\n  ${corta(p.dice.replace(/\n\s+at .*/g, ''), 900)}`).join('\n') || 'no llegan a ejecutarse'}` : `Pasan las ${r.pruebas.filter((p) => p.bien).length} pruebas del proyecto.`];
-      let v;
+      let v, pega = [];
       if (r.construye) dice.push(`NO SE CONSTRUYE LA WEB:\n${corta(r.construye, 1500)}`);
       else {
         v = await compara(web, antes, ahora, f.pasos);
+        pega = v.b.pegados.filter((x) => !v.a.pegados.includes(x));
         dice.push(`Los pasos del fallo, ahora:\n${v.b.hechos.map((h, i) => `${i + 1}. ${web.dicho(h.paso)} → ${corta(cuenta(h, v.b.vaiven), 1200)}`).join('\n')}`, v.estado === 'sigue' ? 'TODO SALE EXACTAMENTE IGUAL QUE ANTES DE TU CAMBIO: el fallo sigue.' : `Mira tú si el último paso ya hace lo que tendría que pasar: «${f.esperado}»`);
+        if (pega.length) dice.push(`TU CAMBIO ESTROPEA OTRA COSA: ahora salen pegados, uno detrás de otro sin espacio, textos que antes estaban separados: ${pega.slice(0, 5).map((x) => `«${x}»`).join(', ')}. Arréglalo también (suele ser la hoja de estilos: lo que has cambiado ya no coloca igual lo de dentro).`);
       }
-      ultima = { compila: !r.tipos && !r.construye, malas: malas.map((p) => p.nombre), pasan: r.pruebas.filter((p) => p.bien).length, faltan: Math.max(0, faltan), v };
+      ultima = { compila: !r.tipos && !r.construye, malas: malas.map((p) => p.nombre), pasan: r.pruebas.filter((p) => p.bien).length, faltan: Math.max(0, faltan), pega, v };
       return { texto: dice.join('\n\n'), foto: v?.b.foto };
     },
   };
 }
 
-const encargo = (f, hoy, archivos, promesas, previo, nota) => `Arreglas un fallo de una web. Trabajas en una copia del proyecto: lo que cambies no toca el original. Tienes cinco herramientas: busca, lee, cambia, deshaz y comprueba (sus nombres enteros empiezan por mcp__testarudo__).
+const encargo = (f, hoy, archivos, promesas, previo, nota, servidor) => `Arreglas un fallo de una web. Trabajas en una copia del proyecto: lo que cambies no toca el original. Tienes cinco herramientas: busca, lee, cambia, deshaz y comprueba (sus nombres enteros empiezan por mcp__testarudo__).
 
 El fallo:
 - ${f.titulo}${f.promesa ? `\n- Lo que promete la web: «${f.promesa}»` : ''}
@@ -108,7 +119,7 @@ ${hoy}
 ${nota ? `\n${nota}\n` : ''}
 Los archivos del proyecto, con sus líneas:
 ${archivos}
-${promesas ? `\nLo que pidió su dueño:\n<<<\n${corta(promesas, 5000)}\n>>>\n` : ''}
+${servidor ? '\nEl código del servidor de verdad está en servidor/: puedes buscar en él y leerlo, para saber qué datos manda, pero no cambiarlo.\n' : ''}${promesas ? `\nLo que pidió su dueño:\n<<<\n${corta(promesas, 5000)}\n>>>\n` : ''}
 Cómo trabajar:
 1. Busca la causa: encuentra y lee el código que hace eso, hasta saber por qué pasa. Antes de eso no cambies nada.
 2. Haz el cambio más pequeño que quite la causa. No reescribas archivos enteros, no añadas nada que no haga falta y no toques lo que ya va bien.
@@ -121,7 +132,7 @@ ${previo ? `\nYa lo ha intentado otro y no salió bien:\n${previo}\nNo repitas l
  * Deja en `destino` la copia (`taller`), los registros de Hermes y un parche por arreglo.
  */
 export async function arregla({ carpeta, fallos, destino, promesas = '', avisa = console.log, turnos = 40, intentos = 2 }) {
-  const t = await taller(resolve(carpeta), join(destino, 'taller')), salida = [];
+  const t = await taller(resolve(carpeta), join(destino, 'taller')), servidor = servidorDe(resolve(carpeta)), salida = [];
   try {
     let base = await t.revisa();
     if (base.construye) throw new Error(`El proyecto no se construye ni antes de tocarlo:\n${corta(base.construye, 800)}`);
@@ -135,17 +146,17 @@ export async function arregla({ carpeta, fallos, destino, promesas = '', avisa =
         avisa(`${n}. ${f.titulo}`);
         let previo = '', r, visto;
         for (let vez = 1; vez <= intentos; vez++) {
-          const b = banco(t, f, antes, ahora, base), mcp = await ofrece(Object.assign(b, { quedan: turnos }), (que, a) => avisa(`   ${que} ${a.archivo ?? a.texto ?? ''}${a.desde ? `:${a.desde}` : ''}`));
+          const b = banco(t, f, antes, ahora, base, servidor), mcp = await ofrece(Object.assign(b, { quedan: turnos }), (que, a) => avisa(`   ${que} ${a.archivo ?? a.texto ?? ''}${a.desde ? `:${a.desde}` : ''}`));
           await paraHermes();
-          const h = await hermes(destino, `arreglo-${n}-${vez}`, encargo(f, cada, lista, promesas, previo, nueva.nota), turnos).finally(async () => { await paraHermes(); mcp.close(); mcp.closeAllConnections(); });
+          const h = await hermes(destino, `arreglo-${n}-${vez}`, encargo(f, cada, lista, promesas, previo, nueva.nota, servidor), turnos).finally(async () => { await paraHermes(); mcp.close(); mcp.closeAllConnections(); });
           const parche = await t.cambiado();
           if (parche && !b.ultima()) await b.comprueba();
-          const u = parche ? b.ultima() : undefined, seguro = u?.compila && !u.malas.length && !u.faltan && u.v.estado !== 'sigue', dice = seguro ? await juzga(web, f, u.v).catch((e) => ({ veredicto: 'dudoso', porque: e.message })) : null;
+          const u = parche ? b.ultima() : undefined, rompe = u && (u.malas.length || u.faltan || u.pega.length), seguro = u?.compila && !rompe && u.v.estado !== 'sigue', dice = seguro ? await juzga(web, f, u.v).catch((e) => ({ veredicto: 'dudoso', porque: e.message })) : null;
           visto = u?.v;
-          r = { numero: n, titulo: f.titulo, esperado: f.esperado, estado: !parche ? 'sin cambios' : !u.compila ? 'no compila' : u.malas.length || u.faltan ? 'rompe pruebas' : u.v.estado === 'sigue' ? 'no cambia nada' : dice.veredicto, explica: h.dice, juez: dice?.porque, corte: h.corte, parche, intento: vez, pasan: u?.pasan, minutos: (Date.now() - empieza) / 60000 };
+          r = { numero: n, titulo: f.titulo, esperado: f.esperado, estado: !parche ? 'sin cambios' : !u.compila ? 'no compila' : rompe ? 'rompe pruebas' : u.v.estado === 'sigue' ? 'no cambia nada' : dice.veredicto, explica: h.dice, juez: dice?.porque, corte: h.corte, parche, intento: vez, pasan: u?.pasan, minutos: (Date.now() - empieza) / 60000 };
           avisa(`   intento ${vez}: ${r.estado}${r.juez ? ` (${r.juez})` : ''}${h.corte ? ` · se cortó: ${h.corte}` : ''}`);
           if (r.estado === 'arreglado') break;
-          previo = `Cambió esto:\n${corta(parche, 2500) || '(nada)'}\nResultado: ${r.estado}${u?.malas.length ? `, dejan de pasar: ${u.malas.slice(0, 5).join('; ')}` : ''}${r.juez ? `. ${r.juez}` : ''}`;
+          previo = `Cambió esto:\n${corta(parche, 2500) || '(nada)'}\nResultado: ${r.estado}${u?.malas.length ? `, dejan de pasar: ${u.malas.slice(0, 5).join('; ')}` : ''}${u?.pega.length ? `, y dejaba pegados textos que estaban separados: ${u.pega.slice(0, 3).join('; ')}` : ''}${r.juez ? `. ${r.juez}` : ''}`;
           await t.deshaz();
         }
         if (r.estado === 'arreglado') {
