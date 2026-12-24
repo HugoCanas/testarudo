@@ -37,6 +37,7 @@ it('hace el ejercicio en una copia, no se fía de lo que se rompe después de co
       await b.cambia({ archivo: MAIN, viejo: "document.getElementById('v').onclick = () => { l.replaceChildren(; p.textContent = 'Lista vacía'; };", nuevo: "document.getElementById('v').onclick = () => { l.replaceChildren(); p.textContent = 'Lista vacía'; };" });
       const usado = await dice('usar', { pasos: [pulsa('Añadir'), pulsa('Vaciar')] });
       assert.match(usado, /^Compila\.[^]*2\. Pulsa «Vaciar» → [^]*Lista vacía/); assert.doesNotMatch(usado, /Sin tocar/);
+      assert.match(await dice('cumple', { punto: 1, porque: 'Se van', pasada: 1, paso: 1 }), /No sale el texto[^]*Te quedan: 1, 2/, 'si la prueba se queda corta lo sabe en el momento, no al acabar la ronda');
       assert.match(await dice('cumple', { punto: 1, porque: 'Se van', pasada: 1, paso: 2 }), /Te quedan: 2/);
       await dice('usar', { pasos: [] });
       assert.match(await dice('cumple', { punto: 2, porque: 'No sale', pasada: 2 }), /responde FIN/);

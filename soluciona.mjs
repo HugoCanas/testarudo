@@ -19,12 +19,12 @@ import { cuaderno, enciende, manda, pregunta } from './testarudo.mjs';
 /** Un parche en trozos, cada uno con el archivo al que pertenece. */
 export const trozos = (parche) => parche.split(/^diff --git .*\n/m).slice(1).flatMap((x) => { const archivo = /^\+\+\+ b\/(.+)$/m.exec(x)?.[1]; return archivo ? x.split(/^@@ .*\n/m).slice(1).map((t) => ({ archivo, nuevo: /^new file/m.test(x), texto: t.trimEnd().replace(CLAVE, 'AIza…') })) : []; });
 
-const CUMPLE = { name: 'cumple', description: 'Guarda la prueba de que un punto ya se cumple: repite esos pasos desde cero con el programa como está ahora. Si te equivocas, vuelve a darla.', inputSchema: { type: 'object', required: ['punto', 'porque'], properties: {
-  punto: { type: 'integer' }, porque: { type: 'string', description: 'Qué se ve que demuestra que se cumple, en una o dos frases' }, pasada: { type: 'integer', description: 'La pasada más corta que lo enseña' }, paso: { type: 'integer', description: 'El paso de esa pasada donde se ve' },
+const CUMPLE = { name: 'cumple', description: 'Guarda la prueba de que un punto ya se cumple: repite esos pasos desde cero con el programa como está ahora, y otro profesor mira si demuestran la frase entera. Si le falta algo te lo dice.', inputSchema: { type: 'object', required: ['punto', 'porque'], properties: {
+  punto: { type: 'integer' }, porque: { type: 'string', description: 'Qué se ve que demuestra que se cumple, en una o dos frases' }, pasada: { type: 'integer', description: 'La pasada más corta que lo enseña entero. Solo vale una: si el punto nombra varios casos, haz antes una que pase por todos, uno detrás de otro' }, paso: { type: 'integer', description: 'El último paso que hace falta: los que vengan después no se guardan' },
   archivo: { type: 'string', description: 'Solo si usándolo no se puede ver: el archivo que lo hace' }, linea: { type: 'integer' } } } };
 
-/** Las herramientas para hacer un ejercicio: cambiar la copia, usar el programa y guardar la prueba de cada punto. Lo que se cambia se compila antes de usarlo. */
-function obra(t, c, lista, base, servidor) {
+/** Las herramientas para hacer un ejercicio: cambiar la copia, usar el programa y guardar la prueba de cada punto, que `mira` otro. Lo que se cambia se compila antes de usarlo. */
+function obra(t, c, lista, base, servidor, mira) {
   const e = editor(t, servidor, () => { sucio = true; for (const p of lista) p.vieja = true; }), m = mesa(c, e, lista, lista.map((_, i) => i + 1));
   let sucio = false, hecho;
   /** Compila si ha cambiado algo. Devuelve lo que hay que contar de eso, y si así no se puede usar. */
@@ -43,8 +43,11 @@ function obra(t, c, lista, base, servidor) {
       const { mal, dice } = await alDia(), p = lista[punto - 1], antes = p?.prueba;
       if (mal) return { texto: dice };
       const r = await m.dictamen({ ...a, punto, resultado: 'cumple' });
-      if (p && p.prueba !== antes) Object.assign(p, { da: a, vieja: false, revisado: undefined });
-      return r;
+      if (!p || p.prueba === antes) return r;
+      Object.assign(p, { da: a, vieja: false, revisado: await mira(p).catch((x) => ({ veredicto: 'incompleto', porque: x.message })) });
+      if (p.revisado.veredicto === 'demostrado') return r;
+      p.resultado = undefined; // sigue pendiente
+      return { texto: `Otro profesor ha mirado la prueba y no le basta: ${p.revisado.porque}\nSi funciona, guarda una que lo enseñe entero; si no, corrígelo. Te quedan: ${lista.flatMap((x, i) => (x.resultado ? [] : [i + 1])).join(', ')}` };
     },
     /** Cómo ha quedado el programa después del último cambio. Lo que se comprobó antes de ese cambio se vuelve a comprobar. */
     async acaba() {
@@ -73,7 +76,7 @@ Cómo trabajar:
 2. Hazlo igual que está hecho lo demás: las mismas piezas, los mismos nombres y el mismo idioma. Tiene que poder escribirlo un alumno en un examen: sencillo, corto y entero. Sin librerías nuevas, sin rehacer lo que ya va bien y sin nada que el enunciado no pida. No reescribas archivos enteros: cambia trozos.
 3. Si cambias cómo se guardan los datos, quien ya usaba ${manos.COSA.la} no puede perder los suyos ni encontrarse con que no se abre.
 4. Úsalo como lo haría el profesor para poner la nota: los pasos de una persona, con los casos que nombra el enunciado. Si algo no sale, corrígelo.
-5. En cuanto veas que un punto se cumple entero, guarda su prueba con cumple: la pasada más corta que lo enseñe y el paso donde se ve.${nota ? `\n6. ${nota}` : ''}
+5. En cuanto veas que un punto se cumple entero, guarda su prueba con cumple: la pasada más corta que lo enseñe, con todos los casos que nombre uno detrás de otro, y el último paso que hace falta.${nota ? `\n6. ${nota}` : ''}
 ${previo ? `\nYa hay una parte hecha. Sigue desde ahí, no empieces de nuevo:\n${previo}\n` : ''}
 Cuando todos los puntos tengan su prueba, responde solo FIN.`;
 
@@ -114,14 +117,13 @@ export async function soluciona({ examen, numeros = [], destino, avisa = console
     const { donde, nota, cierra } = await manos.abre(t.sitio);
     try {
       for (const [k, e] of examen.ejercicios.entries()) {
-        const n = k + 1, empieza = Date.now(), lista = e.criterios.map(({ que, puntos }) => ({ que, cita: que, puntos })), c = cuaderno(donde, manos), b = Object.assign(obra(t, c, lista, base, servidor), { manos });
+        const n = k + 1, empieza = Date.now(), lista = e.criterios.map(({ que, puntos }) => ({ que, cita: que, puntos })), c = cuaderno(donde, manos), b = Object.assign(obra(t, c, lista, base, servidor, (p) => revisa(p, e.enunciado, pide)), { manos });
         if (numeros.length && !numeros.includes(n)) continue;
         avisa(`${n}. ${e.titulo}`);
         let previo = '', faltan, sano, parche;
         for (let ronda = 1; ronda <= RONDAS; ronda++) {
           const archivos = codigo(t.sitio).archivos().map((a) => `${a} (${readFileSync(join(t.sitio, a), 'utf8').split('\n').length})${PRUEBA.test(a) ? ', prueba' : ''}`).join('\n');
           const h = await trabaja(destino, `ejercicio-${n}-${ronda}`, encargo(manos, e, lista, archivos, nota, servidor, previo), b, avisa), va = await b.acaba();
-          for (const p of lista) if (p.prueba && !p.revisado) p.revisado = await revisa(p, e.enunciado, pide).catch((x) => ({ veredicto: 'incompleto', porque: x.message }));
           await manos.apaga?.(); // el emulador coge más memoria cuanto más rato lleva
           faltan = lista.filter((p) => p.revisado?.veredicto !== 'demostrado'); sano = !!va?.compila && !va.malas.length && !va.faltan; parche = await t.cambiado();
           const pega = !va ? 'Todavía no se ha cambiado nada.' : sano ? '' : va.dice.filter((x) => /^(NO|HAY) /.test(x)).join('\n');

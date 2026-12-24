@@ -37,7 +37,7 @@ export function mesa(c, cod, lista, tocan) {
     herramientas: [c.herramientas.find((h) => h.name === 'usar'), ...cod.herramientas,
       { name: 'dictamen', description: 'Guarda el resultado de un punto del enunciado con su prueba: la pasada y el paso donde se ve, o el archivo y la línea del código. Para lo que falta en el código, el texto que has buscado y no está. Si te equivocas, vuelve a darlo.', inputSchema: { type: 'object', required: ['punto', 'resultado', 'porque'], properties: {
         punto: { type: 'integer' }, resultado: { type: 'string', enum: RESULTADOS }, porque: { type: 'string', description: 'Qué has visto, en una o dos frases para quien ha hecho el trabajo. Si no cumple, qué le falta exactamente' },
-        pasada: { type: 'integer', description: 'La pasada más corta que lo enseña' }, paso: { type: 'integer', description: 'El paso de esa pasada donde se ve' }, archivo: { type: 'string' }, linea: { type: 'integer' }, buscado: { type: 'string', description: 'El texto que tendría que estar en el código y no está' } } } }],
+        pasada: { type: 'integer', description: 'La pasada más corta que lo enseña' }, paso: { type: 'integer', description: 'El último paso que hace falta para verlo: los que vengan después no se guardan' }, archivo: { type: 'string' }, linea: { type: 'integer' }, buscado: { type: 'string', description: 'El texto que tendría que estar en el código y no está' } } } }],
     async dictamen({ punto: n, resultado, porque = '', pasada, paso, archivo, linea = 1, buscado }) {
       const p = lista[n - 1], prueba = {};
       if (!p || !tocan.includes(n)) return dice(`El punto ${n} no te toca. Los tuyos: ${tocan.join(', ')}`);
