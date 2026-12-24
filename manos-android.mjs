@@ -295,7 +295,8 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}, casa) {
   let antes;
   for (let vez = 0; vez < 3; vez++) {
     // Primero se pone en vertical, con la app aún abierta: con la pantalla de inicio delante, Android vuelve a tumbarlo al abrir la app.
-    await sh(`settings put system accelerometer_rotation 0; settings put system user_rotation 0; ${[...PRESTADAS, app.paquete].map((p) => `am force-stop ${p}`).join('; ')}; pm clear ${app.paquete}; settings put system font_scale 1; cmd uimode night no; logcat -c -b crash -b main; ${m.abre}`);
+    // Lo que ella hubiera abierto (la cámara, la pregunta de un permiso) se cierra antes que ella: si no, Android lo quita un poco después y mata con ello la app recién abierta.
+    await sh(`settings put system accelerometer_rotation 0; settings put system user_rotation 0; ${[...SISTEMA, app.paquete].filter((p) => p !== 'android').map((p) => `am force-stop ${p}`).join('; ')}; pm clear ${app.paquete}; settings put system font_scale 1; cmd uimode night no; logcat -c -b crash -b main; ${m.abre}`);
     antes = await ve(600);
     for (let i = 0; i < 10 && !antes.length && !(await error()); i++) antes = await ve(300); // la primera vez tarda
     if ((await sh('settings get system user_rotation')) === '0') break;
