@@ -83,7 +83,7 @@ export const ACCIONES = {
   doble: async (p, l) => l.dblclick({ force: await deComponente(l) }),
   menu: async (p, l) => l.click({ button: 'right', force: await deComponente(l) }),
   pasa: async (p, l) => l.hover({ force: await deComponente(l) }),
-  async rueda(p, l, { texto = '' }) { const n = (/\d+/.exec(texto)?.[0] ?? 300) * (/arriba|izquierda/i.test(texto) ? -1 : 1); await l?.hover(); await p.mouse.wheel(...(DE_LADO.test(texto) ? [n, 0] : [0, n])); },
+  async rueda(p, l, { texto = '' }) { const n = (/\d+/.exec(texto)?.[0] ?? 300) * (/arriba|izquierda/i.test(texto) ? -1 : 1); await (l ? l.hover() : p.mouse.move(p.viewportSize().width / 2, p.viewportSize().height / 2)); await p.mouse.wheel(...(DE_LADO.test(texto) ? [n, 0] : [0, n])); },
   async escribe(p, l, { texto = '' }) {
     if (/^(date|time|month|week|datetime-local|color|range)$/.test(await l.evaluate((e) => e.type ?? ''))) return l.fill(texto);
     await l.click(); await p.keyboard.press('Control+a');

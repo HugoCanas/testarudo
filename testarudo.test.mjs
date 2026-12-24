@@ -338,6 +338,12 @@ list "lista": [hay más: desliza abajo]
     } finally { s.close(); s.closeAllConnections(); }
   });
 
+  it('la rueda baja lo que hay en medio aunque el ratón se haya quedado en la barra de abajo', async () => {
+    const d = await mkdtemp(join(tmpdir(), 'testarudo-')); await writeFile(join(d, 'index.html'), '<!doctype html><title>x</title><style>body{margin:0;height:100vh;display:grid;grid-template-rows:1fr 60px;overflow:hidden}main{overflow:auto}</style><main><button>Primero</button><div style="height:3000px"></div></main><nav><button>Taller</button></nav>');
+    const s = await sirve(d);
+    try { assert.match((await cuaderno(`http://127.0.0.1:${s.address().port}/`).usar({ pasos: [P('Taller'), { accion: 'rueda', texto: 'abajo' }] })).texto, /2\. Gira la rueda hacia abajo → [^]*Se mueve 300 px hacia arriba: «Primero»/); } finally { s.close(); s.closeAllConnections(); }
+  });
+
   it('una app de Ionic la abre en una ventana de móvil', async () => {
     const d = await mkdtemp(join(tmpdir(), 'testarudo-')); await mkdir(join(d, 'dist')); await writeFile(join(d, 'dist', 'index.html'), '<p id="p"></p><script>p.textContent = `Mide ${innerWidth} por ${innerHeight}`</script>');
     const mide = async () => { const { donde, cierra } = await abre(d); try { return (await pasada(donde, [])).texto; } finally { cierra(); } };
