@@ -270,6 +270,13 @@ export async function hermes(destino, nombre, texto, turnos) {
   return { salida, registro, ...acaba(await readFile(registro, 'utf8').catch(() => '')) };
 }
 
+/** Le da a Hermes esas herramientas para un solo encargo, y se las quita cuando acaba. */
+export async function manda(c, destino, nombre, texto, turnos, avisa) {
+  const mcp = await ofrece(Object.assign(c, { quedan: turnos }), avisa);
+  await paraHermes();
+  return hermes(destino, nombre, texto, turnos).finally(async () => { await paraHermes(); mcp.close(); mcp.closeAllConnections(); });
+}
+
 export const encargo = (c, foco, promesas, nota, medias = '', raros = []) => `Pruebas ${c.manos.COSA.nombre} usándola como una persona, hasta encontrar lo que falla. Tienes dos herramientas: usar (abre ${c.manos.COSA.la} desde cero, hace los pasos y te cuenta qué cambia en cada uno) y apuntar (guarda un fallo). Sus nombres enteros son mcp__testarudo__usar y mcp__testarudo__apuntar.
 
 ${promesas ? `Esto es lo que pidió su dueño. Lo que habla de código no te toca; lo que promete a quien la usa, sí:\n<<<\n${promesas}\n>>>` : 'No hay encargo escrito: fíjate en lo que prometen sus propios textos.'}

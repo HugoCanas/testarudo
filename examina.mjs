@@ -8,7 +8,7 @@ import { codigo, nombreDe } from './codigo.mjs';
 import { pintaExamen } from './informe.mjs';
 import { apaga, esApp } from './manos-android.mjs';
 import { corta, resumen } from './pantalla.mjs';
-import { cuaderno, cuenta, enciende, hermes, llano, manosDe, ofrece, paraHermes, pregunta } from './testarudo.mjs';
+import { cuaderno, cuenta, enciende, llano, manda, manosDe, pregunta } from './testarudo.mjs';
 
 const PDF = 'C:/Program Files/Git/mingw64/bin/pdftotext.exe';
 export const enunciado = async (r) => (/\.pdf$/i.test(r) ? execFileSync(PDF, ['-layout', '-enc', 'UTF-8', r, '-'], { encoding: 'utf8', windowsHide: true }) : await readFile(r, 'utf8')).replace(/\n{3,}/g, '\n\n').trim();
@@ -33,7 +33,7 @@ const dice = (texto) => ({ texto });
 export function mesa(c, cod, lista, tocan) {
   const quedan = () => tocan.filter((n) => !lista[n - 1].resultado);
   return {
-    quedan: Infinity, prisa: 'Da ya el dictamen de los puntos que te falten.', usar: (a) => c.usar(a), busca: cod.busca, lee: cod.lee,
+    prisa: 'Da ya el dictamen de los puntos que te falten.', usar: (a) => c.usar(a), busca: cod.busca, lee: cod.lee,
     herramientas: [c.herramientas.find((h) => h.name === 'usar'), ...cod.herramientas,
       { name: 'dictamen', description: 'Guarda el resultado de un punto del enunciado con su prueba: la pasada y el paso donde se ve, o el archivo y la línea del código. Para lo que falta en el código, el texto que has buscado y no está. Si te equivocas, vuelve a darlo.', inputSchema: { type: 'object', required: ['punto', 'resultado', 'porque'], properties: {
         punto: { type: 'integer' }, resultado: { type: 'string', enum: RESULTADOS }, porque: { type: 'string', description: 'Qué has visto, en una o dos frases para quien ha hecho el trabajo. Si no cumple, qué le falta exactamente' },
@@ -46,7 +46,7 @@ export function mesa(c, cod, lista, tocan) {
         const q = c.pasadas[pasada - 1], hasta = q && q.previos + (paso ?? q.hechos.length - q.previos);
         if (!q || !(hasta >= 0 && hasta <= q.hechos.length)) return dice(`La pasada ${pasada} no existe o no tiene paso ${paso}.`);
         const r = await c.repite(q.hechos.slice(0, hasta).map((h) => h.paso)); // desde cero: la foto es de ese paso, y no de lo que viniera después
-        Object.assign(prueba, { pasos: r.hechos.map((h) => ({ dicho: c.manos.dicho(h.paso), sale: cuenta(h, r.vaiven) })), foto: r.foto, pantalla: corta(resumen(r.pantalla), 3000) });
+        Object.assign(prueba, { pasos: r.hechos.map((h) => ({ paso: h.paso, dicho: c.manos.dicho(h.paso), sale: cuenta(h, r.vaiven) })), foto: r.foto, pantalla: corta(resumen(r.pantalla), 3000) });
       }
       const lee = async (archivo, l, a, b) => (await cod.lee({ archivo, desde: Math.max(1, l - a), hasta: l + b })).texto, sitios = new Map(archivo ? [[cod.suyo(archivo)[1], linea]] : []);
       if (archivo) prueba.codigo = await lee(archivo, linea, 3, 8); // en la página basta un trozo; quien lo revisa necesita ver más, y también los archivos que cita la explicación
@@ -86,7 +86,7 @@ export const evidencia = ({ prueba: { pasos, pantalla, cerca, busca } }) => [
   cerca && `El código:\n${cerca}`, busca && `Al buscar en el código: ${busca}`].filter(Boolean).join('\n\n');
 
 /** Otra mirada, sin saber lo que ha costado: ¿la prueba demuestra lo que dice el dictamen? */
-export const revisa = (p, texto) => pregunta(`Este es el enunciado de un trabajo:
+export const revisa = (p, texto, pide = pregunta) => pide(`Este es el enunciado de un trabajo:
 <<<
 ${texto.slice(0, 9000)}
 >>>
@@ -113,10 +113,8 @@ export async function examina({ texto, hoja, carpeta, destino, avisa = console.l
   const { donde, nota, cierra } = await manos.prepara(carpeta, join(destino, 'copia')), c = cuaderno(donde, manos), cod = codigo(extname(carpeta) ? dirname(carpeta) : carpeta);
   const ronda = async (tocan, vez) => {
     for (let i = 0; i < tocan.length; i += TANDA) {
-      const estos = tocan.slice(i, i + TANDA), m = Object.assign(mesa(c, cod, lista, estos), { quedan: TURNOS });
-      const mcp = await ofrece(m, (que, a) => avisa(que === 'dictamen' ? `   ${a.punto}. ${a.resultado}: ${a.porque}` : `   ${que} ${a.pasos?.map(manos.dicho).join(' · ').slice(0, 140) ?? a.archivo ?? a.texto ?? ''}`));
-      await paraHermes();
-      const h = await hermes(destino, `${vez}-${i / TANDA + 1}`, encargo(nombre, texto, lista, estos, nota), TURNOS).finally(async () => { await paraHermes(); mcp.close(); mcp.closeAllConnections(); });
+      const estos = tocan.slice(i, i + TANDA), m = mesa(c, cod, lista, estos);
+      const h = await manda(m, destino, `${vez}-${i / TANDA + 1}`, encargo(nombre, texto, lista, estos, nota), TURNOS, (que, a) => avisa(que === 'dictamen' ? `   ${a.punto}. ${a.resultado}: ${a.porque}` : `   ${que} ${a.pasos?.map(manos.dicho).join(' · ').slice(0, 140) ?? a.archivo ?? a.texto ?? ''}`));
       if (h.corte) avisa(`   Se ha cortado: ${h.corte}`);
       if (manos.apaga) await manos.apaga(); // el emulador coge más memoria cuanto más rato lleva
     }

@@ -10,7 +10,7 @@ import { seguro } from './informe.mjs';
 import { apaga, esApp } from './manos-android.mjs';
 import { mismo } from './pantalla.mjs';
 import { presenta } from './presenta.mjs';
-import { cuaderno, cuenta, enciende, hermes, manosDe, ofrece, paraHermes, pregunta } from './testarudo.mjs';
+import { cuaderno, cuenta, enciende, manda, manosDe, pregunta } from './testarudo.mjs';
 
 const pide = createRequire('D:/IA/agentes/navegador/package.json'), { chromium } = pide('playwright'), { PNG, jpegjs } = pide('playwright-core/lib/utilsBundle');
 
@@ -299,10 +299,8 @@ export async function manual({ carpeta, destino, avisa = console.log }) {
   try {
     let h, van;
     for (let vez = 1; vez <= VUELTAS && (vez < 3 || l.apartados.length > van); vez++) {
-      van = l.apartados.length; l.quedan = TURNOS;
-      const mcp = await ofrece(l, (que, a, t) => avisa(que === 'apartado' ? `   ${/^Guardado/.test(t) ? '✔ apartado' : '– no vale'}: ${a.titulo}${/^Guardado/.test(t) ? '' : ` (${t})`}` : `   ${a.pasos?.map(manos.dicho).join(' · ').slice(0, 150) || 'mira la pantalla'}`));
-      await paraHermes();
-      h = await hermes(destino, `manual-${vez}`, encargo(manos, nombre, promesas, nota, l, c), TURNOS).finally(async () => { await paraHermes(); mcp.close(); mcp.closeAllConnections(); });
+      van = l.apartados.length;
+      h = await manda(l, destino, `manual-${vez}`, encargo(manos, nombre, promesas, nota, l, c), TURNOS, (que, a, t) => avisa(que === 'apartado' ? `   ${/^Guardado/.test(t) ? '✔ apartado' : '– no vale'}: ${a.titulo}${/^Guardado/.test(t) ? '' : ` (${t})`}` : `   ${a.pasos?.map(manos.dicho).join(' · ').slice(0, 150) || 'mira la pantalla'}`));
       if (!h.medias && !h.corte) break; // ha dicho FIN
       avisa(`   Vuelta ${vez}: ${h.corte || 'se queda sin turnos'}. Van ${l.apartados.length} apartados`);
     }
