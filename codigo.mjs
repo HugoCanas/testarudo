@@ -4,7 +4,7 @@ import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { corta } from './pantalla.mjs';
 
 const TEXTO = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.css', '.html', '.json', '.svg', '.md', '.java', '.kt', '.kts', '.xml', '.gradle', '.py', '.cs', '.php', '.twig', '.scss', '.yaml', '.yml', '.sql']);
-const SOBRA = /^(node_modules|dist|build|www|vendor|var|coverage|package-lock\.json|\..*)$/; // lo que baja o genera una herramienta
+const SOBRA = /^(node_modules|dist|build|www|vendor|var|coverage|package-lock\.json|doble\.json|\..*)$/; // lo que baja o genera una herramienta
 const CLAVE = /\bAIza[\w-]{30,}/g; // las claves de Google no salen en ningún informe
 
 export const PRUEBA = /\.(test|spec)\.\w+$|(^|\/)(tests?|__tests__|androidTest)\//;

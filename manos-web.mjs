@@ -3,7 +3,7 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
-import { cp, readFile, symlink, unlink } from 'node:fs/promises';
+import { cp, readFile, rm, symlink, unlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { basename, extname, join, parse, resolve, sep } from 'node:path';
@@ -374,26 +374,39 @@ export function sirve(raiz, { doble, puerto = 0 } = {}) {
   return new Promise((listo, mal) => s.on('error', mal).listen(puerto, '127.0.0.1', () => listo(s)));
 }
 
+export const NG = '@angular/cli/bin/ng.js', DE_ANGULAR = ['www', '.angular', 'android', 'ios']; // lo segundo lo generan Angular, Ionic y Capacitor
+const VITE = 'vite/bin/vite.js';
 /** Dónde deja la web compilada cada herramienta: dist (Vite), build, www (Ionic) o dist\NOMBRE\browser (Angular). */
 const hecha = (d) => ['dist', 'build', 'www', 'www/browser', ...(existsSync(join(d, 'dist')) ? readdirSync(join(d, 'dist')).map((x) => `dist/${x}/browser`) : [])].map((x) => join(d, x)).find((x) => existsSync(join(x, 'index.html')));
 
+/** Compila esa copia con la herramienta del proyecto, que está en sus módulos, y la deja en dist. Si no compila, lanza lo que dice la herramienta. */
+export async function compila(copia, modulos) {
+  const angular = existsSync(join(copia, 'angular.json')), dist = join(copia, 'dist');
+  if (angular) await rm(dist, { recursive: true, force: true }); // si queda la de antes, parecería la de ahora
+  const lejos = parse(modulos).root !== parse(resolve(copia)).root; // con los módulos en otro disco, Angular no encuentra sus archivos si no se le dice esto
+  try { await promisify(execFile)(process.execPath, [join(modulos, angular ? NG : VITE), 'build', ...(angular ? (lejos ? ['--preserve-symlinks'] : []) : ['--base', '/', '--outDir', 'dist', '--emptyOutDir'])], { cwd: copia, windowsHide: true, maxBuffer: 2 ** 26, env: { ...process.env, NO_COLOR: '1', NG_CLI_ANALYTICS: 'false' } }); }
+  catch (e) { throw new Error((e.stderr || e.message).trim()); }
+  const raiz = hecha(copia);
+  if (raiz && raiz !== dist) await cp(raiz, dist, { recursive: true });
+}
+
 /** Deja en `salida`\dist la web compilada y dice qué se pidió al hacerla. Si usa Vite o Angular (también con Ionic), compila una copia del código de ahora: lo que haya en dist puede ser viejo, y hay webs que al compilar escriben en su propia carpeta. */
 export async function web(carpeta, salida) {
-  const modulos = join(carpeta, 'node_modules'), angular = existsSync(join(carpeta, 'angular.json')), con = join(modulos, angular ? '@angular/cli/bin/ng.js' : 'vite/bin/vite.js');
-  let raiz = hecha(carpeta) ?? (existsSync(join(carpeta, 'index.html')) ? carpeta : undefined);
-  if (existsSync(con)) {
-    const sobra = new Set(['node_modules', 'dist', '.git', ...(angular ? ['www', '.angular', 'android', 'ios'] : [])].map((d) => join(carpeta, d))), enlace = join(salida, 'node_modules');
+  const modulos = join(carpeta, 'node_modules'), angular = existsSync(join(carpeta, 'angular.json')), dist = join(salida, 'dist');
+  if (existsSync(join(modulos, angular ? NG : VITE))) {
+    const sobra = new Set(['node_modules', 'dist', '.git', ...(angular ? DE_ANGULAR : [])].map((d) => join(carpeta, d))), enlace = join(salida, 'node_modules');
     await cp(carpeta, salida, { recursive: true, filter: (r) => !sobra.has(r) });
     await symlink(modulos, enlace, 'junction');
-    try { await promisify(execFile)(process.execPath, [con, 'build', ...(angular ? (parse(modulos).root === parse(resolve(salida)).root ? [] : ['--preserve-symlinks']) : ['--base', '/', '--outDir', 'dist', '--emptyOutDir'])], { cwd: salida, windowsHide: true, env: { ...process.env, NO_COLOR: '1', NG_CLI_ANALYTICS: 'false' } }); }
-    catch (e) { throw new Error(`${basename(carpeta)} no compila:\n${(e.stderr || e.message).slice(0, 1500)}`); }
+    try { await compila(salida, modulos); }
+    catch (e) { throw new Error(`${basename(carpeta)} no compila:\n${e.message.slice(0, 1500)}`); }
     finally { await unlink(enlace); } // si se queda, quien borre la copia podría llevarse por delante los módulos de verdad
-    raiz = hecha(salida);
+  } else {
+    const suya = hecha(carpeta) ?? (existsSync(join(carpeta, 'index.html')) && !existsSync(join(carpeta, 'package.json')) && carpeta);
+    if (suya) await cp(suya, dist, { recursive: true, filter: (r) => !/[\\/](node_modules|\.git)$/.test(r) });
   }
-  if (!raiz || (raiz === carpeta && existsSync(join(carpeta, 'package.json')))) throw new Error(`En ${carpeta} no hay una web compilada (dist\\index.html). Antes hay que hacer: npm run build`);
-  if (raiz !== join(salida, 'dist')) { await cp(raiz, join(salida, 'dist'), { recursive: true, filter: (r) => !/[\\/](node_modules|\.git)$/.test(r) }); raiz = join(salida, 'dist'); }
+  if (!existsSync(join(dist, 'index.html'))) throw new Error(`En ${carpeta} no hay una web compilada (dist\\index.html). Antes hay que hacer: npm run build`);
   const promesas = await readFile(join(carpeta, '.agentes', 'TAREA.md'), 'utf8').catch(() => readFile(join(carpeta, 'README.md'), 'utf8')).catch(() => '');
-  return { raiz: resolve(raiz), promesas: promesas.slice(0, 7000) };
+  return { raiz: resolve(dist), promesas: promesas.slice(0, 7000) };
 }
 
 /** Abre la copia que dejó `prepara`: la web tal como estaba entonces. */

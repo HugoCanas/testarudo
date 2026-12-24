@@ -1,4 +1,4 @@
-// El Arreglador: Hermes y Qwen4 intentan arreglar en una copia lo que encontró Testarudo en una web de Vite.
+// El Arreglador: Hermes y Qwen4 intentan arreglar en una copia lo que encontró Testarudo en una web de Vite, de Angular o de Ionic.
 // Un arreglo solo vale si el proyecto compila, pasa sus pruebas y, al repetir los pasos, el fallo ya no sale. El proyecto de verdad no se toca.
 // node arregla.mjs CARPETA [número de fallo...] [--abre]   (los fallos de su última sesión)
 import { execFile, spawn } from 'node:child_process';
@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { codigo, PRUEBA, nombreDe } from './codigo.mjs';
 import { leidas, pinta, pintaArreglos, portada } from './informe.mjs';
+import { compila, DE_ANGULAR, NG } from './manos-web.mjs';
 import { corta } from './pantalla.mjs';
 import { compara, juzga } from './repaso.mjs';
 import { cuenta, enciende, hermes, ofrece, paraHermes, web } from './testarudo.mjs';
@@ -26,10 +27,10 @@ const git = (sitio, ...args) => ejecuta(sitio, 'git', '-c', 'core.autocrlf=false
 
 /** Copia el proyecto en `sitio`, con su propio git para poder deshacer y sacar el parche. Los módulos se comparten con un enlace: hay que llamar a `cierra`. */
 export async function taller(carpeta, sitio) {
-  const sobra = new Set(['node_modules', 'dist', '.git', '.agentes'].map((d) => join(carpeta, d))), modulos = join(sitio, 'node_modules'), nodo = (...a) => ejecuta(sitio, process.execPath, ...a);
-  if (!existsSync(join(carpeta, 'node_modules', 'vite'))) throw new Error('De momento solo sé arreglar webs hechas con Vite y con sus módulos instalados');
+  const angular = existsSync(join(carpeta, 'angular.json')), sobra = new Set(['node_modules', 'dist', '.git', '.agentes', ...(angular ? DE_ANGULAR : [])].map((d) => join(carpeta, d))), modulos = join(sitio, 'node_modules'), nodo = (...a) => ejecuta(sitio, process.execPath, ...a);
+  if (!existsSync(join(carpeta, 'node_modules', angular ? '@angular/cli' : 'vite'))) throw new Error('De momento solo sé arreglar webs hechas con Vite o con Angular y con sus módulos instalados');
   await cp(carpeta, sitio, { recursive: true, filter: (r) => !sobra.has(r) });
-  await writeFile(join(sitio, '.gitignore'), 'node_modules\ndist\n.pruebas.json\n.vitest\n');
+  await writeFile(join(sitio, '.gitignore'), 'node_modules\ndist\nwww\n.angular\n.pruebas.json\n.vitest\ndoble.json\n');
   await symlink(join(carpeta, 'node_modules'), modulos, 'junction');
   for (const a of [['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'Como estaba']]) { const r = await git(sitio, ...a); if (!r.bien) throw new Error(`git ${a[0]}: ${r.texto}`); }
   return {
@@ -38,12 +39,12 @@ export async function taller(carpeta, sitio) {
     async revisa() {
       const hay = (m) => existsSync(join(modulos, m)), notas = join(sitio, '.pruebas.json');
       await rm(notas, { force: true });
-      const [tipos, , vite] = await Promise.all([
-        hay('typescript') && existsSync(join(sitio, 'tsconfig.json')) ? nodo('node_modules/typescript/bin/tsc', '--noEmit') : { bien: true, texto: '' },
-        hay('vitest') && nodo('node_modules/vitest/vitest.mjs', 'run', '--reporter=json', `--outputFile=${notas}`, '--no-cache'),
-        nodo('node_modules/vite/bin/vite.js', 'build', '--base', '/', '--outDir', 'dist', '--emptyOutDir')]);
+      const [tipos, , construye] = await Promise.all([
+        !angular && hay('typescript') && existsSync(join(sitio, 'tsconfig.json')) ? nodo('node_modules/typescript/bin/tsc', '--noEmit') : { bien: true, texto: '' }, // Angular ya mira los tipos al construir
+        hay('vitest') && nodo(...(angular ? ['--preserve-symlinks', `node_modules/${NG}`, 'test', '--no-watch', '--reporters=json', '--output-file=.pruebas.json'] : ['node_modules/vitest/vitest.mjs', 'run', '--reporter=json', `--outputFile=${notas}`, '--no-cache'])),
+        compila(sitio, join(carpeta, 'node_modules')).then(() => '', (e) => e.message)]);
       const r = JSON.parse(await readFile(notas, 'utf8').catch(() => '{"testResults":[]}')), todas = r.testResults.flatMap((a) => (a.assertionResults.length ? a.assertionResults.map((t) => ({ nombre: t.fullName, bien: t.status !== 'failed', dice: t.failureMessages?.join('\n') ?? '' })) : [{ nombre: a.name.slice(sitio.length + 1), bien: a.status !== 'failed', dice: a.message }]));
-      return { tipos: tipos.bien ? '' : tipos.texto, construye: vite.bien ? '' : vite.texto, pruebas: todas };
+      return { tipos: tipos.bien ? '' : tipos.texto, construye, pruebas: todas };
     },
     cambiado: async () => (await git(sitio, 'add', '-A'), (await git(sitio, 'diff', '--cached', '--no-color')).dice),
     deshaz: async () => { await git(sitio, 'reset', '-q', '--hard'); await git(sitio, 'clean', '-fdq'); },
@@ -82,7 +83,7 @@ export function banco(t, f, antes, ahora, base) {
     async deshaz() { await t.deshaz(); ultima = undefined; return texto('Hecho: todo está como al principio'); },
     async comprueba() {
       const r = await t.revisa(), malas = r.pruebas.filter((p) => !p.bien && !suspensos.has(p.nombre)), faltan = base.pruebas.length - r.pruebas.length;
-      const dice = [r.tipos ? `NO COMPILA:\n${corta(r.tipos, 2500)}` : 'Compila.', malas.length || faltan > 0 ? `HAY ${malas.length || faltan} PRUEBAS QUE ANTES PASABAN Y AHORA NO:\n${malas.slice(0, 4).map((p) => `- ${p.nombre}\n  ${corta(p.dice.replace(/\n\s+at .*/g, ''), 900)}`).join('\n') || 'no llegan a ejecutarse'}` : `Pasan las ${r.pruebas.filter((p) => p.bien).length} pruebas del proyecto.`];
+      const dice = [...(r.tipos ? [`NO COMPILA:\n${corta(r.tipos, 2500)}`] : r.construye ? [] : ['Compila.']), malas.length || faltan > 0 ? `HAY ${malas.length || faltan} PRUEBAS QUE ANTES PASABAN Y AHORA NO:\n${malas.slice(0, 4).map((p) => `- ${p.nombre}\n  ${corta(p.dice.replace(/\n\s+at .*/g, ''), 900)}`).join('\n') || 'no llegan a ejecutarse'}` : `Pasan las ${r.pruebas.filter((p) => p.bien).length} pruebas del proyecto.`];
       let v;
       if (r.construye) dice.push(`NO SE CONSTRUYE LA WEB:\n${corta(r.construye, 1500)}`);
       else {
@@ -95,7 +96,7 @@ export function banco(t, f, antes, ahora, base) {
   };
 }
 
-const encargo = (f, hoy, archivos, promesas, previo) => `Arreglas un fallo de una web. Trabajas en una copia del proyecto: lo que cambies no toca el original. Tienes cinco herramientas: busca, lee, cambia, deshaz y comprueba (sus nombres enteros empiezan por mcp__testarudo__).
+const encargo = (f, hoy, archivos, promesas, previo, nota) => `Arreglas un fallo de una web. Trabajas en una copia del proyecto: lo que cambies no toca el original. Tienes cinco herramientas: busca, lee, cambia, deshaz y comprueba (sus nombres enteros empiezan por mcp__testarudo__).
 
 El fallo:
 - ${f.titulo}${f.promesa ? `\n- Lo que promete la web: «${f.promesa}»` : ''}
@@ -104,7 +105,7 @@ El fallo:
 
 Los pasos con los que se ve, y lo que hace hoy cada uno:
 ${hoy}
-
+${nota ? `\n${nota}\n` : ''}
 Los archivos del proyecto, con sus líneas:
 ${archivos}
 ${promesas ? `\nLo que pidió su dueño:\n<<<\n${corta(promesas, 5000)}\n>>>\n` : ''}
@@ -124,8 +125,9 @@ export async function arregla({ carpeta, fallos, destino, promesas = '', avisa =
   try {
     let base = await t.revisa();
     if (base.construye) throw new Error(`El proyecto no se construye ni antes de tocarlo:\n${corta(base.construye, 800)}`);
-    await cp(join(t.sitio, 'dist'), join(destino, 'antes'), { recursive: true });
-    const [vieja, nueva] = await Promise.all([join(destino, 'antes'), join(t.sitio, 'dist')].map(web.sirve)), [antes, ahora] = [vieja, nueva].map((s) => `http://127.0.0.1:${s.address().port}/`);
+    const vieja = await web.prepara(resolve(carpeta), join(destino, 'antes'));
+    await cp(join(destino, 'antes', 'doble.json'), join(t.sitio, 'doble.json')).catch(() => {}); // solo lo tienen las que llaman a un servidor
+    const nueva = await web.abre(t.sitio), antes = vieja.donde, ahora = nueva.donde;
     try {
       for (const [k, f] of fallos.entries()) {
         const n = f.numero ?? k + 1, empieza = Date.now(), hoy = await web.pasada(ahora, f.pasos);
@@ -135,7 +137,7 @@ export async function arregla({ carpeta, fallos, destino, promesas = '', avisa =
         for (let vez = 1; vez <= intentos; vez++) {
           const b = banco(t, f, antes, ahora, base), mcp = await ofrece(Object.assign(b, { quedan: turnos }), (que, a) => avisa(`   ${que} ${a.archivo ?? a.texto ?? ''}${a.desde ? `:${a.desde}` : ''}`));
           await paraHermes();
-          const h = await hermes(destino, `arreglo-${n}-${vez}`, encargo(f, cada, lista, promesas, previo), turnos).finally(async () => { await paraHermes(); mcp.close(); mcp.closeAllConnections(); });
+          const h = await hermes(destino, `arreglo-${n}-${vez}`, encargo(f, cada, lista, promesas, previo, nueva.nota), turnos).finally(async () => { await paraHermes(); mcp.close(); mcp.closeAllConnections(); });
           const parche = await t.cambiado();
           if (parche && !b.ultima()) await b.comprueba();
           const u = parche ? b.ultima() : undefined, seguro = u?.compila && !u.malas.length && !u.faltan && u.v.estado !== 'sigue', dice = seguro ? await juzga(web, f, u.v).catch((e) => ({ veredicto: 'dudoso', porque: e.message })) : null;
@@ -155,7 +157,7 @@ export async function arregla({ carpeta, fallos, destino, promesas = '', avisa =
         base = await t.revisa(); // también si no salió: lo construido era del intento que se ha deshecho
         salida.push(r);
       }
-    } finally { for (const s of [vieja, nueva]) { s.close(); s.closeAllConnections(); } }
+    } finally { vieja.cierra(); nueva.cierra(); }
   } finally { await t.cierra(); }
   await writeFile(join(destino, 'arreglos.json'), JSON.stringify({ nombre: nombreDe(resolve(carpeta)), carpeta: resolve(carpeta), arreglos: salida }, null, 1));
   return { arreglos: salida, pagina: await pintaArreglos(destino) };

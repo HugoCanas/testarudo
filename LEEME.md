@@ -57,7 +57,7 @@ se compruebe. Comprobar es compilar, pasar las pruebas del proyecto y repetir lo
 compara la versión de antes con la de ahora y dice si está arreglado. Si no, se deshace y lo intenta otra vez sabiendo lo que salió mal.
 
 Al acabar abre una página con los dos vídeos de cada fallo, el cambio exacto y la orden para aplicarlo. **A tu proyecto no llega nada si no la
-ejecutas tú.** Las pruebas no se pueden cambiar, para que no «arregle» la prueba en vez del programa. De momento solo sabe con webs de Vite.
+ejecutas tú.** Las pruebas no se pueden cambiar, para que no «arregle» la prueba en vez del programa. Sabe con webs de Vite, de Angular y de Ionic; con apps de Android todavía no.
 
 Con `testarudo-y-arregla.bat` prueba una o varias webs y arregla lo que encuentre, para dejarlo puesto por la noche.
 

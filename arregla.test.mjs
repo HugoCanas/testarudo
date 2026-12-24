@@ -2,12 +2,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, symlink, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
 import { banco, conSangria, taller } from './arregla.mjs';
-import { sirve } from './manos-web.mjs';
+import { abre, sirve } from './manos-web.mjs';
 
 it('acepta un trozo copiado con otra sangría y corrige la del nuevo', () => {
   const t = 'a {\n  b {\n    c;\n\n    d;\n  }\n}\nx c; y\n';
@@ -50,4 +50,40 @@ it('deja cambiar solo la copia, no las pruebas, y dice si compila, si pasan las 
     assert.equal(await lee(proyecto, 'src/suma.js'), await lee(d, 'copia', 'src/suma.js'));
   } finally { for (const s of casas) { s.close(); s.closeAllConnections(); } await t?.cierra(); await unlink(modulos); }
   assert.ok(existsSync('D:\\IA\\tareas\\reparto\\node_modules\\vite'));
+});
+
+const ANGULAR = 'C:\\Users\\hugob\\juegalmi\\reto1juegalmi\\ionic\\node_modules'; // los de JuegAlmi, que solo se leen
+it('también arregla las de Angular: las compila, pasa sus pruebas y las abre con su doble', { skip: !existsSync(ANGULAR) && 'No están los módulos de Angular' }, async () => {
+  const d = await mkdtemp(join(import.meta.dirname, 'sesiones', '.prueba-')), proyecto = join(d, 'proyecto'), modulos = join(proyecto, 'node_modules'), pon = (r, t) => writeFile(join(proyecto, r), typeof t === 'string' ? t : JSON.stringify(t)); // en este disco: los módulos están en otro, como cuando se usa de verdad
+  await mkdir(join(proyecto, 'src'), { recursive: true });
+  await symlink(ANGULAR, modulos, 'junction');
+  let t, casa;
+  try {
+    await pon('package.json', {}); await pon('ionic.config.json', {}); await pon('src/index.html', '<!doctype html><title>x</title><app-root></app-root>');
+    await pon('angular.json', { version: 1, projects: { x: { projectType: 'application', root: '', sourceRoot: 'src', architect: {
+      build: { builder: '@angular/build:application', options: { outputPath: { base: 'www', browser: '' }, index: 'src/index.html', browser: 'src/main.ts', tsConfig: 'tsconfig.json' }, configurations: { development: { optimization: false } } },
+      test: { builder: '@angular/build:unit-test', options: { buildTarget: '::development', tsConfig: 'tsconfig.json' } } } } } });
+    await pon('tsconfig.json', { compilerOptions: { strict: true, target: 'ES2022', module: 'preserve', moduleResolution: 'bundler', experimentalDecorators: true, types: ['vitest/globals'] }, include: ['src/**/*.ts'] });
+    await pon('src/suma.ts', 'export const suma = (n: number) => n;\nexport const doble = (n: number) => n * 2;\n');
+    await pon('src/suma.spec.ts', "import { doble } from './suma';\nit('dobla', () => expect(doble(2)).toBe(4));\n");
+    await pon('src/main.ts', `import { Component, signal } from '@angular/core';
+import { bootstrapApplication } from '@angular/platform-browser';
+import { suma } from './suma';
+@Component({ selector: 'app-root', template: '<p>Van {{ n() }} de {{ ancho }}</p><button (click)="n.set(suma(n()))">Sumar</button>' })
+class App { n = signal(0); suma = suma; ancho = innerWidth; }
+bootstrapApplication(App);
+`);
+    t = await taller(proyecto, join(d, 'copia'));
+    const base = await t.revisa();
+    assert.deepEqual([base.construye, base.pruebas], ['', [{ nombre: 'dobla', bien: true, dice: '' }]]);
+    casa = await abre(t.sitio);
+    const b = banco(t, { esperado: 'Suma uno', pasos: [{ accion: 'pulsa', en: 'Sumar' }] }, casa.donde, casa.donde, base), dice = async (que, a = {}) => (await b[que](a)).texto;
+    await b.cambia({ archivo: 'src/suma.ts', viejo: '=> n;', nuevo: "=> n + 'uno';" });
+    assert.match(await dice('comprueba'), /^NO SE CONSTRUYE LA WEB:[^]*TS\d+/m);
+    assert.doesNotMatch(await dice('comprueba'), /Compila\./);
+    await b.cambia({ archivo: 'src/suma.ts', viejo: "=> n + 'uno';", nuevo: '=> n + 1;' });
+    assert.match(await dice('comprueba'), /^Compila\.[^]*Pasan las 1 pruebas[^]*Van 0 de 390 → Van 1 de 390/);
+    assert.deepEqual((await t.cambiado()).match(/^diff .*/gm), ['diff --git a/src/suma.ts b/src/suma.ts'], 'el parche solo lleva lo suyo');
+  } finally { casa?.cierra(); await t?.cierra(); await unlink(modulos); await rm(d, { recursive: true, force: true }); }
+  assert.ok(existsSync(join(ANGULAR, '@angular', 'cli')));
 });

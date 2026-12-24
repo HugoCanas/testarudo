@@ -336,7 +336,7 @@ list "lista": [hay más: desliza abajo]
   it('avisa si la web no está compilada y no enseña archivos de fuera', async () => {
     const d = await mkdtemp(join(tmpdir(), 'testarudo-'));
     await writeFile(join(d, 'package.json'), '{}'); await writeFile(join(d, 'index.html'), '');
-    await assert.rejects(web(d), /npm run build/);
+    await assert.rejects(web(d, join(d, 'copia')), /npm run build/);
     assert.equal((await fetch(`${url}..%2ftestarudo.mjs`)).status, 404);
   });
 
