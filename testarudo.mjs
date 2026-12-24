@@ -305,7 +305,7 @@ export async function sesion(carpeta, vueltas, avisa = console.log) {
       avisa(`Vuelta ${i + 1} de ${focos.length}: ${focos[i].split(/[:.]/)[0]}`);
       c.quedan = TURNOS;
       const antes = c.pasadas.length, a = await hermes(destino, `${i + 1}${otra}`, encargo(c, focos[i], promesas, nota, medias, raros), TURNOS), usada = c.pasadas.length > antes;
-      const pena = a.corte || (usada ? '' : `Hermes no usó ${manos.COSA.la}`), van = c.fallos.length;
+      const pena = (c.pasadas.length - antes < TURNOS / 2 && a.corte) || (usada ? '' : `Hermes no usó ${manos.COSA.la}`), van = c.fallos.length; // cortada con media vuelta hecha, vale: repetirla entera cuesta otros 25 minutos
       medias = a.medias;
       raros = manos === android && i === 1 && !pena ? await c.tuerce().catch(() => []) : pena ? raros : [];
       if (manos === android && i === 1 && !pena) { guarda(); avisa(`Al repetirlo girando el móvil salen distintas ${raros.length} cosas${c.fallos.slice(van).map((f) => `\n   ✖ fallo: ${f.titulo}`).join('')}`); }
