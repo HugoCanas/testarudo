@@ -1,15 +1,17 @@
 // node --test manual.test.mjs
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { prepara } from './manos-web.mjs';
-import { color, libro, pintaManual } from './manual.mjs';
+import { color, corrigeFaltas, guarda, libro } from './manual.mjs';
 import { cuaderno } from './testarudo.mjs';
 
-const { PNG } = createRequire('D:/IA/agentes/navegador/package.json')('playwright-core/lib/utilsBundle');
+const { PNG, jpegjs } = createRequire('D:/IA/agentes/navegador/package.json')('playwright-core/lib/utilsBundle');
 
 it('guarda apartados que se pueden repetir, con lo que se escribe y el botón en la misma foto', async () => {
   const d = await mkdtemp(join(tmpdir(), 'testarudo-')), web = join(d, 'web');
@@ -21,30 +23,63 @@ it('guarda apartados que se pueden repetir, con lo que se escribe y el botón en
   const { donde, cierra } = await prepara(web, join(d, 'copia'));
   try {
     const c = Object.assign(cuaderno(donde), { donde }), l = libro(c), añade = [{ accion: 'escribe', en: 'Precio', texto: '1,20' }, { accion: 'escribe', en: 'Cosa', texto: 'Pan <de> molde' }, { accion: 'pulsa', en: 'Añadir' }];
-    await l.usar({ pasos: añade });
-    await l.usar({ desde: 1, pasos: [{ accion: 'pulsa', en: 'Vaciar' }] });
-    await l.usar({ pasos: [{ accion: 'pulsa', en: 'No está' }] });
-    await l.usar({ pasos: [{ accion: 'ventana', texto: '390x800' }] });
-    const guarda = async (pasada, titulo) => (await l.apartado({ pasada, titulo, para: 'Para la lista', final: 'Sale en la lista' })).texto;
-    assert.match(await guarda(3, 'Mal'), /no se pudo hacer/);
-    assert.match(await guarda(4, 'Mal'), /no es algo que haga/);
-    assert.match(await guarda(9, 'Mal'), /no existe/);
-    assert.match(await guarda(1, 'Añadir una cosa'), /Guardado\. Van 1[^]*no sale en ningún apartado \(1\): button "Vaciar"/);
-    assert.match(await guarda(2, 'Vaciar la lista'), /Guardado\. Van 2/);
-    const [uno, dos] = l.apartados;
+    const dice = [];
+    for (const a of [{ pasos: añade }, { desde: 1, pasos: [{ accion: 'espera', texto: '0.1' }, { accion: 'pulsa', en: 'Vaciar' }] }, { pasos: [{ accion: 'pulsa', en: 'No está' }] }, { pasos: [{ accion: 'ventana', texto: '390x800' }] }, { pasos: [añade[1], añade[0], añade[2]] }]) dice.push((await l.usar(a)).texto);
+    assert.deepEqual(dice.map((x) => /Llevas 4 pasadas sin guardar/.test(x)), [false, false, false, true, false], 'si solo mira y no guarda nada, se le recuerda');
+    assert.deepEqual(l.pendientes().map((x) => x.split(':')[0]), ['1', '2', '5'], 'las que se pueden guardar sin repetirlas');
+    const otro = libro(c), apunta = async (pasada, titulo) => (await l.apartado({ pasada, titulo, para: 'Para la lista', final: 'Sale en la lista' })).texto;
+    assert.match((await otro.apartado({ pasada: 2, titulo: 'Vaciar', para: 'x', final: 'x'.repeat(200) })).texto, /más corto/);
+    assert.match((await otro.apartado({ pasada: 2, titulo: 'Vaciar', para: 'x', final: 'x' })).texto, /1\. En «Precio» escribe «1,20»[^]*4\. Pulsa «Vaciar»/, 'nadie ha contado antes cómo se añade: salen todos los pasos');
+    assert.match(await apunta(3, 'Mal'), /no se pudo hacer/);
+    assert.match(await apunta(4, 'Mal'), /no es algo que haga/);
+    assert.match(await apunta(9, 'Mal'), /no existe/);
+    assert.match(await apunta(1, 'Añadir una cosa'), /Guardado\. Van 1[^]*no sale en ningún apartado \(1\): button "Vaciar"/);
+    assert.match(await apunta(2, 'Vaciar la lista'), /Guardado\. Van 2[^]*sigue donde acaba «Añadir una cosa»[^]*: 1\. Pulsa «Vaciar»/);
+    assert.match(await apunta(5, 'Añadir al revés'), /Guardado\. Van 3/);
+    assert.deepEqual(l.pendientes(), []);
+    const [uno, dos, tres] = l.apartados;
     assert.equal(uno.escenas.length, 1, 'lo que se escribe y el botón, en la misma foto');
     const [precio, cosa, boton] = uno.escenas[0].pasos.map((p) => p.caja);
     assert.ok(Math.abs(precio[1] - (500 / 800) * 100) < 1.5 && Math.abs(precio[2] - 10) < 0.6 && Math.abs(precio[3] - 5) < 0.6, `la caja del precio, donde ha quedado: ${precio}`);
     assert.ok(cosa[1] > precio[1] && boton[0] > cosa[0]);
-    assert.deepEqual(dos.escenas.map((e) => e.pasos.map((p) => p.dicho)), [['Pulsa «Vaciar»']], 'lo que solo prepara no sale');
-    assert.match(color(dos.foto), /^rgb\(\d\d? \d+ \d+\)$/);
+    // Para el vídeo, cada paso guarda además cómo estaba la pantalla justo antes de darlo
+    const [a, b, f] = uno.escenas[0].pasos.map((p) => p.antes);
+    assert.ok(Math.abs(a.caja[1] - (300 / 800) * 100) < 1.5 && !a.queda, `el precio, antes de que baje: ${a.caja}`);
+    assert.ok(!a.foto.equals(b.foto) && !f, 'la del último paso es la de la escena');
+    assert.deepEqual(tres.escenas[0].pasos.map((p) => p.antes?.queda), [false, true, undefined], 'al escribir el precio ya no se mueve nada');
+    assert.deepEqual([1280, 800].map((x) => x * 2), ((j) => { let i = 2; while (j[i + 1] < 0xc0 || j[i + 1] > 0xc3) i += 2 + j.readUInt16BE(i + 2); return [j.readUInt16BE(i + 7), j.readUInt16BE(i + 5)]; })(uno.foto), 'al doble de resolución, para que se pueda acercar');
+    assert.deepEqual(dos.escenas.map((e) => e.pasos.map((p) => p.dicho)), [['Pulsa «Vaciar»']], 'lo que ya cuenta otro apartado no se repite');
+    assert.match(color(dos.vista), /^rgb\(\d\d? \d+ \d+\)$/);
     assert.deepEqual(color(PNG.sync.write(Object.assign(new PNG({ width: 40, height: 40 }), { data: Buffer.alloc(6400, 255) }))), 'rgb(32 36 46)');
-    for (const [i, a] of l.apartados.entries()) { await writeFile(join(d, `${i}.png`), a.foto); for (const [k, e] of a.escenas.entries()) await writeFile(join(d, `${i}-${k}.png`), e.foto); }
-    await writeFile(join(d, 'portada.png'), uno.foto);
-    await writeFile(join(d, 'manual.json'), JSON.stringify({ nombre: 'Compra: 1/2', que: 'Una lista', marca: color(dos.foto), apartados: l.apartados.map((a, i) => ({ ...a, foto: `${i}.png`, escenas: a.escenas.map((e, k) => ({ ...e, foto: `${i}-${k}.png` })) })) }));
-    const { html, pdf } = await pintaManual(d), t = await readFile(html, 'utf8');
+    const { html, pdf, video } = await guarda(d, { nombre: 'Compra: 1/2', que: 'Una lista', marca: color(dos.vista), mide: [1280, 800], foto: uno.foto, apartados: l.apartados }), t = await readFile(html, 'utf8');
     assert.match(t, /En «Cosa» escribe «Pan &#60;de&#62; molde»/);
+    assert.deepEqual(t.match(/Sigue donde acaba [^.]*/g), ['Sigue donde acaba <a href="#a1">Añadir una cosa</a>']);
     assert.ok((await stat(pdf)).size > 20000);
-    if (process.env.MIRA) console.log(html, pdf);
+    assert.equal(/<video src="Presentaci%C3%B3n%20de%20Compra%201%202\.mp4"/.test(t), !!video, 'el vídeo, en la página');
+    if (process.env.MIRA) console.log(html, pdf, video);
   } finally { cierra(); }
+});
+
+it('espera a que se vean las imágenes y no repite el nombre que ya dice la foto', async () => {
+  const d = await mkdtemp(join(tmpdir(), 'testarudo-')), web = join(d, 'web'), roja = new PNG({ width: 40, height: 40 });
+  for (let i = 0; i < roja.data.length; i += 4) roja.data.set([220, 0, 0, 255], i);
+  await mkdir(web);
+  // La foto no se pide hasta que se baja hasta ella, y tarda, como en una tienda
+  const lento = createServer((_, r) => setTimeout(() => r.end(PNG.sync.write(roja)), 700)).listen(0, '127.0.0.1');
+  await once(lento, 'listening');
+  await writeFile(join(web, 'index.html'), `<!doctype html><title>x</title><body style="margin:0"><div style="height:4000px">Arriba</div><button aria-label="Pan de molde Pan de molde 1,20 €" onclick="l.textContent=1"><img src="http://127.0.0.1:${lento.address().port}/roja.png" loading="lazy" width="400" height="400" alt=""></button><p id="l">0</p>`);
+  const { donde, cierra } = await prepara(web, join(d, 'copia'));
+  try {
+    const c = Object.assign(cuaderno(donde), { donde }), l = libro(c);
+    await l.usar({ pasos: [{ accion: 'pulsa', en: 'button "Pan de molde Pan de molde 1,20 €"' }] });
+    await l.apartado({ pasada: 1, titulo: 'Elegir el pan', para: 'x', final: 'x' });
+    const [{ foto, pasos: [{ dicho, caja: [x, y, w, h] }] }] = l.apartados[0].escenas, { data, width, height } = jpegjs.decode(foto), i = (Math.round(((y + h / 2) / 100) * height) * width + Math.round(((x + w / 2) / 100) * width)) * 4;
+    assert.ok(data[i] > 200 && data[i + 1] < 30, `en medio del botón está la foto: ${data.subarray(i, i + 3).join()}`);
+    assert.equal(dicho, 'Pulsa «Pan de molde 1,20 €»');
+  } finally { cierra(); lento.close(); lento.closeAllConnections(); }
+});
+
+it('corrige las faltas que le señalan, pero no deja cambiar una palabra por otra ni lo que pone en un botón', () => {
+  const faltas = [{ mal: 'para llevartelos por', bien: 'para llevártelos por' }, { mal: 'un mensage', bien: 'un mensaje' }, { mal: 'se an ido', bien: 'se han ido' }, { mal: 'la web', bien: 'la página' }, { mal: 'Guardar mas', bien: 'Guardar más' }, { mal: 'mas', bien: 'más' }, { mal: 'dos cosas', bien: 'cosas' }, { mal: '', bien: 'x' }];
+  assert.equal(corrigeFaltas('Pulsa «Guardar mas» en la web para llevartelos por dos cosas. Sale un mensage mas abajo y las demas se an ido.', faltas), 'Pulsa «Guardar mas» en la web para llevártelos por dos cosas. Sale un mensaje más abajo y las demas se han ido.');
 });

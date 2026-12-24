@@ -1,5 +1,5 @@
 @echo off
-rem Hace el manual de usuario de una web o una app de Android: Hermes la usa y Qwen4 lo escribe, con fotos de cada paso, en una pagina y en PDF.
+rem Hace el manual de usuario de una web o una app de Android: Hermes la usa y Qwen4 lo escribe, con fotos de cada paso, en una pagina, en PDF y en video.
 rem Usa la tarjeta grafica: no a la vez que un juego.
 title Testarudo - manual de usuario
 if "%~1"=="" (

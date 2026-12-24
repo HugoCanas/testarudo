@@ -333,7 +333,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
 export async function enfoca(p, hechos) {
   const cajas = await p.evaluate((l) => {
     const marcas = (window.testarudoMarcas ??= {}), u = l.at(-1);
-    if (u.t) { const e = document.elementFromPoint(u.t.vx, u.t.vy), c = e?.getBoundingClientRect(); if (e) marcas[u.i] = [e, u.t.vx - u.t.w / 2 - c.x, u.t.vy - u.t.h / 2 - c.y]; }
+    if (u?.t) { const e = document.elementFromPoint(u.t.vx, u.t.vy), c = e?.getBoundingClientRect(); if (e) marcas[u.i] = [e, u.t.vx - u.t.w / 2 - c.x, u.t.vy - u.t.h / 2 - c.y]; }
     return l.map(({ i, t }) => {
       const [e, dx, dy] = (t && marcas[i]) || [], c = e?.isConnected && e.getBoundingClientRect();
       if (!c) return null;
@@ -341,7 +341,15 @@ export async function enfoca(p, hechos) {
       return (b - x) * (d - y) > (t.w * t.h) / 2 ? [x / innerWidth, y / innerHeight, (b - x) / innerWidth, (d - y) / innerHeight].map((v) => Math.round(v * 1e4) / 100) : null;
     });
   }, hechos.map(({ i, hecho }) => ({ i, t: hecho.toque })));
-  return { foto: await retrato(p), cajas };
+  // Al bajar, las fotos tardan en llegar, y en abrirse
+  await p.evaluate(() => {
+    const seven = [...document.images].filter((e) => { const c = e.getBoundingClientRect(); return c.bottom > 0 && c.right > 0 && c.top < innerHeight && c.left < innerWidth; });
+    return Promise.race([new Promise((ok) => setTimeout(ok, 3000)), Promise.all(seven.map((e) => e.decode().catch(() => {}))).then(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))))]);
+  });
+  const cdp = await p.context().newCDPSession(p), { width, height } = p.viewportSize(), [x, y] = await p.evaluate(() => [scrollX, scrollY]);
+  const { data } = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 88, clip: { x, y, width, height, scale: 2 } }); // al doble, para imprimirla y acercarse
+  await cdp.detach();
+  return { foto: Buffer.from(data, 'base64'), cajas };
 }
 
 /** Lo que cambia en lo que se le dice a Hermes según lo que se pruebe. */

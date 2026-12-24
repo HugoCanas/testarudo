@@ -12,7 +12,7 @@ está libre para jugar, y un botón lo para todo. Hace los trabajos de uno en un
 | **Antes y ahora** | Después de arreglar: repite cada fallo en la versión de entonces y en la de ahora | la carpeta a `repasar.bat` |
 | **Arreglador** | Arregla en una copia los fallos que encontró. Decides tú si te quedas el cambio | la carpeta a `arreglar.bat` |
 | **Examinador** | Compara un programa con su enunciado, punto por punto, con la prueba de cada cosa y la nota | el enunciado y la carpeta, juntos, a `examinar.bat` |
-| **Manual** | Escribe el manual de usuario, con una foto de cada paso, en una página y en PDF | la carpeta a `manual.bat` |
+| **Manual** | Escribe el manual de usuario, con una foto de cada paso, en una página y en PDF. También hace un vídeo que lo enseña | la carpeta a `manual.bat` |
 | **Tribunal** | Te hace las preguntas que te haría un profesor sobre tu código y te dice qué te ha faltado | la carpeta a `tribunal.bat` |
 | **Simulacro** | Te escribe un examen práctico nuevo sobre tu proyecto, con reloj y puntos. Lo corrige el Examinador | la carpeta (y, si quieres, un examen de clase) a `simulacro.bat` |
 | **El Doble** | Hace un servidor de mentira leyendo tu código, para usar y probar una app sin el de verdad | la carpeta de la app a `doble.bat` |
