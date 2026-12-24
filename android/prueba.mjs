@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as manos from '../manos-android.mjs';
+import { distinta } from '../pantalla.mjs';
 import { cuaderno, encargo } from '../testarudo.mjs';
 
 const P = (en) => ({ accion: 'pulsa', en }), A = (accion, texto, en) => ({ accion, texto, en });
@@ -132,5 +133,25 @@ describe('Manos de Android', () => {
     assert.match((await c.apuntar({ pasada: 1, paso: 1, titulo: 'Se cierra', promesa: 'Romper', esperado: 'nada', obtenido: 'se cierra' })).texto, /Se repite siempre: apuntado/);
     const carpeta = await mkdtemp(join(tmpdir(), 'testarudo-')), v = await manos.graba(app, c.fallos[0], carpeta, 'fallo-1');
     assert.ok(v.igual && v.tiempos.length === 2 && (await stat(join(carpeta, v.video))).size > 10000, JSON.stringify(v));
+  });
+
+  it('se pone en un sitio del mapa', async () => {
+    const [, , permiso] = await usa(A('ubicacion', '43.263, -2.935'), P('Dónde estoy'));
+    assert.match(permiso, /button "/);
+    const t = await usa(A('ubicacion', '43.263, -2.935'), P('Dónde estoy'), P(/button "([^"]*(?:using|usa)[^"]*)"/i.exec(permiso)[1]), P('Dónde estoy'), A('espera', '8'));
+    assert.match(t[1], /^1\. Ponte en 43\.263, -2\.935 → /); assert.match(t.slice(3).join(), /Estás en 43\.263 y -2\.935/);
+  });
+
+  it('adelanta el reloj, y la pasada siguiente vuelve a empezar en hoy', async () => {
+    const { sh } = await manos.movil(), fecha = () => sh('date +%F'), dentroDe = (dias) => new Date(Date.now() + dias * 864e5).toISOString().slice(0, 10); // el emulador va con la hora universal
+    await manos.pasada(app, [A('reloj', '+2 días'), A('reloj', '+1 día')]); assert.equal(await fecha(), dentroDe(3));
+    await manos.pasada(app, []); assert.equal(await fecha(), dentroDe(0));
+  });
+
+  it('el reloj del móvil no cuenta como que la app hace algo, ni después de girarla y de cambiarle el aspecto', async () => {
+    await manos.pasada(app, [A('gira'), A('gira'), A('aspecto', 'oscuro'), A('aspecto', 'letra grande')]);
+    const foto = async () => (await manos.pasada(app, [])).foto, antes = await foto();
+    await (await manos.movil()).sh('cmd alarm set-timezone Asia/Tokyo');
+    assert.equal(distinta(antes, await foto()), 0);
   });
 });

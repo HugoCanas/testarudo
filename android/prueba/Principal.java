@@ -3,6 +3,8 @@ package testarudo.prueba;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.location.LocationManager;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.Settings;
@@ -64,6 +66,7 @@ public class Principal extends Activity {
         v.addView(mas);
         // Al girar se pierde lo elegido y «Enseñar» no lo sabe
         boton(mas, "Elegir", () -> { elegida = "algo"; getPreferences(0).edit().putBoolean("hay", true).apply(); });
+        boton(mas, "Dónde estoy", () -> { if (checkSelfPermission(SITIO) == PackageManager.PERMISSION_GRANTED) busca(gesto); else requestPermissions(new String[] {SITIO}, 1); });
         boton(mas, "Enseñar", () -> { if (getPreferences(0).getBoolean("hay", false)) gesto.setText("Elegido " + elegida.trim()); });
         ListView lista = new ListView(this);
         lista.setContentDescription("Cosas");
@@ -75,6 +78,10 @@ public class Principal extends Activity {
     }
 
     private String elegida;
+
+    private static final String SITIO = android.Manifest.permission.ACCESS_FINE_LOCATION;
+
+    private void busca(TextView donde) { getSystemService(LocationManager.class).getCurrentLocation(LocationManager.GPS_PROVIDER, null, getMainExecutor(), x -> donde.setText(x == null ? "No se sabe" : String.format(java.util.Locale.ROOT, "Estás en %.3f y %.3f", x.getLatitude(), x.getLongitude()))); }
 
     private TextView letras(LinearLayout v, String t) { TextView x = new TextView(this); x.setText(t); v.addView(x); return x; }
 

@@ -9,12 +9,14 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { codigo, nombreDe, PRUEBA } from './codigo.mjs';
 import { pintaDoble } from './informe.mjs';
+import { esApp } from './manos-android.mjs';
 import { sirve, web } from './manos-web.mjs';
 import { motor } from './motor.mjs';
 import { enciende, pregunta } from './testarudo.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url)), PUERTO = 5350, VECES = 3;
-const LLAMA = /\bfetch\s*\(|\baxios\b|\bHttpClient\b|XMLHttpRequest/, TIPOS = /(^|\/)(models?|types?|interfaces?|environments?|api|services?|interceptors?)\//;
+const LLAMA = /\bfetch\s*\(|\baxios\b|\bHttpClient\b|XMLHttpRequest|\bretrofit2\.http\b|\bokhttp3\.Request\b|\bHttpURLConnection\b|\bandroid\.volley\b/, TIPOS = /(^|\/)(models?|types?|interfaces?|environments?|api|services?|interceptors?|modelos?|datos)\//;
+const DE_LA_APP = /\.(tsx?|jsx?|mjs|java|kts?|gradle)$/, MODELOS = (a) => /\.(tsx?|java|kt)$/.test(a) && !PRUEBA.test(a) && /(^|\/)(models?|types?|interfaces?|modelos?)\//.test(a);
 export const frase = (description) => ({ type: 'string', description }), objeto = (properties) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties }), lista = (items, mas = {}) => ({ type: 'array', items, ...mas });
 /** El texto de esos archivos, uno detrás de otro, hasta donde quepa. */
 export const junta = (cod, archivos, tope = 90000) => { let t = ''; for (const a of archivos) { const x = `=== ${a}\n${cod.abre(join(cod.raiz, a))[0].trim()}\n\n`; if (t.length + x.length <= tope) t += x; } return t; };
@@ -24,16 +26,18 @@ const COMO = { GET: 'pide', POST: 'manda', PUT: 'cambia', PATCH: 'cambia', DELET
 
 /** Qué le pide la app al servidor. Cada llamada tiene que estar escrita en el código. */
 export async function llamadas(cod, pide = pregunta) {
-  const todos = cod.archivos().filter((a) => /\.(ts|tsx|js|jsx|mjs)$/.test(a) && !PRUEBA.test(a)), lee = (a) => cod.abre(join(cod.raiz, a))[0], piden = todos.filter((a) => LLAMA.test(lee(a))), texto = junta(cod, [...new Set([...todos.filter((a) => /environment|config/i.test(a)), ...piden, ...todos.filter((a) => TIPOS.test(a))])]);
+  const todos = cod.archivos().filter((a) => DE_LA_APP.test(a) && !PRUEBA.test(a)), lee = (a) => cod.abre(join(cod.raiz, a))[0], piden = todos.filter((a) => LLAMA.test(lee(a)));
+  const usan = piden.filter((a) => /\.(java|kt)$/.test(a)).flatMap((a) => { const n = new RegExp(`\\b${basename(a).replace(/\.\w+$/, '')}\\b`); return todos.filter((b) => !piden.includes(b) && n.test(lee(b))); }); // con Retrofit, la interfaz solo dice la ruta: lo que se manda lo arma quien la usa
+  const texto = junta(cod, [...new Set([...todos.filter((a) => /environment|config|gradle/i.test(a)), ...piden, ...usan, ...todos.filter((a) => TIPOS.test(a))])]);
   if (!piden.length) throw new Error('Esa app no le pide nada a ningún servidor');
   const r = await pide(`Este es el código con el que una app habla con su servidor:\n\n${texto}\nHaz la lista de TODAS las peticiones que la app le hace a su propio servidor, una por cada método y ruta distintos. Las de otros sitios (mapas, traductores) no cuentan. No te dejes ninguna: repasa los archivos uno a uno.`, [], objeto({
     bases: lista(frase('Dirección del servidor copiada tal cual del código, hasta donde empiezan las rutas: https://algo.com/api. Si hay una para desarrollo y otra para producción, las dos'), { minItems: 1 }),
-    llamadas: lista(objeto({ metodo: { type: 'string', enum: Object.keys(COMO) }, ruta: frase('/pedidos/{id}: sin la dirección del servidor ni lo que va detrás de ?'), manda: frase('Los campos que manda, en la dirección o en el cuerpo, con su tipo. Si no manda nada, vacío'), tipo: frase('El tipo de TypeScript que la app espera de vuelta, como está escrito: Pagina<Producto>. Si no lo dice o no espera nada, unknown'), archivo: { type: 'string', enum: piden }, grupo: frase('De qué va, en una palabra y en minúsculas: productos, pedidos, sesión. Las que comparten datos, en el mismo') }), { minItems: 1 }),
+    llamadas: lista(objeto({ metodo: { type: 'string', enum: Object.keys(COMO) }, ruta: frase('/pedidos/{id}: sin la dirección del servidor ni lo que va detrás de ?'), manda: frase('Los campos que manda, en la dirección o en el cuerpo, con su tipo. Si no manda nada, vacío'), tipo: frase('El tipo que la app espera de vuelta, como está escrito: Pagina<Producto>. Si no lo dice o no espera nada, unknown'), archivo: { type: 'string', enum: piden }, grupo: frase('De qué va, en una palabra y en minúsculas: productos, pedidos, sesión. Las que comparten datos, en el mismo') }), { minItems: 1 }),
   }), { tope: 12000 });
   const todo = todos.map(lee).join('\n'), bases = [...new Set(r.bases)].filter((b) => todo.includes(b) && URL.canParse(b)).map((b) => b.replace(/\/$/, ''));
   if (!bases.length) throw new Error(`No encuentro en el código la dirección del servidor (${r.bases.join(', ')})`);
   const prefijo = new URL(bases[0]).pathname.replace(/\/$/, ''), limpia = (r) => { const x = `/${r.replace(/^https?:\/\/[^/]+/, '').replace(/\?.*$/, '').replace(/\$\{[^}]*?(\w+)\}|:(\w+)/g, (_, a, b) => `{${a ?? b}}`).replace(/^\/+/, '')}`; return prefijo && x.startsWith(`${prefijo}/`) ? x.slice(prefijo.length) : x; };
-  return { bases, llamadas: [...new Map(r.llamadas.map((l) => { const ruta = limpia(l.ruta); return [`${l.metodo} ${ruta.replace(/\{\w+\}/g, '{}')}`, { ...l, ruta, clave: `${l.metodo} ${ruta}` }]; })).values()] };
+  return { bases, usan, llamadas: [...new Map(r.llamadas.map((l) => { const ruta = limpia(l.ruta); return [`${l.metodo} ${ruta.replace(/\{\w+\}/g, '{}')}`, { ...l, ruta, clave: `${l.metodo} ${ruta}` }]; })).values()] };
 }
 
 /** De todos los archivos del servidor, los que hay que leer para cada cosa. */
@@ -147,9 +151,9 @@ export async function guarda(destino, doble) {
 export async function hazDoble({ carpeta, servidor, destino, avisa = console.log, pide = pregunta }) {
   const cod = codigo(carpeta), suyo = servidor && codigo(servidor), empieza = Date.now();
   avisa('Leo qué le pide la app al servidor');
-  const { bases, llamadas: que } = await llamadas(cod, pide), porGrupo = Object.groupBy(que, (l) => l.grupo.toLowerCase().normalize('NFD').replace(/[^a-z]/g, '') || 'otros');
+  const { bases, usan, llamadas: que } = await llamadas(cod, pide), porGrupo = Object.groupBy(que, (l) => l.grupo.toLowerCase().normalize('NFD').replace(/[^a-z]/g, '') || 'otros');
   avisa(`   ${que.length} peticiones: ${Object.entries(porGrupo).map(([g, l]) => `${g} ${l.length}`).join(', ')}`);
-  const app = junta(cod, cod.archivos().filter((a) => /\.tsx?$/.test(a) && !PRUEBA.test(a) && /(^|\/)(models?|types?|interfaces?)\//.test(a)), 30000), archivos = suyo && (await reparte(suyo, porGrupo, pide));
+  const app = junta(cod, cod.archivos().filter(MODELOS), 30000), archivos = suyo && (await reparte(suyo, porGrupo, pide));
   avisa(`Invento los datos${suyo ? ', con los de ejemplo del servidor' : ''}`);
   let nombre; try { nombre = JSON.parse(cod.abre(join(cod.raiz, 'package.json'))[0]).name; } catch { /* no tiene */ }
   const doble = { nombre: nombre ?? nombreDe(carpeta), bases, ...(await inventa(que, app, suyo, archivos, pide)), grupos: [], publico: ['public', 'static', 'www'].map((d) => servidor && join(resolve(servidor), d)).find((d) => d && existsSync(d)) }, { datos } = motor(doble).monta(), tipos = comprobador(cod);
@@ -163,7 +167,7 @@ Lo que hay guardado:\n${resume(datos)}\n\n${UTIL}
 
 Lo que pide la app en esta parte:\n${suyas.map((l) => `- ${l.clave} → ${l.tipo}${l.manda && `. Manda: ${l.manda}`}`).join('\n')}
 
-Cómo lo pide:\n${junta(cod, [...new Set(suyas.map((l) => l.archivo))], 20000)}\nLos tipos de la app:\n${app}
+Cómo lo pide:\n${junta(cod, [...new Set([...suyas.map((l) => l.archivo), ...usan])], 25000)}\nLos tipos de la app:\n${app}
 ${suyo ? `Cómo contesta el servidor de verdad:\n${junta(suyo, [...new Set([...archivos.grupos[nombre], ...archivos.comunes])], 55000)}` : ''}`;
     const ponEjemplos = async (malos = '') => (await pide(`${base}\nPara probarlo, escribe un ejemplo de cada petición que tenga que ir bien con lo que hay guardado, hecha por el primer usuario de ${doble.usuarios}, que ya ha entrado. En orden: primero las que piden, luego las que crean y al final las que cambian o borran.${malos}`, [], objeto({ ejemplos: lista(objeto({ llamada: { type: 'string', enum: suyas.map((l) => l.clave) }, ruta: frase('Con números de verdad y lo que vaya detrás de ?: /productos/3 o /productos?q=mando'), cuerpo: frase('Lo que manda, en JSON y con datos correctos. Un archivo va dentro del campo con el que lo manda la app: {"imagen":{"url":"https://x/1.jpg","nombre":"1.jpg"}}. Si no manda nada, vacío') }), { minItems: suyas.length }) }))).ejemplos;
     let mal = [], ejemplos;
@@ -199,9 +203,9 @@ Las claves son: ${suyas.map((l) => `'${l.clave}'`).join(', ')}. Los cambios se g
   return { ...doble, dudas, choques };
 }
 
-/** La carpeta del servidor de la app, si está al lado, como en los trabajos en grupo. */
 /** La carpeta del trabajo entero: si al lado de la app está su servidor, la que los tiene a los dos. */
 export const enteroDe = (app) => (servidorDe(app) ? dirname(app) : app);
+/** La carpeta del servidor de la app, si está al lado, como en los trabajos en grupo. */
 export const servidorDe = (app) => ['backend', 'servidor', 'server', 'api', 'symfony'].map((d) => join(dirname(app), d)).find(existsSync);
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -211,10 +215,17 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (!existsSync(hoja) || process.argv.includes('--otra-vez')) { await enciende(); await hazDoble({ carpeta: app, servidor, destino }); }
   if (process.argv.includes('--solo')) process.exit();
   const doble = JSON.parse(await readFile(hoja, 'utf8'));
-  console.log('Preparo la app');
-  await unlink(join(copia, 'node_modules')).catch(() => {}); // si una vez se cortó a medias, el enlace a los módulos de verdad sigue ahí
-  await rm(copia, { recursive: true, force: true });
-  const { raiz } = await web(app, copia), s = await sirve(raiz, { doble, puerto: PUERTO }), url = `http://127.0.0.1:${s.address().port}`;
-  console.log(`\n${url}\nPara entrar: ${doble.entra.usuario} / ${doble.entra.clave}\n\nSi trabajas con «ionic serve» o «npm run dev», pon esta dirección en vez de la del servidor: ${url}${new URL(doble.bases[0]).pathname}\nPara acabar, cierra esta ventana.\n`);
-  spawn('explorer.exe', [url]);
+  const local = doble.bases.map((b) => new URL(b)).find((u) => /^(10\.0\.2\.2|localhost|127\.0\.0\.1)$/.test(u.hostname)), entrar = `Para entrar: ${doble.entra.usuario} / ${doble.entra.clave}`;
+  if (esApp(app)) { // la abre Android Studio
+    const puerto = Number(local?.port) || PUERTO;
+    await sirve(destino, { doble, puerto }).catch((e) => { console.log(e.code === 'EADDRINUSE' ? `Ya hay algo contestando en el puerto ${puerto}: ¿está encendido el servidor de verdad?` : e.message); process.exit(1); });
+    console.log(`El doble ya contesta en http://127.0.0.1:${puerto}. ${local ? 'Tu app ya llama a este PC, así que no hay que cambiar nada: ábrela en el emulador con Run.' : `Para usarlo en el emulador, pon en tu app http://10.0.2.2:${puerto}${new URL(doble.bases[0]).pathname} como dirección del servidor y dale a Run.`} ${entrar}.`);
+  } else {
+    console.log('Preparo la app');
+    await unlink(join(copia, 'node_modules')).catch(() => {}); // si una vez se cortó a medias, el enlace a los módulos de verdad sigue ahí
+    await rm(copia, { recursive: true, force: true });
+    const { raiz } = await web(app, copia), s = await sirve(raiz, { doble, puerto: PUERTO }), url = `http://127.0.0.1:${s.address().port}`;
+    console.log(`\n${url}\n${entrar}\n\nSi trabajas con «ionic serve» o «npm run dev», pon esta dirección en vez de la del servidor: ${url}${new URL(doble.bases[0]).pathname}\nPara acabar, cierra esta ventana.\n`);
+    spawn('explorer.exe', [url]);
+  }
 }

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 import { banco, conSangria, taller } from './arregla.mjs';
 import { abre, sirve } from './manos-web.mjs';
@@ -95,4 +95,48 @@ bootstrapApplication(App);
     assert.deepEqual((await t.cambiado()).match(/^diff .*/gm), ['diff --git a/src/suma.ts b/src/suma.ts'], 'el parche solo lleva lo suyo');
   } finally { casa?.cierra(); await t?.cierra(); await unlink(modulos); await rm(d, { recursive: true, force: true }); }
   assert.ok(existsSync(join(ANGULAR, '@angular', 'cli')));
+});
+
+it('y las apps de Android: las compila con Gradle, pasa sus pruebas y repite los pasos en el emulador', async () => {
+  const d = await mkdtemp(join(tmpdir(), 'testarudo-')), proyecto = join(d, 'proyecto'), suyo = 'C:/Users/hugob/Desktop/DAM2/DAM2/Android/Ejercicios/Proyecto_Individual1_Examen';
+  const pon = async (r, t) => { await mkdir(dirname(join(proyecto, r)), { recursive: true }); await writeFile(join(proyecto, r), t); }, PANTALLA = 'app/src/main/java/com/prueba/suma/Pantalla.java';
+  for (const f of ['gradle', 'gradle.properties', 'settings.gradle.kts', 'build.gradle.kts']) await cp(join(suyo, f), join(proyecto, f), { recursive: true }); // las versiones que ya hay bajadas en este PC
+  await pon('app/build.gradle.kts', `plugins { alias(libs.plugins.android.application) }
+android {
+    namespace = "com.prueba.suma"
+    compileSdk { version = release(37) }
+    defaultConfig { applicationId = "com.prueba.suma"; minSdk = 24; targetSdk = 37; versionCode = 1; versionName = "1.0" }
+}
+dependencies { testImplementation(libs.junit) }
+`);
+  await pon('app/src/main/AndroidManifest.xml', '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><uses-permission android:name="android.permission.INTERNET"/><application android:label="Suma"><activity android:name=".Pantalla" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>');
+  await pon('app/src/main/java/com/prueba/suma/Cuenta.java', 'package com.prueba.suma;\n\npublic class Cuenta {\n    static int suma(int n) {\n        return n;\n    }\n\n    static int doble(int n) {\n        return n * 2;\n    }\n}\n');
+  await pon(PANTALLA, 'package com.prueba.suma;\n\nimport android.app.Activity;\nimport android.os.Bundle;\nimport android.widget.*;\n\npublic class Pantalla extends Activity {\n    int n = 0;\n\n    @Override\n    protected void onCreate(Bundle b) {\n        super.onCreate(b);\n        LinearLayout caja = new LinearLayout(this);\n        caja.setOrientation(LinearLayout.VERTICAL);\n        caja.setPadding(60, 300, 60, 60);\n        TextView total = new TextView(this);\n        total.setText("Total: 0");\n        Button mas = new Button(this);\n        mas.setText("Sumar");\n        mas.setOnClickListener(v -> { n = Cuenta.suma(n); total.setText("Total: " + n); });\n        caja.addView(total);\n        caja.addView(mas);\n        Button trae = new Button(this);\n        trae.setText("Traer");\n        trae.setOnClickListener(v -> new Thread(() -> { String t = Red.cuenta(); runOnUiThread(() -> total.setText(t)); }).start());\n        caja.addView(trae);\n        setContentView(caja);\n    }\n}\n');
+  await pon('app/src/main/java/com/prueba/suma/Red.java', 'package com.prueba.suma;\n\nimport java.net.URL;\nimport java.util.Scanner;\n\nclass Red {\n    static final String API = "http://10.0.2.2:8000/api/";\n\n    static String cuenta() {\n        try (Scanner s = new Scanner(new URL(API + "visitas").openStream())) {\n            return s.nextLine();\n        } catch (Exception e) {\n            return e.toString();\n        }\n    }\n}\n');
+  await pon('doble.json', JSON.stringify({ nombre: 'suma', bases: ['http://10.0.2.2:8000/api'], usuarios: 'usuarios', entra: { usuario: 'ana', clave: '1' }, datos: '{ usuarios: [{ id: 1 }], visitas: [] }', grupos: [{ nombre: 'visitas', codigo: "({ datos }) => ({ 'GET /visitas': () => ({ visitas: datos.visitas.push(1) }) })" }] }));
+  await pon('app/src/test/java/com/prueba/suma/CuentaTest.java', 'package com.prueba.suma;\n\nimport static org.junit.Assert.assertEquals;\nimport org.junit.Test;\n\npublic class CuentaTest {\n    @Test public void dobla() { assertEquals(4, Cuenta.doble(2)); }\n    @Test public void yaEstabaRoja() { assertEquals(2, Cuenta.suma(1)); }\n}\n');
+  const t = await taller(proyecto, join(d, 'copia'));
+  const base = await t.revisa();
+  assert.equal(base.construye, ''); assert.deepEqual(base.pruebas.map((p) => [p.nombre, p.bien]).sort(), [['CuentaTest dobla', true], ['CuentaTest yaEstabaRoja', false]]);
+  const antes = await t.manos.prepara(join(t.sitio, 'app.apk'), join(d, 'antes')), ahora = await t.manos.abre(t.sitio);
+  const b = banco(t, { esperado: 'Suma uno', pasos: [{ accion: 'pulsa', en: 'Sumar' }] }, antes.donde, ahora.donde, base), dice = async (que, a = {}) => (await b[que](a)).texto;
+  for (const archivo of ['app/build.gradle.kts', 'app/src/test/java/com/prueba/suma/CuentaTest.java']) await assert.rejects(b.cambia({ archivo, viejo: 'x', nuevo: 'y' }), /pruebas no se cambian|Solo se puede cambiar/);
+  try {
+    // Le llama a su doble en vez de a su servidor, y cada vez que se abre empieza con los datos del principio
+    assert.match(ahora.nota, /Para entrar: ana con la contraseña 1/);
+    for (const donde of [antes.donde, ahora.donde]) assert.match((await t.manos.pasada(donde, [{ accion: 'pulsa', en: 'Traer' }, { accion: 'pulsa', en: 'Traer' }])).texto, /"visitas":2\}/);
+    const trae = { accion: 'pulsa', en: 'Traer' }, red = (texto) => ({ accion: 'conexion', texto }), sinRed = (await t.manos.pasada(ahora.donde, [trae, red('cortada'), trae, red('normal'), trae])).hechos.map((h) => h.cambios.join());
+    assert.match(sinRed[0], /"visitas":1\}/); assert.match(sinRed[2], /ConnectException/); assert.match(sinRed[4], /"visitas":2\}/);
+    assert.equal(await t.cambiado(), '', 'apuntarla al doble no sale en los parches');
+    await b.cambia({ archivo: PANTALLA, viejo: '"Total: " + n', nuevo: '"Total: " + m' });
+    const mal = await dice('comprueba'); assert.match(mal, /NO COMPILA[^]*Pantalla\.java:20: [^]*\bm\b/); assert.ok(!mal.includes(d), 'sin la carpeta de la copia');
+    await b.deshaz();
+    await b.cambia({ archivo: 'app/src/main/java/com/prueba/suma/Cuenta.java', viejo: 'return n * 2;', nuevo: 'return n * 3;' });
+    assert.match(await dice('comprueba'), /HAY 1 PRUEBAS QUE ANTES PASABAN[^]*dobla[^]*TODO SALE EXACTAMENTE IGUAL/);
+    await b.deshaz();
+    await b.cambia({ archivo: 'app/src/main/java/com/prueba/suma/Cuenta.java', viejo: 'return n;', nuevo: 'return n + 1;' });
+    assert.match(await dice('comprueba'), /^Compila\.[^]*Pasan las 2 pruebas[^]*1\. Toca «Sumar» →[^]*Total: 1/);
+    assert.equal(b.ultima().v.estado, 'ya no');
+    assert.match(await t.cambiado(), /^\+ {8}return n \+ 1;$/m); assert.doesNotMatch(await t.cambiado(), /app\.apk|\/build\//);
+  } finally { await t.manos.apaga(); await t.cierra(); }
 });

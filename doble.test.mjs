@@ -115,6 +115,22 @@ it('lo hace leyendo el código, y si lo que contesta no encaja con los tipos de 
   } finally { await unlink(modulos); }
 });
 
+it('también lee las apps de Android: la interfaz de Retrofit, quien la usa, los modelos y la dirección que hay en Gradle', async () => {
+  const d = await mkdtemp(join(tmpdir(), 'testarudo-')), app = join(d, 'grupo', 'android'), JAVA = 'app/src/main/java/com/x', pon = async (r, t) => { await mkdir(join(app, r, '..'), { recursive: true }); await writeFile(join(app, r), t); };
+  await pon('app/build.gradle.kts', 'android { buildTypes { debug { buildConfigField("String", "API_URL", "\\"http://10.0.2.2:8000/api/\\"") } } }\n');
+  await pon(`${JAVA}/datos/TiendaApi.java`, 'import retrofit2.http.*;\npublic interface TiendaApi { @GET("productos/{id}") Call<String> producto(@Path("id") int id); @POST("pedidos") Call<String> crea(@Body String cuerpo); }\n');
+  await pon(`${JAVA}/datos/Repositorio.java`, 'class Repositorio { TiendaApi api; void crea(int id) { api.crea("{\\"producto_id\\":" + id + "}"); } }\n');
+  await pon(`${JAVA}/modelos/Producto.java`, 'class Producto { Producto(JSONObject json) { nombre = json.optString("nombre"); } }\n'); await pon(`${JAVA}/Pantalla.java`, 'class Pantalla { /* no llama a nadie */ }\n');
+  const dichas = [], respuestas = [{ bases: ['http://10.0.2.2:8000/api/'], llamadas: [{ metodo: 'GET', ruta: 'productos/{id}', manda: '', tipo: 'Producto', archivo: `${JAVA}/datos/TiendaApi.java`, grupo: 'tienda' }, { metodo: 'POST', ruta: 'pedidos', manda: 'producto_id', tipo: 'unknown', archivo: `${JAVA}/datos/TiendaApi.java`, grupo: 'tienda' }] },
+    '({ usuarios: [{ id: 1, nombre: "Ana" }], productos: [{ id: 1, nombre: "Mando" }], pedidos: [] })', { usuarios: 'usuarios', usuario: 'Ana', clave: '1234', ve: { usuarios: 'cualquiera', productos: 'cualquiera', pedidos: 'cualquiera' } },
+    "({ datos, responde }) => ({ 'GET /productos/{id}': ({ params }) => datos.productos.find((p) => p.id === Number(params.id)) ?? responde(404, {}), 'POST /pedidos': ({ body }) => { datos.pedidos.push(body); return body; } })",
+    { ejemplos: [{ llamada: 'GET /productos/{id}', ruta: '/productos/1', cuerpo: '' }, { llamada: 'POST /pedidos', ruta: '/pedidos', cuerpo: '{"producto_id":1}' }] }];
+  const doble = await hazDoble({ carpeta: app, destino: join(d, 'sale'), avisa: () => {}, pide: async (texto) => { dichas.push(texto); return respuestas.shift(); } });
+  assert.deepEqual([doble.nombre, doble.bases, doble.dudas, doble.grupos[0].llamadas.map((l) => l.clave)], ['grupo-android', ['http://10.0.2.2:8000/api'], [], ['GET /productos/{id}', 'POST /pedidos']]);
+  assert.match(dichas[0], /API_URL[^]*interface TiendaApi[^]*class Repositorio/); assert.doesNotMatch(dichas[0], /class Pantalla/);
+  assert.match(dichas[1], /optString\("nombre"\)/, 'los campos que lee la app están en sus modelos'); assert.match(dichas[3], /interface TiendaApi[^]*producto_id/, 'lo que se manda lo arma quien usa la interfaz');
+});
+
 it('si contesta vacío lo dice una vez, sin quejarse de cómo está escrita la comprobación', async () => {
   const d = await mkdtemp(join(tmpdir(), 'testarudo-')); await mkdir(join(d, 'src')); await writeFile(join(d, 'src', 'pedido.ts'), 'export interface Pedido { id: number }\n'); await symlink('D:\\IA\\tareas\\reparto\\node_modules', join(d, 'node_modules'), 'junction');
   try { assert.deepEqual(await comprobador(codigo(d))([[{ clave: 'POST /pedidos', tipo: 'Pedido' }, null]]), ["POST /pedidos: lo que contesta no es Pedido. Type 'null' is not assignable to type 'Pedido'."]); } finally { await unlink(join(d, 'node_modules')); }

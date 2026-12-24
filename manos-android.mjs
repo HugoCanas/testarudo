@@ -2,14 +2,16 @@
 // Usa el emulador del PC sin guardar nada en él. Nunca toca un móvil de verdad que esté enchufado.
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, readdirSync, statSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readFile } from 'node:fs/promises';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
-import { homedir, tmpdir } from 'node:os';
+import { freemem, homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { cambios, control, distancia, distinta, firma, frase, hacia, llamado, localiza, mismo, quien, TOCABLES, zona } from './pantalla.mjs';
+import { codigo } from './codigo.mjs';
+import { dobleDe, notaDoble, sirve } from './manos-web.mjs';
+import { cambios, control, distancia, distinta, firma, frase, hacia, llamado, localiza, mismo, quien, salto, TOCABLES, zona } from './pantalla.mjs';
 
 const corre = promisify(execFile), AQUI = dirname(fileURLToPath(import.meta.url));
 const SDK = join(process.env.LOCALAPPDATA, 'Android', 'Sdk'), JAVA = 'C:\\Program Files\\Android\\Android Studio\\jbr\\bin';
@@ -30,6 +32,31 @@ export async function compila(carpeta) {
   await corre(join(bt, 'zipalign.exe'), ['-f', '4', medio, apk]);
   await corre(java, ['-jar', join(bt, 'lib', 'apksigner.jar'), 'sign', '--ks', join(homedir(), '.android', 'debug.keystore'), '--ks-pass', 'pass:android', '--v4-signing-enabled', 'false', apk]); // la firma de pruebas que Android Studio pone a todo
   return apk;
+}
+
+/** Compila una copia de un proyecto de Android Studio y pasa sus pruebas, sin Internet. Deja la app en `app.apk`. Devuelve las quejas del compilador (vacío si va bien) y las pruebas. */
+export async function construye(sitio) {
+  const hecho = join(sitio, 'app', 'build'), apk = join(hecho, 'outputs', 'apk', 'debug', 'app-debug.apk'), notas = join(hecho, 'test-results', 'testDebugUnitTest');
+  await Promise.all([apk, notas].map((r) => rm(r, { recursive: true, force: true }))); // lo de la vez anterior
+  if (freemem() < 5 * 2 ** 30) await apaga(); // el emulador y Gradle a la vez no caben al lado de Qwen4
+  // Un Gradle solo para esto: como pide menos memoria no comparte el de Android Studio, y se apaga solo a los tres minutos de no usarlo.
+  const queja = await corre(join(JAVA, 'java.exe'), ['-cp', join(sitio, 'gradle', 'wrapper', 'gradle-wrapper.jar'), 'org.gradle.wrapper.GradleWrapperMain', 'assembleDebug', 'testDebugUnitTest', '--continue', '--offline', '--console=plain', '-q', '-Dorg.gradle.jvmargs=-Xmx1g', '-Dorg.gradle.daemon.idletimeout=180000'], { cwd: sitio, windowsHide: true, timeout: 600000, maxBuffer: 2 ** 26, env: { ...process.env, JAVA_HOME: dirname(JAVA), ANDROID_HOME: SDK } }).then(() => '', (e) => `${e.stdout ?? ''}\n${e.stderr ?? ''}`.trim() || e.message);
+  const limpio = (t) => t.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&#10;', '\n').replaceAll('&amp;', '&');
+  const xml = existsSync(notas) ? readdirSync(notas).filter((f) => f.endsWith('.xml')).map((f) => readFileSync(join(notas, f), 'utf8')).join('') : '';
+  const pruebas = [...xml.matchAll(/<testcase name="([^"]*)" classname="([^"]*)"[^>]*?(?:\/>|>([^]*?)<\/testcase>)/g)].map(([, nombre, clase, dentro = '']) => ({ archivo: join(sitio, 'app', 'src', 'test', 'java', `${clase.replaceAll('.', '/')}.java`), nombre: `${clase.split('.').at(-1)} ${limpio(nombre)}`, bien: !/<(failure|error)\b/.test(dentro), dice: limpio(/<(?:failure|error)\b[^>]*message="([^"]*)"/.exec(dentro)?.[1] ?? '') }));
+  if (existsSync(apk)) { await copyFile(apk, join(sitio, 'app.apk')); return { construye: '', pruebas }; }
+  return { construye: queja.replaceAll(`${sitio}\\`, '').split(/\r?\n/).filter((l) => l.trim() && !/^(Note: |Picked up )/.test(l)).join('\n'), pruebas };
+}
+
+const DOBLE = 5351; // donde contesta el doble mientras se usa la app: el mismo puerto en el móvil y en el PC
+/** Cambia el código de esa copia para que la app llame a su doble (`doble.json`) en vez de a su servidor. */
+export async function alDoble(sitio) {
+  const { bases } = JSON.parse(await readFile(join(sitio, 'doble.json'), 'utf8')), c = codigo(sitio), manifiesto = 'app/src/main/AndroidManifest.xml', lee = (a) => readFile(join(sitio, a), 'utf8');
+  for (const a of c.archivos().filter((x) => /\.(java|kts?|gradle|xml)$/.test(x))) { const t = await lee(a), n = bases.reduce((s, b) => s.replaceAll(new URL(b).origin, `http://127.0.0.1:${DOBLE}`), t); if (n !== t) await writeFile(join(sitio, a), n); }
+  // Sin https, Android solo deja llamar a donde diga la app
+  const t = await lee(manifiesto), red = /android:networkSecurityConfig="@xml\/(\w+)"/.exec(t)?.[1];
+  if (red) await writeFile(join(sitio, 'app/src/main/res/xml', `${red}.xml`), '<network-security-config><base-config cleartextTrafficPermitted="true"/></network-security-config>\n');
+  else await writeFile(join(sitio, manifiesto), t.replace(/\s+android:usesCleartextTraffic="\w+"/, '').replace('<application', '<application android:usesCleartextTraffic="true"'));
 }
 
 /** Contesta de una en una: cada petición espera a que acabe la anterior. */
@@ -83,6 +110,8 @@ async function enciende() {
     await sh('timeout 25 am wait-for-broadcast-idle');
     await sh('p=$(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -n 1 | cut -d/ -f1); a=; n=0; for i in $(seq 25); do b=$(pidof $p); [ -n "$b" ] && [ "$b" = "$a" ] && n=$((n+1)) || n=0; [ $n = 4 ] && break; a=$b; sleep 1; done');
   }
+  // El modo demostración de Android: el reloj, la batería y la cobertura se quedan quietos. Si no, al cambiar el minuto parece que la app ha hecho algo.
+  await sh('settings put global sysui_demo_allowed 1; for c in enter "clock -e hhmm 1200" "battery -e level 100 -e plugged false"; do am broadcast -a com.android.systemui.demo -e command $c; done');
   let ojos, queja = '', s, pide;
   const mirando = () => { const h = spawn(ADB, ['-s', SERIE, 'shell', 'am', 'instrument', '-w', 'testarudo.manos/.Manos'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }); h.stdout.setEncoding('utf8').on('data', (d) => { queja = (queja + d).slice(-600); }); return h.on('exit', () => { if (ojos === h) ojos = null; }); };
   const puerto = Number(await adb('forward', 'tcp:0', 'localabstract:testarudo'));
@@ -193,16 +222,19 @@ export const ACCIONES = {
   gira: ({ sh }, _, { texto = '' }) => sh(renace(`n=${/vertical/i.test(texto) ? 0 : /horizontal/i.test(texto) ? 1 : '$((1 - $(settings get system user_rotation)))'}; settings put system user_rotation $n; for i in $(seq 20); do dumpsys window displays | grep -q "mRotation=$n" && break; sleep 0.1; done`)),
   sal: ({ sh, abre, mata }, _, { texto = '' }) => sh(`input keyevent 3; sleep 1; ${/rato/i.test(texto) ? `${mata}; sleep 1; ` : ''}${abre}`), // al rato, Android cierra las apps que no se ven y luego las abre donde estaban
   aspecto: ({ sh }, _, { texto = '' }) => sh(renace(`settings put system font_scale ${/grande/i.test(texto) ? 1.5 : 1}; cmd uimode night ${/oscuro/i.test(texto) ? 'yes' : 'no'}`)),
+  conexion: ({ red }, _, { texto = '' }) => red(!CORTADA.test(texto)),
+  ubicacion({ adb }, _, { texto = '' }) { const [latitud, longitud] = texto.match(/-?\d+(\.\d+)?/g) ?? []; if (!longitud) throw new Error('falta decir dónde: 43.263,-2.935'); return adb('emu', 'geo', 'fix', longitud, latitud); }, // el permiso lo pide la app en la pantalla
+  reloj: async ({ sh }, _, { texto }) => sh(`cmd alarm set-time ${(await sh('date +%s')) * 1000 + salto(texto)}`),
   espera: (m, _, { texto = '1' }) => duerme(Math.min(Number.parseFloat(texto) || 1, 10) * 1000),
   lee: () => {},
 };
-const SIN_SITIO = new Set(['tecla', 'atras', 'gira', 'sal', 'aspecto', 'espera']);
+const CORTADA = /cort|sin/i, SIN_SITIO = new Set(['tecla', 'atras', 'gira', 'sal', 'aspecto', 'conexion', 'ubicacion', 'reloj', 'espera']);
 
 /** El paso, dicho para una persona. */
 export function dicho({ accion, en = '', texto = '', a = '' }) {
   const e = llamado(en), d = distancia(a);
   return { pulsa: `Toca ${e}`, doble: `Toca dos veces ${e}`, manten: `Mantén pulsado ${e}`, escribe: texto ? `En ${e} escribe «${texto}»` : `Borra lo que pone en ${e}`, tecla: `Pulsa la tecla ${texto}`, elige: `En ${e} elige «${texto}»`, desliza: `Desliza para ver lo de más ${texto || 'abajo'}${en ? ` en ${e}` : ''}`,
-    arrastra: `Arrastra ${e} ${d ? hacia(d) : `hasta ${llamado(a)}`}`, atras: 'Pulsa el botón Atrás', gira: `Gira el móvil${texto ? ` a ${texto}` : ''}`, sal: `Sal a la pantalla de inicio y vuelve a la app${/rato/i.test(texto) ? ' después de un buen rato (Android la ha cerrado)' : ''}`, aspecto: `Pon el móvil con ${texto || 'aspecto normal'}`, espera: `Espera ${texto || 1} s`, lee: `Mira ${e}` }[accion] ?? accion;
+    arrastra: `Arrastra ${e} ${d ? hacia(d) : `hasta ${llamado(a)}`}`, atras: 'Pulsa el botón Atrás', gira: `Gira el móvil${texto ? ` a ${texto}` : ''}`, sal: `Sal a la pantalla de inicio y vuelve a la app${/rato/i.test(texto) ? ' después de un buen rato (Android la ha cerrado)' : ''}`, aspecto: `Pon el móvil con ${texto || 'aspecto normal'}`, conexion: CORTADA.test(texto) ? 'Quita la conexión a Internet' : 'Vuelve a poner la conexión a Internet', ubicacion: `Ponte en ${texto}`, reloj: `Adelanta el reloj ${texto}`, espera: `Espera ${texto || 1} s`, lee: `Mira ${e}` }[accion] ?? accion;
 }
 
 /** Por qué se ha cerrado la app: el error y la línea del código de la app donde salta. */
@@ -220,10 +252,20 @@ const enOrden = enFila((haz) => haz()); // hay un solo móvil
  * Instala `app` ({ apk, paquete, actividad, nombre, internet }), la abre como recién instalada y hace los pasos. Devuelve lo mismo que la `pasada` de las webs.
  */
 // shortcut: no se averigua qué cambia solo (un reloj, una cuenta atrás), así que en esas apps cada paso parecerá que cambia algo. Si hace falta, llevar aquí `vivos` de las webs.
-export const pasada = (app, pasos, opciones = {}) => enOrden(async () => { for (let vez = 1; ; vez++) try { return await haz(app, pasos, opciones); } catch (e) { if (vez === 3 || e.message !== SIN_MEMORIA) throw e; } });
-async function haz(app, pasos, { sabidos = 0, mira } = {}) {
+export const pasada = (app, pasos, opciones = {}) => enOrden(async () => { for (let vez = 1; ; vez++) {
+  const casa = app.doble && (await sirve(dirname(app.apk), { doble: app.doble, puerto: DOBLE })); // uno nuevo cada vez: con los datos del principio
+  try { return await haz(app, pasos, opciones, casa); } catch (e) { if (vez === 3 || e.message !== SIN_MEMORIA) throw e; } finally { casa?.close(); casa?.closeAllConnections(); }
+} });
+async function haz(app, pasos, { sabidos = 0, mira } = {}, casa) {
   const m = { ...(await movil()), mata: `am kill ${app.paquete}`, abre: `am start -n ${app.paquete}/${app.actividad} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER` }, { sh, pide, adb } = m, area = superficie(m.pantalla);
-  if (instalada !== app.apk) { await adb('install', '-r', '-t', app.apk); await sh(`cmd connectivity airplane-mode ${app.internet ? 'disable' : 'enable'}`); instalada = app.apk; }
+  const esta = `${app.apk} ${statSync(app.apk).mtimeMs}`; // el Arreglador la vuelve a compilar en el mismo sitio
+  if (instalada !== esta) { await adb('install', '-r', '-t', app.apk); instalada = esta; }
+  /** Con conexión llega a su doble; a Internet, solo si se ha pedido. Al cortarla se cierran también las llamadas que ya tenía abiertas. */
+  m.red = async (hay) => {
+    if (casa) { await adb('reverse', ...(hay ? [] : ['--remove']), ...Array(hay ? 2 : 1).fill(`tcp:${DOBLE}`)); if (!hay) casa.closeAllConnections(); }
+    await sh(`cmd connectivity airplane-mode ${hay && app.internet ? 'disable' : 'enable'}`);
+  };
+  await m.red(true); await sh(`cmd alarm set-time ${Date.now()}`);
   let sucesos = [], fuera = '', muda, fondo, rehace = '', oido = 0;
   const ve = async (quieta = 300) => {
     const j = JSON.parse(await pide(`mira ${quieta}`)), encima = j.ventanas.find((v) => v.tipo === 1);
@@ -273,7 +315,7 @@ async function haz(app, pasos, { sabidos = 0, mira } = {}) {
       if (!hazlo) throw new Error(`no conozco la acción «${paso.accion}». Hay: ${Object.keys(ACCIONES).join(', ')}`);
       if (!SIN_SITIO.has(paso.accion) && paso.accion !== 'desliza' && !paso.en) throw new Error('falta decir dónde, en «en»');
       const e = paso.en && !SIN_SITIO.has(paso.accion) ? await busca(paso.en) : undefined;
-      if (e) { hecho.control = control(e, escrito); const [x, y] = centro(e), w = Math.min(x - e.caja[0], e.caja[2] - x), h = Math.min(y - e.caja[1], e.caja[3] - y); hecho.toque = { x: (x - w) / 2, y: (y - h) / 2, w, h }; hecho.hoja = [imagen.readUInt32BE(16), imagen.readUInt32BE(20)]; } // el ancho y el alto van al principio de un PNG
+      if (e) { hecho.control = control(e, escrito); hecho.letrero = e.rol === 'img' || e.estado.some((x) => /^sin texto/.test(x)) ? '' : e.nombre; const [x, y] = centro(e), w = Math.min(x - e.caja[0], e.caja[2] - x), h = Math.min(y - e.caja[1], e.caja[3] - y); hecho.toque = { x: (x - w) / 2, y: (y - h) / 2, w, h }; hecho.hoja = [imagen.readUInt32BE(16), imagen.readUInt32BE(20)]; } // el ancho y el alto van al principio de un PNG
       await mira?.(m, 'antes', { i, paso, hecho });
       if (e?.estado.includes('disabled') && paso.accion !== 'lee') throw new Error('no se puede: está desactivado');
       if (paso.accion === 'lee') hecho.leido = frase(e);
@@ -336,7 +378,7 @@ export const COSA = {
   nombre: 'una app de Android', la: 'la app', vuelve: 'usa sal con rato',
   raros: 'Un programa ha repetido lo que llevas hecho girando el móvil después de cada paso y volviéndolo a poner derecho. Eso no tendría que cambiar nada, y detrás de estos pasos sale distinto. Empieza por aquí: si quien la usa pierde algo, haz la pasada más corta que lo enseñe y apúntalo.',
   usar: 'Abre la app como recién instalada, hace los pasos en orden como una persona y cuenta qué ha cambiado en cada uno. Sin pasos, enseña la pantalla entera. pulsa toca una cosa y manten la deja pulsada un rato; escribe cambia lo que pone en una caja; desliza mueve la pantalla para ver más; atras es el botón Atrás del móvil; gira lo pone en horizontal o en vertical; sal va a la pantalla de inicio y vuelve a la app (con texto rato, vuelve cuando Android ya la ha cerrado para ahorrar); aspecto cambia el tamaño de la letra y el modo oscuro; lee enseña cómo está una cosa.',
-  texto: 'escribe: lo que se escribe. tecla: Intro, Tab o Borrar. elige: la opción. desliza: hacia dónde quieres ver más (abajo, arriba, derecha, izquierda). gira: horizontal o vertical. aspecto: letra grande, oscuro o normal. sal: rato. espera: segundos',
+  texto: 'escribe: lo que se escribe. tecla: Intro, Tab o Borrar. elige: la opción. desliza: hacia dónde quieres ver más (abajo, arriba, derecha, izquierda). gira: horizontal o vertical. aspecto: letra grande, oscuro o normal. sal: rato. conexion: cortada o normal, para usarla sin Internet. ubicacion: dónde está la persona, 43.263,-2.935. reloj: cuánto se adelanta, +2 días o +3 horas. espera: segundos',
   a: 'arrastra: hasta dónde. Otro control, o una distancia en píxeles: +200,-50 es 200 a la derecha y 50 hacia arriba',
 };
 export const FOCOS = [
@@ -354,24 +396,37 @@ export const esApp = (carpeta) => /\.apk$/i.test(carpeta) || existsSync(join(car
 export async function abre(salida) {
   const apk = join(salida, 'app.apk'), t = (await corre(join(ultimo(join(SDK, 'build-tools')), 'aapt2.exe'), ['dump', 'badging', apk])).stdout, paquete = /^package: name='([^']+)'/m.exec(t)?.[1], actividad = /^launchable-activity: name='([^']+)'/m.exec(t)?.[1], nombre = /^application-label:'(.*)'/m.exec(t)?.[1];
   if (!actividad) throw new Error('Esa app no tiene ninguna pantalla que se pueda abrir');
-  const pide = t.includes("name='android.permission.INTERNET'"), internet = process.argv.includes('--internet');
+  const pide = t.includes("name='android.permission.INTERNET'"), internet = process.argv.includes('--internet'), doble = await readFile(join(salida, 'doble.json'), 'utf8').then(JSON.parse, () => undefined);
+  if (doble) return { donde: { apk, paquete, actividad, nombre, internet, doble }, nota: notaDoble(doble, COSA.la), cierra() {} };
   if (pide && !internet) console.warn('Esta app usa Internet y la pruebo sin él, para que no mande nada a ningún sitio. Si quieres dejárselo, añade --internet');
   return { donde: { apk, paquete, actividad, nombre, internet }, nota: pide && !internet ? 'El móvil está sin Internet a propósito. Que no carguen fotos o datos de Internet no es un fallo; que por eso la app se cierre o no avise de nada, sí.' : '', cierra() {} };
 }
 
-/** Encuentra la app compilada y la copia en `salida`: si luego cambia, se puede comparar con la de entonces. */
+/** Para copiar un proyecto de Android Studio sin lo que genera al compilar. */
+export const sinLoHecho = (carpeta) => { const sobra = new Set(['.git', '.agentes', 'build', join('app', 'build'), '.gradle', '.idea', '.kotlin'].map((d) => join(carpeta, d))); return (r) => !sobra.has(r); };
+
+/** Encuentra la app compilada y la copia en `salida`: si luego cambia, se puede comparar con la de entonces. Si tiene un doble, compila una copia que le llama a él. */
 // shortcut: usa la última que compiló Android Studio y avisa si es vieja. Compilar una copia aquí, como con las webs, pide un par de gigas y varios minutos.
-export async function prepara(carpeta, salida) {
+export async function prepara(carpeta, salida, dobles) {
   let apk = carpeta;
-  if (!/\.apk$/i.test(carpeta)) {
+  const suelta = /\.apk$/i.test(carpeta), doble = suelta ? join(dirname(carpeta), 'doble.json') : dobleDe(carpeta, dobles);
+  await mkdir(salida, { recursive: true });
+  if (existsSync(doble)) await copyFile(doble, join(salida, 'doble.json'));
+  if (!suelta && existsSync(doble)) {
+    const copia = join(salida, 'proyecto');
+    await cp(carpeta, copia, { recursive: true, filter: sinLoHecho(carpeta) });
+    await copyFile(doble, join(copia, 'doble.json')); await alDoble(copia);
+    const { construye: queja } = await construye(copia);
+    if (queja) throw new Error(`${carpeta} no compila:\n${queja.slice(0, 1500)}`);
+    apk = join(copia, 'app.apk');
+  } else if (!suelta) {
     const fecha = (f) => statSync(f).mtimeMs, fuentes = join(carpeta, 'app', 'src', 'main');
     apk = ['outputs', 'intermediates'].map((d) => join(carpeta, 'app', 'build', d, 'apk', 'debug', 'app-debug.apk')).filter(existsSync).sort((a, b) => fecha(b) - fecha(a))[0];
     if (!apk) throw new Error(`${carpeta} no está compilada. Ábrela en Android Studio y dale a Run`);
     const nuevos = readdirSync(fuentes, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name)).filter((f) => fecha(f) > fecha(apk) + 10 * 60000); // al copiar un proyecto entero todos los archivos quedan con casi la misma hora
     if (nuevos.length) console.warn(`OJO: hay ${nuevos.length} archivos cambiados después de compilar la app. Pruebo la que está compilada: dale a Run en Android Studio para probar la de ahora`);
   }
-  await mkdir(salida, { recursive: true });
   await copyFile(apk, join(salida, 'app.apk'));
-  const suya = apk === carpeta ? dirname(apk) : carpeta, promesas = await readFile(join(suya, '.agentes', 'TAREA.md'), 'utf8').catch(() => readFile(join(suya, 'README.md'), 'utf8')).catch(() => '');
+  const suya = suelta ? dirname(apk) : carpeta, promesas = await readFile(join(suya, '.agentes', 'TAREA.md'), 'utf8').catch(() => readFile(join(suya, 'README.md'), 'utf8')).catch(() => '');
   return { promesas: promesas.slice(0, 7000), ...(await abre(salida)) };
 }
