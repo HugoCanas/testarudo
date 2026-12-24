@@ -17,6 +17,8 @@ está libre para jugar, y un botón lo para todo. Hace los trabajos de uno en un
 | **Simulacro** | Te escribe un examen práctico nuevo sobre tu proyecto, con reloj y puntos. Lo corrige el Examinador | la carpeta (y, si quieres, un examen de clase) a `simulacro.bat` |
 | **El Doble** | Hace un servidor de mentira leyendo tu código, para usar y probar una app sin el de verdad | la carpeta de la app a `doble.bat` |
 
+**Sin probar todavía con la IA de verdad: Examinador, Manual y Simulacro.** Sus pruebas automáticas pasan, pero nadie ha juzgado aún lo que escriben.
+
 Sirven para webs (Vite, Angular, Ionic o ya compiladas) y para apps de Android, salvo donde se diga otra cosa. Tus proyectos nunca se tocan: se
 trabaja en copias. Todas menos «Antes y ahora» usan la tarjeta gráfica: no a la vez que un juego.
 

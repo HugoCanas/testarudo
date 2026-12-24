@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>El Taller</title>
+<style>
+:root{color-scheme:light dark;--fondo:light-dark(#fff,#12151b);--tinta:light-dark(#171a21,#eceef2);--floja:light-dark(#565d6b,#a4abb9);--raya:light-dark(#d9dce3,#2d323d);--plano:light-dark(#f1f3f6,#1b1f28);--azul:light-dark(#1d4fd8,#8fb0ff);--rojo:light-dark(#c4231a,#ff7d72);--verde:light-dark(#17663a,#86d6a4);--titulos:Bahnschrift,"DIN Alternate","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box}
+html{scroll-padding-top:6rem}
+body{margin:0;background:var(--fondo);color:var(--tinta);font:1.0625rem/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+h1,h2,h3{font-family:var(--titulos);margin:0;letter-spacing:-.012em;text-wrap:balance}
+button,input{font:inherit;color:inherit}
+button{font-weight:600;padding:.5rem 1.1rem;border:1.5px solid var(--azul);border-radius:8px;background:none;color:var(--azul);cursor:pointer}
+button:hover{background:var(--plano)}
+button[aria-disabled=true]{border-color:var(--raya);color:var(--floja);cursor:not-allowed}
+.enlace{padding:0;border:0;font-weight:inherit;text-decoration:underline;text-decoration-color:var(--raya);text-underline-offset:.2em;text-align:start}.enlace:hover{background:none;text-decoration-color:currentColor}
+:focus-visible{outline:3px solid var(--azul);outline-offset:2px}
+[hidden]{display:none!important}
+
+.luz{position:sticky;top:0;z-index:1;background:#17663a;color:#fff}
+.luz.ocupada{background:#b3201a}
+.luz>div,.mesa{width:min(92rem,100% - 2.5rem);margin-inline:auto}
+.luz>div{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 2rem;padding-block:.8rem}
+.luz h1{font-size:clamp(1.25rem,2.2vw,1.65rem);line-height:1.2}
+.luz p{margin:.1rem 0 0;color:#ffffffd9;font-size:.9688rem;font-variant-numeric:tabular-nums}
+.luz button{margin-inline-start:auto;border-color:#fff;background:#fff;color:#8f1610}.libre button{color:#125030}
+.luz button:hover{background:#ffffffe0}.luz :focus-visible{outline-color:#fff}
+
+.mesa{display:grid;grid-template-columns:minmax(16rem,21rem) minmax(0,1fr);gap:0 clamp(1.5rem,4vw,4rem);align-items:start}
+.lista{position:sticky;top:4.75rem;max-height:calc(100dvh - 4.75rem);overflow:auto;overscroll-behavior:contain;padding:1.75rem .25rem 2rem}
+.lista h2{font-size:1rem;margin:0 0 .4rem .6rem}
+.lista ul{list-style:none;margin:0 0 1.75rem;padding:0}
+.lista button{display:grid;grid-template-columns:4rem minmax(0,1fr);gap:.8rem;align-items:center;width:100%;padding:.4rem .6rem;border:0;color:inherit;font-weight:400;text-align:start}
+.lista button[aria-current]{background:light-dark(#e3eaff,#22304f)}
+.lista img,.lista i{display:block;width:4rem;height:2.6rem;object-fit:cover;object-position:top;border-radius:4px;background:var(--plano);outline:1px solid var(--raya)}
+.lista i{display:grid;place-items:center;font:600 1.1rem var(--titulos);text-transform:uppercase;color:var(--floja)}
+.lista b{display:block;font-weight:600;overflow-wrap:anywhere;line-height:1.25}
+.lista small{color:var(--floja);font-size:.9063rem}
+.malo{color:var(--rojo)!important}.bueno{color:var(--verde)!important}
+
+.programa{padding-block:2rem 5rem;min-width:0}
+.programa h2{font-size:clamp(1.9rem,4vw,3.1rem);line-height:1.05;overflow-wrap:anywhere}
+.programa h2:focus{outline:0}
+.ruta{margin:.5rem 0 0;color:var(--floja);overflow-wrap:anywhere;font:.875rem/1.5 "Cascadia Code",Consolas,monospace}
+.cabeza{display:flex;flex-wrap:wrap-reverse;gap:1.25rem 2.5rem;align-items:end;justify-content:space-between;margin-bottom:1.75rem}.cabeza>div{flex:1 1 20rem;min-width:0}
+.vista{display:block;width:auto;max-width:100%;max-height:12rem;border-radius:8px;outline:1px solid var(--raya)}
+.util{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.3rem 2rem;align-items:center;padding-block:1.3rem;border-top:1px solid var(--raya)}
+.util h3{font-size:1.25rem}
+.util p{margin:.2rem 0 0;max-width:58ch;color:var(--floja);text-wrap:pretty}
+.util .queda{color:var(--tinta);font-weight:600}
+.util>button{min-width:9.5rem}
+.papel{position:relative;display:inline-block}.papel input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.papel span{text-decoration:underline;text-underline-offset:.2em}.papel:focus-within{outline:3px solid var(--azul);outline-offset:2px;border-radius:2px}
+.marcha{margin:0 0 2rem;padding:1.1rem 1.25rem;background:var(--plano);border-radius:8px}
+.marcha h3{font-size:1.0625rem;margin-bottom:.35rem}.marcha>div+div:not([hidden]){margin-top:1.1rem}.marcha>[hidden]+div{margin-top:0!important}
+.marcha ul{list-style:none;margin:0;padding:0}
+.marcha li{display:flex;flex-wrap:wrap;gap:.2rem 1rem;align-items:baseline;padding-block:.25rem}
+.marcha li button{margin-inline-start:auto}
+details{margin-top:.6rem}summary{cursor:pointer;color:var(--floja)}
+pre{margin:.6rem 0 0;max-height:18rem;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;font:.8438rem/1.55 "Cascadia Code",Consolas,monospace}
+.otra{padding:.5rem .6rem;display:grid;gap:.4rem}
+.otra label{font-weight:600}.otra input{width:100%;padding:.45rem .7rem;border:1.5px solid var(--floja);border-radius:8px;background:var(--fondo)}
+.aviso,#abre{margin:0}.aviso{color:var(--rojo)}
+@media (max-width:58rem){.mesa{grid-template-columns:minmax(0,1fr)}.lista{position:static;max-height:22rem;border-bottom:1px solid var(--raya)}}
+@media (max-width:34rem){.util{grid-template-columns:minmax(0,1fr)}.util>button{justify-self:start}.luz button{margin-inline-start:0}}
+@media (prefers-reduced-motion:no-preference){.luz{transition:background-color .3s cubic-bezier(.16,1,.3,1)}}
+@media (forced-colors:active){.lista button[aria-current]{outline:2px solid Highlight;outline-offset:-2px}}
+</style>
+</head>
+<body>
+<header class="luz libre" id="luz"><div><div><h1 id="titulo" role="status">Un momento…</h1><p id="detalle">&nbsp;</p></div><button type="button" id="para" hidden></button></div></header>
+<main class="mesa">
+  <nav class="lista" aria-label="Tus programas" id="lista"></nav>
+  <div class="programa">
+    <section class="marcha" id="marcha" aria-label="Trabajos" hidden></section>
+    <p class="aviso" id="aviso" role="alert"></p>
+    <p id="abre" role="status"></p>
+    <section id="programa" aria-labelledby="nombre"></section>
+  </div>
+</main>
+<script type="module">
+const $ = (id) => document.getElementById(id), nada = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`), coma = (x) => x.toLocaleString('es-ES', { maximumFractionDigits: 1 }), cuantos = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+const dia = (iso) => new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' }), rato = (m) => (m < 1 ? 'menos de un minuto' : m < 60 ? cuantos(Math.round(m), 'minuto', 'minutos') : `${coma(m / 60)} horas`);
+const HACE = { prueba: 'Probando', arregla: 'Arreglando', examina: 'Corrigiendo', manual: 'Escribiendo el manual de', tribunal: 'Pasando el tribunal de', simulacro: 'Escribiendo un examen para', corrige: 'Corrigiendo el simulacro de', doble: 'Escribiendo el doble de' }, HIZO = { prueba: 'Probado', arregla: 'Arreglado en una copia', examina: 'Corregido', manual: 'Escrito el manual de', tribunal: 'Terminado el tribunal de', simulacro: 'Escrito un examen para', corrige: 'Corregido el simulacro de', doble: 'Escrito el doble de' }, SERA = { prueba: 'Probar', arregla: 'Arreglar', examina: 'Corregir', manual: 'Escribir el manual de', tribunal: 'Pasar el tribunal de', simulacro: 'Escribir un examen para', corrige: 'Corregir el simulacro de', doble: 'Escribir el doble de' };
+const ver = (pagina, dice) => `<button type="button" class="enlace" data-abre="${nada(pagina)}">${dice}</button>`;
+let lista = [], e = { cola: [], hechos: [] }, elegido, antes = '';
+
+const llama = async (ruta, cuerpo) => { const r = await fetch(ruta, cuerpo && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) }), j = await r.json(); if (!r.ok) throw new Error(j.fallo ?? 'algo ha ido mal'); return j; };
+const intenta = (f) => async (...a) => { $('aviso').textContent = ''; try { await f(...a); } catch (x) { $('aviso').textContent = x.message; } };
+/** Cambia lo de dentro solo si es distinto, para no quitar el foco ni cerrar lo que esté abierto. */
+const pon = (donde, html) => { if (donde.puesto !== html) { donde.innerHTML = donde.puesto = html; } };
+
+const FILA = (p) => `<li><button type="button" data-elige="${nada(p.carpeta)}"${p.carpeta === elegido ? ' aria-current="true"' : ''}>${p.foto ? `<img src="/foto?de=${encodeURIComponent(p.carpeta)}" alt="" loading="lazy">` : `<i aria-hidden="true">${nada(p.nombre[0])}</i>`}<span><b>${nada(p.nombre)}</b><small${p.prueba?.quedan ? ' class="malo"' : p.prueba ? ' class="bueno"' : ''}>${p.prueba?.quedan ? `${cuantos(p.prueba.quedan, 'fallo', 'fallos')} sin arreglar` : p.prueba?.fallos ? `${cuantos(p.prueba.fallos, 'fallo arreglado', 'fallos arreglados')}` : p.prueba ? 'Sin fallos' : 'Sin probar'}</small></span></button></li>`;
+const LISTA = () => [['Webs', lista.filter((p) => !p.app)], ['Apps de Android', lista.filter((p) => p.app)]].filter(([, l]) => l.length).map(([t, l]) => `<h2>${t}</h2><ul>${l.map(FILA).join('')}</ul>`).join('');
+
+/** Las herramientas: qué hacen, qué se sabe ya y el botón. */
+const UTILES = (p) => [
+  ['prueba', 'Testarudo', 'Lo usa como una persona hasta encontrar lo que falla, y te deja un vídeo de cada fallo. Tarda unos 35 minutos.', p.prueba && `${ver(p.prueba.pagina, p.prueba.fallos ? `Encontró ${cuantos(p.prueba.fallos, 'fallo', 'fallos')}` : 'No encontró fallos')} el ${dia(p.prueba.cuando)}${p.prueba.fallos && !p.prueba.quedan ? ', y ya están arreglados' : p.prueba.quedan && p.prueba.quedan < p.prueba.fallos ? `. ${p.prueba.quedan === 1 ? 'Queda 1' : `Quedan ${p.prueba.quedan}`}` : ''}`, p.prueba ? 'Probar otra vez' : 'Probar'],
+  ['arregla', 'Arreglador', `Arregla en una copia los fallos que encontró Testarudo. Tu código no se toca: ves cómo queda y decides tú.${p.app ? ' Por ahora solo sabe arreglar webs.' : ' Tarda uno o dos minutos por fallo.'}`, p.arregla && ver(p.arregla.pagina, `${cuantos(p.arregla.hechos, 'arreglo hecho', 'arreglos hechos')}`), p.prueba?.quedan ? `Arreglar ${p.prueba.quedan}` : 'Arreglar', p.app ? 'Por ahora solo sabe arreglar webs.' : !p.prueba ? 'Antes tiene que probarlo Testarudo.' : !p.prueba.quedan && 'No queda ningún fallo por arreglar.'],
+  ['examina', 'Examinador', `Lo compara con su enunciado, punto por punto, y te dice qué falta y qué nota llevas. <label class="papel"><span>${p.enunciado ? `Tiene ${nada(p.enunciado)}. Cambiarlo` : 'Elegir el enunciado'}</span><input type="file" accept=".pdf,.md,.txt" data-papel></label>`, p.examina && ver(p.examina.pagina, `Cumple ${p.examina.cumple} de ${p.examina.puntos}`), 'Corregir', !p.enunciado && 'Elige antes el enunciado: un PDF o un texto.'],
+  ['manual', 'Manual', 'Escribe su manual de usuario, con una foto de cada paso, en una página y en PDF.', p.manual && ver(p.manual.pagina, 'Ver el manual'), p.manual ? 'Escribirlo otra vez' : 'Escribir'],
+  ['tribunal', 'Tribunal', 'Te hace las preguntas que te haría un profesor sobre tu propio código y te dice qué te ha faltado.', p.tribunal && `Llevas un ${coma(p.tribunal.media)} de media en ${cuantos(p.tribunal.preguntas, 'pregunta', 'preguntas')}`, 'Empezar'],
+  ['simulacro', 'Simulacro', 'Te escribe un examen nuevo sobre tu propio proyecto, con su reloj y sus puntos, para practicar. Si le has puesto un enunciado, copia su estilo.', p.simulacro && `${ver(p.simulacro.pagina, `Ver el examen de ${p.simulacro.minutos} minutos`)}. ${p.simulacro.nota === undefined ? 'Cuando lo tengas hecho' : `Sacaste ${ver(p.simulacro.correccion, `${p.simulacro.nota.toLocaleString('es-ES')} de 10`)}. Si lo has mejorado`}: <button type="button" class="enlace" data-manda="corrige">corregirlo${p.simulacro.nota === undefined ? '' : ' otra vez'}</button>`, p.simulacro ? 'Escribir otro' : 'Escribir'],
+  ...(p.doble ? [['doble', 'Doble', 'Lee la app y su servidor, y hace un servidor de mentira que contesta igual: puedes usar la app sin encender el de verdad. De paso escribe la documentación de la API.', p.doble.pagina && `${ver(p.doble.pagina, `Ver ${p.doble.peticiones === 1 ? 'su petición' : `sus ${p.doble.peticiones} peticiones`}`)}${p.doble.choques ? ` y ${cuantos(p.doble.choques, 'sitio donde no se entienden', 'sitios donde no se entienden')}` : ''}. <button type="button" class="enlace" data-manda="usa">Abrir la app con él</button>`, p.doble.pagina ? 'Escribirlo otra vez' : 'Escribir']] : []),
+].map(([que, titulo, hace, sabe, boton, no]) => `<div class="util"><div><h3>${titulo}</h3><p>${hace}</p>${sabe ? `<p class="queda">${sabe}</p>` : ''}</div><button type="button" data-manda="${que}"${no ? ` aria-disabled="true" data-no="${no}"` : ''} aria-label="${titulo}: ${boton.toLowerCase()} ${nada(p.nombre)}">${boton}</button></div>`).join('');
+const PROGRAMA = (p) => (p ? `<div class="cabeza"><div><h2 id="nombre" tabindex="-1">${nada(p.nombre)}</h2><p class="ruta">${nada(p.carpeta)}</p></div>${p.foto ? `<img class="vista" src="/foto?de=${encodeURIComponent(p.carpeta)}" alt="La primera pantalla de ${nada(p.nombre)}">` : ''}</div>${UTILES(p)}` : '');
+
+function pinta() {
+  const t = e.cola[0], hace = t && `${HACE[t.que]} ${t.nombre}`, ocupada = !!t || e.despierto;
+  $('luz').className = `luz ${ocupada ? 'ocupada' : 'libre'}`;
+  if ($('titulo').textContent !== (hace ?? (ocupada ? 'La gráfica está ocupada' : 'La gráfica está libre'))) $('titulo').textContent = hace ?? (ocupada ? 'La gráfica está ocupada' : 'La gráfica está libre');
+  document.title = hace ?? 'El Taller';
+  $('detalle').textContent = t ? `Desde hace ${rato((Date.now() - t.desde) / 60000)}${e.cola.length > 1 ? `. Después, ${cuantos(e.cola.length - 1, 'trabajo más', 'trabajos más')}` : ''}. No juegues a la vez.` : ocupada ? 'Qwen4 está encendido y no hace nada.' : `Puedes jugar. Hay ${coma(e.libre ?? 0)} GB de memoria libre.`;
+  $('para').hidden = !ocupada; $('para').textContent = t ? 'Parar todo y dejar libre la gráfica' : 'Apagarlo y dejar libre la gráfica';
+  // La cola, con lo que va diciendo el de ahora
+  $('marcha').hidden = !e.cola.length && !e.hechos.length;
+  const acabados = e.hechos.map((h) => { const p = lista.find((x) => x.carpeta === h.carpeta), f = h.que === 'corrige' ? p?.simulacro?.correccion : p?.[h.que]?.pagina; return `<li><span${h.bien ? '' : ' class="malo"'}>${h.bien ? HIZO[h.que] : `No ha acabado: ${SERA[h.que].toLowerCase()}`} ${nada(h.nombre)}</span><small>${rato(h.minutos)}</small>${h.bien && f ? ver(f, 'Ver el resultado') : ''}</li>${h.bien ? '' : `<li><pre>${nada(h.dice.split('\n').slice(-3).join('\n'))}</pre></li>`}`; }).join('');
+  pon(cajas.cola, e.cola.map((x, i) => `<li><span>${i ? SERA[x.que] : HACE[x.que]} ${nada(x.nombre)}</span><button type="button" class="enlace" data-quita="${x.n}">${i ? 'Quitar' : x.que === 'tribunal' ? 'Terminar' : 'Parar este'}</button></li>`).join(''));
+  pon(cajas.hechos, acabados); cajas.ya.hidden = !acabados; cajas.ahora.hidden = !e.cola.length; cajas.dice.hidden = !t?.dice;
+  if (t && cajas.pre.textContent !== t.dice) { const abajo = cajas.pre.scrollTop + cajas.pre.clientHeight >= cajas.pre.scrollHeight - 5; cajas.pre.textContent = t.dice; if (abajo) cajas.pre.scrollTop = 1e9; }
+}
+$('marcha').innerHTML = '<div data-c="ahora"><h3>Ahora</h3><ul data-c="cola"></ul><details data-c="dice"><summary>Ver lo que va haciendo</summary><pre data-c="pre" tabindex="0" aria-label="Lo que va haciendo"></pre></details></div><div data-c="ya"><h3>Acabados</h3><ul data-c="hechos"></ul></div>';
+const cajas = Object.fromEntries([...$('marcha').querySelectorAll('[data-c]')].map((x) => [x.dataset.c, x]));
+$('lista').innerHTML = '<div id="filas"></div><form class="otra" id="otra"><label for="ruta">Añadir otro programa</label><input id="ruta" name="ruta" required placeholder="Pega aquí la ruta de su carpeta" autocomplete="off" spellcheck="false"><button>Añadir</button></form>';
+
+async function trae() { lista = await llama('/programas'); elegido = lista.some((p) => p.carpeta === elegido) ? elegido : lista[0]?.carpeta; repinta(); }
+function repinta() { pon($('filas'), LISTA()); pon($('programa'), PROGRAMA(lista.find((p) => p.carpeta === elegido))); pinta(); }
+async function mira() {
+  try { e = await llama('/estado'); } catch { $('titulo').textContent = 'El Taller se ha cerrado'; $('detalle').textContent = 'Ábrelo otra vez con taller.bat.'; $('para').hidden = true; return; }
+  const ahora = e.hechos.map((h) => h.n).join(); if (ahora !== antes) { antes = ahora; await trae(); } else pinta();
+  setTimeout(mira, 2000);
+}
+const elige = (c) => { elegido = c; history.replaceState(null, '', `#${encodeURIComponent(c)}`); repinta(); };
+document.addEventListener('click', intenta(async ({ target }) => {
+  const b = target.closest('button'); if (!b) return;
+  const { elige: c, manda, no, quita, abre } = b.dataset;
+  if (c) { elige(c); $('lista').querySelector('[aria-current]').focus(); if (matchMedia('(max-width:58rem)').matches) $('nombre').scrollIntoView(); }
+  else if (no) throw new Error(no);
+  else if (manda) {
+    if (manda === 'usa') $('abre').textContent = 'Preparando la app. Se abre sola en unos segundos.';
+    try { e = await llama('/manda', { que: manda, carpeta: elegido }); } finally { $('abre').textContent = ''; }
+    pinta();
+  }
+  else if (quita) { e = await llama('/quita', { n: Number(quita) }); pinta(); }
+  else if (abre) await llama('/abre', { pagina: abre });
+  else if (b.id === 'para') { e = await llama('/para', {}); pinta(); }
+}));
+document.addEventListener('change', intenta(async ({ target }) => {
+  if (!('papel' in target.dataset) || !target.files[0]) return;
+  const r = await fetch(`/enunciado?${new URLSearchParams({ de: elegido, nombre: target.files[0].name })}`, { method: 'POST', body: target.files[0] });
+  if (!r.ok) throw new Error((await r.json()).fallo);
+  await trae();
+}));
+$('otra').addEventListener('submit', intenta(async (x) => { x.preventDefault(); const { carpeta } = await llama('/trae', { ruta: $('ruta').value }); $('ruta').value = ''; elegido = carpeta; await trae(); }));
+elegido = decodeURIComponent(location.hash.slice(1));
+await trae(); mira();
+</script>
+</body>
+</html>
