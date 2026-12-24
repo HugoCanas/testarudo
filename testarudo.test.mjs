@@ -11,7 +11,7 @@ import { cierre, dicho, entradas } from './manos-android.mjs';
 import { abre, pasada, prepara, sirve, web } from './manos-web.mjs';
 import { localiza, resumen } from './pantalla.mjs';
 import { repasa } from './repaso.mjs';
-import { acaba, cuaderno, cuenta, encargo, ofrece, enClaro } from './testarudo.mjs';
+import { acaba, cuaderno, cuenta, encargo, ofrece, enClaro, pregunta } from './testarudo.mjs';
 
 const P = (en) => ({ accion: 'pulsa', en });
 let casa, url;
@@ -386,4 +386,13 @@ list "lista": [hay más: desliza abajo]
     const otro = await mkdtemp(join(aqui, 'otro-disco-'));
     try { assert.match(await readFile(join((await web(proyecto, otro)).raiz, 'index.html'), 'utf8'), /^build --preserve-symlinks/); } finally { await rm(otro, { recursive: true }); }
   });
+});
+
+it('si a Qwen4 se le cuela una palabra en chino, se le vuelve a preguntar', async (t) => {
+  const pide = [], dice = ['alta, baja y 修改 de datos', 'alta, baja y cambio de datos'];
+  t.mock.method(globalThis, 'fetch', async (_, { body }) => { pide.push(JSON.parse(body).messages[0].content.at(-1).text); return { json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ que: dice[pide.length - 1] ?? 'otra 修改 más' }) } }] }) }; });
+  const forma = { type: 'object', properties: { que: { type: 'string' } } };
+  assert.deepEqual(await pregunta('¿Qué hace?', [], forma), { que: 'alta, baja y cambio de datos' }); assert.equal(pide.length, 2); assert.match(pide[1], /¿Qué hace\?[^]*solo en español/);
+  assert.deepEqual(await pregunta('¿Qué hace?', [], forma), { que: 'otra 修改 más' }, 'una vez y no más'); assert.equal(pide.length, 4);
+  await pregunta('Traduce 修改', [], forma); assert.equal(pide.length, 5, 'si ya estaba en la pregunta, vale');
 });

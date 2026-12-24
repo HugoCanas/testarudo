@@ -43,8 +43,9 @@ function marcha(c) {
     hay('symfony/messenger') && existsSync(join(c, 'src', 'MessageHandler')) && ['En otra ventana, lo que se hace en segundo plano', consola('messenger:consume async')], ['Arráncalo', 'php -S 127.0.0.1:8000 -t public']].filter(Boolean);
 }
 
-const VOZ = 'Escribe en castellano, como quien explica su propio proyecto en la memoria que entrega a su profesor: frases cortas, sin adornos ni alabanzas (nada de «robusto», «eficiente» o «moderno») y sin contar nada que no esté delante de ti. No copies contraseñas.';
+const VOZ = 'Escribe en castellano, como quien explica su propio proyecto en la memoria que entrega a su profesor: frases cortas, sin adornos ni alabanzas (nada de «robusto», «eficiente» o «moderno») y sin contar nada que no esté delante de ti. Siempre en impersonal: «Muestra los pedidos», nunca «uso», «usamos» ni «me permite». Lo que no se sepa se deja vacío, sin explicar que falta. No copies contraseñas.';
 const CODIGO = /\.(tsx?|jsx?|mjs|java|kt|php|py)$/, SIN_CONTAR = /\.d\.ts$|(^|\/)([Mm]igrations|public|bin|config)\/|(^|\/)[\w.-]+\.config\.\w+$/;
+const LENGUAS = { ts: 'TypeScript', tsx: 'TypeScript', js: 'JavaScript', jsx: 'JavaScript', mjs: 'JavaScript', java: 'Java', kt: 'Kotlin', php: 'PHP', py: 'Python' };
 const clave = (r) => `${r.metodo} ${r.ruta}`.trim();
 const porClave = (l, clave, forma) => objeto(Object.fromEntries(l.map((x) => [clave(x), forma(x)])));
 
@@ -96,14 +97,14 @@ export async function memoria({ carpeta, destino, recuerda, avisa = console.log,
     todo.push(...p.archivos.flat());
   }
   for (const p of partes) {
-    const { cod, archivos } = p, texto = new Map(archivos);
+    const { cod, archivos } = p, texto = new Map(archivos), lengua = Object.entries(Object.groupBy(archivos.filter(([a]) => CODIGO.test(a)), ([a]) => LENGUAS[a.split('.').at(-1)])).sort((a, b) => b[1].length - a[1].length)[0]?.[0], es = `${p.tipo}${lengua ? `, escrito en ${lengua}` : ''}`;
     avisa(`${p.tipo} (${p.nombre})`);
     Object.assign(p, { tecnologias: tecnologias(p.carpeta), tablas: tablas(archivos), rutas: rutas(archivos), marcha: marcha(p.carpeta) });
     // Con qué está hecho
     if (p.tecnologias.length) {
       const importan = archivos.filter(([a]) => CODIGO.test(a) && !SIN_CONTAR.test(a)).map(([a, t]) => [a, (t.match(/^\s*(import|use|require|\} from)\b.*/gm) ?? []).join('\n').toLowerCase()]);
       const usa = (x) => { const claves = x.paquetes.flatMap((q) => q.toLowerCase().split(/[^a-z0-9]+/)).filter((w) => w.length > 3 && !/^(android|google|github|bundle|community|test|core|common)$/.test(w)); return importan.filter(([, t]) => claves.some((w) => t.includes(w))).map(([a]) => a).slice(0, 5); };
-      const r = await escribe(`Un proyecto (${p.tipo}) está hecho con estos paquetes:\n${p.tecnologias.map((x) => `- ${x.nombre}: ${x.paquetes.join(', ')}${usa(x).length ? `. Lo usan ${usa(x).join(', ')}` : ''}`).join('\n')}\n\nDi cómo se llama cada tecnología para una persona («Angular», «Leaflet») y para qué se usa aquí.`, porClave(p.tecnologias, (x) => x.nombre, () => objeto({ nombre: frase('Su nombre, sin versión'), para: frase('Para qué se usa, en una frase corta') })));
+      const r = await escribe(`Un proyecto (${es}) está hecho con estos paquetes:\n${p.tecnologias.map((x) => `- ${x.nombre}: ${x.paquetes.join(', ')}${usa(x).length ? `. Lo usan ${usa(x).join(', ')}` : ''}`).join('\n')}\n\nDi cómo se llama cada tecnología para una persona («Angular», «Leaflet») y para qué se usa aquí.`, porClave(p.tecnologias, (x) => x.nombre, () => objeto({ nombre: frase('Su nombre, sin versión'), para: frase('Para qué se usa, en una frase corta') })));
       for (const x of p.tecnologias) Object.assign(x, { titulo: r[x.nombre].nombre, para: r[x.nombre].para });
     }
     // La base de datos: primero de qué trata cada tabla, y luego tabla por tabla
@@ -123,8 +124,8 @@ export async function memoria({ carpeta, destino, recuerda, avisa = console.log,
     if (p.rutas.length) avisa(`   ${cuantos(p.rutas.length, 'ruta', 'rutas')}`);
     p.api = [];
     for (const [archivo, l] of Map.groupBy(p.rutas, (r) => r.archivo)) {
-      const r = await escribe(`Este es el código de una parte de un servidor:\n\n${sinSecretos(texto.get(archivo))}\n\nExplica estas peticiones: ${l.map(clave).join(', ')}.`, objeto({ titulo: frase('De qué tratan todas ellas, en una a tres palabras: «Pedidos»'), peticiones: porClave(l, clave, () => objeto({ que: frase('Qué hace, en una frase'), recibe: frase('Los datos que hay que mandarle, con su nombre y separados por comas. Si no necesita ninguno, vacío'), devuelve: frase('Qué contesta cuando va bien, en pocas palabras') })) }), [], 7000);
-      p.api.push({ titulo: r.titulo, archivo, llamadas: l.map((x) => ({ ...x, ...r.peticiones[clave(x)] })) });
+      const r = await escribe(`Este es el código de una parte de un servidor:\n\n${sinSecretos(texto.get(archivo))}${/\.ya?ml$/.test(archivo) ? `\n\nDe esas rutas se encarga esto otro, de config/packages/security.yaml:\n\n${texto.get('config/packages/security.yaml') ?? ''}` : ''}\n\nExplica estas peticiones: ${l.map(clave).join(', ')}.`, objeto({ titulo: frase('De qué tratan todas ellas, en una a tres palabras: «Pedidos»'), peticiones: porClave(l, clave, () => objeto({ que: frase('Qué hace, en una frase'), recibe: frase('Los datos que hay que mandarle, con su nombre y separados por comas. Si no necesita ninguno, vacío'), devuelve: frase('Qué contesta cuando va bien, en pocas palabras') })) }), [], 7000);
+      p.api.push({ titulo: r.titulo, archivo, llamadas: l.map((x) => { const y = r.peticiones[clave(x)]; return { ...x, ...y, recibe: y.recibe.replace(/^(ningun[oa]?|nada)\b.*/i, '') }; }) });
     }
     // Para qué sirve cada archivo, de unos pocos en unos pocos
     const suyos = archivos.filter(([a, t]) => CODIGO.test(a) && !PRUEBA.test(a) && !SIN_CONTAR.test(a) && !p.tablas.some((x) => x.archivo === a) && t.trim().split('\n').length > 5), tandas = [];
@@ -132,7 +133,7 @@ export async function memoria({ carpeta, destino, recuerda, avisa = console.log,
     p.codigo = [];
     for (const [i, { l }] of tandas.entries()) {
       if (!(i % 5)) avisa(`   archivos: ${p.codigo.length} de ${suyos.length}`);
-      const r = await escribe(`Estos son unos archivos de un proyecto (${p.tipo}):\n\n${junta(cod, l, 60000)}\nDi qué hace cada uno, en una frase de 25 palabras como mucho.`, porClave(l, (a) => a, () => frase('Qué hace')));
+      const r = await escribe(`Estos son unos archivos de un proyecto (${es}):\n\n${junta(cod, l, 60000)}\nDi qué hace cada uno, en una frase de 25 palabras como mucho.`, porClave(l, (a) => a, () => frase('Qué hace')));
       p.codigo.push(...l.map((a) => ({ archivo: a, lineas: texto.get(a).trimEnd().split('\n').length, que: r[a] })));
     }
     // Las pantallas y las pruebas

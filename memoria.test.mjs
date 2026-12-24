@@ -19,7 +19,8 @@ test('escribe la memoria de un trabajo en grupo con lo que hay en su código, y 
   await T('Cliente'); await T('Pedido', 'Cliente'); await T('Linea', 'Pedido', 'Producto'); await T('Producto', 'Marca'); await T('Marca'); await T('Foto', 'Producto'); await T('Aviso', 'Cliente');
   await pon('backend/src/Controller/PedidoController.php', "<?php\n#[Route('/api/pedidos')]\nclass PedidoController\n{\n    #[Route('/{id}', methods: ['GET'])]\n    public function ver(int $id) { }\n}\n");
   assert.deepEqual([enteroDe(join(raiz, 'web')), enteroDe(raiz)], [raiz, raiz], 'con la app sola se encuentra el trabajo entero');
-  const preguntas = [], pide = async (texto, fotos, forma) => { preguntas.push(texto); return rellena(forma); };
+  await pon('backend/config/routes.yaml', 'api_login:\n    path: /api/login\n    methods: [POST]\n'); await pon('backend/config/packages/security.yaml', 'security:\n    firewalls:\n        login:\n            json_login: { check_path: /api/login, username_path: email }\n');
+  const preguntas = [], pide = async (texto, fotos, forma) => { preguntas.push(texto); const r = rellena(forma); for (const x of Object.values(r.peticiones ?? {})) x.recibe = 'Ninguno.'; return r; };
   const { html, pdf, md } = await memoria({ carpeta: raiz, destino: join(d, 'sale'), pide, avisa() {} }), p = await readFile(html, 'utf8'), t = await readFile(md, 'utf8');
   for (const x of ['Servidor con Symfony', 'Web con React', '7.4', '19.1.0', 'composer install', 'npm run dev', 'cliente_id', '/api/pedidos/{id}', '<code>api.ts</code>', 'arquitectura.png']) assert.ok(p.includes(x), `falta «${x}» en la página`);
   assert.doesNotMatch(p, /arquitectura-dark|undefined|NaN|\[object/);
@@ -29,6 +30,10 @@ test('escribe la memoria de un trabajo en grupo con lo que hay en su código, y 
   assert.equal((await readFile(pdf)).subarray(0, 5).toString(), '%PDF-');
   assert.match(t, /^# /m); assert.match(t, /\| `cliente_id` \|/); assert.match(t, /!\[[^\]]*\]\(base-de-datos-\d\.png\)/); assert.doesNotMatch(t, /<\w|undefined/);
   assert.doesNotMatch(preguntas.join('\n') + p + t, /secreto\.example|AIzaSy/);
+  // Sabe en qué está escrito cada parte, y las rutas que atiende la seguridad de Symfony las explica con su configuración delante
+  assert.ok(preguntas.some((x) => x.includes('Web con React, escrito en TypeScript')));
+  assert.ok(preguntas.some((x) => x.includes('/api/login') && x.includes('json_login')) && p.includes('/api/login'));
+  assert.doesNotMatch(t, /\| Ninguno/, 'si no recibe nada, el hueco se queda vacío');
   // Al pedirla otra vez solo pregunta por lo que ha cambiado, y por el resumen
   const otra = async () => { preguntas.length = 0; await memoria({ carpeta: raiz, destino: join(d, 'sale'), recuerda: join(d, 'sabe.jsonl'), pide, avisa() {} }); return preguntas.length; };
   const primera = await otra(); assert.ok(primera > 5); assert.equal(await otra(), 0);
