@@ -1,7 +1,7 @@
 // node --test soluciona.test.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,7 +22,8 @@ it('hace el ejercicio en una copia, no se fía de lo que se rompe después de co
   await pon('src/main.js', "const l = document.getElementById('l');\ndocument.getElementById('m').onclick = () => { l.append(Object.assign(document.createElement('li'), { textContent: 'Uno' })); };\n");
   const examen = { nombre: 'proyecto', carpeta: proyecto, minutos: 20, ejercicios: [
     { titulo: 'Otro', enunciado: 'No toca', minutos: 5, puntos: 1, criterios: [{ que: 'Nada', puntos: 1 }] },
-    { titulo: 'Vaciar la lista', enunciado: 'Añade un botón <Vaciar> que quite todos. Entonces sale «Lista vacía».', minutos: 15, puntos: 2, pista: 'Mira cómo se añaden', criterios: [{ que: 'Al pulsar Vaciar se van todos', puntos: 1.5 }, { que: 'Al abrir no sale «Lista vacía»', puntos: 0.5 }] }] };
+    { titulo: 'Vaciar la lista', enunciado: 'Añade un botón <Vaciar> que quite todos. Entonces sale «Lista vacía».', minutos: 15, puntos: 2, pista: 'Mira cómo se añaden', criterios: [{ que: 'Al pulsar Vaciar se van todos', puntos: 1.5 }, { que: 'Al abrir no sale «Lista vacía»', puntos: 0.5 }] },
+    { titulo: 'Imposible', enunciado: 'No le sale', minutos: 5, puntos: 1, criterios: [{ que: 'Algo', puntos: 1 }] }] };
   const pulsa = (en) => ({ accion: 'pulsa', en }), MAIN = 'src/main.js', dichos = [];
   const rondas = [
     async (b, texto) => {
@@ -58,7 +59,9 @@ it('hace el ejercicio en una copia, no se fía de lo que se rompe después de co
     return llena(forma, explicado++ ? '' : ' con quitaTodoDeGolpe');
   };
   try {
-    const { ejercicios: [e], pagina } = await soluciona({ examen, numeros: [2], destino, avisa: () => {}, trabaja: (_, __, texto, b) => rondas.shift()(b, texto), pide });
+    const nada = () => { assert.match(readFileSync(join(destino, 'index.html'), 'utf8'), /Resuelto: Vaciar la lista/, 'si se corta aquí, lo que ya estaba hecho se puede ver'); return { dice: '', medias: '', corte: '' }; };
+    const { ejercicios: [e, otro], pagina } = await soluciona({ examen, numeros: [2, 3], destino, avisa: () => {}, trabaja: (_, __, texto, b) => (rondas.shift() ?? nada)(b, texto), pide });
+    assert.equal(otro.estado, 'sin resolver');
     assert.match(dichos[0], /<Vaciar>[^]*Mira cómo se añaden[^]*1\. Al pulsar Vaciar se van todos[^]*src\/main\.js \(\d+\)/); assert.doesNotMatch(dichos[0], /No toca/);
     assert.match(dichos[1], /\+.*'Vacía'[^]*1\. .*No sale el texto/, 'a la segunda sabe lo que ya está hecho y lo que falta');
     assert.equal(rondas.length, 0); assert.equal(e.estado, 'resuelto'); assert.equal(e.numero, 2);

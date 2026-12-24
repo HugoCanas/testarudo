@@ -386,6 +386,16 @@ list "lista": [hay más: desliza abajo]
     assert.ok((await readFile(join(d, 'v.webm'))).includes(Buffer.from('b0820186ba82034c', 'hex')), 'el vídeo mide 390 por 844: así lo escribe un .webm');
   });
 
+  it('si algo dura menos de lo que tarda el vídeo en enseñarlo, lo graba más deprisa', async () => {
+    const d = await mkdtemp(join(tmpdir(), 'testarudo-')); await mkdir(join(d, 'dist'));
+    await writeFile(join(d, 'dist', 'index.html'), '<p id="p">Tienda</p><button onclick="v.hidden = false; setTimeout(() => { v.hidden = true; }, 1500)">Añadir</button> <button id="v" hidden onclick="p.textContent = `Tu cesta`">Ver cesta</button>');
+    const { donde, cierra } = await abre(d);
+    try {
+      const v = await graba(donde, { titulo: 'x', esperado: 'y', ...(await cuaderno(donde).repite([P('Añadir'), P('Ver cesta')])) }, d, 'v');
+      assert.ok(v.igual, 'el vídeo llega hasta la cesta'); assert.equal(v.tiempos.length, 3);
+    } finally { cierra(); }
+  });
+
   it('sin conexión, una app de móvil se abre igual pero no habla con su servidor; una web ni se abre', async () => {
     const d = await mkdtemp(join(tmpdir(), 'testarudo-')), C = (texto) => ({ accion: 'conexion', texto }); await mkdir(join(d, 'dist'));
     await writeFile(join(d, 'ionic.config.json'), '{}'); await writeFile(join(d, 'dist', 'otra.js'), 'p.textContent = "Otra parte de la app"');

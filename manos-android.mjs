@@ -364,18 +364,28 @@ let instalada;
 
 /** Repite los pasos de un fallo despacio y graba el móvil. Devuelve en qué segundo empieza cada paso. */
 export async function graba(app, f, carpeta, nombre) {
-  const tiempos = [], pausa = Math.max(300, Math.min(1000, 15000 / f.hechos.length)), cinta = join(tmpdir(), 'testarudo.webm').replaceAll('\\', '/');
-  let empieza;
-  const r = await pasada(app, f.hechos.map((h) => h.paso), { async mira(m, momento) {
-    // La del emulador, no la de Android: esa no graba nada mientras la pantalla está quieta, y «pulso y no pasa nada» no saldría.
-    if (momento === 'abierta') { await m.adb('emu', 'screenrecord', 'start', '--size', '540x1200', '--bit-rate', '3M', '--fps', '15', cinta); empieza = Date.now(); await duerme(1200); } // para sola a los tres minutos
-    if (momento === 'antes') { tiempos.push(Date.now()); await duerme(pausa); }
-    if (momento === 'despues') await duerme(pausa);
-    if (momento === 'fin') { tiempos.push(Date.now()); await duerme(2500); await m.adb('emu', 'screenrecord', 'stop'); await copyFile(cinta, join(carpeta, `${nombre}.webm`)); }
-  } });
-  // Dónde toca, en tanto por ciento del vídeo. Girado, el móvil sale pequeño en el centro.
-  const toques = r.hechos.map(({ toque: t, hoja: [w, h] = [] }) => { if (!t) return null; const k = Math.min(540 / w, 1200 / h); return [50 + ((t.x + t.w / 2 - w / 2) * k) / 5.4, 50 + ((t.y + t.h / 2 - h / 2) * k) / 12].map((x) => Number(x.toFixed(1))); });
-  return { tiempos: tiempos.map((t) => (t - empieza) / 1000), toques, igual: mismo(r, f), video: `${nombre}.webm`, ancho: 540, alto: 1200 };
+  const cinta = join(tmpdir(), 'testarudo.webm').replaceAll('\\', '/');
+  let v;
+  // Si despacio no sale igual, es que algo no espera (un aviso que se va solo): se graba otra vez casi sin pausas, y vale esa si así sí sale.
+  for (const pausa of [Math.max(300, Math.min(1000, 15000 / f.hechos.length)), 90]) {
+    const tiempos = [];
+    let empieza;
+    const r = await pasada(app, f.hechos.map((h) => h.paso), { async mira(m, momento) {
+      // La del emulador, no la de Android: esa no graba nada mientras la pantalla está quieta, y «pulso y no pasa nada» no saldría.
+      if (momento === 'abierta') { await m.adb('emu', 'screenrecord', 'start', '--size', '540x1200', '--bit-rate', '3M', '--fps', '15', cinta); empieza = Date.now(); await duerme(1200); } // para sola a los tres minutos
+      if (momento === 'antes') { tiempos.push(Date.now()); await duerme(pausa); }
+      if (momento === 'despues') await duerme(pausa);
+      if (momento === 'fin') { tiempos.push(Date.now()); await duerme(2500); await m.adb('emu', 'screenrecord', 'stop'); }
+    } }), igual = mismo(r, f);
+    if (!v || igual) {
+      await copyFile(cinta, join(carpeta, `${nombre}.webm`));
+      // Dónde toca, en tanto por ciento del vídeo. Girado, el móvil sale pequeño en el centro.
+      const toques = r.hechos.map(({ toque: t, hoja: [w, h] = [] }) => { if (!t) return null; const k = Math.min(540 / w, 1200 / h); return [50 + ((t.x + t.w / 2 - w / 2) * k) / 5.4, 50 + ((t.y + t.h / 2 - h / 2) * k) / 12].map((x) => Number(x.toFixed(1))); });
+      v = { tiempos: tiempos.map((t) => (t - empieza) / 1000), toques, igual, video: `${nombre}.webm`, ancho: 540, alto: 1200 };
+    }
+    if (igual) break;
+  }
+  return v;
 }
 
 /** Lo mismo que en las manos de la web: una foto y dónde está en ella lo que toca cada paso. Mientras se escribe, aquí no se mueve nada. */

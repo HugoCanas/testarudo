@@ -111,6 +111,7 @@ const conHermes = (destino, nombre, texto, b, avisa) => manda(b, destino, nombre
 /** Resuelve esos ejercicios (todos, si no se dice cuáles) uno detrás de otro en la misma copia. Lo que sale se queda en ella; lo que no, se deshace. */
 export async function soluciona({ examen, numeros = [], destino, avisa = console.log, trabaja = conHermes, pide = pregunta }) {
   const { carpeta } = examen, t = await taller(carpeta, join(destino, 'taller')), { manos } = t, servidor = servidorDe(carpeta), hechos = [];
+  const apunta = async () => { await writeFile(join(destino, 'solucion.json'), JSON.stringify({ nombre: examen.nombre, carpeta, taller: t.sitio, app: esApp(carpeta), ejercicios: hechos }, null, 1)); return pintaSolucion(destino); };
   try {
     let base = await t.revisa();
     if (base.construye) throw new Error(`El proyecto no se construye ni antes de tocarlo:\n${corta(base.construye, 800)}`);
@@ -141,7 +142,7 @@ export async function soluciona({ examen, numeros = [], destino, avisa = console
         else {
           await writeFile(join(destino, `ejercicio-${n}.patch`), parche);
           const larga = lista.filter((p) => p.prueba?.pasos?.length).toSorted((x, y) => y.prueba.pasos.length - x.prueba.pasos.length)[0];
-          if (larga) { avisa('   Grabo el vídeo'); const v = await c.repite(larga.prueba.pasos.map((x) => x.paso)); r.video = { ...(await manos.graba(donde, { ...v, titulo: e.titulo, esperado: larga.que }, destino, `ejercicio-${n}`)), frases: larga.prueba.pasos.map((x) => x.dicho) }; }
+          if (larga) { avisa('   Grabo el vídeo'); const v = await c.repite(larga.prueba.pasos.map((x) => x.paso)); r.video = { ...(await manos.graba(donde, { ...v, titulo: e.titulo, esperado: larga.que, pedido: true }, destino, `ejercicio-${n}`)), frases: larga.prueba.pasos.map((x) => x.dicho) }; }
           avisa('   Escribo la explicación');
           const cod = codigo(t.sitio), l = trozos(parche), suyo = await explica(e, l, cod.archivos().map((a) => `${a}\n${readFileSync(join(t.sitio, a), 'utf8')}`).join('\n'), pide), archivos = [...new Set([...suyo.orden, ...l.map((x) => x.archivo)])];
           Object.assign(r, { idea: suyo.idea, cuidado: suyo.cuidado, preguntas: suyo.preguntas, archivos: archivos.map((archivo) => ({ archivo, nuevo: l.some((x) => x.archivo === archivo && x.nuevo), trozos: l.flatMap((x, i) => (x.archivo === archivo ? [{ texto: x.texto, ...suyo.trozos[i + 1] }] : [])) })) });
@@ -149,13 +150,12 @@ export async function soluciona({ examen, numeros = [], destino, avisa = console
         }
         await manos.apaga?.();
         base = await t.revisa(); // si no ha salido, lo construido era de lo que se ha deshecho
-        hechos.push(r);
+        hechos.push(r); await apunta(); // son horas: si se corta, lo que ya está hecho se puede ver
         avisa(`   ${r.estado} en ${Math.round(r.minutos)} minutos`);
       }
     } finally { cierra(); }
   } finally { await t.cierra(); }
-  await writeFile(join(destino, 'solucion.json'), JSON.stringify({ nombre: examen.nombre, carpeta, taller: t.sitio, app: esApp(carpeta), ejercicios: hechos }, null, 1));
-  return { ejercicios: hechos, pagina: await pintaSolucion(destino) };
+  return { ejercicios: hechos, pagina: await apunta() };
 }
 
 const n = (x) => x.toLocaleString('es-ES', { maximumFractionDigits: 2 }), SALE = { resuelto: ['Resuelto', 'ok'], 'a medias': ['A medias', 'duda'], 'sin resolver': ['Sin resolver', ''] };

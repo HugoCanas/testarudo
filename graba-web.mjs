@@ -41,8 +41,8 @@ async function filma(p) {
     cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
   });
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, maxWidth: w, maxHeight: h });
-  return async (archivo) => {
-    const acaba = Date.now(), ff = spawn(FFMPEG, [...`-loglevel error -f image2pipe -c:v mjpeg -i pipe:0 -y -an -r 25 -c:v vp8 -qmin 0 -qmax 50 -crf 8 -deadline realtime -speed 8 -b:v 1M -vf pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:0x14181f`.split(' '), archivo], { windowsHide: true, stdio: ['pipe', 'ignore', 'inherit'] });
+  return async (archivo, acaba) => {
+    const ff = spawn(FFMPEG, [...`-loglevel error -f image2pipe -c:v mjpeg -i pipe:0 -y -an -r 25 -c:v vp8 -qmin 0 -qmax 50 -crf 8 -deadline realtime -speed 8 -b:v 1M -vf pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:0x14181f`.split(' '), archivo], { windowsHide: true, stdio: ['pipe', 'ignore', 'inherit'] });
     for (let t = fotos[0].t, i = 0; t < acaba; t += 40) { while (fotos[i + 1]?.t <= t) i++; if (!ff.stdin.write(Buffer.from(fotos[i].data, 'base64'))) await once(ff.stdin, 'drain'); }
     ff.stdin.end();
     const [salida] = await once(ff, 'close');
@@ -53,19 +53,26 @@ async function filma(p) {
 
 /** Repite los pasos de un fallo despacio y los graba. Devuelve en qué segundo empieza cada paso. */
 export async function graba(url, f, carpeta, nombre) {
-  let guarda, empieza, mide;
-  const tiempos = [], n = f.hechos.length, pausa = Math.max(260, Math.min(850, 15000 / n)), capa = (p, d) => p.evaluate(CAPA, d).catch(() => {});
-  const r = await pasada(url, f.hechos.map((h) => h.paso), { solos: f.solos, movimiento: f.movimiento, async mira(p, momento, { i, paso, hecho }) {
-    if (momento === 'abierta') { mide = p.viewportSize(); guarda = await filma(p); await capa(p, { rotulo: f.titulo }); await p.waitForTimeout(1500); }
-    if (momento === 'antes') {
-      tiempos.push(Date.now());
-      const tecla = paso.accion === 'tecla' && paso.texto, t = hecho.toque;
-      await capa(p, { rotulo: `${i + 1}/${n}  ${tecla ? 'Pulsa' : dicho(paso)}`, tecla, x: t?.vx, y: t?.vy });
-      await p.waitForTimeout(t ? Math.max(pausa, 460) : pausa);
-      if (t) await capa(p, { x: t.vx, y: t.vy, clic: true });
-    }
-    if (momento === 'despues') await p.waitForTimeout(pausa * 0.6);
-    if (momento === 'fin') { tiempos.push(Date.now()); await capa(p, { fin: [['Tendría que pasar:', f.esperado], ...(f.obtenido ? [['Pasa:', f.obtenido]] : [])] }); await p.waitForTimeout(4200); empieza = await guarda(join(carpeta, `${nombre}.webm`)); }
-  } });
-  return { tiempos: tiempos.map((t) => (t - empieza) / 1000), igual: mismo(r, f), video: `${nombre}.webm`, ancho: mide.width, alto: mide.height };
+  const n = f.hechos.length, lenta = Math.max(260, Math.min(850, 15000 / n)), capa = (p, d) => p.evaluate(CAPA, d).catch(() => {});
+  let v;
+  // Si despacio no sale igual, es que algo no espera (un aviso que se va solo a los dos segundos): se graba otra vez casi sin pausas, y vale esa si así sí sale.
+  for (const [pausa, raton] of [[lenta, Math.max(lenta, 460)], [90, 90]]) {
+    const tiempos = [];
+    let guarda, mide;
+    const r = await pasada(url, f.hechos.map((h) => h.paso), { solos: f.solos, movimiento: f.movimiento, async mira(p, momento, { i, paso, hecho }) {
+      if (momento === 'abierta') { mide = p.viewportSize(); guarda = await filma(p); await capa(p, { rotulo: f.titulo }); await p.waitForTimeout(1500); }
+      if (momento === 'antes') {
+        tiempos.push(Date.now());
+        const tecla = paso.accion === 'tecla' && paso.texto, t = hecho.toque;
+        await capa(p, { rotulo: `${i + 1}/${n}  ${tecla ? 'Pulsa' : dicho(paso)}`, tecla, x: t?.vx, y: t?.vy });
+        await p.waitForTimeout(t ? raton : pausa);
+        if (t) await capa(p, { x: t.vx, y: t.vy, clic: true });
+      }
+      if (momento === 'despues') await p.waitForTimeout(pausa * 0.6);
+      if (momento === 'fin') { tiempos.push(Date.now()); await capa(p, { fin: [[f.pedido ? 'Se pedía:' : 'Tendría que pasar:', f.esperado], ...(f.obtenido ? [['Pasa:', f.obtenido]] : [])] }); await p.waitForTimeout(4200); tiempos.acaba = Date.now(); }
+    } }), igual = mismo(r, f);
+    if (!v || igual) { const empieza = await guarda(join(carpeta, `${nombre}.webm`), tiempos.acaba); v = { tiempos: tiempos.map((t) => (t - empieza) / 1000), igual, video: `${nombre}.webm`, ancho: mide.width, alto: mide.height }; }
+    if (igual) break;
+  }
+  return v;
 }
