@@ -11,10 +11,11 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { nombreDe } from './codigo.mjs';
 import { motor } from './motor.mjs';
-import { cambiada, cambios, control, corta, distancia, distinta, firma, frase, fueraDe, hacia, llamado, localiza, LUGARES, molde, sinCifras, TOCABLES, zona } from './pantalla.mjs';
+import { cambiada, cambios, control, corta, distancia, distinta, firma, frase, fueraDe, hacia, llamado, localiza, LUGARES, molde, salto, sinCifras, TOCABLES, zona } from './pantalla.mjs';
 
 const pide = createRequire('D:/IA/agentes/navegador/package.json'); // el Playwright de los agentes, para no instalar otro
-const { chromium } = pide('playwright'), ventanas = new Map(); // dónde hay una app de móvil hecha como web, y de qué tamaño se abre
+const { chromium } = pide('playwright'), moviles = new Map(); // dónde hay una app de móvil hecha como web, y la carpeta con sus archivos
+const PERMISOS = ['clipboard-read', 'clipboard-write'], DE_MOVIL = (u) => moviles.has(u.origin);
 const { PNG } = pide('playwright-core/lib/utilsBundle');
 
 const TECLAS = { ctrl: 'Control', control: 'Control', mayús: 'Shift', mayus: 'Shift', shift: 'Shift', alt: 'Alt', intro: 'Enter', espacio: 'Space', suprimir: 'Delete', supr: 'Delete', retroceso: 'Backspace', esc: 'Escape', tabulador: 'Tab', izquierda: 'ArrowLeft', derecha: 'ArrowRight', arriba: 'ArrowUp', abajo: 'ArrowDown', inicio: 'Home', fin: 'End' };
@@ -61,6 +62,7 @@ const porque = (error) => {
   if (tapa) return `no se puede pulsar: lo tapa <${tapa[1]}>`;
   if (/not visible|outside of the viewport/.test(t)) return 'no se puede: no se ve en la pantalla';
   if (/Malformed value/.test(t)) return 'esa caja no admite ese texto: las fechas se escriben 2027-03-15 y las horas 18:30';
+  if (/ERR_INTERNET_DISCONNECTED/.test(t)) return 'sin conexión no se puede abrir la página';
   if (/^(locator|page|elementHandle)?\.?\w*:? ?Timeout \d+ms/.test(t)) return 'no responde: puede que ya no esté en la pantalla. Pide la pantalla para verlo';
   return t.split('\n')[0].replace(/^(locator|page|keyboard)\.\w+: /, '');
 };
@@ -109,9 +111,22 @@ export const ACCIONES = {
   atras: (p) => p.goBack({ timeout: 3000 }),
   espera: (p, _, { texto = '1' }) => p.waitForTimeout(Math.min(Number.parseFloat(texto) || 1, 10) * 1000),
   async ventana(p, _, { texto = '' }) { const [w, h] = texto.match(/\d+/g)?.map(Number) ?? []; await p.setViewportSize({ width: Math.max(w || 390, 200), height: Math.max(h || 800, 200) }); },
+  async conexion(p, _, { texto = '' }) {
+    const c = p.context(), raiz = moviles.get(new URL(p.url()).origin), cortada = CORTADA.test(texto);
+    await c.unroute(DE_MOVIL);
+    // Los archivos de una app están en el móvil: sin conexión se abre igual, y lo que no llega es lo que pide a su servidor.
+    if (cortada && raiz) await c.route(DE_MOVIL, async (r) => { const q = r.request(); return q.isNavigationRequest() || existsSync(join(raiz, decodeURIComponent(new URL(q.url()).pathname))) ? r.fulfill({ response: await r.fetch() }) : r.abort('internetdisconnected'); });
+    await c.setOffline(cortada);
+  },
+  async ubicacion(p, _, { texto = '' }) {
+    const c = p.context(), [latitude, longitude] = texto.match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [], da = longitude !== undefined;
+    await c.clearPermissions(); await c.grantPermissions([...PERMISOS, ...(da ? ['geolocation'] : [])]);
+    if (da) await c.setGeolocation({ latitude, longitude, accuracy: 10 });
+  },
+  reloj: async (p, _, { texto }) => p.context().clock.setSystemTime(await p.evaluate(() => Date.now()) + salto(texto)),
   lee: () => {},
 };
-const SIN_SITIO = new Set(['teclea', 'tecla', 'recarga', 'atras', 'espera', 'ventana']);
+const CORTADA = /cort|sin/i, SIN_SITIO = new Set(['teclea', 'tecla', 'recarga', 'atras', 'espera', 'ventana', 'conexion', 'ubicacion', 'reloj']);
 
 const ES_TECLA = /^(arrow(up|down|left|right)|enter|tab|escape|backspace|delete|home|end|page(up|down)|f\d{1,2}|(ctrl|control|shift|may[uú]s|alt)\+\S+)$/i;
 /** Lo que quería decir: la tecla puesta en «en» o como si fueran letras, el botón puesto en «texto», o escribir sin decir dónde (va a donde esté el foco). */
@@ -128,7 +143,7 @@ export function dicho({ accion, en = '', texto = '', a = '', archivo }) {
   const e = llamado(en), t = `«${texto}»`;
   const con = conTecla(texto).length ? ` con ${texto} pulsada` : '', d = distancia(a);
   return { pulsa: `Pulsa ${e}${con}`, menu: `Haz clic derecho en ${e}`, pasa: `Pasa el ratón por encima de ${e}`, rueda: DE_LADO.test(texto) ? `Desliza de lado${en ? ` ${e}` : ''} para ver lo de la ${DE_LADO.exec(texto)[0].toLowerCase()}` : `Gira la rueda hacia ${/arriba/i.test(texto) ? 'arriba' : 'abajo'}${en ? ` sobre ${e}` : ''}`, doble: `Haz doble clic en ${e}`, escribe: texto ? `En ${e} escribe ${t}` : `Borra lo que pone en ${e}`, teclea: `Teclea ${t}`, tecla: `Pulsa la tecla ${texto}`, elige: `En ${e} elige ${t}`,
-    arrastra: `Arrastra ${e} ${d ? hacia(d) : `hasta ${llamado(a)}`}${con}`, sube: `Pulsa ${e} y elige un archivo ${archivo ?? 'datos.csv'} con ${t}`, recarga: 'Recarga la página', atras: 'Vuelve atrás en el navegador', espera: `Espera ${texto || 1} s`, ventana: `Pon la ventana a ${texto}`, lee: `Mira ${e}` }[accion] ?? accion;
+    arrastra: `Arrastra ${e} ${d ? hacia(d) : `hasta ${llamado(a)}`}${con}`, sube: `Pulsa ${e} y elige un archivo ${archivo ?? 'datos.csv'} con ${t}`, recarga: 'Recarga la página', atras: 'Vuelve atrás en el navegador', espera: `Espera ${texto || 1} s`, ventana: `Pon la ventana a ${texto}`, conexion: CORTADA.test(texto) ? 'Quita la conexión a Internet' : 'Vuelve a poner la conexión a Internet', ubicacion: /\d/.test(texto) ? `Ponte en ${texto}` : 'No des permiso para saber dónde estás', reloj: `Adelanta el reloj ${texto}`, lee: `Mira ${e}` }[accion] ?? accion;
 }
 
 const aria = async (p, solos) => lineas(await p.locator('body').ariaSnapshot().catch(() => '')).map((e) => (solos?.has(molde(e)) ? { ...e, nombre: sinCifras(e.nombre), valor: sinCifras(e.valor) } : e));
@@ -227,7 +242,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
   try {
     // Sin animaciones: un contador que sube despacio, o que espera a que bajes hasta él, se leería a medias y nunca saldría igual dos veces.
     // shortcut: lo que solo falla con las animaciones puestas no se ve. Al repasar un fallo sí se prueba con ellas (`movimiento`).
-    const ctx = await nav.newContext({ viewport: ventanas.get(casa) ?? { width: 1280, height: 800 }, locale: 'es-ES', reducedMotion: movimiento ? 'no-preference' : 'reduce', serviceWorkers: 'block', extraHTTPHeaders: { 'x-pasada': randomUUID() }, permissions: ['clipboard-read', 'clipboard-write'] });
+    const ctx = await nav.newContext({ viewport: moviles.has(casa) ? { width: 390, height: 844 } : { width: 1280, height: 800 }, locale: 'es-ES', reducedMotion: movimiento ? 'no-preference' : 'reduce', serviceWorkers: 'block', extraHTTPHeaders: { 'x-pasada': randomUUID() }, permissions: PERMISOS });
     // De casa no sale nada: ni páginas de fuera ni envíos a otros servidores (un formulario de contacto mandaría mensajes de verdad).
     await ctx.route((u) => u.origin !== casa && /^https?:$/.test(u.protocol), (r) => {
       const q = r.request();
@@ -239,7 +254,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
     const p = await ctx.newPage();
     p.setDefaultTimeout(2500);
     p.on('pageerror', (e) => sucesos.push(`ERROR de la página: ${corta(String(e.message ?? e), 200)}`));
-    p.on('console', (m) => m.type() === 'error' && !/ERR_FAILED|ERR_BLOCKED/.test(m.text()) && sucesos.push(`Error en la consola: ${corta(m.text(), 200)}`));
+    p.on('console', (m) => m.type() === 'error' && !/ERR_FAILED|ERR_BLOCKED|ERR_INTERNET_DISCONNECTED/.test(m.text()) && sucesos.push(`Error en la consola: ${corta(m.text(), 200)}`));
     p.on('dialog', (d) => { sucesos.push(`La página pregunta «${corta(d.message(), 160)}» y se le dice que sí`); return d.accept(); });
     p.on('download', (d) => esperando.push(d.path().then((r) => readFile(r, 'utf8')).then((t) => sucesos.push(`DESCARGA «${d.suggestedFilename()}» con: ${corta(JSON.stringify(t), 400)}`), () => sucesos.push(`La descarga «${d.suggestedFilename()}» ha fallado`))));
     ctx.on('page', (o) => { if (o !== p) { sucesos.push(`Se abre otra pestaña: ${corta(o.url(), 90)}`); esperando.push(o.close().catch(() => {})); } });
@@ -358,7 +373,7 @@ export const COSA = {
   nombre: 'una web', la: 'la web', vuelve: 'recarga',
   raros: 'Antes de empezar, un programa ha tocado una vez cada botón y cada enlace que sale al abrir la web. Estos no responden. Empieza por ellos: si uno promete algo y no lo hace, compruébalo con usar y apúntalo.',
   usar: 'Abre la web desde cero en un navegador limpio, hace los pasos en orden como una persona y cuenta qué ha cambiado en cada uno. Sin pasos, enseña la pantalla entera. pulsa y doble son clics, menu es clic derecho y pasa es dejar el ratón encima; escribe cambia lo que pone en una caja; teclea y tecla van a donde esté el foco; lee enseña cómo está una cosa y cuánto mide.',
-  texto: 'escribe/teclea: lo que se escribe (las fechas, 2027-03-15). tecla: Enter, Ctrl+Z, Flecha abajo como ArrowDown. elige: la opción. sube: el contenido del archivo. espera: segundos. ventana: 390x800. rueda: arriba o abajo; derecha o izquierda es deslizar de lado con el dedo una tira o una tabla que no cabe. pulsa/arrastra: una tecla que se mantiene pulsada, como Mayús o Ctrl',
+  texto: 'escribe/teclea: lo que se escribe (las fechas, 2027-03-15). tecla: Enter, Ctrl+Z, Flecha abajo como ArrowDown. elige: la opción. sube: el contenido del archivo. espera: segundos. ventana: 390x800. conexion: cortada o normal, para usarla sin Internet. ubicacion: dónde está la persona, 43.263,-2.935, o denegada si no da permiso para saberlo, que es como empieza. reloj: cuánto se adelanta, +2 días o +3 horas. rueda: arriba o abajo; derecha o izquierda es deslizar de lado con el dedo una tira o una tabla que no cabe. pulsa/arrastra: una tecla que se mantiene pulsada, como Mayús o Ctrl',
   a: 'arrastra: hasta dónde. Otro control, o una distancia en píxeles: +200,-50 es 200 a la derecha y 50 hacia arriba',
   archivo: true, anima: true,
 };
@@ -375,7 +390,7 @@ export function sirve(raiz, { doble, puerto = 0 } = {}) {
   const mio = doble && motor(doble);
   const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.wasm': 'application/wasm', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.webm': 'video/webm' };
   const s = createServer(async (q, r) => {
-    const aqui = `http://127.0.0.1:${s.address().port}`;
+    const aqui = `http://${q.headers.host}`; // desde el emulador, este PC se llama 10.0.2.2
     if (mio && !existsSync(join(raiz, new URL(q.url, aqui).pathname.slice(1) || 'index.html')) && (await mio.atiende(q, r, aqui))) return;
     const ruta = decodeURIComponent(new URL(q.url, 'http://x').pathname), archivo = resolve(raiz, `.${ruta.endsWith('/') ? `${ruta}index.html` : ruta}`);
     const cuerpo = (archivo.startsWith(raiz + sep) && (await readFile(archivo).catch(() => null))) || (extname(ruta) ? null : await readFile(join(raiz, 'index.html')));
@@ -420,16 +435,20 @@ export async function web(carpeta, salida) {
   return { raiz: resolve(dist), promesas: promesas.slice(0, 7000) };
 }
 
+export const notaDoble = (doble, la) => `Lo que ${la} pide a su servidor se lo da uno de mentira con datos de ejemplo, que en cada pasada empiezan igual. Para entrar: ${doble.entra.usuario} con la contraseña ${doble.entra.clave}. Si algo falla porque ese servidor no sabe contestar (lo dice «El doble no tiene» o «Fallo del doble»), no es un fallo de ${la}; que una foto no pegue con su nombre, tampoco.`;
+
 /** Abre la copia que dejó `prepara`: la web tal como estaba entonces. */
 export async function abre(salida) {
   const doble = await readFile(join(salida, 'doble.json'), 'utf8').then(JSON.parse, () => undefined), casa = await sirve(join(salida, 'dist'), { doble });
-  if (existsSync(join(salida, 'ionic.config.json'))) ventanas.set(`http://127.0.0.1:${casa.address().port}`, { width: 390, height: 844 });
-  return { nota: doble && `Lo que ${COSA.la} pide a su servidor se lo da uno de mentira con datos de ejemplo, que en cada pasada empiezan igual. Para entrar: ${doble.entra.usuario} con la contraseña ${doble.entra.clave}. Si algo falla porque ese servidor no sabe contestar (lo dice «El doble no tiene» o «Fallo del doble»), no es un fallo de ${COSA.la}; que una foto no pegue con su nombre, tampoco.`, donde: `http://127.0.0.1:${casa.address().port}/`, cierra() { casa.close(); casa.closeAllConnections(); } };
+  if (existsSync(join(salida, 'ionic.config.json'))) moviles.set(`http://127.0.0.1:${casa.address().port}`, join(salida, 'dist'));
+  return { nota: doble && notaDoble(doble, COSA.la), donde: `http://127.0.0.1:${casa.address().port}/`, cierra() { casa.close(); casa.closeAllConnections(); } };
 }
 
+/** Dónde está el servidor de mentira de esa app, si lo tiene. */
+export const dobleDe = (carpeta, dobles = fileURLToPath(new URL('dobles', import.meta.url))) => join(dobles, nombreDe(resolve(carpeta)), 'doble.json');
 /** Deja la web lista para probarla: dónde está, qué prometió su encargo y cómo se recoge al acabar. */
-export async function prepara(carpeta, salida, dobles = fileURLToPath(new URL('dobles', import.meta.url))) {
-  const { promesas } = await web(carpeta, salida), suyo = join(dobles, nombreDe(resolve(carpeta)), 'doble.json');
+export async function prepara(carpeta, salida, dobles) {
+  const { promesas } = await web(carpeta, salida), suyo = dobleDe(carpeta, dobles);
   if (existsSync(suyo)) await cp(suyo, join(salida, 'doble.json'));
   return { promesas, ...(await abre(salida)) };
 }

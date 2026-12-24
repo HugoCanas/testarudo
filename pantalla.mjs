@@ -80,6 +80,12 @@ export const llamado = (en) => { const t = en.split(' › ').at(-1).replace(/^[a
 
 /** «+200,-50» como [200, -50]. */
 export const distancia = (a = '') => /^\s*([+-]?\d+)\s*[,;]\s*([+-]?\d+)\s*$/.exec(a)?.slice(1).map(Number);
+/** Cuánto se adelanta el reloj con «+2 días» o «3 horas», en milisegundos. */
+export function salto(texto) {
+  const [, n, que] = /([+-]?\d+)\s*(d[ií]a|hora|minuto)/i.exec(texto) ?? [];
+  if (!n) throw new Error('falta decir cuánto: +2 días, +3 horas');
+  return n * { d: 864e5, h: 36e5, m: 6e4 }[que[0].toLowerCase()];
+}
 export const hacia = ([x, y]) => [x && `${Math.abs(x)} px a la ${x > 0 ? 'derecha' : 'izquierda'}`, y && `${Math.abs(y)} px hacia ${y > 0 ? 'abajo' : 'arriba'}`].filter(Boolean).join(' y ');
 
 export const sinCifras = (t) => t.replace(/\d+/g, '#');

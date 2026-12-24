@@ -368,6 +368,41 @@ list "lista": [hay más: desliza abajo]
     assert.ok((await readFile(join(d, 'v.webm'))).includes(Buffer.from('b0820186ba82034c', 'hex')), 'el vídeo mide 390 por 844: así lo escribe un .webm');
   });
 
+  it('sin conexión, una app de móvil se abre igual pero no habla con su servidor; una web ni se abre', async () => {
+    const d = await mkdtemp(join(tmpdir(), 'testarudo-')), C = (texto) => ({ accion: 'conexion', texto }); await mkdir(join(d, 'dist'));
+    await writeFile(join(d, 'ionic.config.json'), '{}'); await writeFile(join(d, 'dist', 'otra.js'), 'p.textContent = "Otra parte de la app"');
+    await writeFile(join(d, 'dist', 'index.html'), `<p id="p">Abierta</p><button onclick="fetch('http://tienda.test/api/visitas', { method: 'POST' }).then((r) => r.text(), () => 'No llega').then((t) => { p.textContent = t + ', ' + (navigator.onLine ? 'con' : 'sin') + ' red'; })">Visitar</button> <button onclick="import('/otra.js')">Otra</button>`);
+    await writeFile(join(d, 'doble.json'), JSON.stringify({ nombre: 'x', bases: ['http://tienda.test/api'], usuarios: 'usuarios', entra: { usuario: 'ana', clave: '1' }, datos: '{ usuarios: [{ id: 1 }], visitas: [] }', grupos: [{ nombre: 'visitas', codigo: "({ datos }) => ({ 'POST /visitas': () => ({ visitas: datos.visitas.push(1) }) })" }] }));
+    const { donde, cierra } = await abre(d);
+    try {
+      const [, , cortada, , abierta, otra, , vuelve] = (await cuaderno(donde).usar({ pasos: [C('cortada'), P('Visitar'), { accion: 'recarga' }, P('Visitar'), P('Otra'), C('normal'), P('Visitar')] })).texto.split(/\n(?=\d\. )/);
+      assert.match(cortada, /No llega, sin red/); assert.match(abierta, /Abierta → No llega, sin red/); assert.match(otra, /Otra parte de la app/);
+      assert.match(vuelve, /\{"visitas":1\}, con red/, 'lo que se pidió sin conexión no llegó al servidor');
+    } finally { cierra(); }
+    assert.match((await cuaderno(url).usar({ pasos: [C('cortada'), P('Sumar uno'), { accion: 'recarga' }] })).texto, /1\. Quita la conexión a Internet[^]*Llevas 0 → Llevas 1[^]*3\. Recarga la página → NO SE HA PODIDO: sin conexión/);
+  });
+
+  it('se pone en un sitio del mapa, y si no se dice nada es que no se ha dado permiso para saberlo', async () => {
+    const d = await mkdtemp(join(tmpdir(), 'testarudo-')), U = (texto) => ({ accion: 'ubicacion', texto }); await mkdir(join(d, 'dist'));
+    await writeFile(join(d, 'dist', 'index.html'), `<p id="p">Nada</p><button onclick="navigator.geolocation.getCurrentPosition(({ coords: c }) => { p.textContent = 'Estás en ' + c.latitude + ' y ' + c.longitude; }, (e) => { p.textContent = 'Sin permiso ' + e.code + '-' + Math.random(); })">Buscar</button>`);
+    const { donde, cierra } = await abre(d);
+    try {
+      const [, sin, sitio, en, , fuera] = (await cuaderno(donde).usar({ pasos: [P('Buscar'), U('43.263, -2.935'), P('Buscar'), U('denegada'), P('Buscar')] })).texto.split(/\n(?=\d\. )/);
+      assert.match(sin, /Sin permiso 1/); assert.match(sitio, /Ponte en 43\.263, -2\.935/); assert.match(en, /Estás en 43\.263 y -2\.935/); assert.match(fuera, /Sin permiso 1/);
+    } finally { cierra(); }
+  });
+
+  it('adelanta el reloj, también al recargar, y lo que espera un rato sigue funcionando', async () => {
+    const d = await mkdtemp(join(tmpdir(), 'testarudo-')), R = (texto) => ({ accion: 'reloj', texto }), dentroDe = (dias) => new Date(Date.now() + dias * 864e5).toLocaleDateString('sv-SE'); await mkdir(join(d, 'dist'));
+    await writeFile(join(d, 'dist', 'index.html'), `<p id="p">Nada</p><button onclick="setTimeout(() => { p.textContent = new Date().toLocaleDateString('sv-SE') + ' ' + new Date(Date.now()).getFullYear(); }, 300)">Hoy</button>`);
+    const { donde, cierra } = await abre(d);
+    try {
+      const [, hoy, , luego, , , mucho] = (await cuaderno(donde).usar({ pasos: [P('Hoy'), R('+2 días'), P('Hoy'), { accion: 'recarga' }, R('+1 día'), P('Hoy'), R('mañana')] })).texto.split(/\n(?=\d\. )/);
+      assert.match(hoy, new RegExp(dentroDe(0))); assert.match(luego, new RegExp(dentroDe(2))); assert.match(mucho, new RegExp(dentroDe(3)), 'se suma a lo que ya se había adelantado');
+    } finally { cierra(); }
+    assert.match((await cuaderno(url).usar({ pasos: [R('mañana')] })).texto, /Adelanta el reloj mañana → NO SE HA PODIDO: falta decir cuánto/);
+  });
+
   it('compila una copia de los proyectos de Angular y de Ionic, esté donde esté lo compilado', async () => {
     const d = await mkdtemp(join(tmpdir(), 'testarudo-')), proyecto = join(d, 'clase'), pon = async (r, t) => { await mkdir(join(proyecto, r, '..'), { recursive: true }); await writeFile(join(proyecto, r), t); };
     await pon('angular.json', '{}'); await pon('package.json', '{"type":"commonjs"}'); await pon('src/texto.txt', 'el de ahora');

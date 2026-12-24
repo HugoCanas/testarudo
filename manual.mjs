@@ -45,10 +45,10 @@ async function escenas(c, r, previos) {
 /** Las herramientas para escribir el manual: usar el programa y guardar apartados. */
 export function libro(c) {
   const apartados = [], cual = c.herramientas.find((h) => h.name === 'usar'), { dicho } = c.manos;
-  const pasosDe = (hechos) => hechos.filter((h) => !CALLADOS.has(h.paso.accion)).map((h) => dicho(h.paso)), DE_FUERA = (h) => ['ventana', 'aspecto'].includes(h.paso.accion);
+  const pasosDe = (hechos) => hechos.filter((h) => !CALLADOS.has(h.paso.accion)).map((h) => dicho(h.paso)), DE_FUERA = (h) => ['ventana', 'aspecto', 'conexion', 'ubicacion', 'reloj'].includes(h.paso.accion);
   let sueltas = 0;
   return {
-    apartados, quedan: Infinity, prisa: 'Guarda ya los apartados que te falten.',
+    apartados, prisa: 'Guarda ya los apartados que te falten.',
     async usar(a) {
       const r = await c.usar(a);
       return ++sueltas % 4 ? r : { ...r, texto: `${r.texto}\n\nLlevas ${sueltas} pasadas sin guardar nada. Si alguna ya consigue algo que querría hacer una persona, guárdala ahora con apartado: no hace falta repetirla.` };
