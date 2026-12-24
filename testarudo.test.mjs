@@ -211,10 +211,11 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.deepEqual((await (await pide()).json()).result.tools.map((t) => t.name), ['usar', 'apuntar']);
     assert.equal((await pide({ origin: 'https://malo.example' })).status, 405);
     c.quedan = 4;
-    const r = await (await fetch(`http://127.0.0.1:${mcp.address().port}/mcp`, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'apuntar', arguments: { pasada: 7 } } }) })).json();
-    assert.match(r.result.content[0].text, /La pasada 7 no existe[^]*Te quedan 3 usos/);
+    const llama = async () => (await (await fetch(`http://127.0.0.1:${mcp.address().port}/mcp`, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'apuntar', arguments: { pasada: 7 } } }) })).json()).result.content[0].text;
+    for (const r of [...await Promise.all([llama(), llama()]), await llama()]) assert.match(r, /La pasada 7 no existe[^]*Te quedan 3 turnos/, 'lo que pide a la vez es un solo turno');
+    await new Promise((ok) => setTimeout(ok, 400)); assert.match(await llama(), /Te quedan 2 turnos/);
     const sinTurnos = '{"type":"text","text":"hola"}\nesto no es JSON\n{"type":"result","exit_code":1,"text":"Falta apuntar lo de las flechas"}\nsession_id: 1';
-    assert.match(encargo(c, 'x', '', '', acaba(sinTurnos).medias), /se quedó sin usos[^]*las flechas/);
+    assert.match(encargo(c, 'x', '', '', acaba(sinTurnos).medias), /se quedó sin turnos[^]*las flechas/);
     assert.deepEqual(acaba(sinTurnos.replace('"exit_code":1', '"exit_code":0')), { dice: 'Falta apuntar lo de las flechas', medias: '', corte: '' });
     assert.deepEqual(acaba(sinTurnos.replace('"exit_code":1', '"exit_code":1,"error":"RAM low (1849 MiB free)"')), { dice: 'Falta apuntar lo de las flechas', medias: '', corte: 'al PC le quedaban menos de 2 GB de memoria libre' });
     assert.equal(acaba('').corte, 'Hermes no llegó a terminar');

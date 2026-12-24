@@ -56,7 +56,7 @@ async function reparte(servidor, grupos, pide) {
   return { ...r, comunes: [...new Set([...usados.map(([, a]) => a), ...r.comunes])] };
 }
 
-const UTIL = `Tienes estas ayudas, que ya existen: datos (las listas de arriba; se pueden cambiar), id('pedidos') da el siguiente número de esa lista, responde(codigo, json) para contestar con otro código que no sea 200, token(usuario) da su ficha de sesión, ahora() da la fecha y hora de este momento en ISO, hace(dias) la de hace esos días (con un número negativo, la de dentro de esos días).
+const UTIL = `Tienes estas ayudas, que ya existen: datos (las listas de arriba; se pueden cambiar), id('pedidos') da el siguiente número de esa lista, responde(codigo, json) para contestar con otro código que no sea 200 (json es el cuerpo entero: un error va con la misma forma y los mismos campos que le da el servidor de verdad, no solo su mensaje), token(usuario) da su ficha de sesión, ahora() da la fecha y hora de este momento en ISO, hace(dias) la de hace esos días (con un número negativo, la de dentro de esos días).
 Cada función recibe { params, query, body, yo }: params son los trozos entre llaves de la ruta y query lo que va detrás de ? (los dos, siempre textos); body es lo que manda la app, ya leído, y si manda un archivo es { url, nombre }; yo es el usuario de la sesión, o undefined si no ha entrado.
 Lo que sale de otros datos (un total, cuántos hay, si algo está devuelto o retrasado) calcúlalo cada vez que contestes, con la misma regla que el servidor de verdad, y no lo apuntes en ningún sitio: las demás funciones no se enterarían.`;
 

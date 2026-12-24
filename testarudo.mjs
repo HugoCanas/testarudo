@@ -59,7 +59,7 @@ export function cuaderno(donde, manos = web, promesas = '') {
   const lista = () => fallos.map((f, i) => `${i + 1}. ${f.titulo}`).join('\n') || 'ninguno';
 
   return {
-    manos, pasadas, fallos, vistos, tocados, zonas, sinTocar, lista, herramientas: herramientas(manos), quedan: Infinity, prisa: 'Si has visto algún fallo y no está apuntado, apúntalo ya.', // los usos que le quedan en esta vuelta
+    manos, pasadas, fallos, vistos, tocados, zonas, sinTocar, lista, herramientas: herramientas(manos), quedan: Infinity, prisa: 'Si has visto algún fallo y no está apuntado, apúntalo ya.', // los turnos que le quedan en esta vuelta
     /** Sin IA: toca una vez cada botón y cada enlace que sale al abrir, en el PC y en un móvil, y devuelve los que no responden. Una IA se cansa antes de probarlos todos. */
     async barre() {
       const raros = new Map();
@@ -192,12 +192,14 @@ const herramientas = ({ ACCIONES, COSA }) => [
 
 /** Le da a Hermes las herramientas de `c` (protocolo MCP por HTTP, solo en este PC). Cada una es una función suya con el mismo nombre. */
 export function ofrece(c, avisa = () => {}, puerto = PUERTO) {
-  let cola = Promise.resolve();
+  let cola = Promise.resolve(), fin = 0;
   const atiende = async ({ name, arguments: a = {} }) => {
     if (!c.herramientas.some((h) => h.name === name)) return { content: [{ type: 'text', text: `No existe ${name}` }], isError: true };
+    if (Date.now() - fin > 300) c.quedan--; // lo que pide a la vez es un solo turno y llega seguido; del siguiente lo separan siempre más de 700 ms
     const { texto, foto } = await c[name](a).catch((e) => ({ texto: `Error: ${e.message}` }));
     avisa(name, a, texto);
-    const aviso = --c.quedan < 7 ? `\n\nTe quedan ${Math.max(0, c.quedan)} usos. ${c.prisa}` : '';
+    const aviso = c.quedan < 7 ? `\n\nTe quedan ${Math.max(0, c.quedan)} turnos. ${c.prisa}` : '';
+    fin = Date.now();
     return { content: [{ type: 'text', text: texto + aviso }, ...(foto ? [{ type: 'image', data: foto.toString('base64'), mimeType: 'image/png' }] : [])] };
   };
   const s = createServer(async (q, r) => {
@@ -294,7 +296,7 @@ En esta vuelta: ${foco}
 
 Ya apuntados, no los repitas:
 ${c.lista()}
-${medias ? `\nLa vuelta anterior se quedó sin usos y dejó esto escrito. Si cuenta algún fallo que no esté apuntado, empieza por comprobarlo y apuntarlo:\n<<<\n${medias}\n>>>\n` : ''}${raros.length ? `\n${c.manos.COSA.raros}\n${raros.slice(0, 30).map((x) => `- ${x}`).join('\n')}\n` : ''}${c.vistos.size ? `\nSin tocar todavía: ${c.sinTocar().slice(0, 25).join(', ') || 'nada'}\n` : ''}
+${medias ? `\nLa vuelta anterior se quedó sin turnos y dejó esto escrito. Si cuenta algún fallo que no esté apuntado, empieza por comprobarlo y apuntarlo:\n<<<\n${medias}\n>>>\n` : ''}${raros.length ? `\n${c.manos.COSA.raros}\n${raros.slice(0, 30).map((x) => `- ${x}`).join('\n')}\n` : ''}${c.vistos.size ? `\nSin tocar todavía: ${c.sinTocar().slice(0, 25).join(', ') || 'nada'}\n` : ''}
 Cuando no se te ocurra nada más que probar en esta vuelta, responde solo FIN.`;
 
 export async function sesion(carpeta, vueltas, avisa = console.log) {
