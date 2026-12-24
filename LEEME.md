@@ -61,9 +61,12 @@ Con `testarudo-y-arregla.bat` prueba una o varias webs y arregla lo que encuentr
 
 **Su examen (2026-12-24): 18 de 18.** Son los fallos puestos a propósito que Testarudo encontró en los exámenes de abajo, uno por copia. Los arregló
 todos al primer intento, en 0,9 a 2,3 minutos cada uno, y en ninguno se nota ya el fallo con una comprobación que él no ve. En 15 dejó justo el código
-que había antes de estropearlo. Son fallos de una línea que puse yo, así que con los de verdad costará más; y dos de los 18 (F2 y R10) los repetí
-después de arreglar la herramienta, que rechazaba un cambio por dos espacios de más y no decía cuándo la página sí cabe de ancho. Lo que hizo en cada
+que había antes de estropearlo. Son fallos de una línea que puse yo. Dos de los 18 (F2 y R10) los repetí después de arreglar la herramienta, que rechazaba un cambio por dos espacios de más y no decía cuándo la página sí cabe de ancho. Lo que hizo en cada
 uno, tal cual: `examen/arreglador-2026-12-24.jsonl`.
+
+**Con fallos de verdad: 8 de 8.** Son ocho que estaban en Raciones, Reparto, Trama y Flujo desde que se hicieron, sin que los pusiera nadie: un campo que no hace
+caso a las flechas, avisos en inglés, un mapa que tapa un botón en el móvil… Los arregló también al primer intento, en 0,9 a 7,5 minutos (casi todos en menos
+de 3). Leí los ocho cambios y miré las fotos de antes y ahora: son los que habría hecho yo.
 
 ## El Doble: usar una app sin su servidor
 
