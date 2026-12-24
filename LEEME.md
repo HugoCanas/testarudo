@@ -92,7 +92,9 @@ Deja dos cosas en `dobles\LA-APP\`:
 **Su prueba (2026-12-24), con JuegAlmi, el trabajo en grupo:** 9 minutos desde cero. Encontró las 27 peticiones, las mismas que conté yo a mano, y no dejó
 ninguna mal. Luego usé la app con él, con las mismas manos que Testarudo: entrar, comprar, alquilar, devolver (cobra lo que toca) y registrarse, y el usuario
 nuevo empieza sin pedidos. Con un DNI que ya estaba, sale el mismo aviso que da el servidor. Y encontró un desajuste que está de verdad en el código: de una
-reparación cancelada el servidor manda `paso: null`, y la app espera un número. Es la única app de verdad con la que lo he probado.
+reparación cancelada el servidor manda `paso: null`, y la app espera un número. Usándolo más salió un error suyo: al devolver un juego, el contador de
+alquileres de la portada no bajaba. Arreglado y rehecho: devolver, alquilar y comprar cambian el contador que toca. Es la única app de verdad con la que
+lo he probado.
 
 ## Tribunal: defender tu propio código
 
