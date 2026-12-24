@@ -15,7 +15,7 @@ import { enciende, pregunta } from './testarudo.mjs';
 const AQUI = dirname(fileURLToPath(import.meta.url)), { chromium } = createRequire('D:/IA/agentes/navegador/package.json')('playwright');
 const json = (f) => (existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : undefined);
 /** La última carpeta que dejó una herramienta para ese proyecto. */
-const ultima = (donde, nombre, hoja) => { const d = join(AQUI, donde); return existsSync(d) ? readdirSync(d).sort().map((x) => join(d, x)).findLast((x) => x.slice(0, -17) === join(d, nombre) && existsSync(join(x, hoja))) : undefined; };
+export const ultima = (donde, nombre, hoja) => { const d = join(AQUI, donde); return existsSync(d) ? readdirSync(d).sort().map((x) => join(d, x)).findLast((x) => x.slice(0, -17) === join(d, nombre) && existsSync(join(x, hoja))) : undefined; };
 
 /** Lo que dura cada una, en minutos, si la defensa es de quince. */
 const DURA = { portada: 0.4, que: 0.8, pantallas: 1, partes: 1.4, tecnologias: 1, datos: 1.4, camino: 2, demo: 4, decisiones: 1.6, pruebas: 0.7, mejoras: 0.7, fin: 0 };
