@@ -345,9 +345,18 @@ export const FOCOS = [
 /** Una app de Android: un .apk o la carpeta de un proyecto de Android Studio. */
 export const esApp = (carpeta) => /\.apk$/i.test(carpeta) || existsSync(join(carpeta, 'app', 'src', 'main', 'AndroidManifest.xml'));
 
-/** Encuentra la app compilada y cómo se abre. */
+/** Cómo se abre la app que dejó `prepara` en `salida`. */
+export async function abre(salida) {
+  const apk = join(salida, 'app.apk'), t = (await corre(join(ultimo(join(SDK, 'build-tools')), 'aapt2.exe'), ['dump', 'badging', apk])).stdout, paquete = /^package: name='([^']+)'/m.exec(t)?.[1], actividad = /^launchable-activity: name='([^']+)'/m.exec(t)?.[1], nombre = /^application-label:'(.*)'/m.exec(t)?.[1];
+  if (!actividad) throw new Error('Esa app no tiene ninguna pantalla que se pueda abrir');
+  const pide = t.includes("name='android.permission.INTERNET'"), internet = process.argv.includes('--internet');
+  if (pide && !internet) console.warn('Esta app usa Internet y la pruebo sin él, para que no mande nada a ningún sitio. Si quieres dejárselo, añade --internet');
+  return { donde: { apk, paquete, actividad, nombre, internet }, nota: pide && !internet ? 'El móvil está sin Internet a propósito. Que no carguen fotos o datos de Internet no es un fallo; que por eso la app se cierre o no avise de nada, sí.' : '', cierra() {} };
+}
+
+/** Encuentra la app compilada y la copia en `salida`: si luego cambia, se puede comparar con la de entonces. */
 // shortcut: usa la última que compiló Android Studio y avisa si es vieja. Compilar una copia aquí, como con las webs, pide un par de gigas y varios minutos.
-export async function prepara(carpeta) {
+export async function prepara(carpeta, salida) {
   let apk = carpeta;
   if (!/\.apk$/i.test(carpeta)) {
     const fecha = (f) => statSync(f).mtimeMs, fuentes = join(carpeta, 'app', 'src', 'main');
@@ -356,10 +365,8 @@ export async function prepara(carpeta) {
     const nuevos = readdirSync(fuentes, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name)).filter((f) => fecha(f) > fecha(apk) + 10 * 60000); // al copiar un proyecto entero todos los archivos quedan con casi la misma hora
     if (nuevos.length) console.warn(`OJO: hay ${nuevos.length} archivos cambiados después de compilar la app. Pruebo la que está compilada: dale a Run en Android Studio para probar la de ahora`);
   }
-  const t = (await corre(join(ultimo(join(SDK, 'build-tools')), 'aapt2.exe'), ['dump', 'badging', apk])).stdout, paquete = /^package: name='([^']+)'/m.exec(t)?.[1], actividad = /^launchable-activity: name='([^']+)'/m.exec(t)?.[1], nombre = /^application-label:'(.*)'/m.exec(t)?.[1];
-  if (!actividad) throw new Error(`${apk} no tiene ninguna pantalla que se pueda abrir`);
+  await mkdir(salida, { recursive: true });
+  await copyFile(apk, join(salida, 'app.apk'));
   const suya = apk === carpeta ? dirname(apk) : carpeta, promesas = await readFile(join(suya, '.agentes', 'TAREA.md'), 'utf8').catch(() => readFile(join(suya, 'README.md'), 'utf8')).catch(() => '');
-  const pide = t.includes("name='android.permission.INTERNET'"), internet = process.argv.includes('--internet');
-  if (pide && !internet) console.warn('Esta app usa Internet y la pruebo sin él, para que no mande nada a ningún sitio. Si quieres dejárselo, añade --internet');
-  return { donde: { apk, paquete, actividad, nombre, internet }, promesas: promesas.slice(0, 7000), nota: pide && !internet ? 'El móvil está sin Internet a propósito. Que no carguen fotos o datos de Internet no es un fallo; que por eso la app se cierre o no avise de nada, sí.' : '', cierra() {} };
+  return { promesas: promesas.slice(0, 7000), ...(await abre(salida)) };
 }

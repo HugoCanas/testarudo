@@ -2,7 +2,7 @@
 // Los datos quedan en sesion.json y la página sale solo de ahí: para quitar un aviso falso se le pone "descartado": "por qué" y se vuelve a pintar.
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 const { jpegjs } = createRequire('D:/IA/agentes/navegador/package.json')('playwright-core/lib/utilsBundle');
 const seguro = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -58,19 +58,33 @@ figcaption small{font-weight:400;color:var(--floja);flex:none}
 .foto-web img{display:block;width:100%;height:auto;aspect-ratio:8/5;object-fit:cover;object-position:top;border-radius:6px;outline:1px solid var(--raya)}
 .fuera{padding:0;margin:0;list-style:none;display:grid;gap:.75rem;max-width:65ch}.fuera b{display:block;font-weight:600}
 .sueltos{display:flex;flex-wrap:wrap;gap:.4rem 1.4rem;padding:0;margin:0;list-style:none}
+.bien header{background:#17663a}header a{color:inherit;text-underline-offset:.2em}
+.estado{display:inline-block;margin:0 0 1rem;padding:.2rem .75rem;border-radius:99px;font-weight:600;background:light-dark(#fdeceb,#46201d)}.estado.ok{background:light-dark(#e2f4e8,#173a26)}.estado.duda{background:light-dark(#fbf0d2,#40340f)}
+.par{display:grid;grid-template-columns:1fr 1fr;gap:1.25rem}.par figure{position:static}.par figcaption{height:auto;padding-bottom:.5rem}
+.par.de-pie{grid-template-columns:repeat(2,minmax(0,19rem))}
+.debajo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:1.25rem 2.5rem;margin-top:1.25rem;align-items:start}.debajo .pasos ol{max-height:22rem}
+.fallo h3{font:600 clamp(1.2rem,1.9vw,1.5rem)/1.25 var(--titulos);margin:0 0 .75rem;text-wrap:balance}
+summary{cursor:pointer;font-weight:600}details dl{margin-top:.9rem;font-size:.9375rem}
+dl{margin:0;display:grid;gap:.9rem}dt{font-weight:600;color:var(--floja)}dd{margin:0;white-space:pre-line;overflow-wrap:anywhere}
+.punto{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:1.25rem 2.5rem;align-items:start}.punto.de-pie{grid-template-columns:minmax(0,1fr) minmax(0,19rem)}.punto img{display:block;width:100%;height:auto;border-radius:8px;outline:1px solid var(--raya)}.punto ol{margin:0;padding-inline-start:1.3rem}
+pre{margin:0;padding:1rem;background:var(--plano);border-radius:8px;overflow:auto;font:.875rem/1.5 "Cascadia Code",Consolas,monospace}.punto img+pre{margin-top:1rem}
+.solo{max-width:65ch}.parche{margin-top:1.5rem}.parche ins,.parche del{text-decoration:none;display:inline-block;min-width:100%}.parche ins{background:light-dark(#dff3e5,#173a26)}.parche del{background:light-dark(#fbe3e1,#46201d)}.orden{display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center}.orden code{overflow-wrap:anywhere}.orden .juntos{margin:0}
+.juntos{font:inherit;font-weight:600;color:inherit;margin-top:1rem;padding:.55rem 1.1rem;border:1.5px solid currentColor;border-radius:8px;background:none;cursor:pointer}.juntos:hover{background:var(--plano)}
 footer{padding-block:2rem 3rem;color:var(--floja);border-top:1px solid var(--raya)}
-@media (max-width:60rem){.cine,.web{grid-template-columns:minmax(0,1fr)}.pasos ol{max-height:none}}
+@media (max-width:60rem){.cine,.web,.debajo,.punto{grid-template-columns:minmax(0,1fr)}.pasos ol{max-height:none}}
+@media (max-width:40rem){.par:not(.de-pie){grid-template-columns:minmax(0,1fr)}}
 @media (forced-colors:active){.pasos button[aria-current]{outline:2px solid Highlight}.foto i{background:Highlight;forced-color-adjust:none}}
 `;
-const pagina = (titulo, cuerpo) => `<!DOCTYPE html>
+const pagina = (titulo, cuerpo, clase = '') => `<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${titulo}</title>
 <style>
-${ESTILO}</style></head><body>
+${ESTILO}</style></head><body${clase && ` class="${clase}"`}>
 ${cuerpo}</body></html>`;
 
-const FALLO = (f, i) => `
+const FALLO = (f, i, s) => `
 <article class="fallo" id="fallo-${i + 1}">
   <h2><span class="num">${i + 1}</span>${seguro(f.titulo)}</h2>
+  ${f.ahora ? `<a class="estado ${ESTADO[f.ahora.estado][1]}" href="../repaso.html#${encodeURIComponent(s)}-${f.archivo}">${ESTADO[f.ahora.estado][0]} el ${fecha(f.ahora.cuando)}: ver el antes y el después</a>` : ''}
   <div class="cine${f.alto > f.ancho ? ' de-pie' : ''}">
     <div class="cinta"><video src="${f.video}" poster="${f.archivo}.png" width="${f.ancho}" height="${f.alto}" style="aspect-ratio:${f.ancho}/${f.alto}" controls muted playsinline preload="metadata"${i ? ' loading="lazy"' : ''} aria-label="Vídeo del fallo ${i + 1}: ${seguro(f.titulo)}"></video>${f.toques ? '<i class="dedo" hidden></i>' : ''}</div>
     <div class="pasos">
@@ -106,7 +120,7 @@ export async function pinta(destino) {
 <p>Testarudo ha usado ${s.cosa} durante ${Math.round(s.minutos)} minutos: la ha abierto ${s.pasadas === 1 ? 'una vez' : `${s.pasadas} veces`} y ha dado ${s.pasos} pasos.${fallos.length ? ' Cada fallo se ha repetido después dos veces sin IA, y las dos ha vuelto a salir.' : ''}</p>
 ${s.corte ? `<p><b>Está incompleto:</b> solo acabó ${s.hechas} de las ${s.vueltas} vueltas, porque ${seguro(s.corte)}. Puede haber fallos que no ha llegado a ver.</p>` : ''}
 ${fallos.length ? `<ol class="indice">${fallos.map((f, i) => `<li><a href="#fallo-${i + 1}"><span>${i + 1}</span><span>${seguro(f.titulo)}</span></a></li>`).join('')}</ol>` : ''}</div></header>
-<main>${fallos.map(FALLO).join('')}
+<main>${fallos.map((f, i) => FALLO(f, i, basename(destino))).join('')}
 ${fuera.length ? `<section><h2>Descartado al revisarlo</h2><p>También apuntó esto, pero no es un fallo.</p><ul class="fuera">${fuera.map((f) => `<li><b>${seguro(f.titulo)}</b> ${seguro(f.descartado)}</li>`).join('')}</ul></section>` : ''}
 <section><h2>Por dónde ha pasado</h2><p>Cada punto azul es un sitio donde ha pulsado o escrito. Las flechas dicen desde qué pantalla llegó a cada una.</p>${mapa(s.zonas, s.cosa)}</section>
 <section><h2>Lo que no ha tocado</h2><p>${s.faltan.length ? 'Estos controles los ha visto pero no los ha usado, así que de ellos no puede decir nada.' : 'Nada: ha usado todos los controles que ha visto.'}</p>${s.faltan.length ? `<ul class="sueltos">${s.faltan.slice(0, 60).map((t) => `<li>${seguro(t.replace(/^\w+ "(.*)"$/s, '$1') || t)}</li>`).join('')}</ul>` : ''}</section></main>
@@ -134,15 +148,96 @@ export async function informe({ c, destino, nombre, carpeta, donde, minutos, vue
   return fallos;
 }
 
-/** La lista de todo lo probado, con la última sesión de cada cosa. Las copias rotas del examen no salen. */
+/** Todas las sesiones acabadas, de la más vieja a la más nueva, sin los avisos descartados. Las copias rotas del examen no salen. */
+export const leidas = async (sesiones) => (await Promise.all((await readdir(sesiones)).map(async (d) => ({ d, ...JSON.parse(await readFile(join(sesiones, d, 'sesion.json'), 'utf8').catch(() => '{}')) })))).filter((s) => s.acaba && !/[\\/]examen[\\/]/.test(s.carpeta)).sort((a, b) => a.acaba.localeCompare(b.acaba)).map((s) => ({ ...s, fallos: s.fallos.filter((f) => !f.descartado) }));
+
+/** Cómo está ahora un fallo que ya se ha repasado: qué se dice de él y de qué color. */
+const ESTADO = { sigue: ['Sigue saliendo', ''], 'ya no': ['Ya no sale', 'ok'], mira: ['Ha cambiado algo: hay que mirarlo', 'duda'], corta: ['Sus pasos ya no se pueden dar', 'duda'] };
+/** Lo que dice el repaso de esos fallos, en una frase. Nada si no se han repasado. */
+function balance(fallos) {
+  const de = (e) => fallos.filter((f) => f.ahora?.estado === e).length, [no, si] = [de('ya no'), de('sigue')], duda = de('mira') + de('corta');
+  return [no && `${no} ya no ${no === 1 ? 'sale' : 'salen'}`, si && `${si} ${si === 1 ? 'sigue' : 'siguen'} saliendo`, duda && `${duda} hay que mirarl${duda === 1 ? 'o' : 'os'}`].filter(Boolean).join(' · ');
+}
+/** De lo que dijo un paso antes y ahora, solo lo que no es igual en los dos. */
+function distintos(antes, ahora) {
+  const [x, y] = [antes, ahora].map((t) => t.split('\n').map((l) => l.trim()).filter(Boolean)), solo = (a, b) => { const l = a.filter((t) => !b.includes(t)); return (l.length ? l.slice(0, 6) : a.slice(0, 6)).join('\n') + (l.length > 6 ? `\ny ${l.length - 6} cosas más` : ''); };
+  return [solo(x, y), solo(y, x)];
+}
+
+/** Los dos vídeos de los mismos pasos, uno al lado del otro, y sus pasos, que mueven los dos. `uno` y `otro` son sus archivos, sin la extensión. Hace falta JUNTOS en la página. */
+const pareja = (f, uno, ahora, otro) => {
+  const cinta = (archivo, que) => `<figure><figcaption>${que}</figcaption><video src="${archivo}.webm" poster="${archivo}.png" width="${f.ancho}" height="${f.alto}" style="aspect-ratio:${f.ancho}/${f.alto}" controls muted playsinline preload="metadata" loading="lazy" aria-label="${que}: ${seguro(f.titulo)}"></video></figure>`;
+  return `<div class="par${f.alto > f.ancho ? ' de-pie' : ''}">${cinta(uno, 'Antes')}${ahora.video ? cinta(otro, 'Ahora') : ''}</div>
+${ahora.video ? '<button type="button" class="juntos">Ver los dos a la vez</button>' : ''}
+<div class="debajo"><div class="pasos"><ol>${f.frases.map((p, k) => `<li><button type="button" data-t="${f.tiempos[k]?.toFixed(2) ?? 0}" data-ahora="${ahora.tiempos?.[k]?.toFixed(2) ?? ahora.tiempos?.at(-1).toFixed(2) ?? 0}">${seguro(p)}</button></li>`).join('')}</ol></div>`;
+};
+const JUNTOS = `<script type="module">
+for (const f of document.querySelectorAll('.fallo:has(video)')) {
+  const [antes, ahora] = f.querySelectorAll('video'), bs = [...f.querySelectorAll('[data-t]')];
+  const pon = (b) => { antes.currentTime = b ? Number(b.dataset.t) : 0; antes.play(); if (ahora) { ahora.currentTime = b ? Number(b.dataset.ahora) : 0; ahora.play(); } };
+  bs.forEach((b) => b.addEventListener('click', () => pon(b)));
+  f.querySelector('.juntos')?.addEventListener('click', () => pon());
+  antes.addEventListener('timeupdate', () => { const i = bs.findLastIndex((b) => Number(b.dataset.t) <= antes.currentTime + 0.05); bs.forEach((b, k) => (k === i ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current'))); });
+}
+</script>`;
+
+/** La página del repaso: cada fallo en la versión de entonces y en la de ahora. */
+export async function pintaRepaso(sesiones) {
+  const todas = (await leidas(sesiones)).map((s) => ({ ...s, fallos: s.fallos.filter((f) => f.ahora) })).filter((s) => s.fallos.length), fallos = todas.flatMap((s) => s.fallos), quedan = fallos.filter((f) => f.ahora.estado !== 'ya no').length;
+  await writeFile(join(sesiones, 'repaso.html'), pagina('Antes y después · Testarudo', `<header><div><h1>${!fallos.length ? 'Todavía no se ha repasado nada' : quedan ? `De ${cuantos(fallos.length, 'fallo', 'fallos')}, ${balance(fallos)}` : fallos.length === 1 ? 'El fallo ya no sale' : `Ya no sale ninguno de los ${fallos.length} fallos`}</h1>
+<p>Un programa sin IA ha repetido los mismos pasos en la versión de entonces y en la de ahora. Pulsa un paso para verlo en los dos vídeos a la vez.</p>
+<ol class="indice">${todas.map((s) => `<li><a href="#${encodeURIComponent(s.d)}"><span>${s.fallos.length}</span><span>${seguro(s.nombre)}: ${balance(s.fallos)}</span></a></li>`).join('')}</ol></div></header>
+<main>${todas.map((s) => `<section id="${seguro(s.d)}"><h2>${seguro(s.nombre)}</h2><p>Encontrados el ${fecha(s.acaba)}, repetidos el ${fecha(s.fallos[0].ahora.cuando)}.</p>
+${s.fallos.map((f) => { const a = f.ahora, [dice, color] = ESTADO[a.estado]; return `<article class="fallo" id="${seguro(s.d)}-${f.archivo}"><h3>${seguro(f.titulo)}</h3><span class="estado ${color}">${dice}</span>
+${pareja(f, `${s.d}/${f.archivo}`, a, `${s.d}/${f.archivo.replace('fallo', 'ahora')}`)}
+<dl><div><dt>Tendría que pasar</dt><dd>${seguro(f.esperado)}</dd></div><div><dt>Pasaba</dt><dd>${seguro(f.obtenido)}</dd></div>
+<div><dt>Ahora</dt><dd>${seguro(a.porque ?? (a.estado === 'sigue' ? 'Exactamente lo mismo: el texto y la imagen salen iguales.' : a.cambian.length ? 'Los pasos ya no hacen lo mismo.' : `Los pasos cuentan lo mismo, pero la pantalla del final no es igual${a.foto > 0.001 ? `: cambia un ${(a.foto * 100).toFixed(1).replace('.', ',')} % de la imagen` : ''}.`))}</dd></div>
+${a.cambian.length ? `<div><details><summary>Lo que cuenta cada paso, antes y ahora</summary><dl>${a.cambian.map((c) => { const [x, y] = distintos(c.antes, c.ahora); return `<div><dt>${seguro(c.dicho)}</dt><dd>Antes: ${seguro(x)}\nAhora: ${seguro(y)}</dd></div>`; }).join('')}</dl></details></div>` : ''}</dl></div></article>`; }).join('')}</section>`).join('')}</main>
+<footer>Repetido en este PC${fallos.some((f) => f.ahora.porque) ? '. Donde un programa no puede decidir, Qwen4 ha comparado los dos finales' : ', sin IA'}.</footer>
+${JUNTOS}`, fallos.length && !quedan ? 'bien' : ''));
+  return join(sesiones, 'repaso.html');
+}
+
+/** La lista de todo lo probado, con la última sesión de cada cosa. */
 export async function portada(sesiones) {
-  const todas = (await Promise.all((await readdir(sesiones)).map(async (d) => ({ d, ...JSON.parse(await readFile(join(sesiones, d, 'sesion.json'), 'utf8').catch(() => '{}')) })))).filter((s) => s.acaba && !/[\\/]examen[\\/]/.test(s.carpeta)).sort((a, b) => a.acaba.localeCompare(b.acaba));
-  const webs = [...new Map(todas.map((s) => [s.carpeta, { ...s, fallos: s.fallos.filter((f) => !f.descartado) }])).values()].sort((a, b) => b.fallos.length - a.fallos.length), malas = webs.filter((w) => w.fallos.length), n = malas.reduce((x, w) => x + w.fallos.length, 0), que = webs.some((w) => w.cosa === 'la app') ? ['programa', 'programas'] : ['web', 'webs'];
+  const webs = [...new Map((await leidas(sesiones)).map((s) => [s.carpeta, s])).values()].sort((a, b) => b.fallos.length - a.fallos.length), malas = webs.filter((w) => w.fallos.length), suyos = malas.flatMap((w) => w.fallos), n = suyos.length, ya = balance(suyos), que = webs.some((w) => w.cosa === 'la app') ? ['programa', 'programas'] : ['web', 'webs'];
   await writeFile(join(sesiones, 'index.html'), pagina('Testarudo', `<header><div><h1>${n ? `${cuantos(n, 'fallo', 'fallos')} en ${cuantos(malas.length, ...que)}` : webs.length ? 'Nada que falle' : 'Todavía no ha probado nada'}</h1>
-<p>${webs.length ? `Testarudo ha usado ${cuantos(webs.length, ...que)} como una persona, durante ${Math.round(webs.reduce((x, w) => x + w.minutos, 0))} minutos en total. De cada fallo hay un vídeo y los pasos para repetirlo.` : 'Arrastra una carpeta encima de testarudo.bat.'}</p></div></header>
+<p>${webs.length ? `Testarudo ha usado ${cuantos(webs.length, ...que)} como una persona, durante ${Math.round(webs.reduce((x, w) => x + w.minutos, 0))} minutos en total. De cada fallo hay un vídeo y los pasos para repetirlo.` : 'Arrastra una carpeta encima de testarudo.bat.'}</p>${ya && `<p>Al repetir sus pasos en la versión de ahora: ${ya}. <a href="repaso.html">Ver el antes y el después</a></p>`}</div></header>
 <main>${malas.map((w) => `<article class="web"><a class="foto-web" href="${w.d}/index.html" tabindex="-1" aria-hidden="true"><img src="${w.d}/${w.fallos[0].archivo}.png" alt="" width="1280" height="800" loading="lazy"></a>
-<div><h2><a href="${w.d}/index.html">${seguro(w.nombre)}</a></h2><p>${cuantos(w.fallos.length, 'fallo', 'fallos')} · ${Math.round(w.minutos)} min · ${fecha(w.acaba)}${w.corte ? ' · incompleto' : ''}</p><ol>${w.fallos.map((f, i) => `<li><a href="${w.d}/index.html#fallo-${i + 1}">${seguro(f.titulo)}</a></li>`).join('')}</ol></div></article>`).join('\n')}
+<div><h2><a href="${w.d}/index.html">${seguro(w.nombre)}</a></h2><p>${cuantos(w.fallos.length, 'fallo', 'fallos')} · ${Math.round(w.minutos)} min · ${fecha(w.acaba)}${w.corte ? ' · incompleto' : ''}</p><ol>${w.fallos.map((f, i) => `<li><a href="${w.d}/index.html#fallo-${i + 1}">${seguro(f.titulo)}</a>${f.ahora ? ` <small>(${ESTADO[f.ahora.estado][0].toLowerCase()})</small>` : ''}</li>`).join('')}</ol></div></article>`).join('\n')}
 ${webs.length > malas.length ? `<section><h2>Sin fallos</h2><p>En estas no ha encontrado nada. No quiere decir que no lo haya.</p><ul class="sueltos">${webs.filter((w) => !w.fallos.length).map((w) => `<li><a href="${w.d}/index.html">${seguro(w.nombre)}</a>${w.corte ? ' (incompleto)' : ''}</li>`).join('')}</ul></section>` : ''}</main>
-<footer>Hecho en este PC con Hermes y Qwen4.</footer>`));
+<footer>Hecho en este PC con Hermes y Qwen4.</footer>`, suyos.length && suyos.every((f) => f.ahora?.estado === 'ya no') ? 'bien' : ''));
   return join(sesiones, 'index.html');
+}
+
+const NOTA = { cumple: ['ok', 'Cumple'], 'a medias': ['duda', 'A medias'], falta: ['', 'Falta'], dudoso: ['duda', 'No se sabe'] };
+/** La corrección de un programa, punto por punto: sale entera de examen.json. */
+export async function pintaExamen(destino) {
+  const { nombre, puntos, alto, minutos } = JSON.parse(await readFile(join(destino, 'examen.json'), 'utf8')), van = (r) => puntos.filter((p) => p.resultado === r).length, seguros = puntos.map((p) => ({ ...p, duda: p.revisado && p.revisado.veredicto !== 'demostrado' }));
+  const conNota = puntos.every((p) => p.vale), n = (x) => x.toLocaleString('es-ES', { maximumFractionDigits: 2 }), suma = (l, f) => n(l.reduce((s, p) => s + p.vale * f(p), 0));
+  const cuerpo = `<header><div><h1>${conNota ? `${suma(puntos, (p) => ({ cumple: 1, 'a medias': 0.5 })[p.resultado] ?? 0)} de ${suma(puntos, () => 1)} puntos` : `Cumple ${van('cumple')} de ${puntos.length}`}</h1><p>${seguro(nombre)}, comparado con su enunciado usándolo de verdad. ${['a medias', 'falta', 'dudoso'].filter(van).map((r) => `${van(r)} ${{ 'a medias': 'a medias', falta: van(r) === 1 ? 'falta' : 'faltan', dudoso: 'sin poder comprobar' }[r]}`).join(', ') || 'No falta nada'}.</p>
+<ol class="indice">${puntos.map((p, i) => `<li><a href="#p${i + 1}"><span>${i + 1}</span><span>${NOTA[p.resultado][1]}: ${seguro(p.que)}</span></a></li>`).join('')}</ol></div></header><main>${seguros.map((p, i) => `<article class="fallo" id="p${i + 1}"><h3>${i + 1}. ${seguro(p.que)}</h3><span class="estado ${NOTA[p.resultado][0]}">${NOTA[p.resultado][1]}${p.vale ? ` · vale ${n(p.vale)}` : ''}</span>
+<div class="punto${alto === 'movil' ? ' de-pie' : ''}"><dl><div><dt>El enunciado</dt><dd>«${seguro(p.cita)}»</dd></div><div><dt>Lo que hace</dt><dd>${seguro(p.porque)}</dd></div>${p.duda ? `<div><dt>Ojo</dt><dd>Al revisarlo no quedó demostrado: ${seguro(p.revisado.porque)}</dd></div>` : ''}${p.prueba.pasos?.length ? `<div><dt>Los pasos</dt><dd><ol>${p.prueba.pasos.map((x) => `<li>${seguro(x.dicho)}</li>`).join('')}</ol></dd></div>` : ''}${p.prueba.busca ? `<div><dt>En el código</dt><dd>${seguro(p.prueba.busca)}</dd></div>` : ''}</dl>
+<div>${p.prueba.foto ? `<img src="${p.prueba.foto}" alt="La pantalla al acabar esos pasos" loading="lazy">` : ''}${p.prueba.codigo ? `<pre>${seguro(p.prueba.codigo)}</pre>` : ''}</div></div></article>`).join('')}</main><footer>Lo ha corregido una IA en este PC en ${Math.round(minutos)} minutos. Puede equivocarse: cada punto lleva su prueba para que lo compruebes.</footer>`;
+  const f = join(destino, 'index.html');
+  await writeFile(f, pagina(`${nombre}: corrección`, cuerpo, van('cumple') === puntos.length ? 'bien' : ''));
+  return f;
+}
+
+const COMO = { arreglado: ['Arreglado', 'ok'], sigue: ['Lo ha cambiado, pero sigue fallando', ''], dudoso: ['Ha cambiado algo, pero no está claro que lo arregle', 'duda'], 'no compila': ['Lo que hizo no compila', ''], 'rompe pruebas': ['Lo que hizo rompe otras cosas', ''], 'no cambia nada': ['Lo que hizo no cambia nada', ''], 'sin cambios': ['No ha encontrado la causa', ''] };
+/** Lo que propone el Arreglador: sale de arreglos.json. */
+export async function pintaArreglos(destino) {
+  const { nombre, carpeta, arreglos } = JSON.parse(await readFile(join(destino, 'arreglos.json'), 'utf8')), bien = arreglos.filter((a) => a.estado === 'arreglado');
+  const parche = (t) => t.split('\n').filter((l) => !/^(index |diff --git |--- |new file)/.test(l)).map((l) => (l.startsWith('+++ ') ? `<b>${seguro(l.slice(6))}</b>` : l.startsWith('@@') ? '<span>…</span>' : l.startsWith('+') ? `<ins>${seguro(l)}</ins>` : l.startsWith('-') ? `<del>${seguro(l)}</del>` : seguro(l))).join('\n').trim();
+  const f = join(destino, 'index.html');
+  await writeFile(f, pagina(`${nombre}: arreglos`, `<header><div><h1>${bien.length ? `Arreglados ${bien.length} de ${arreglos.length}` : 'No ha podido arreglar nada'}</h1>
+<p>${seguro(nombre)} sigue como estaba: Hermes y Qwen4 lo han arreglado en una copia. Cada arreglo compila, pasa las pruebas del proyecto y, al repetir los pasos, el fallo ya no sale. Míralo y, si te convence, copia la orden y pégala en una terminal.</p>
+<ol class="indice">${arreglos.map((a) => `<li><a href="#a${a.numero}"><span>${a.numero}</span><span>${COMO[a.estado][0]}: ${seguro(a.titulo)}</span></a></li>`).join('')}</ol></div></header>
+<main>${arreglos.map((a) => `<article class="fallo" id="a${a.numero}"><h3>${seguro(a.titulo)}</h3><span class="estado ${COMO[a.estado][1]}">${COMO[a.estado][0]}</span>
+${a.antes ? pareja({ ...a, ...a.antes }, `antes-${a.numero}`, a.ahora, `ahora-${a.numero}`) : ''}<dl${a.antes ? '' : ' class="solo"'}><div><dt>Tendría que pasar</dt><dd>${seguro(a.esperado)}</dd></div>
+${a.explica ? `<div><dt>Qué ha hecho</dt><dd>${seguro(a.explica)}</dd></div>` : ''}${a.juez ? `<div><dt>${a.antes ? 'Cómo queda' : 'Por qué no vale'}</dt><dd>${seguro(a.juez)}</dd></div>` : ''}${a.antes ? `<div><dt>Comprobado</dt><dd>Compila${a.pasan ? ` y pasan las ${a.pasan} pruebas del proyecto` : '; el proyecto no tiene pruebas'}.</dd></div></dl></div>
+<pre class="parche">${parche(a.parche)}</pre><p class="orden"><code>git -C "${seguro(carpeta)}" apply "${seguro(join(destino, `arreglo-${a.numero}.patch`))}"</code> <button type="button" class="juntos">Copiar la orden</button></p>` : '</dl>'}</article>`).join('')}</main>
+<footer>Hecho por Hermes y Qwen4 en este PC. Los arreglos están hechos uno encima de otro: si quieres varios, aplícalos en orden.</footer>
+${JUNTOS}<script type="module">for (const b of document.querySelectorAll('.orden button')) b.addEventListener('click', async () => { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = 'Copiada'; });</script>`, bien.length === arreglos.length ? 'bien' : ''));
+  return f;
 }

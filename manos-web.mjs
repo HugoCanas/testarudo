@@ -191,13 +191,13 @@ async function invisibles(p, entera) {
  * `mira(p, momento, datos)` deja asomarse a quien graba el vídeo. `solos` es lo que se sabe que cambia solo; si no se da, se averigua al abrir.
  * Con `repasa` busca al acabar textos que no se ven: en lo que haya en pantalla o, si no hay pasos, en la página entera.
  */
-export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa } = {}) {
+export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, movimiento } = {}) {
   // Sin eso suaviza las letras de dos maneras, según el momento, y parece que cambia la imagen.
   const nav = await chromium.launch({ args: ['--disable-lcd-text'] }), sucesos = [], esperando = [], casa = new URL(url).origin;
   try {
     // Sin animaciones: un contador que sube despacio, o que espera a que bajes hasta él, se leería a medias y nunca saldría igual dos veces.
-    // shortcut: lo que solo falla con las animaciones puestas no se ve. Si hace falta, repetir cada pasada con ellas y comparar el final.
-    const ctx = await nav.newContext({ viewport: { width: 1280, height: 800 }, locale: 'es-ES', reducedMotion: 'reduce', serviceWorkers: 'block', permissions: ['clipboard-read', 'clipboard-write'] });
+    // shortcut: lo que solo falla con las animaciones puestas no se ve. Al repasar un fallo sí se prueba con ellas (`movimiento`).
+    const ctx = await nav.newContext({ viewport: { width: 1280, height: 800 }, locale: 'es-ES', reducedMotion: movimiento ? 'no-preference' : 'reduce', serviceWorkers: 'block', permissions: ['clipboard-read', 'clipboard-write'] });
     // De casa no sale nada: ni páginas de fuera ni envíos a otros servidores (un formulario de contacto mandaría mensajes de verdad).
     await ctx.route((u) => u.origin !== casa && /^https?:$/.test(u.protocol), (r) => {
       const q = r.request();
@@ -304,7 +304,7 @@ export const COSA = {
   usar: 'Abre la web desde cero en un navegador limpio, hace los pasos en orden como una persona y cuenta qué ha cambiado en cada uno. Sin pasos, enseña la pantalla entera. pulsa y doble son clics, menu es clic derecho y pasa es dejar el ratón encima; escribe cambia lo que pone en una caja; teclea y tecla van a donde esté el foco; lee enseña cómo está una cosa y cuánto mide.',
   texto: 'escribe/teclea: lo que se escribe (las fechas, 2027-03-15). tecla: Enter, Ctrl+Z, Flecha abajo como ArrowDown. elige: la opción. sube: el contenido del archivo. espera: segundos. ventana: 390x800. rueda: arriba o abajo; derecha o izquierda es deslizar de lado con el dedo una tira o una tabla que no cabe. pulsa/arrastra: una tecla que se mantiene pulsada, como Mayús o Ctrl',
   a: 'arrastra: hasta dónde. Otro control, o una distancia en píxeles: +200,-50 es 200 a la derecha y 50 hacia arriba',
-  archivo: true,
+  archivo: true, anima: true,
 };
 export const FOCOS = [
   'Recorre la web entera como quien la abre por primera vez: usa cada cosa al menos una vez, con datos normales.',
@@ -325,7 +325,7 @@ export function sirve(raiz) {
   return new Promise((listo) => s.listen(0, '127.0.0.1', () => listo(s)));
 }
 
-/** Dónde está la web compilada y qué se pidió al hacerla. Si usa Vite, compila en `salida` una copia del código de ahora: lo que haya en dist puede ser viejo, y hay webs que al compilar escriben en su propia carpeta. */
+/** Deja en `salida`\dist la web compilada y dice qué se pidió al hacerla. Si usa Vite, compila una copia del código de ahora: lo que haya en dist puede ser viejo, y hay webs que al compilar escriben en su propia carpeta. */
 export async function web(carpeta, salida) {
   const modulos = join(carpeta, 'node_modules'), vite = join(modulos, 'vite', 'bin', 'vite.js');
   let raiz = [join(carpeta, 'dist'), join(carpeta, 'build'), carpeta].find((d) => existsSync(join(d, 'index.html')));
@@ -339,12 +339,19 @@ export async function web(carpeta, salida) {
     raiz = join(salida, 'dist');
   }
   if (!raiz || (raiz === carpeta && existsSync(join(carpeta, 'package.json')))) throw new Error(`En ${carpeta} no hay una web compilada (dist\\index.html). Antes hay que hacer: npm run build`);
+  if (raiz !== join(salida, 'dist')) { await cp(raiz, join(salida, 'dist'), { recursive: true, filter: (r) => !/[\\/](node_modules|\.git)$/.test(r) }); raiz = join(salida, 'dist'); }
   const promesas = await readFile(join(carpeta, '.agentes', 'TAREA.md'), 'utf8').catch(() => readFile(join(carpeta, 'README.md'), 'utf8')).catch(() => '');
   return { raiz: resolve(raiz), promesas: promesas.slice(0, 7000) };
 }
 
+/** Abre la copia que dejó `prepara`: la web tal como estaba entonces. */
+export async function abre(salida) {
+  const casa = await sirve(join(salida, 'dist'));
+  return { donde: `http://127.0.0.1:${casa.address().port}/`, cierra() { casa.close(); casa.closeAllConnections(); } };
+}
+
 /** Deja la web lista para probarla: dónde está, qué prometió su encargo y cómo se recoge al acabar. */
 export async function prepara(carpeta, salida) {
-  const { raiz, promesas } = await web(carpeta, salida), casa = await sirve(raiz);
-  return { donde: `http://127.0.0.1:${casa.address().port}/`, promesas, cierra() { casa.close(); casa.closeAllConnections(); } };
+  const { promesas } = await web(carpeta, salida);
+  return { promesas, ...(await abre(salida)) };
 }

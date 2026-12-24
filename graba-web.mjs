@@ -55,7 +55,7 @@ async function filma(p) {
 export async function graba(url, f, carpeta, nombre) {
   let guarda, empieza;
   const tiempos = [], n = f.hechos.length, pausa = Math.max(260, Math.min(850, 15000 / n)), capa = (p, d) => p.evaluate(CAPA, d).catch(() => {});
-  const r = await pasada(url, f.hechos.map((h) => h.paso), { solos: f.solos, async mira(p, momento, { i, paso, hecho }) {
+  const r = await pasada(url, f.hechos.map((h) => h.paso), { solos: f.solos, movimiento: f.movimiento, async mira(p, momento, { i, paso, hecho }) {
     if (momento === 'abierta') { guarda = await filma(p); await capa(p, { rotulo: f.titulo }); await p.waitForTimeout(1500); }
     if (momento === 'antes') {
       tiempos.push(Date.now());
@@ -65,7 +65,7 @@ export async function graba(url, f, carpeta, nombre) {
       if (t) await capa(p, { x: t.vx, y: t.vy, clic: true });
     }
     if (momento === 'despues') await p.waitForTimeout(pausa * 0.6);
-    if (momento === 'fin') { tiempos.push(Date.now()); await capa(p, { fin: [['Tendría que pasar:', f.esperado], ['Pasa:', f.obtenido]] }); await p.waitForTimeout(4200); empieza = await guarda(join(carpeta, `${nombre}.webm`)); }
+    if (momento === 'fin') { tiempos.push(Date.now()); await capa(p, { fin: [['Tendría que pasar:', f.esperado], ...(f.obtenido ? [['Pasa:', f.obtenido]] : [])] }); await p.waitForTimeout(4200); empieza = await guarda(join(carpeta, `${nombre}.webm`)); }
   } });
   return { tiempos: tiempos.map((t) => (t - empieza) / 1000), igual: mismo(r, f), video: `${nombre}.webm`, ancho: 1280, alto: 800 };
 }

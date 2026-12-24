@@ -10,7 +10,7 @@ import { cuaderno, encargo } from '../testarudo.mjs';
 
 const P = (en) => ({ accion: 'pulsa', en }), A = (accion, texto, en) => ({ accion, texto, en });
 let app;
-before(async () => { app = (await manos.prepara(await manos.compila(join(dirname(fileURLToPath(import.meta.url)), 'prueba')))).donde; await manos.movil(); });
+before(async () => { app = (await manos.prepara(await manos.compila(join(dirname(fileURLToPath(import.meta.url)), 'prueba')), await mkdtemp(join(tmpdir(), 'testarudo-')))).donde; await manos.movil(); });
 after(manos.apaga);
 const usa = async (...pasos) => (await cuaderno(app, manos).usar({ pasos })).texto.split(/\n(?=\d+\. )/); // lo que dice de cada paso
 

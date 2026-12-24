@@ -14,9 +14,9 @@ const como = (e) => [e.estado.length ? `[${e.estado.join(', ')}]` : '', corta(e.
 export const quien = (e) => e.rol + (e.nombre ? ` "${corta(e.nombre, 90)}"` : '');
 export const frase = (e) => quien(e) + (como(e) ? `: ${como(e)}` : '') + (e.pista ? ` (pista: ${e.pista})` : '');
 
-/** Qué aparece (+), desaparece (−) o cambia (→) entre dos momentos. */
-export function cambios(antes, despues) {
-  const cuenta = (e) => e.valor || (e.nombre && !MUDOS.has(e.rol)) || TOCABLES.has(e.rol);
+/** Qué aparece (+), desaparece (−) o cambia (→) entre dos momentos. Lo que no tiene nombre ni se puede tocar solo sale con `todos`: una imagen sin `alt`, por ejemplo. */
+export function cambios(antes, despues, todos = false) {
+  const cuenta = (e) => e.valor || ((e.nombre || todos) && !MUDOS.has(e.rol)) || TOCABLES.has(e.rol);
   const quedan = new Map();
   for (const e of antes.filter(cuenta)) { const k = `${e.lugar}|${frase(e)}`; quedan.set(k, [...(quedan.get(k) ?? []), e]); }
   const mas = despues.filter(cuenta).filter((e) => !quedan.get(`${e.lugar}|${frase(e)}`)?.shift());

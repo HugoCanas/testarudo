@@ -17,12 +17,24 @@ const HERMES = 'D:/IA/hermes/hermes-agent/.hermes/bin/hermes.exe', ENTORNO = { .
 const PUERTO = 5320; // el mismo que en el perfil de Hermes: D:\IA\hermes\datos\profiles\testarudo\config.yaml
 
 const web = { ...manosWeb, graba };
+export const manosDe = (carpeta) => (android.esApp(carpeta) ? android : web);
 
 /** Solo letras y números, para comparar una frase aunque cambien las comillas, las tildes o los espacios. */
-const llano = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export const llano = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const palabras = (t) => llano(t).split(' ').length;
 /** Los cambios de uno en uno, cada uno con el sitio donde está. */
 const sueltos = (l) => { let lugar = ''; return l.flatMap((x) => (/^en .*:$/.test(x) ? ((lugar = `${x} `), []) : [(x.startsWith(' ') ? lugar : '') + x.trim()])); };
+
+/** Lo que ha hecho un paso, dicho con palabras. `vaiven` es cuánto se mueve la imagen sola. */
+export const cuenta = (h, vaiven = 0) => {
+  if (h.error) return `NO SE HA PODIDO: ${h.error}`;
+  const partes = [...h.cambios, ...h.sucesos, ...(h.leido ? [h.leido] : []), ...(h.fuera <= Math.max(0.0003, vaiven * 2) ? ['Fuera de ese control no cambia nada: ni el texto ni la imagen'] : [])];
+  if (partes.length) return partes.length === 1 ? partes[0] : `\n   ${partes.join('\n   ')}`;
+  if (['espera', 'lee'].includes(h.paso.accion)) return 'nada nuevo';
+  if (h.imagen > Math.max(0.005, vaiven * 1.5)) return `el texto no cambia, pero la imagen sí (un ${(h.imagen * 100).toFixed(1).replace('.', ',')} %). Pide foto para verlo`;
+  const foco = ['tecla', 'teclea'].includes(h.paso.accion) && h.foco ? `. El teclado está ${h.foco}` : '';
+  return `NO CAMBIA NADA: ni el texto ni la imagen${h.imagen ? ' (solo un retoque pequeño, como un resalte)' : ''}, y no se descarga nada${foco}`;
+};
 
 /** Lo que Hermes puede hacer y lo que se va sabiendo de lo que prueba. `donde` es lo que entienden esas manos: la dirección de una web o una app instalable. `promesas` es su encargo. */
 export function cuaderno(donde, manos = web, promesas = '') {
@@ -37,15 +49,6 @@ export function cuaderno(donde, manos = web, promesas = '') {
     for (const [z, foto] of r.zonas) if (!zonas.has(z)) zonas.set(z, { foto, toques: [], desde: camino[camino.indexOf(z) - 1] });
     for (const h of r.hechos) if (h.toque) zonas.get(h.zona)?.toques.push(h.toque);
   };
-  const cuenta = (h) => {
-    if (h.error) return `NO SE HA PODIDO: ${h.error}`;
-    const partes = [...h.cambios, ...h.sucesos, ...(h.leido ? [h.leido] : []), ...(h.fuera <= Math.max(0.0003, vaiven * 2) ? ['Fuera de ese control no cambia nada: ni el texto ni la imagen'] : [])];
-    if (partes.length) return partes.length === 1 ? partes[0] : `\n   ${partes.join('\n   ')}`;
-    if (['espera', 'lee'].includes(h.paso.accion)) return 'nada nuevo';
-    if (h.imagen > Math.max(0.005, vaiven * 1.5)) return `el texto no cambia, pero la imagen sí (un ${(h.imagen * 100).toFixed(1).replace('.', ',')} %). Pide foto para verlo`;
-    const foco = ['tecla', 'teclea'].includes(h.paso.accion) && h.foco ? `. El teclado está ${h.foco}` : '';
-    return `NO CAMBIA NADA: ni el texto ni la imagen${h.imagen ? ' (solo un retoque pequeño, como un resalte)' : ''}, y no se descarga nada${foco}`;
-  };
   /** La frase entera del encargo, o de alguna pantalla que se haya visto, de donde sale esa cita. Nada si no está en ningún sitio. */
   const consta = (cita) => {
     const trozos = cita.split(/…|\.\.\./).map(llano).filter((x) => x.length > 5), textos = [promesas, [...vistos.keys()].join('\n'), ...pasadas.map((r) => r.texto)];
@@ -55,7 +58,7 @@ export function cuaderno(donde, manos = web, promesas = '') {
   const lista = () => fallos.map((f, i) => `${i + 1}. ${f.titulo}`).join('\n') || 'ninguno';
 
   return {
-    manos, pasadas, fallos, vistos, tocados, zonas, sinTocar, lista, quedan: Infinity, // los usos que le quedan en esta vuelta
+    manos, pasadas, fallos, vistos, tocados, zonas, sinTocar, lista, herramientas: herramientas(manos), quedan: Infinity, prisa: 'Si has visto algún fallo y no está apuntado, apúntalo ya.', // los usos que le quedan en esta vuelta
     /** Sin IA: toca una vez cada botón y cada enlace que sale al abrir, en el PC y en un móvil, y devuelve los que no responden. Una IA se cansa antes de probarlos todos. */
     async barre() {
       const raros = new Map();
@@ -65,7 +68,7 @@ export function cuaderno(donde, manos = web, promesas = '') {
         for (const e of r.pantalla) if (['button', 'link', 'tab', 'menuitem', 'switch', 'checkbox', 'radio'].includes(e.rol)) { const q = `${e.rol} "${e.nombre}"`; van[q] = (van[q] ?? 0) + 1; if (!/selected|checked|pressed|disabled/.test(e.estado)) cola.push([q, van[q]]); }
         await Promise.all([1, 2, 3].map(async () => {
           for (let x; (x = cola.shift());) {
-            const en = van[x[0]] > 1 ? x.join(' #') : x[0], p = raros.has(en) ? null : await pasada(donde, [...previos, { accion: 'pulsa', en }], { solos }).catch(() => null), t = p ? cuenta(p.hechos.at(-1)).trim() : '';
+            const en = van[x[0]] > 1 ? x.join(' #') : x[0], p = raros.has(en) ? null : await pasada(donde, [...previos, { accion: 'pulsa', en }], { solos }).catch(() => null), t = p ? cuenta(p.hechos.at(-1), vaiven).trim() : '';
             if (/^NO CAMBIA NADA|la imagen sí \(un 0,|^Fuera de ese control|ERROR de la página|Error en la consola|no lleva a ningún sitio|lo tapa/m.test(t)) raros.set(en, `${en}${previos.length ? ', en un móvil' : ''} → ${t.replace(/\s+/g, ' ')}`);
           }
         }));
@@ -126,6 +129,8 @@ export function cuaderno(donde, manos = web, promesas = '') {
       }
       return raros;
     },
+    /** Una pasada suelta, sin apuntarla en el cuaderno. */
+    repite: async (pasos) => ({ ...(await pasada(donde, pasos, { solos })), vaiven }),
     async usar({ pasos = [], desde, foto, pantalla }) {
       const base = desde ? pasadas[desde - 1] : null;
       if (desde && !base) return { texto: `No hay ninguna pasada ${desde}. Van ${pasadas.length}.` };
@@ -137,7 +142,7 @@ export function cuaderno(donde, manos = web, promesas = '') {
       const n = pasadas.push(r);
       guarda(r);
       const t = [`Pasada ${n}, desde cero${base ? ` (primero repite los ${antes.length} pasos de la ${desde})` : n > 1 ? ', sin nada de lo que hicieras en otras' : ''}.`, ...(r.alAbrir.length ? [`Al abrir ${la}: ${r.alAbrir.join('; ')}`] : [])];
-      r.hechos.slice(antes.length).forEach((h, i) => t.push(`${i + 1}. ${dicho(h.paso)} → ${cuenta(h)}`));
+      r.hechos.slice(antes.length).forEach((h, i) => t.push(`${i + 1}. ${dicho(h.paso)} → ${cuenta(h, vaiven)}`));
       if (r.hechos.length < antes.length) t.push(`Algo ha fallado al repetir: ${r.hechos.at(-1).error}`);
       const ocultos = r.invisibles.filter((x) => !invisibles.has(x) && invisibles.add(x)); // cada uno se cuenta una vez
       if (ocultos.length) t.push(`ESTÁ PERO NO SE VE, ni con el ratón encima (transparente, o del color del fondo): ${ocultos.slice(0, 8).map((x) => `«${x}»`).join(', ')}${ocultos.length > 8 ? ` y ${ocultos.length - 8} más` : ''}`);
@@ -183,14 +188,14 @@ const herramientas = ({ ACCIONES, COSA }) => [
     inputSchema: { type: 'object', required: ['titulo', 'pasada', 'paso', 'promesa', 'esperado', 'obtenido'], properties: { titulo: { type: 'string', description: 'Qué falla, en una frase corta' }, pasada: { type: 'integer', description: 'La pasada más corta que lo enseña' }, paso: { type: 'integer', description: 'El número del paso de esa pasada donde se ve el fallo. Los de después se quitan' }, promesa: { type: 'string', description: 'La frase que promete lo que no se cumple, copiada tal cual del encargo o de la pantalla' }, esperado: { type: 'string', description: 'Qué tendría que pasar' }, obtenido: { type: 'string', description: 'Qué pasa' }, sustituye: { type: 'integer', description: 'Si es el mismo fallo que otro ya apuntado, visto mejor o con menos pasos: el número de aquel' } } } },
 ];
 
-/** Le da las herramientas a Hermes (protocolo MCP por HTTP, solo en este PC). */
+/** Le da a Hermes las herramientas de `c` (protocolo MCP por HTTP, solo en este PC). Cada una es una función suya con el mismo nombre. */
 export function ofrece(c, avisa = () => {}, puerto = PUERTO) {
   let cola = Promise.resolve();
   const atiende = async ({ name, arguments: a = {} }) => {
-    if (!['usar', 'apuntar'].includes(name)) return { content: [{ type: 'text', text: `No existe ${name}` }], isError: true };
-    const { texto, foto } = await c[name](a).catch((e) => ({ texto: `Error de Testarudo: ${e.message}` }));
+    if (!c.herramientas.some((h) => h.name === name)) return { content: [{ type: 'text', text: `No existe ${name}` }], isError: true };
+    const { texto, foto } = await c[name](a).catch((e) => ({ texto: `Error: ${e.message}` }));
     avisa(name, a, texto);
-    const aviso = --c.quedan < 7 ? `\n\nTe quedan ${Math.max(0, c.quedan)} usos en esta vuelta. Si has visto algún fallo y no está apuntado, apúntalo ya.` : '';
+    const aviso = --c.quedan < 7 ? `\n\nTe quedan ${Math.max(0, c.quedan)} usos. ${c.prisa}` : '';
     return { content: [{ type: 'text', text: texto + aviso }, ...(foto ? [{ type: 'image', data: foto.toString('base64'), mimeType: 'image/png' }] : [])] };
   };
   const s = createServer(async (q, r) => {
@@ -201,21 +206,31 @@ export function ofrece(c, avisa = () => {}, puerto = PUERTO) {
     if (m.id === undefined) return r.writeHead(202).end();
     const responde = (x) => r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: m.id, ...x }));
     if (m.method === 'initialize') return responde({ result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'testarudo', version: '1' } } });
-    if (m.method === 'tools/list') return responde({ result: { tools: herramientas(c.manos) } });
+    if (m.method === 'tools/list') return responde({ result: { tools: c.herramientas } });
     if (m.method === 'tools/call') return responde({ result: await (cola = cola.then(() => atiende(m.params))) }); // de una en una
     return responde(m.method === 'ping' ? { result: {} } : { error: { code: -32601, message: 'no existe' } });
   });
   return new Promise((listo, mal) => s.on('error', (e) => mal(e.code === 'EADDRINUSE' ? new Error('ya hay otro Testarudo en marcha') : e)).listen(puerto, '127.0.0.1', () => listo(s)));
 }
 
-/** Enciende Qwen4 si no lo está, en el modo que gasta menos memoria para que quepa el emulador: es un 2 % más lento. Va en su propia ventana: sigue encendido al acabar y se apaga cerrándola. */
-async function enciende() {
-  const listo = () => fetch('http://127.0.0.1:8080/v1/models', { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
-  if (await listo()) return;
+const QWEN = 'http://127.0.0.1:8080/v1';
+/** Si Qwen4 está encendido y contesta. */
+export const despierto = () => fetch(`${QWEN}/models`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
+/** Enciende Qwen4 si no lo está. Con `ligero`, en el modo que gasta menos memoria, para que quepa el emulador. Va en su propia ventana: sigue encendido al acabar y se apaga cerrándola. */
+export async function enciende(ligero) {
+  if (await despierto()) return;
   console.log('Enciendo Qwen4…');
-  spawn('explorer.exe', ['D:\\IA\\basalt\\qwen4-basalt-menos-ram.bat']);
-  for (let i = 0; i < 60; i++) { await new Promise((ok) => setTimeout(ok, 3000)); if (await listo()) return; }
-  throw new Error('Qwen4 no arranca. Si hay un juego abierto, ciérralo. Si no, mira D:\\IA\\basalt\\basalt-menos-ram.log');
+  spawn('explorer.exe', [`D:\\IA\\basalt\\qwen4-basalt${ligero ? '-menos-ram' : ''}.bat`]);
+  for (let i = 0; i < 60; i++) { await new Promise((ok) => setTimeout(ok, 3000)); if (await despierto()) return; }
+  throw new Error(`Qwen4 no arranca. Si hay un juego abierto, ciérralo. Si no, mira D:\\IA\\basalt\\basalt${ligero ? '-menos-ram' : ''}.log`);
+}
+/** Le hace una pregunta a Qwen4, con fotos si hace falta, y devuelve su respuesta con la forma que se le pide (un esquema JSON). */
+export async function pregunta(texto, fotos, forma) {
+  const r = await fetch(`${QWEN}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen4', temperature: 0, max_tokens: 6000,
+    messages: [{ role: 'user', content: [...fotos.map((f) => ({ type: 'image_url', image_url: { url: `data:image/png;base64,${f.toString('base64')}` } })), { type: 'text', text: texto }] }],
+    response_format: { type: 'json_schema', json_schema: { name: 'respuesta', strict: true, schema: forma } } }) }), j = await r.json();
+  if (j.choices?.[0].finish_reason !== 'stop') throw new Error(`Qwen4 no ha contestado: ${j.error?.message ?? j.choices?.[0].finish_reason ?? r.status}`);
+  return JSON.parse(j.choices[0].message.content);
 }
 
 const TOPE = 25 * 60000; // una vuelta dura de 4 a 10 minutos: si pasa de aquí, Hermes está colgado
@@ -228,10 +243,19 @@ const corre = (args, salida, cwd) => new Promise((listo) => {
 
 const TURNOS = 45, ESPERA = 60000;
 const PORQUE = [[/RAM low/, 'al PC le quedaban menos de 2 GB de memoria libre'], [/too long/, 'la conversación con Qwen4 se hizo demasiado larga']];
-/** Cómo acabó Hermes una vuelta: lo que dejó escrito si se quedó sin turnos, o por qué se cortó. `registro` es el jsonl de esa vuelta. */
+/** Cómo acabó Hermes una vuelta: lo último que dijo, lo que dejó escrito si se quedó sin turnos, o por qué se cortó. `registro` es el jsonl de esa vuelta. */
 export function acaba(registro) {
-  for (const l of registro.split('\n')) { try { const r = JSON.parse(l); if (r.type === 'result') return { medias: r.exit_code && !r.error ? corta(r.text, 3000) : '', corte: r.error ? PORQUE.find(([x]) => x.test(r.error))?.[1] ?? corta(r.error, 160) : '' }; } catch { /* hay líneas que no son JSON */ } }
-  return { medias: '', corte: 'Hermes no llegó a terminar' };
+  for (const l of registro.split('\n')) { try { const r = JSON.parse(l); if (r.type === 'result') return { dice: r.text ?? '', medias: r.exit_code && !r.error ? corta(r.text, 3000) : '', corte: r.error ? PORQUE.find(([x]) => x.test(r.error))?.[1] ?? corta(r.error, 160) : '' }; } catch { /* hay líneas que no son JSON */ } }
+  return { dice: '', medias: '', corte: 'Hermes no llegó a terminar' };
+}
+/** Un Hermes que siguiera abierto de antes podría haber dado por muertas estas herramientas: se llama al abrirlas y al cerrarlas. Si está ocupado en otra cosa, no se cierra. */
+export const paraHermes = () => corre(['gateway', 'stop']);
+/** Le da un encargo a Hermes, con las herramientas que estén abiertas, y espera a que acabe. Deja en `destino` el encargo y el registro. */
+export async function hermes(destino, nombre, texto, turnos) {
+  const registro = join(destino, `hermes-${nombre}.jsonl`);
+  await writeFile(join(destino, `encargo-${nombre}.md`), texto);
+  const salida = await corre(['-p', 'testarudo', 'chat', '-Q', '--query-file', `encargo-${nombre}.md`, '-t', 'mcp-testarudo', '--max-turns', String(turnos), '--format', 'stream-json'], registro, destino);
+  return { salida, registro, ...acaba(await readFile(registro, 'utf8').catch(() => '')) };
 }
 
 export const encargo = (c, foco, promesas, nota, medias = '', raros = []) => `Pruebas ${c.manos.COSA.nombre} usándola como una persona, hasta encontrar lo que falla. Tienes dos herramientas: usar (abre ${c.manos.COSA.la} desde cero, hace los pasos y te cuenta qué cambia en cada uno) y apuntar (guarda un fallo). Sus nombres enteros son mcp__testarudo__usar y mcp__testarudo__apuntar.
@@ -256,39 +280,36 @@ Cuando no se te ocurra nada más que probar en esta vuelta, responde solo FIN.`;
 
 export async function sesion(carpeta, vueltas, avisa = console.log) {
   carpeta = resolve(carpeta);
-  const manos = android.esApp(carpeta) ? android : web, focos = manos.FOCOS.slice(0, vueltas);
+  const manos = manosDe(carpeta), focos = manos.FOCOS.slice(0, vueltas);
   const nombre = basename(carpeta).replace(/\.apk$/i, ''), dia = new Date().toLocaleString('sv-SE').replace(/[ :]/g, '-').slice(0, 16), destino = join(AQUI, 'sesiones', `${nombre}-${dia}`);
   const { donde, promesas, nota, cierra } = await manos.prepara(carpeta, join(destino, 'copia'));
   await mkdir(destino, { recursive: true });
   const c = cuaderno(donde, manos, promesas), empieza = Date.now();
   const guarda = () => writeFileSync(join(destino, 'fallos.json'), JSON.stringify(c.fallos.map((f) => ({ titulo: f.titulo, promesa: f.promesa, esperado: f.esperado, obtenido: f.obtenido, pasos: f.hechos.map((h) => h.paso) })), null, 1)); // en cada apunte: si se corta, no se pierde
   const mcp = await ofrece(c, (que, a, t) => { if (que === 'apuntar') guarda(); avisa(que === 'apuntar' ? `   ${/^Se repite/.test(t) ? '✖ fallo' : '– descartado'}: ${a.titulo}` : `   ${a.pasos?.map(manos.dicho).join(' · ').slice(0, 150) || 'mira la pantalla'}`); });
-  // Un Hermes que siguiera abierto de antes podría haber dado por muerta esta herramienta. Si está ocupado en otra cosa, no se cierra.
-  await corre(['gateway', 'stop']);
+  await paraHermes();
   let medias = '', hechas = 0, corte = '';
   try {
     let raros = manos === web ? await c.barre() : []; // en el móvil cada toque son veinte segundos, y casi todo está detrás de un login
     if (raros.length) avisa(`Al tocarlo todo una vez, no responden ${raros.length}: ${raros.map((x) => x.split(' → ')[0]).join(', ')}`);
     for (let i = 0, otra = ''; i < focos.length;) {
-      const n = `${i + 1}${otra}`, registro = join(destino, `hermes-${n}.jsonl`);
       avisa(`Vuelta ${i + 1} de ${focos.length}: ${focos[i].split(/[:.]/)[0]}`);
-      await writeFile(join(destino, `encargo-${n}.md`), encargo(c, focos[i], promesas, nota, medias, raros));
       c.quedan = TURNOS;
-      const antes = c.pasadas.length, fin = await corre(['-p', 'testarudo', 'chat', '-Q', '--query-file', `encargo-${n}.md`, '-t', 'mcp-testarudo', '--max-turns', String(TURNOS), '--format', 'stream-json'], registro, destino), a = acaba(await readFile(registro, 'utf8').catch(() => '')), usada = c.pasadas.length > antes;
+      const antes = c.pasadas.length, a = await hermes(destino, `${i + 1}${otra}`, encargo(c, focos[i], promesas, nota, medias, raros), TURNOS), usada = c.pasadas.length > antes;
       const pena = a.corte || (usada ? '' : `Hermes no usó ${manos.COSA.la}`), van = c.fallos.length;
       medias = a.medias;
       raros = manos === android && i === 1 && !pena ? await c.tuerce().catch(() => []) : pena ? raros : [];
       if (manos === android && i === 1 && !pena) { guarda(); avisa(`Al repetirlo girando el móvil salen distintas ${raros.length} cosas${c.fallos.slice(van).map((f) => `\n   ✖ fallo: ${f.titulo}`).join('')}`); }
       await android.apaga(); // cuanto más rato lleva encendido, más memoria coge, y con menos de 2 GB libres Qwen4 deja de contestar. La siguiente pasada lo enciende limpio
-      avisa(`   ${c.pasadas.length - antes} pasadas, ${c.fallos.length} fallos en total (salida ${fin})`);
+      avisa(`   ${c.pasadas.length - antes} pasadas, ${c.fallos.length} fallos en total (salida ${a.salida})`);
       if (pena && !otra) { avisa(`   Se ha cortado: ${pena}. Espero un minuto y repito la vuelta`); await new Promise((ok) => setTimeout(ok, ESPERA)); otra = 'b'; continue; }
       if (pena) corte = pena; else hechas++;
-      if (!c.pasadas.length) throw new Error(`${pena}. Mira ${registro}`);
+      if (!c.pasadas.length) throw new Error(`${pena}. Mira ${a.registro}`);
       if (!usada) { avisa(`   Se ha vuelto a cortar: ${pena}. Lo dejo aquí, con lo que ya había`); break; }
       otra = ''; i++;
     }
   } finally {
-    await corre(['gateway', 'stop']);
+    await paraHermes();
     mcp.close(); mcp.closeAllConnections();
   }
   return { c, destino, nombre, carpeta, donde, cierra, vueltas: focos.length, hechas, corte, minutos: (Date.now() - empieza) / 60000 };
@@ -301,7 +322,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   for (const carpeta of carpetas) {
     console.log(`\n=== ${carpeta}`);
     try {
-      await enciende(); // cada vez, por si se ha caído a mitad de la noche
+      await enciende(android.esApp(resolve(carpeta))); // cada vez, por si se ha caído a mitad de la noche
       const libre = freemem() / 2 ** 30; // el emulador llega a gastar 4,6 GB, Hermes medio, y Qwen4 se para si quedan menos de 2
       if (android.esApp(resolve(carpeta)) && libre < 7.5) throw new Error(`quedan ${libre.toLocaleString('es', { maximumFractionDigits: 1 })} GB de memoria libre y hacen falta 7,5. Cierra lo que tengas abierto; si Qwen4 ya lo estaba, también su ventana, y lo enciendo yo con menos memoria`);
       const s = await sesion(carpeta, vueltas), { c, destino, minutos } = s;

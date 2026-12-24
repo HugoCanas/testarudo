@@ -1,14 +1,15 @@
 // node --test
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, readFile, stat, symlink, unlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { informe, pinta, portada } from './informe.mjs';
 import { cierre, dicho, entradas } from './manos-android.mjs';
-import { sirve, web } from './manos-web.mjs';
+import { prepara, sirve, web } from './manos-web.mjs';
 import { localiza, resumen } from './pantalla.mjs';
+import { repasa } from './repaso.mjs';
 import { acaba, cuaderno, encargo, ofrece } from './testarudo.mjs';
 
 const P = (en) => ({ accion: 'pulsa', en });
@@ -195,8 +196,8 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.match(r.result.content[0].text, /La pasada 7 no existe[^]*Te quedan 3 usos/);
     const sinTurnos = '{"type":"text","text":"hola"}\nesto no es JSON\n{"type":"result","exit_code":1,"text":"Falta apuntar lo de las flechas"}\nsession_id: 1';
     assert.match(encargo(c, 'x', '', '', acaba(sinTurnos).medias), /se quedó sin usos[^]*las flechas/);
-    assert.deepEqual(acaba(sinTurnos.replace('"exit_code":1', '"exit_code":0')), { medias: '', corte: '' });
-    assert.deepEqual(acaba(sinTurnos.replace('"exit_code":1', '"exit_code":1,"error":"RAM low (1849 MiB free)"')), { medias: '', corte: 'al PC le quedaban menos de 2 GB de memoria libre' });
+    assert.deepEqual(acaba(sinTurnos.replace('"exit_code":1', '"exit_code":0')), { dice: 'Falta apuntar lo de las flechas', medias: '', corte: '' });
+    assert.deepEqual(acaba(sinTurnos.replace('"exit_code":1', '"exit_code":1,"error":"RAM low (1849 MiB free)"')), { dice: 'Falta apuntar lo de las flechas', medias: '', corte: 'al PC le quedaban menos de 2 GB de memoria libre' });
     assert.equal(acaba('').corte, 'Hermes no llegó a terminar');
   });
 
@@ -221,6 +222,46 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.match(revisado, /No ha encontrado nada que falle[^]*Descartado al revisarlo[^]*Es a propósito\./);
     assert.match(sin, /Nada que falle[^]*Sin fallos/);
     for (const pagina of [html, con, sin, revisado]) assert.doesNotMatch(pagina, /<img src=x|undefined|NaN/);
+  });
+
+  it('repite un fallo ya apuntado en la versión de entonces y en la de ahora, y dice si sigue saliendo', async () => {
+    const raiz = await mkdtemp(join(tmpdir(), 'testarudo-')), web = async (carpeta, boton = '', resto = '') => { await mkdir(carpeta, { recursive: true }); await writeFile(join(carpeta, 'index.html'), `<!doctype html><title>x</title><h1>Notas</h1><button onclick="${boton}">Guardar</button><p id="p"></p>${resto}`); };
+    const vieja = join(raiz, 'vieja'), sesion = join(raiz, 'sesion');
+    await web(vieja);
+    const { donde, cierra } = await prepara(vieja, join(sesion, 'copia')), c = cuaderno(donde);
+    await c.usar({ pasos: [P('Guardar')] });
+    await c.apuntar({ titulo: 'Guardar no hace nada', pasada: 1, paso: 1, promesa: 'Guardar', esperado: 'Dice que se ha guardado', obtenido: 'Nada' });
+    await informe({ c, destino: sesion, nombre: 'mi web', carpeta: vieja, donde, minutos: 1, vueltas: 1, hechas: 1 });
+    cierra();
+
+    const caso = async (nombre, cambio = [], pasos, juez = async () => null) => {
+      const sesiones = join(raiz, nombre), destino = join(sesiones, 'mi web-1'), carpeta = join(raiz, `${nombre} web`), lee = (...r) => readFile(join(...r), 'utf8');
+      await cp(sesion, destino, { recursive: true });
+      const s = { ...JSON.parse(await lee(sesion, 'sesion.json')), carpeta };
+      if (pasos) s.fallos[0].pasos = pasos;
+      await writeFile(join(destino, 'sesion.json'), JSON.stringify(s));
+      await web(carpeta, ...cambio);
+      const pagina = await readFile(await repasa(sesiones, [carpeta], () => {}, juez), 'utf8');
+      assert.doesNotMatch(pagina, /undefined|NaN/);
+      return { pagina, destino, lista: await lee(sesiones, 'index.html'), informe: await lee(destino, 'index.html'), ...JSON.parse(await lee(destino, 'sesion.json')).fallos[0].ahora };
+    };
+    const dice = (veredicto) => async () => ({ veredicto, porque: `Es ${veredicto}` }), OTRA = ['', '<p>Hoy hace sol</p>'];
+    const [igual, otra, bien, anima, corta, vieja2, ...conJuez] = await Promise.all([
+      caso('igual', [], undefined, () => assert.fail('si sale igual no hay nada que preguntar')), caso('otra', OTRA),
+      caso('bien', ["p.textContent='Guardado'", '<footer><button>Guardar</button></footer>']), // aunque ahora haya otro botón que se llame igual
+      caso('anima', ['', '<script>if (matchMedia("(prefers-reduced-motion: no-preference)").matches) setTimeout(() => { p.textContent = "Se mueve"; }, 4000)</script>']), // solo se nota con las animaciones puestas
+      caso('corta', ['', '<script>document.querySelector("button").textContent = "Salvar"</script>']),
+      caso('vieja2', [], [P('No existe'), P('Guardar')]), // ni la versión de entonces hace ya esos pasos: que salga igual no quiere decir que siga
+      ...['arreglado', 'sigue', 'dudoso'].map((v) => caso(`juez ${v}`, OTRA, undefined, dice(v))), caso('contrario', ["p.textContent='Guardado'"], undefined, dice('sigue'))]);
+    assert.deepEqual([igual, otra, bien, anima, corta, vieja2].map((x) => x.estado), ['sigue', 'mira', 'ya no', 'ya no', 'corta', 'corta']);
+    assert.deepEqual(conJuez.map((x) => x.estado), ['ya no', 'mira', 'mira', 'mira']); // si el juez no lo ve arreglado, que lo mire una persona
+    assert.match(conJuez[0].pagina, /<dt>Ahora<\/dt><dd>Es arreglado/);
+    assert.match(igual.pagina, /De 1 fallo, 1 sigue saliendo[^]*Guardar no hace nada/);
+    assert.match(bien.cambian.at(-1).ahora, /Guardado/);
+    assert.ok((await stat(join(bien.destino, 'ahora-1.webm'))).size > 20000);
+    assert.match(bien.pagina, /class="bien"[^]*El fallo ya no sale[^]*Antes: NO CAMBIA NADA[^]*Ahora:[^]*Guardado/);
+    assert.match(bien.lista, /class="bien"[^]*1 ya no sale/);
+    assert.match(bien.informe, /repaso\.html#mi%20web-1-fallo-1">Ya no sale/);
   });
 
   // Lo demás de Android se prueba con el emulador: node --test android/prueba.mjs

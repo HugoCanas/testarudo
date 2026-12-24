@@ -15,6 +15,19 @@ Si al revisar un aviso ves que no es un fallo, ponle `"descartado": "por qué"` 
 
     node -e "import('./informe.mjs').then(async (m) => { await m.pinta('sesiones/LA-SESION'); await m.portada('sesiones'); })"
 
+## Después de arreglar: antes y ahora
+
+**Doble clic en `repasar.bat`.** Repite los fallos que ya encontró, con los mismos pasos, en la versión de entonces (cada sesión guarda la suya en
+`copia\`) y en la de ahora, y abre una página con los dos vídeos de cada fallo, uno al lado del otro. Si arrastras una carpeta encima, repasa
+solo ese programa. Son unos veinte segundos por fallo, y no gasta tarjeta gráfica.
+
+De cada fallo dice una de estas cosas:
+
+- **Ya no sale**: el último paso, que es donde se veía el fallo, hace ahora otra cosa.
+- **Sigue saliendo**: el texto y la imagen salen exactamente igual que entonces.
+- **Hay que mirarlo**, o los pasos ya no se pueden dar: ha cambiado algo, pero un programa no puede saber si es justo eso. Si Qwen4 está encendido lo
+  mira él, con las fotos y lo que cuenta cada paso, y escribe por qué. Solo se le hace caso cuando dice que está arreglado; si no, te lo deja a ti.
+
 ## Apps de Android
 
 **Arrastra la carpeta del proyecto de Android Studio, o un `.apk` suelto.** Prueba la última que hayas compilado con Run, y avisa si
@@ -24,7 +37,7 @@ sin él solo puede apuntar lo que salta a la vista.
 - Usa el emulador de Android Studio, nunca un móvil de verdad. Lo enciende sin ventana, y al apagarlo no queda nada de lo que instala.
 - La app se queda sin Internet. Si lo necesita hay que pedirlo: `node testarudo.mjs D:\ruta\MiApp --internet`
 - El emulador gasta casi 4 GB de memoria y sube con el rato, así que se reinicia en cada vuelta. Para que quepa, Testarudo enciende Qwen4 con
-  `qwen4-basalt-menos-ram.bat`. Si ya lo tenías encendido con el normal, no cabe: te lo dice antes de empezar, y basta con cerrar su ventana.
+  `qwen4-basalt-menos-ram.bat` (3 bits, 7 GB de memoria como mucho) y no con el de siempre. Si ya lo tenías encendido con el normal, no cabe: te lo dice antes de empezar, y basta con cerrar su ventana.
 - Además de lo que se ve, nota si la app se cierra (y en qué línea del código), si se queda colgada, los avisos que se van solos y lo que
   se pierde al girar el móvil o al volver después de un rato.
 
@@ -51,7 +64,7 @@ Para probar otra cosa (un programa de Windows, por ejemplo) hacen falta otras ma
 Lo que no ve: fallos que solo salen con las animaciones puestas (se usa sin ellas, para leer valores finales), y lo que nadie ha
 prometido por escrito ni salta a la vista.
 
-Las comprobaciones, con una página y una app pequeñas: `node --test testarudo.test.mjs` y `node --test android/prueba.mjs` (enciende el emulador).
+Las comprobaciones, con una página y una app pequeñas: `node --test "*.test.mjs"` (dos minutos) y `node --test android/prueba.mjs` (enciende el emulador; ocho).
 
 ## El primer examen
 
