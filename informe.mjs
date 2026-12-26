@@ -275,7 +275,8 @@ const COSAS = (l) => `<ul class="fuera cosas">${l.map((x) => `<li><b>${seguro(x.
 const SALE = {
   vacia: [true, 'Se abre en blanco'], abrir: [true, 'Sale un error nada más abrir'], pulsar: [true, 'Sale un error al pulsar'], falta: [true, 'Pide un archivo que no está'],
   consola: [false, 'Se queja la consola del navegador', 'Para verlo, pulsa F12 y mira en Consola.'], tapado: [false, 'No se puede pulsar, porque algo lo tapa'], enlace: [false, 'Enlaces que no llevan a ningún sitio'],
-  nada: [false, 'Al pulsarlo no se nota que haga nada', 'Puede ser a propósito, por ejemplo si todavía no hay nada que guardar.'], libreria: [false, 'Necesita librerías que no van en el ZIP', 'Di en el README cuáles son y cómo se ponen, o mete los .jar en la carpeta. Lo que las usa no lo he podido comprobar.'],
+  nada: [false, 'Al pulsarlo no se nota que haga nada', 'Puede ser a propósito, por ejemplo si todavía no hay nada que guardar.'], letras: [false, 'Las eñes y las tildes no están guardadas en UTF-8', 'En otro ordenador pueden salir mal, o no compilar. Ábrelo y vuelve a guardarlo en UTF-8.'],
+  libreria: [false, 'Necesita librerías que no van en el ZIP', 'Di en el README cuáles son y cómo se ponen, o mete los .jar en la carpeta. Lo que las usa no lo he podido comprobar.'],
 };
 /** Si un trabajo está listo para entregar, con lo que hay que arreglar delante: sale entera de entrega.json. */
 export async function pintaEntrega(destino) {

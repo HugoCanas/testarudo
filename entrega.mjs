@@ -1,5 +1,6 @@
 // Deja un trabajo listo para entregar: un ZIP sin lo que sobra, probado en una carpeta vacía como si lo abriera otra persona. Sin IA y sin tarjeta gráfica: vale también en clase.
 // node entrega.mjs CARPETA [--abre]
+import { isUtf8 } from 'node:buffer';
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -186,15 +187,17 @@ const NO_EXISTE = /package ([\w.]+) does not exist|el paquete ([\w.]+) no existe
 async function pruebaJava(copia, archivos, { avisa }) {
   const { pasos, da } = cuaderna(copia, avisa), salen = [], jars = readdirSync(copia, { recursive: true }).map(String).filter((x) => /\.jar$/i.test(x)).map((x) => join(copia, x)), texto = (n) => readFileSync(join(copia, n), 'utf8');
   const suyos = Object.entries(Object.groupBy(archivos, (n) => { const d = padres(n)[0], paquete = /^\s*package\s+([\w.]+)\s*;/m.exec(texto(n))?.[1].replaceAll('.', '/') ?? ''; return paquete && `/${d}`.endsWith(`/${paquete}`) ? d.slice(0, -paquete.length).replace(/\/$/, '') : d; }));
-  const mal = [], cola = [...suyos.entries()], compilalo = async (i, d, l) => {
+  const mal = [], cola = [...suyos.entries()], compilalo = async (i, d, l, letras = 'UTF-8') => {
     const fuera = join(dirname(copia), 'clases', String(i)), lista = join(dirname(copia), `java-${i}.txt`); await mkdir(fuera, { recursive: true });
     await writeFile(lista, l.map((n) => `"${join(copia, n).replaceAll('\\', '/')}"`).join('\n'));
-    try { await corre(JAVAC, ['-encoding', 'UTF-8', '-nowarn', '-proc:none', '-d', fuera, '-cp', [join(copia, d), ...jars].join(delimiter), `@${lista}`], OPCIONES); }
+    try { await corre(JAVAC, ['-encoding', letras, '-nowarn', '-proc:none', '-d', fuera, '-cp', [join(copia, d), ...jars].join(delimiter), `@${lista}`], OPCIONES); }
     catch (e) {
       if (e.code === 'ENOENT') throw Object.assign(new Error('No encuentro javac, el compilador de Java.'), { falta: true });
+      const otras = letras === 'UTF-8' ? l.filter((n) => !isUtf8(readFileSync(join(copia, n)))) : [];
+      if (otras.length) { salen.push(...otras.map((n) => ({ tipo: 'letras', dice: n }))); return compilalo(i, d, l, 'windows-1252'); } // así guardaban las eñes los programas de antes en Windows: se avisa, pero no es que el código esté mal
       const libres = [...new Set([...`${e.stderr}`.matchAll(NO_EXISTE)].map((m) => m[1] ?? m[2]))], sin = l.filter((n) => !libres.some((x) => texto(n).includes(x)));
       if (!libres.length || sin.length === l.length) return void mal.push(queDice(e, copia));
-      salen.push(...libres.map((x) => ({ tipo: 'libreria', dice: x }))); if (sin.length) await compilalo(i, d, sin); // la librería no la tenemos: se comprueba lo que no la usa
+      salen.push(...libres.map((x) => ({ tipo: 'libreria', dice: x }))); if (sin.length) await compilalo(i, d, sin, letras); // la librería no la tenemos: se comprueba lo que no la usa
     }
   };
   await da(suyos.length === 1 ? 'Compilarlo con javac' : `Compilar sus ${suyos.length} programas de Java, cada uno por su cuenta`, async () => {
