@@ -260,7 +260,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
     const p = await ctx.newPage();
     p.setDefaultTimeout(2500);
     p.on('pageerror', (e) => sucesos.push(`ERROR de la página: ${corta(String(e.message ?? e), 200)}`));
-    p.on('console', (m) => m.type() === 'error' && !/ERR_FAILED|ERR_BLOCKED|ERR_INTERNET_DISCONNECTED/.test(m.text()) && sucesos.push(`Error en la consola: ${corta(m.text(), 200)}`));
+    p.on('console', (m) => m.type() === 'error' && !/ERR_FAILED|ERR_BLOCKED|ERR_INTERNET_DISCONNECTED/.test(m.text()) && sucesos.push(`Error en la consola: ${corta(m.text(), 200)}${/^Failed to load resource/.test(m.text()) && m.location().url?.startsWith(`${casa}/`) ? `: ${corta(new URL(m.location().url).pathname, 120)}` : ''}`)); // el navegador dice que falta algo, pero no qué. De otros servidores no se dice cuál es
     p.on('dialog', (d) => { sucesos.push(`La página pregunta «${corta(d.message(), 160)}» y se le dice que sí`); return d.accept(); });
     p.on('download', (d) => esperando.push(d.path().then((r) => readFile(r, 'utf8')).then((t) => sucesos.push(`DESCARGA «${d.suggestedFilename()}» con: ${corta(JSON.stringify(t), 400)}`), () => sucesos.push(`La descarga «${d.suggestedFilename()}» ha fallado`))));
     ctx.on('page', (o) => { if (o !== p) { sucesos.push(`Se abre otra pestaña: ${corta(o.url(), 90)}`); esperando.push(o.close().catch(() => {})); } });
@@ -411,9 +411,9 @@ export function sirve(raiz, { doble, puerto = 0 } = {}) {
 }
 
 export const NG = '@angular/cli/bin/ng.js', DE_ANGULAR = ['www', '.angular', 'android', 'ios']; // lo segundo lo generan Angular, Ionic y Capacitor
-const VITE = 'vite/bin/vite.js';
+export const VITE = 'vite/bin/vite.js';
 /** Dónde deja la web compilada cada herramienta: dist (Vite), build, www (Ionic) o dist\NOMBRE\browser (Angular). */
-const hecha = (d) => ['dist', 'build', 'www', 'www/browser', ...(existsSync(join(d, 'dist')) ? readdirSync(join(d, 'dist')).map((x) => `dist/${x}/browser`) : [])].map((x) => join(d, x)).find((x) => existsSync(join(x, 'index.html')));
+export const hecha = (d) => ['dist', 'build', 'www', 'www/browser', ...(existsSync(join(d, 'dist')) ? readdirSync(join(d, 'dist')).map((x) => `dist/${x}/browser`) : [])].map((x) => join(d, x)).find((x) => existsSync(join(x, 'index.html')));
 
 /** Compila esa copia con la herramienta del proyecto, que está en sus módulos, y la deja en dist. Con `mapa`, dejando dicho de qué línea sale cada cosa. Si no compila, lanza lo que dice la herramienta. */
 export async function compila(copia, modulos, mapa) {

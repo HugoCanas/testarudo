@@ -17,13 +17,14 @@ que tengas sin guardar.
 | **Manual** | Escribe el manual de usuario, con una foto de cada paso, en una página y en PDF. También hace un vídeo que lo enseña | la carpeta a `manual.bat` |
 | **Memoria** | Escribe la documentación técnica que piden al entregar: el dibujo de la base de datos, lo que contesta el servidor, las pantallas y las pruebas. En PDF y en un texto que puedes retocar | la carpeta (o la del trabajo en grupo entero) a `memoria.bat` |
 | **Defensa** | Hace las diapositivas para defender el proyecto, en un PowerPoint que puedes cambiar, con lo que hay que decir en cada una | la carpeta a `defensa.bat` |
+| **Entrega** | Hace el ZIP para entregar sin lo que sobra y lo prueba en una carpeta vacía, como si lo abriera el profesor. Sin IA | la carpeta de cualquier trabajo a `entrega.bat` |
 | **Tribunal** | Te hace las preguntas que te haría un profesor sobre tu código y te dice qué te ha faltado | la carpeta a `tribunal.bat` |
 | **Simulacro** | Te escribe un examen práctico nuevo sobre tu proyecto, con reloj y puntos. Lo corrige el Examinador | la carpeta (y, si quieres, un examen de clase) a `simulacro.bat` |
 | **Solucionario** | Resuelve ese examen en una copia, comprueba cada punto usándola y te explica cada cambio | la carpeta a `solucionario.bat` |
 | **El Doble** | Hace un servidor de mentira leyendo tu código, para usar y probar una app sin el de verdad | la carpeta de la app a `doble.bat` |
 
 Sirven para webs (Vite, Angular, Ionic o ya compiladas) y para apps de Android, salvo donde se diga otra cosa. Tus proyectos nunca se tocan: se
-trabaja en copias. Todas menos «Antes y ahora» usan la tarjeta gráfica: no a la vez que un juego.
+trabaja en copias. Todas menos «Antes y ahora» y «Entrega» usan la tarjeta gráfica: no a la vez que un juego.
 
 ## Testarudo: encontrar lo que falla
 
@@ -117,6 +118,18 @@ para repasarlo.
 
 **Su prueba (2026-12-24), con JuegAlmi:** 2 minutos (con la Memoria y el Manual ya hechos) y 12 diapositivas para 15 minutos. El PowerPoint lo he mirado dibujándolo con un programa,
 porque en este PC no hay Office: ábrelo una vez antes del día de la defensa.
+
+## Entrega: el ZIP, probado como lo abriría el profesor
+
+Arrastra la carpeta de cualquier trabajo a `entrega.bat` (o el botón del Taller, para los programas que salen ahí). No usa ni la IA ni la tarjeta gráfica, así que también vale en clase.
+
+1. **Hace el ZIP** sin lo que se vuelve a generar (`node_modules`, `dist`, `build`, `bin`, el `Library` de Unity…), sin lo que es de tus herramientas y sin lo secreto (`.env`). Dice qué deja fuera y por qué.
+2. **Lee lo que va dentro** y avisa de lo que en tu ordenador funciona y en otro no: rutas como `C:\Users\…`, archivos que no están, nombres con otras mayúsculas, datos que solo tienes en tu `.env`
+   y claves a la vista. De lo secreto solo dice cómo se llama, nunca lo que vale.
+3. **Lo descomprime en una carpeta vacía y lo usa.** Una web de Vite o Angular la instala, la compila y la abre; las páginas de HTML sueltas las abre todas. En las dos pulsa una vez cada botón y
+   cada enlace, en el PC y en un móvil. Los programas de Java los compila cada uno por su cuenta. Android, PHP, Unity y SQL van en el ZIP, pero no los prueba, y lo dice.
+
+Arriba del todo pone si está listo o qué hay que arreglar. Todo queda en `entregas`, y tu carpeta no se toca. Para un trabajo en grupo, arrastra la carpeta entera.
 
 ## El Doble: usar una app sin su servidor
 

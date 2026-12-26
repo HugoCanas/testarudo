@@ -8,7 +8,7 @@ permissions:
 jobs:
   pruebas:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -17,4 +17,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install chromium
-      - run: npm test
+      - run: node --test --test-concurrency=1 "*.test.mjs" # de uno en uno: graban vídeos, y con el ordenador cargado alguna falla sin motivo
+        env: # la carpeta temporal de allí tiene el nombre recortado (RUNNER~1), y Vite se lía con eso
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}

@@ -71,8 +71,8 @@ export function cuaderno(donde, manos = web, promesas = '', previo = {}) {
     manos, pasadas, fallos, vistos, tocados, zonas, cuentas, sinTocar, lista, herramientas: herramientas(manos), quedan: Infinity, prisa: 'Si has visto algún fallo y no está apuntado, apúntalo ya.', // los turnos que le quedan en esta vuelta
     /** Todo lo que hace falta para seguir otro día con otro cuaderno. */
     guardado: () => ({ pasadas: pasadas.map(poco), fallos: fallos.map((f) => ({ ...poco(f), foto: f.foto })), vistos, tocados, zonas, largas, dudas, avisados, cuentas, solos, vaiven }),
-    /** Sin IA: toca una vez cada botón y cada enlace que sale al abrir, en el PC y en un móvil, y devuelve los que no responden. Una IA se cansa antes de probarlos todos. */
-    async barre() {
+    /** Sin IA: toca una vez cada botón y cada enlace que sale al abrir, en el PC y en un móvil, y devuelve los que no responden. Una IA se cansa antes de probarlos todos. A `cada` se le da cada uno según sale, con lo que ha pasado. */
+    async barre(cada) {
       const raros = new Map();
       for (const previos of [[], [{ accion: 'ventana', texto: '390x800' }]]) {
         const r = await pasada(donde, previos, { solos }), van = {}, cola = [];
@@ -81,7 +81,7 @@ export function cuaderno(donde, manos = web, promesas = '', previo = {}) {
         await Promise.all([1, 2, 3].map(async () => {
           for (let x; (x = cola.shift());) {
             const en = van[x[0]] > 1 ? x.join(' #') : x[0], p = raros.has(en) ? null : await pasada(donde, [...previos, { accion: 'pulsa', en }], { solos }).catch(() => null), t = p ? cuenta(p.hechos.at(-1), vaiven).trim() : '';
-            if (/^NO CAMBIA NADA|la imagen sí \(un 0,|^Fuera de ese control|ERROR de la página|Error en la consola|no lleva a ningún sitio|lo tapa/m.test(t)) raros.set(en, `${en}${previos.length ? ', en un móvil' : ''} → ${t.replace(/\s+/g, ' ')}`);
+            if (/^NO CAMBIA NADA|la imagen sí \(un 0,|^Fuera de ese control|ERROR de la página|Error en la consola|no lleva a ningún sitio|lo tapa/m.test(t)) { raros.set(en, `${en}${previos.length ? ', en un móvil' : ''} → ${t.replace(/\s+/g, ' ')}`); cada?.({ en, movil: !!previos.length, hecho: p.hechos.at(-1), dice: t }); }
           }
         }));
       }

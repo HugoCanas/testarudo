@@ -75,8 +75,10 @@ pre{margin:0;padding:1rem;background:var(--plano);border-radius:8px;overflow:aut
 .juntos{font:inherit;font-weight:600;color:inherit;margin-top:1rem;padding:.55rem 1.1rem;border:1.5px solid currentColor;border-radius:8px;background:none;cursor:pointer}.juntos:hover{background:var(--plano)}
 .api header{background:#1d4fd8}.llamada{padding-block:1.15rem;border-top:1px solid var(--raya)}.llamada h3{font:600 1.0625rem/1.4 "Cascadia Code",Consolas,monospace;display:grid;grid-template-columns:5rem minmax(0,1fr);margin:0;overflow-wrap:anywhere}.llamada h3 span{color:var(--azul)}
 .llamada p{margin:.35rem 0 .6rem;max-width:none}.llamada code,.choques code{font:.9em "Cascadia Code",Consolas,monospace;overflow-wrap:anywhere}.llamada>:not(h3){margin-inline-start:5rem}.llamada details+details{margin-top:.6rem}.llamada pre{margin-top:.7rem;max-height:26rem}.choques{margin-top:0}
+.cosas{gap:1.75rem;max-width:75ch}.cosas>li>b{font-size:1.1875rem;line-height:1.3;margin-bottom:.2rem}.cosas ul{list-style:none;margin:.5rem 0 0;padding:0}.cosas code{font:.9063rem/1.6 "Cascadia Code",Consolas,monospace;color:var(--floja);overflow-wrap:anywhere}.cosas pre{margin-top:.75rem;white-space:pre-wrap;overflow-wrap:anywhere;max-height:22rem}
+main>section:first-child{margin-top:0}main>section>h2{margin-bottom:1.5rem}.prueba{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:1.5rem 3rem;align-items:start;margin-bottom:2.5rem}.prueba.sola{grid-template-columns:minmax(0,48rem)}.prueba h3{font:600 1.375rem/1.25 var(--titulos);margin:0 0 .75rem}.prueba img{display:block;width:100%;height:auto;border-radius:8px;outline:1px solid var(--raya)}.prueba .estado{margin:0 .5rem 0 0}.prueba .lineas li{grid-template-columns:minmax(0,1fr) auto;align-items:center}
 footer{padding-block:2rem 3rem;color:var(--floja);border-top:1px solid var(--raya)}
-@media (max-width:60rem){.cine,.web,.debajo,.punto{grid-template-columns:minmax(0,1fr)}.pasos ol{max-height:none}}
+@media (max-width:60rem){.cine,.web,.debajo,.punto,.prueba{grid-template-columns:minmax(0,1fr)}.pasos ol{max-height:none}}
 @media (max-width:40rem){.llamada>:not(h3){margin-inline-start:0}.par:not(.de-pie){grid-template-columns:minmax(0,1fr)}}
 @media (forced-colors:active){.pasos button[aria-current]{outline:2px solid Highlight}.foto i{background:Highlight;forced-color-adjust:none}}
 `;
@@ -264,6 +266,39 @@ ${a.explica ? `<div><dt>Qué ha hecho</dt><dd>${seguro(a.explica)}</dd></div>` :
 <footer>Hecho por Hermes y Qwen4 en este PC. Los arreglos están hechos uno encima de otro: si quieres varios, aplícalos en orden.</footer>
 ${JUNTOS}${COPIA}`, bien.length === arreglos.length ? 'bien' : ''));
   return f;
+}
+
+/** Lo que ocupa algo, para una persona. */
+export const peso = (b) => { const [n, u] = b >= 1e9 ? [b / 1e9, 'GB'] : b >= 1e6 ? [b / 1e6, 'MB'] : [Math.max(b / 1e3, b ? 1 : 0), 'KB']; return `${n.toLocaleString('es-ES', { maximumFractionDigits: n < 10 && u !== 'KB' ? 1 : 0 })} ${u}`; };
+const COSAS = (l) => `<ul class="fuera cosas">${l.map((x) => `<li><b>${seguro(x.que)}</b>${x.consejo ? seguro(x.consejo) : ''}${x.donde?.length ? `<ul>${x.donde.slice(0, 6).map((d) => `<li><code>${seguro(d)}</code></li>`).join('')}${x.donde.length > 6 ? `<li>y ${x.donde.length - 6} más</li>` : ''}</ul>` : ''}${x.dice ? `<pre>${seguro(x.dice)}</pre>` : ''}</li>`).join('')}</ul>`;
+/** Lo que puede salir al usarlo: si hay que arreglarlo sí o sí, cómo se llama y qué hacer. */
+const SALE = {
+  vacia: [true, 'Se abre en blanco'], abrir: [true, 'Sale un error nada más abrir'], pulsar: [true, 'Sale un error al pulsar'], falta: [true, 'Pide un archivo que no está'],
+  consola: [false, 'Se queja la consola del navegador', 'Para verlo, pulsa F12 y mira en Consola.'], tapado: [false, 'No se puede pulsar, porque algo lo tapa'], enlace: [false, 'Enlaces que no llevan a ningún sitio'],
+  nada: [false, 'Al pulsarlo no se nota que haga nada', 'Puede ser a propósito, por ejemplo si todavía no hay nada que guardar.'], libreria: [false, 'Necesita librerías que no van en el ZIP', 'Di en el README cuáles son y cómo se ponen, o mete los .jar en la carpeta. Lo que las usa no lo he podido comprobar.'],
+};
+/** Si un trabajo está listo para entregar, con lo que hay que arreglar delante: sale entera de entrega.json. */
+export async function pintaEntrega(destino) {
+  const datos = join(destino, 'entrega.json'), j = JSON.parse(await readFile(datos, 'utf8')), { nombre, archivo, pesa, pesaba, cuantos: n, grandes, fuera, avisos, pruebas, sinProbar, segundos } = j, de = (p, x) => (pruebas.length > 1 ? `${p.titulo}: ${x[0].toLowerCase()}${x.slice(1)}` : x);
+  const cosas = pruebas.flatMap((p) => [
+    ...p.pasos.filter((x) => x.bien === false || (x.bien && x.dice)).map((x) => (x.bien ? { que: de(p, x.que), consejo: x.dice } : { grave: true, que: de(p, `No sale bien: ${x.que[0].toLowerCase()}${x.que.slice(1)}`), dice: x.dice })),
+    ...Object.entries(SALE).flatMap(([tipo, [grave, que, consejo]]) => {
+      const l = p.salen.filter((x) => x.tipo === tipo && !(tipo === 'falta' && avisos.some((a) => a.donde.some((d) => d.includes(x.dice.split('/').at(-1)))))); // si ya se ha visto leyendo el código, no se repite
+      return l.length ? [{ grave, que: de(p, que), consejo, donde: Object.values(Object.groupBy(l, (x) => `${x.pagina}|${x.dice}`)).map((g) => `${g[0].pagina ? `${g[0].pagina}: ` : ''}${[[...new Set(g.map((x) => x.quien).filter(Boolean))].join(', '), g[0].dice].filter(Boolean).join(' → ')}`) }] : [];
+    })]).concat(avisos), mal = cosas.filter((x) => x.grave), mira = cosas.filter((x) => !x.grave);
+  const probado = pruebas.some((p) => p.abierta), entero = pruebas.every((p) => p.abierta) && !sinProbar.length, noSe = pruebas.flatMap((p) => [...(p.noSe ? [de(p, p.noSe)] : []), ...p.pasos.filter((x) => x.bien === undefined).map((x) => de(p, `${x.que}: no se ha podido comprobar. ${x.dice}`))]);
+  const titulo = mal.length ? `Todavía no: ${mal.length === 1 ? 'hay una cosa' : `hay ${mal.length} cosas`} que arreglar` : !probado ? 'El ZIP está hecho, pero sin probar' : entero ? 'Listo para entregar' : 'Lo que sé probar funciona', ruta = join(destino, archivo), f = join(destino, 'index.html');
+  await writeFile(datos, JSON.stringify({ ...j, titulo }, null, 1)); // lo enseña el Taller
+  const COMO_VA = (x) => (x.bien ? ['ok', 'Bien'] : x.bien === undefined ? ['duda', 'No se sabe'] : ['', 'Mal']);
+  await writeFile(f, pagina(`${nombre}: para entregar`, `<header><div><h1>${titulo}</h1><p><a href="${encodeURIComponent(archivo)}">${seguro(archivo)}</a> lleva ${cuantos(n, 'archivo', 'archivos')} y pesa ${peso(pesa)}. Tu carpeta ocupa ${peso(pesaba)}: lo que falta se vuelve a generar solo, o es solo para ti.${mira.length ? ` ${mal.length ? 'Además, hay' : 'Hay'} ${cuantos(mira.length, 'cosa', 'cosas')} que conviene mirar.` : ''}</p></div></header>
+<main>${mal.length ? `<section><h2>Hay que arreglarlo</h2>${COSAS(mal)}</section>` : ''}${mira.length ? `<section><h2>Míralo antes de entregar</h2>${COSAS(mira)}</section>` : ''}
+${pruebas.length || sinProbar.length ? `<section><h2>Lo que he hecho con el ZIP</h2><p>Lo he descomprimido en una carpeta vacía, sin nada de lo que hay en la tuya, y he hecho lo mismo que quien lo reciba. Ha tardado ${segundos < 90 ? cuantos(segundos, 'segundo', 'segundos') : `${Math.round(segundos / 60)} minutos`}.</p>
+${pruebas.map((p) => `<div class="prueba${p.foto ? '' : ' sola'}"><div><h3>${seguro(p.titulo)}</h3><ul class="lineas">${p.pasos.map((x) => `<li><span>${seguro(x.que)}</span><span><b class="estado ${COMO_VA(x)[0]}">${COMO_VA(x)[1]}</b> ${x.segundos < 1 ? 'menos de 1 s' : `${x.segundos} s`}</span></li>`).join('')}</ul></div>${p.foto ? `<img src="${p.foto}" alt="Cómo se ve al abrirla" loading="lazy">` : ''}</div>`).join('')}
+${noSe.map((x) => `<p>${seguro(x)}</p>`).join('')}${sinProbar.length ? `<p>Esto va en el ZIP, pero no lo sé probar: ${sinProbar.join(', ')}. Descomprímelo tú en otra carpeta y ábrelo desde ahí.</p>` : ''}</section>` : ''}
+<section><h2>Lo que se queda fuera</h2>${fuera.length ? `<ul class="lineas">${fuera.toSorted((a, b) => b.ocupa - a.ocupa).slice(0, 40).map((x) => `<li><code>${seguro(x.nombre)}</code><span>${x.motivo[0].toUpperCase()}${x.motivo.slice(1)}${x.ocupa ? `. Ocupa ${peso(x.ocupa)}` : ''}</span></li>`).join('')}</ul>${fuera.length > 40 ? `<p>Y ${fuera.length - 40} más.</p>` : ''}` : '<p>Nada: va la carpeta entera.</p>'}</section>
+${pesa > 5e6 ? `<section><h2>Lo que más pesa de lo que va</h2><ul class="lineas">${grandes.map((x) => `<li><code>${seguro(x.nombre)}</code><span>${peso(x.ocupa)}</span></li>`).join('')}</ul></section>` : ''}</main>
+<footer><p class="orden"><code>${seguro(ruta)}</code> <button type="button" class="juntos">Copiar la ruta</button></p>Hecho sin IA, en este ordenador. Tu carpeta no se ha tocado.</footer>${COPIA}`, mal.length || !probado ? '' : 'bien'));
+  return { pagina: f, titulo };
 }
 
 /** La API de una app, sacada por el Doble: cada petición con un ejemplo de verdad, y dónde no se entienden la app y su servidor. Sale de doble.json. */
