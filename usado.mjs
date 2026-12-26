@@ -13,29 +13,47 @@ export function suma(cuentas, otras = new Map()) {
   return cuentas;
 }
 
-/** Empieza a apuntar qué funciones ejecuta esa página. Hay que tomar nota después de cada paso, que al cambiar de página se olvida lo de la anterior: lo que devuelve es todo lo que lleva. */
-export async function vigila(p) {
+/** Si una web va saltando de una página a otra. Si lleva algo en WebAssembly (un juego de Unity), se dice que no, porque vigilarla tan de cerca la haría ir muy lenta. */
+export const saltarina = (raiz) => { const l = existsSync(raiz) ? todos(raiz) : []; return l.filter((f) => /\.html?$/i.test(f)).length > 1 && !l.some((f) => /\.wasm/i.test(f)); };
+
+/** Empieza a apuntar qué funciones ejecuta esa página. Hay que tomar nota al abrir y después de cada paso, que al cambiar de página se olvida lo de la anterior: lo que devuelve es todo lo que lleva. Si la web va `saltando` de una a otra, también toma nota justo antes de cada salto. */
+export async function vigila(p, saltando = false) {
   const cdp = await p.context().newCDPSession(p), van = new Map(), sitios = new Map();
   cdp.on('Debugger.scriptParsed', (e) => sitios.set(e.scriptId, [e.startLine, e.startColumn]));
   await cdp.send('Profiler.enable');
   await cdp.send('Profiler.startPreciseCoverage', { callCount: false, detailed: false }); // solo sí o no y por funciones enteras: así la página va igual de deprisa
   const toma = async () => {
-    const { result } = await cdp.send('Profiler.takePreciseCoverage'), suyos = result.filter((s) => s.url.startsWith(new URL(p.url()).origin)), suelto = (s) => !/\.m?js$/.test(new URL(s.url).pathname);
-    if (suyos.some((s) => suelto(s) && !sitios.has(s.scriptId))) { await cdp.send('Debugger.enable'); await cdp.send('Debugger.disable'); } // los escritos dentro del HTML: en qué línea empieza cada uno
-    return suma(van, new Map(suyos.map((s) => [`${new URL(s.url).pathname}${suelto(s) ? `\n${sitios.get(s.scriptId) ?? '0,0'}` : ''}`, new Map(s.functions.filter(({ functionName: n, ranges: [r] }) => (n || r.startOffset) && !(suelto(s) && /^on[a-z]+$/.test(n))).map(({ ranges: [r] }) => [r.startOffset, [r.endOffset - r.startOffset, r.count > 0]]))]))); // ni el archivo entero ni los onclick="…"
+    const { result } = await cdp.send('Profiler.takePreciseCoverage').catch(() => ({ result: [] })), suyos = result.filter((s) => s.url.startsWith(new URL(p.url()).origin)), suelto = (s) => !/\.m?js$/.test(new URL(s.url).pathname);
+    if (!saltando && suyos.some((s) => suelto(s) && !sitios.has(s.scriptId))) { await cdp.send('Debugger.enable'); await cdp.send('Debugger.disable'); } // los escritos dentro del HTML: en qué línea empieza cada uno
+    for (const s of suyos) {
+      if (suelto(s) && !sitios.has(s.scriptId)) continue; // a veces quedan restos de una página que ya no está, y de esos no se sabe la línea: mejor nada que inventarla
+      suma(van, new Map([[`${new URL(s.url).pathname}${suelto(s) ? `\n${sitios.get(s.scriptId)}` : ''}`, new Map(s.functions.filter(({ functionName: n, ranges: [r] }) => (n || r.startOffset) && !(suelto(s) && /^on[a-z]+$/.test(n))).map(({ ranges: [r] }) => [r.startOffset, [r.endOffset - r.startOffset, r.count > 0]]))]])); // ni el archivo entero ni los onclick="…"
+    }
+    return van;
   };
+  if (saltando) { // cuando está a punto de irse, se para un instante, se toma nota y se la deja seguir
+    await p.addInitScript(() => { if (window === top) addEventListener('beforeunload', () => { debugger; }, { once: true, capture: true }); });
+    cdp.on('Debugger.paused', async () => {
+      const seguro = setTimeout(() => cdp.detach().catch(() => {}), 1500); // si no contesta, se suelta: se pierde la nota, pero la web sigue
+      await toma().catch(() => {}); // hay que esperarla: el «sigue» va por otra vía y se le adelantaría
+      await cdp.send('Debugger.resume').catch(() => {});
+      clearTimeout(seguro);
+    });
+    await cdp.send('Debugger.enable');
+  }
   /** Al recargar, el navegador hace caso a la última conexión que tiene con él, que es esta: si no se le dice también que no hay red, vuelve a haberla. */
-  toma.red = (cortada) => cdp.send('Network.emulateNetworkConditions', { offline: cortada, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  toma.red = (cortada) => cdp.send('Network.emulateNetworkConditions', { offline: cortada, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }).catch(() => {});
   return toma;
 }
 
+const SE_VA = /\blocation(\.href)?\s*=[^=]|\blocation\.(assign|replace|reload)\(|\.submit\(/; // lo que lleva a otra página
 const inicios = (t) => { const l = [0]; for (let i = t.indexOf('\n'); i >= 0; i = t.indexOf('\n', i + 1)) l.push(i + 1); return l; };
 const enLinea = (l, x) => { let a = 0, b = l.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (l[m] <= x) a = m; else b = m - 1; } return a; };
 const todos = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? todos(join(d, e.name)) : [join(d, e.name)]));
 
 /** Lo que nadie ha ejecutado, con su archivo y su línea, de la web que está en `salida`\dist. Solo tu código: ni librerías ni lo que añade el compilador. Nada si está compilada sin mapa, porque entonces no se sabe de quién es cada cosa. */
 export function sinUsar(salida, cuentas, origen = '') {
-  const raiz = join(salida, 'dist'), tuyas = new Map(), leidos = new Map(), cargados = new Set();
+  const raiz = join(salida, 'dist'), tuyas = new Map(), leidos = new Map(), cargados = new Set(), exacta = saltarina(raiz);
   const bases = existsSync(join(salida, 'doble.json')) ? JSON.parse(readFileSync(join(salida, 'doble.json'), 'utf8')).bases.map((x) => new URL(x).origin) : []; // con el doble, las direcciones del servidor se cambian al servir el archivo y todo lo de detrás se corre
   const lineas = (f) => { if (!leidos.has(f)) leidos.set(f, readFileSync(f, 'utf8').split('\n')); return leidos.get(f); };
   /** El archivo tuyo del que habla un mapa. Cada compilador lo escribe a su manera: desde el mapa (Vite) o desde el proyecto (Angular). */
@@ -52,6 +70,7 @@ export function sinUsar(salida, cuentas, origen = '') {
     for (const [desde, [largo, usada]] of funciones) {
       let x = desde + filas[fila] + columna;
       for (const [i, d] of cortes) { if (i >= x) break; x -= d; }
+      if (!usada && !exacta && SE_VA.test(texto.slice(x, x + largo))) continue; // al irse, el navegador olvida que la ha ejecutado: no se puede decir que no
       let l = enLinea(filas, x), f = archivo;
       if (sm) {
         const e = sm.findEntry(l, x - filas[l]);

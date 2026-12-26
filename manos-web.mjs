@@ -12,9 +12,9 @@ import { pide } from './ajustes.mjs';
 import { nombreDe } from './codigo.mjs';
 import { motor } from './motor.mjs';
 import { cambiada, cambios, control, corta, distancia, distinta, firma, frase, fueraDe, hacia, llamado, localiza, LUGARES, molde, salto, sinCifras, TOCABLES, zona } from './pantalla.mjs';
-import { sinUsar, vigila } from './usado.mjs';
+import { saltarina, sinUsar, vigila } from './usado.mjs';
 
-const { chromium } = pide('playwright'), moviles = new Map(), cabeceras = new WeakMap(); // dónde hay una app de móvil hecha como web, y la carpeta con sus archivos; y lo que manda cada navegador en sus peticiones
+const { chromium } = pide('playwright'), moviles = new Map(), saltarinas = new Set(), cabeceras = new WeakMap(); // dónde hay una app de móvil hecha como web, y la carpeta con sus archivos; dónde hay una web de varias páginas; y lo que manda cada navegador en sus peticiones
 const PERMISOS = ['clipboard-read', 'clipboard-write'], DE_MOVIL = (u) => moviles.has(u.origin);
 const { PNG } = pide('playwright-core/lib/utilsBundle');
 
@@ -264,7 +264,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
     p.on('dialog', (d) => { sucesos.push(`La página pregunta «${corta(d.message(), 160)}» y se le dice que sí`); return d.accept(); });
     p.on('download', (d) => esperando.push(d.path().then((r) => readFile(r, 'utf8')).then((t) => sucesos.push(`DESCARGA «${d.suggestedFilename()}» con: ${corta(JSON.stringify(t), 400)}`), () => sucesos.push(`La descarga «${d.suggestedFilename()}» ha fallado`))));
     ctx.on('page', (o) => { if (o !== p) { sucesos.push(`Se abre otra pestaña: ${corta(o.url(), 90)}`); esperando.push(o.close().catch(() => {})); } });
-    const toma = codigo ? await vigila(p).catch(() => undefined) : undefined;
+    const toma = codigo ? await vigila(p, saltarinas.has(casa)).catch(() => undefined) : undefined;
     await p.goto(url, { waitUntil: 'load', timeout: 15000 });
 
     let vaiven = 0;
@@ -279,6 +279,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
     apunta(antes);
     const juntos = new Set(await pegados(p).catch(() => []));
     await mira?.(p, 'abierta', {});
+    await toma?.().catch(() => {}); // si el primer paso se va a otra página, ya se sabe lo que hay en esta
     for (const [i, crudo] of pasos.entries()) {
       const paso = derecho(crudo), deprisa = i < sabidos - 1, hecho = { paso, cambios: [], sucesos: [], zona: zona(pagina(p), antes, escrito) };
       hechos.push(hecho);
@@ -450,6 +451,7 @@ export const notaDoble = (doble, la) => `Lo que ${la} pide a su servidor se lo d
 /** Abre la copia que dejó `prepara`: la web tal como estaba entonces. */
 export async function abre(salida) {
   const doble = await readFile(join(salida, 'doble.json'), 'utf8').then(JSON.parse, () => undefined), casa = await sirve(join(salida, 'dist'), { doble });
+  if (saltarina(join(salida, 'dist'))) saltarinas.add(`http://127.0.0.1:${casa.address().port}`);
   if (existsSync(join(salida, 'ionic.config.json'))) moviles.set(`http://127.0.0.1:${casa.address().port}`, join(salida, 'dist'));
   return { nota: doble && notaDoble(doble, COSA.la), donde: `http://127.0.0.1:${casa.address().port}/`, codigo: (cuentas) => sinUsar(salida, cuentas, `http://127.0.0.1:${casa.address().port}`), cierra() { casa.close(); casa.closeAllConnections(); } };
 }
