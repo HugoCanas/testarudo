@@ -303,7 +303,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
         const sitio = await donde(p), fuera = paso.accion === 'pulsa' && (await l.evaluate((n) => /^(mailto|tel|sms|whatsapp):/.exec(n.closest('a')?.href ?? '') && n.closest('a').href));
         const lugar = async () => { const b = await l.boundingBox({ timeout: 500 }).catch(() => null); return b && [b.x, b.y]; }, estaba = paso.accion === 'arrastra' && (await lugar());
         await hazlo(p, l, paso, encuentra);
-        if (estaba) hecho.movido = [estaba, lugar];
+        if (estaba && !deprisa) hecho.movido = [estaba, lugar];
         if (fuera) hecho.sucesos.push(`Abriría otro programa: ${corta(fuera, 120)}`);
         hecho.sitio = sitio;
       } catch (e) { hecho.error = porque(e); }

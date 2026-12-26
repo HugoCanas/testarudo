@@ -13,7 +13,7 @@ import { cierre, dicho, entradas } from './manos-android.mjs';
 import { abre, pasada, prepara, sirve, web } from './manos-web.mjs';
 import { localiza, resumen } from './pantalla.mjs';
 import { repasa } from './repaso.mjs';
-import { acaba, cuaderno, cuenta, encargo, ofrece, enClaro, pregunta } from './testarudo.mjs';
+import { acaba, aMedias, cuaderno, cuenta, encargo, ofrece, enClaro, olvida, pregunta, sesion } from './testarudo.mjs';
 
 const P = (en) => ({ accion: 'pulsa', en });
 let casa, url;
@@ -221,6 +221,32 @@ describe('Testarudo', { concurrency: 8 }, () => {
     assert.deepEqual(acaba(sinTurnos.replace('"exit_code":1', '"exit_code":0')), { dice: 'Falta apuntar lo de las flechas', medias: '', corte: '' });
     assert.deepEqual(acaba(sinTurnos.replace('"exit_code":1', '"exit_code":1,"error":"RAM low (1849 MiB free)"')), { dice: 'Falta apuntar lo de las flechas', medias: '', corte: 'al PC le quedaban menos de 2 GB de memoria libre' });
     assert.equal(acaba('').corte, 'Hermes no llegó a terminar');
+  });
+
+  it('si se para a medias, otro día sigue por donde iba, con la misma copia y los fallos que llevaba', async () => {
+    const raiz = await mkdtemp(join(tmpdir(), 'testarudo-')), carpeta = join(raiz, 'mi web'), sesiones = join(raiz, 'sesiones'), puerto = 5391, vistos = [];
+    await cp(fileURLToPath(new URL('prueba', import.meta.url)), carpeta, { recursive: true });
+    const pide = async (name, a) => (await (await fetch(`http://127.0.0.1:${puerto}/mcp`, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: a } }) })).json()).result.content[0].text;
+    const usa = (...pasos) => pide('usar', { pasos }), apunta = (titulo, pasada) => pide('apuntar', { titulo, pasada, paso: 1, promesa: 'Página de prueba', esperado: 'a', obtenido: 'b' });
+    /** Un Hermes de mentira: en cada vuelta hace lo que se le diga y deja su registro. */
+    const prueba = (mas, ...vueltas) => sesion(carpeta, 3, () => {}, { sesiones, puerto, espera: 0, ...mas, encarga: async (destino, nombre, texto) => { vistos.push([nombre, texto]); await writeFile(join(destino, `hermes-${nombre}.jsonl`), ''); return { corte: '', medias: '', dice: 'FIN', salida: 0, ...(await vueltas.shift()()) }; } });
+    assert.equal(await aMedias(carpeta, sesiones), undefined);
+    await assert.rejects(prueba({}, async () => { await usa(P('No hace nada')); assert.match(await apunta('Un botón no hace nada', 1), /Van 1/); }, async () => { await usa(P('Sumar uno')); throw new Error('se fue la luz'); }), /se fue la luz/);
+    const { destino, hechas, vueltas, fallos } = await aMedias(carpeta, sesiones);
+    assert.deepEqual([hechas, vueltas, fallos], [1, 3, 1]);
+
+    await writeFile(join(carpeta, 'index.html'), '<h1>Otra cosa</h1>'); // mientras tanto has seguido programando: se acaba de probar lo de entonces
+    const s = await prueba({ sigue: true }, async () => { assert.match(await usa(P('Sumar uno')), /^Pasada 3, desde cero[^]*Llevas 0 → Llevas 1/); assert.match(await pide('usar', { desde: 2, pasos: [P('Crear')] }), /primero repite los 1 pasos de la 2/); assert.match(await apunta('El azar', 4), /Van 2/); }, async () => ({ corte: 'la conversación se hizo larga' }), async () => ({ corte: 'la conversación se hizo larga' }));
+    s.cierra();
+    assert.equal(s.destino, destino); assert.deepEqual(vistos.map(([n]) => n), ['1', '2', '2b', '3', '3b'], 'no se pisan los registros, y la primera vuelta no se repite');
+    assert.match(vistos[2][1], /Ya apuntados, no los repitas:\n1\. Un botón no hace nada/); assert.doesNotMatch(vistos[2][1], /Sin tocar todavía: [^\n]*"No hace nada"/);
+    assert.deepEqual([s.hechas, s.vueltas, s.corte, s.c.fallos.length], [2, 3, 'la conversación se hizo larga', 2]);
+    assert.ok(Buffer.isBuffer(s.c.fallos[0].foto) && s.c.fallos[0].hechos.length === 1, 'del fallo del primer día se puede hacer el vídeo');
+
+    // La vuelta que se cortó dos veces es la única que falta
+    const fin = await prueba({ sigue: true }, async () => { await usa(P('Bajar')); }); fin.cierra();
+    assert.equal(vistos.at(-1)[0], '3bb'); assert.deepEqual([fin.hechas, fin.corte, fin.c.pasadas.length], [3, '', 5]);
+    await olvida(destino); assert.equal(await aMedias(carpeta, sesiones), undefined);
   });
 
   it('hace el informe con un vídeo por fallo y sin colar código de los títulos, y la lista de webs', async () => {
