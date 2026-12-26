@@ -291,3 +291,11 @@ esos dos serían 12 de 18 y habría suspendido.
 nota y Trama ya no sirve de medida. Sus respuestas, tal cual: `examen/respuesta-2026-12-23-*.json`.
 
 Probé también a que Qwen4 revisara los avisos antes de darlos por buenos: acierta 22 de 28, pero tira 5 fallos de verdad. No está puesto.
+
+## El examen de los avisos: ¿serviría otra IA para dudar?
+
+`node examen/avisos.mjs --modelo NOMBRE` le enseña a un modelo, uno a uno, los avisos que ya se revisaron a mano en las sesiones, sin decirle lo que se decidió. Ve lo que pide el encargo, lo que
+cambia de verdad en cada paso (se repiten en la copia, sin IA) y cómo queda la pantalla. `NOMBRE` es el que tenga en Basalt; sin `--modelo` se examina Qwen4.
+
+**Sirve si pone en duda la mitad de los falsos o más, y como mucho 1 de cada 20 buenos.** La regla se escribió antes de examinar a ninguno. Si alguno aprueba, nunca borraría avisos: solo
+marcaría los dudosos. Las respuestas se guardan en `examen/avisos`, que no se sube, y si se corta sigue por donde iba.

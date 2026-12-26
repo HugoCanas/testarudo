@@ -249,15 +249,15 @@ export function enClaro(f) {
   return f.enum ? `${f.enum.map((x) => JSON.stringify(x)).join(' o ')}${f.description ? ` (${f.description})` : ''}` : `‹${f.description ?? f.type}›`;
 }
 const CHINO = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/; // a veces se le escapa una palabra en su idioma
-/** Le hace una pregunta a Qwen4, con fotos si hace falta, y devuelve su respuesta con la forma que se le pide (un esquema JSON). Sin forma, el texto tal cual, y con `piensa` se lo piensa antes: tarda más y acierta más. */
-export async function pregunta(texto, fotos, forma, { tope = 6000, piensa = false, repetida = false } = {}) {
-  const desde = Date.now(), r = await fetch(`${QWEN}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen4', temperature: 0, max_tokens: tope,
+/** Le hace una pregunta a Qwen4, con fotos si hace falta, y devuelve su respuesta con la forma que se le pide (un esquema JSON). Con `modelo` se le pregunta a otro de los que tenga Basalt, con sus propios ajustes. Sin forma, el texto tal cual, y con `piensa` se lo piensa antes: tarda más y acierta más. */
+export async function pregunta(texto, fotos, forma, { tope = 6000, piensa = false, repetida = false, modelo = 'qwen4' } = {}) {
+  const desde = Date.now(), r = await fetch(`${QWEN}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: modelo, ...(modelo === 'qwen4' ? { temperature: 0 } : { seed: 1 }), max_tokens: tope,
     messages: [{ role: 'user', content: [...fotos.map((f) => ({ type: 'image_url', image_url: { url: `data:image/png;base64,${f.toString('base64')}` } })), { type: 'text', text: forma ? `${texto}\n\nContesta solo con un JSON así, con lo que explica cada ‹…› en su sitio:\n${enClaro(forma)}` : texto }] }],
     ...(!forma && { chat_template_kwargs: { enable_thinking: piensa } }), ...(forma && { response_format: { type: 'json_schema', json_schema: { name: 'respuesta', strict: true, schema: forma } } }) }) }), j = await r.json();
   gasta.preguntando += Date.now() - desde;
-  if (j.choices?.[0].finish_reason !== 'stop') throw new Error(`Qwen4 no ha contestado: ${j.error?.message ?? j.choices?.[0].finish_reason ?? r.status}`);
+  if (j.choices?.[0].finish_reason !== 'stop') throw new Error(`${modelo === 'qwen4' ? 'Qwen4' : modelo} no ha contestado: ${j.error?.message ?? j.choices?.[0].finish_reason ?? r.status}`);
   const dice = j.choices[0].message.content;
-  if (!repetida && CHINO.test(dice) && !CHINO.test(texto)) return pregunta(`${texto}\n\nEscribe solo en español, sin una sola palabra en otro alfabeto.`, fotos, forma, { tope, piensa, repetida: true });
+  if (!repetida && CHINO.test(dice) && !CHINO.test(texto)) return pregunta(`${texto}\n\nEscribe solo en español, sin una sola palabra en otro alfabeto.`, fotos, forma, { tope, piensa, repetida: true, modelo });
   return forma ? JSON.parse(dice) : dice;
 }
 
