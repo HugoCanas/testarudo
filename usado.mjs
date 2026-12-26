@@ -19,11 +19,14 @@ export async function vigila(p) {
   cdp.on('Debugger.scriptParsed', (e) => sitios.set(e.scriptId, [e.startLine, e.startColumn]));
   await cdp.send('Profiler.enable');
   await cdp.send('Profiler.startPreciseCoverage', { callCount: false, detailed: false }); // solo sí o no y por funciones enteras: así la página va igual de deprisa
-  return async () => {
+  const toma = async () => {
     const { result } = await cdp.send('Profiler.takePreciseCoverage'), suyos = result.filter((s) => s.url.startsWith(new URL(p.url()).origin)), suelto = (s) => !/\.m?js$/.test(new URL(s.url).pathname);
     if (suyos.some((s) => suelto(s) && !sitios.has(s.scriptId))) { await cdp.send('Debugger.enable'); await cdp.send('Debugger.disable'); } // los escritos dentro del HTML: en qué línea empieza cada uno
     return suma(van, new Map(suyos.map((s) => [`${new URL(s.url).pathname}${suelto(s) ? `\n${sitios.get(s.scriptId) ?? '0,0'}` : ''}`, new Map(s.functions.filter(({ functionName: n, ranges: [r] }) => (n || r.startOffset) && !(suelto(s) && /^on[a-z]+$/.test(n))).map(({ ranges: [r] }) => [r.startOffset, [r.endOffset - r.startOffset, r.count > 0]]))]))); // ni el archivo entero ni los onclick="…"
   };
+  /** Al recargar, el navegador hace caso a la última conexión que tiene con él, que es esta: si no se le dice también que no hay red, vuelve a haberla. */
+  toma.red = (cortada) => cdp.send('Network.emulateNetworkConditions', { offline: cortada, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  return toma;
 }
 
 const inicios = (t) => { const l = [0]; for (let i = t.indexOf('\n'); i >= 0; i = t.indexOf('\n', i + 1)) l.push(i + 1); return l; };

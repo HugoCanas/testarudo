@@ -520,14 +520,14 @@ list "lista": [hay más: desliza abajo]
     for (const donde of ['www', 'www/browser', 'dist/clase/browser']) {
       await pon('src/donde.txt', donde);
       const salida = join(d, donde.replaceAll('/', '-')), { raiz } = await web(proyecto, salida);
-      assert.equal(await readFile(join(raiz, 'index.html'), 'utf8'), 'build el de ahora');
+      assert.equal(await readFile(join(raiz, 'index.html'), 'utf8'), 'build --source-map el de ahora');
       assert.deepEqual((await readdir(salida)).filter((x) => ['node_modules', 'android'].includes(x)), []);
     }
     assert.equal(await readFile(join(proyecto, 'www', 'index.html'), 'utf8'), 'el viejo', 'el proyecto no se toca');
     const aqui = fileURLToPath(new URL('.', import.meta.url));
     if (parse(aqui).root === parse(d).root) return; // con la copia en otro disco, Angular no encuentra los archivos de sus módulos si no se le dice esto
     const otro = await mkdtemp(join(aqui, 'otro-disco-'));
-    try { assert.match(await readFile(join((await web(proyecto, otro)).raiz, 'index.html'), 'utf8'), /^build --preserve-symlinks/); } finally { await rm(otro, { recursive: true }); }
+    try { assert.match(await readFile(join((await web(proyecto, otro)).raiz, 'index.html'), 'utf8'), /^build --preserve-symlinks --source-map/); } finally { await rm(otro, { recursive: true }); }
   });
 });
 
