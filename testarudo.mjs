@@ -51,7 +51,11 @@ export function cuaderno(donde, manos = web, promesas = '', previo = {}) {
     for (const [c, e] of r.tocables) if (!vistos.has(c)) vistos.set(c, e);
     for (const h of r.hechos) if (h.control && !h.error) tocados.add(h.control);
     const camino = [...r.hechos.map((h) => h.zona), r.zona]; // por dónde ha ido pasando
-    for (const [z, foto] of r.zonas) if (!zonas.has(z)) zonas.set(z, { foto, toques: [], desde: camino[camino.indexOf(z) - 1] });
+    for (const [z, foto] of r.zonas) {
+      const i = camino.indexOf(z), pasos = r.hechos.slice(0, Math.max(0, i)).map((h) => h.paso);
+      if (!zonas.has(z)) zonas.set(z, { foto, toques: [], desde: camino[i - 1], pasos });
+      else if (pasos.length < zonas.get(z).pasos?.length) zonas.get(z).pasos = pasos; // el camino más corto para volver a ella
+    }
     for (const h of r.hechos) if (h.toque) zonas.get(h.zona)?.toques.push(h.toque);
     suma(cuentas, r.codigo); delete r.codigo;
   };

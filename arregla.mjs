@@ -11,6 +11,7 @@ import { servidorDe } from './doble.mjs';
 import { leidas, pinta, pintaArreglos, portada } from './informe.mjs';
 import { alDoble, apaga, construye, esApp, sinLoHecho } from './manos-android.mjs';
 import { compila, DE_ANGULAR, dobleDe, NG } from './manos-web.mjs';
+import { otras, recorre } from './otras.mjs';
 import { corta } from './pantalla.mjs';
 import { compara, juzga } from './repaso.mjs';
 import { cuenta, enciende, manda, manosDe } from './testarudo.mjs';
@@ -147,16 +148,18 @@ ${previo ? `\nYa lo ha intentado otro y no salió bien:\n${previo}\nNo repitas l
 
 /**
  * Intenta arreglar esos fallos ({ titulo, promesa, esperado, obtenido, pasos }) uno detrás de otro, en la misma copia. Cada uno que sale bien se queda; lo que sale mal se deshace.
+ * Con `zonas` (las pantallas de sesion.json) mira también qué cambia en las demás.
  * Deja en `destino` la copia (`taller`), los registros de Hermes y un parche por arreglo.
  */
-export async function arregla({ carpeta, fallos, destino, promesas = '', avisa = console.log, turnos = 40, intentos = 2 }) {
+export async function arregla({ carpeta, fallos, destino, promesas = '', zonas = [], avisa = console.log, turnos = 40, intentos = 2, encarga = manda, juez = juzga }) {
   const t = await taller(resolve(carpeta), join(destino, 'taller')), { manos } = t, servidor = servidorDe(resolve(carpeta)), salida = [];
   const apunta = async () => { await writeFile(join(destino, 'arreglos.json'), JSON.stringify({ nombre: nombreDe(resolve(carpeta)), carpeta: resolve(carpeta), arreglos: salida }, null, 1)); return pintaArreglos(destino); };
   try {
     let base = await t.revisa();
     if (base.construye) throw new Error(`El proyecto no se construye ni antes de tocarlo:\n${corta(base.construye, 800)}`);
     const vieja = await manos.prepara(esApp(t.sitio) ? join(t.sitio, 'app.apk') : resolve(carpeta), join(destino, 'antes')); // la de Android Studio puede ser de antes del último cambio
-    const nueva = await manos.abre(t.sitio), antes = vieja.donde, ahora = nueva.donde;
+    const nueva = await manos.abre(t.sitio), antes = vieja.donde, ahora = nueva.donde, conocidas = manos.COSA.anima ? zonas.filter((z) => z.pasos) : []; // en el móvil cada una son veinte segundos
+    let previas; // cómo se ven antes del arreglo que toca
     try {
       for (const [k, f] of fallos.entries()) {
         const n = f.numero ?? k + 1, empieza = Date.now(), hoy = await manos.pasada(ahora, f.pasos);
@@ -164,15 +167,24 @@ export async function arregla({ carpeta, fallos, destino, promesas = '', avisa =
         avisa(`${n}. ${f.titulo}`);
         let previo = '', r, visto;
         for (let vez = 1; vez <= intentos; vez++) {
-          const b = banco(t, f, antes, ahora, base, servidor), h = await manda(b, destino, `arreglo-${n}-${vez}`, encargo(manos, f, cada, lista, promesas, previo, nueva.nota, servidor), turnos, (que, a) => avisa(`   ${que} ${a.archivo ?? a.texto ?? ''}${a.desde ? `:${a.desde}` : ''}`));
+          const b = banco(t, f, antes, ahora, base, servidor), h = await encarga(b, destino, `arreglo-${n}-${vez}`, encargo(manos, f, cada, lista, promesas, previo, nueva.nota, servidor), turnos, (que, a) => avisa(`   ${que} ${a.archivo ?? a.texto ?? ''}${a.desde ? `:${a.desde}` : ''}`));
           const parche = await t.cambiado();
           if (parche && !b.ultima()) await b.comprueba();
-          const u = parche ? b.ultima() : undefined, rompe = u && (u.malas.length || u.faltan || u.pega.length), seguro = u?.compila && !rompe && u.v.estado !== 'sigue', dice = seguro ? await juzga(manos, f, u.v).catch((e) => ({ veredicto: 'dudoso', porque: e.message })) : null;
+          const u = parche ? b.ultima() : undefined, rompe = u && (u.malas.length || u.faltan || u.pega.length), seguro = u?.compila && !rompe && u.v.estado !== 'sigue', dice = seguro ? await juez(manos, f, u.v).catch((e) => ({ veredicto: 'dudoso', porque: e.message })) : null;
           visto = u?.v;
           r = { numero: n, titulo: f.titulo, esperado: f.esperado, estado: !parche ? 'sin cambios' : !u.compila ? 'no compila' : rompe ? 'rompe pruebas' : u.v.estado === 'sigue' ? 'no cambia nada' : dice.veredicto, explica: h.dice, juez: dice?.porque, corte: h.corte, parche, intento: vez, pasan: u?.pasan, minutos: (Date.now() - empieza) / 60000 };
+          let luego, fuera = [];
+          if (r.estado === 'arreglado' && conocidas.length) {
+            previas ??= await recorre(manos, antes, conocidas); luego = await recorre(manos, ahora, conocidas);
+            const suyas = new Set([...u.v.a.hechos.map((x) => x.zona), u.v.a.zona]), son = conocidas.map((z) => !suyas.has(z.z)), cambian = (await otras(manos, ahora, conocidas, previas, luego)).filter((x) => son[x.i]); // las del propio fallo ya se ven en los vídeos
+            fuera = cambian.flatMap((x) => x.pega);
+            r.otras = { miradas: son.filter(Boolean).length, cambian: await Promise.all(cambian.map(async ({ i, fotos, ...x }, k) => { for (const [cual, foto] of ['antes', 'ahora'].entries()) if (fotos) await writeFile(join(destino, `otra-${n}-${k + 1}-${foto}.png`), fotos[cual]); return { ...x, fotos: !!fotos, pasos: conocidas[i].pasos.map(manos.dicho) }; })) };
+            if (fuera.length) r.estado = 'rompe pruebas'; // eso nunca es a propósito
+            avisa(`   en otras pantallas: ${cambian.length ? `${cambian.length === 1 ? 'cambia' : 'cambian'} ${cambian.length} de ${r.otras.miradas}` : 'nada distinto'}${fuera.length ? `, y salen pegados ${fuera.slice(0, 3).map((x) => `«${x}»`).join(', ')}` : ''}`);
+          }
           avisa(`   intento ${vez}: ${r.estado}${r.juez ? ` (${r.juez})` : ''}${h.corte ? ` · se cortó: ${h.corte}` : ''}`);
-          if (r.estado === 'arreglado') break;
-          previo = `Cambió esto:\n${corta(parche, 2500) || '(nada)'}\nResultado: ${r.estado}${u?.malas.length ? `, dejan de pasar: ${u.malas.slice(0, 5).join('; ')}` : ''}${u?.pega.length ? `, y dejaba pegados textos que estaban separados: ${u.pega.slice(0, 3).join('; ')}` : ''}${r.juez ? `. ${r.juez}` : ''}`;
+          if (r.estado === 'arreglado') { previas = luego; break; }
+          previo = `Cambió esto:\n${corta(parche, 2500) || '(nada)'}\nResultado: ${r.estado}${u?.malas.length ? `, dejan de pasar: ${u.malas.slice(0, 5).join('; ')}` : ''}${u?.pega.length ? `, y dejaba pegados textos que estaban separados: ${u.pega.slice(0, 3).join('; ')}` : ''}${fuera.length ? `, y en otra pantalla (${r.otras.cambian.find((x) => x.pega.length).pasos.join(' · ') || 'al abrir'}) dejaba pegados textos que estaban separados: ${fuera.slice(0, 3).join('; ')}` : ''}${r.juez ? `. ${r.juez}` : ''}`;
           await t.deshaz();
         }
         if (r.estado === 'arreglado') {
@@ -196,7 +208,7 @@ export async function arreglaSesion(sesiones, s, numeros = []) {
   const fallos = s.fallos.map((f) => ({ ...f, numero: Number(f.archivo.split('-')[1]) })).filter((f) => f.ahora?.estado !== 'ya no' && (!numeros.length || numeros.includes(f.numero)));
   if (!fallos.length) return;
   const promesas = await readFile(join(s.carpeta, '.agentes', 'TAREA.md'), 'utf8').catch(() => readFile(join(s.carpeta, 'README.md'), 'utf8')).catch(() => '');
-  const { arreglos, pagina } = await arregla({ carpeta: s.carpeta, fallos, destino: join(donde, sello), promesas });
+  const { arreglos, pagina } = await arregla({ carpeta: s.carpeta, fallos, destino: join(donde, sello), promesas, zonas: s.zonas });
   const entera = JSON.parse(await readFile(join(donde, 'sesion.json'), 'utf8'));
   for (const a of arreglos) entera.fallos.find((f) => f.archivo === `fallo-${a.numero}`).arreglo = { estado: a.estado, pagina: `${sello}/index.html#a${a.numero}` };
   await writeFile(join(donde, 'sesion.json'), JSON.stringify(entera, null, 1));

@@ -59,6 +59,7 @@ figcaption small{font-weight:400;color:var(--floja);flex:none}
 .foto-web img{display:block;width:100%;height:auto;aspect-ratio:8/5;object-fit:cover;object-position:top;border-radius:6px;outline:1px solid var(--raya)}
 .fuera{padding:0;margin:0;list-style:none;display:grid;gap:.75rem;max-width:65ch}.fuera b{display:block;font-weight:600}
 .sueltos{display:flex;flex-wrap:wrap;gap:.4rem 1.4rem;padding:0;margin:0;list-style:none}
+.otras{margin-top:1.75rem}.otras h4{font-size:1.125rem;margin:0 0 .35rem}.otras h5{font-size:1rem;font-weight:600;margin:1.5rem 0 .6rem}.otras p{max-width:65ch}.otras img{display:block;width:100%;height:auto;border-radius:8px;outline:1px solid var(--raya)}.otras details{margin-top:.75rem}
 .lineas{padding:0;margin:0;list-style:none}.lineas li{border-top:1px solid var(--raya);padding:.55rem 0;display:grid;grid-template-columns:minmax(0,16rem) minmax(0,1fr);gap:.2rem 1.5rem}.lineas span{overflow-wrap:anywhere}.lineas code{font:.875rem/1.5 "Cascadia Code",Consolas,monospace;color:var(--floja);overflow-wrap:anywhere}@media(max-width:40rem){.lineas li{grid-template-columns:1fr}}
 .bien header{background:#17663a}header a{color:inherit;text-underline-offset:.2em}
 .estado{display:inline-block;margin:0 0 1rem;padding:.2rem .75rem;border-radius:99px;font-weight:600;background:light-dark(#fdeceb,#46201d)}.estado.ok{background:light-dark(#e2f4e8,#173a26)}.estado.duda{background:light-dark(#fbf0d2,#40340f)}
@@ -153,7 +154,7 @@ export async function informe({ c, destino, nombre, carpeta, donde, minutos, vue
   await mkdir(destino, { recursive: true });
   const fallos = [], era = await readFile(join(destino, 'sesion.json'), 'utf8').then(JSON.parse, () => ({ fallos: [] })), marca = (f) => { const { descartado } = era.fallos.find((x) => x.titulo === f.titulo) ?? {}; return descartado ? { descartado } : {}; }; // si se ha seguido otro día, lo que ya habías descartado sigue descartado
   for (let i = 0; i < c.fallos.length; i += 3) fallos.push(...(await Promise.all(c.fallos.slice(i, i + 3).map(async (f, k) => { const archivo = `fallo-${i + k + 1}`; await writeFile(join(destino, `${archivo}.png`), f.foto); return { titulo: f.titulo, promesa: f.promesa, esperado: f.esperado, obtenido: f.obtenido, archivo, pasos: f.hechos.map((h) => h.paso), frases: f.hechos.map((h) => c.manos.dicho(h.paso)), ...marca(f), ...(await c.manos.graba(donde, f, destino, archivo)) }; }))));
-  const zonas = await Promise.all([...c.zonas].slice(0, 14).map(async ([z, { foto, toques, desde }], i) => { await writeFile(join(destino, `zona-${i + 1}.jpg`), foto); const { width: w, height: h } = jpegjs.decode(foto); return { z, desde, toques, w, h }; }));
+  const zonas = await Promise.all([...c.zonas].slice(0, 14).map(async ([z, { foto, toques, desde, pasos }], i) => { await writeFile(join(destino, `zona-${i + 1}.jpg`), foto); const { width: w, height: h } = jpegjs.decode(foto); return { z, desde, pasos, toques, w, h }; }));
   await writeFile(join(destino, 'sesion.json'), JSON.stringify({ nombre, carpeta, cosa: c.manos.COSA.la, acaba: new Date().toISOString(), minutos, vueltas, hechas, corte, tiempos, pasadas: c.pasadas.length, pasos: c.pasadas.reduce((s, p) => s + p.hechos.length, 0), faltan: c.sinTocar(), codigo, fallos, zonas }, null, 1));
   await pinta(destino);
   return fallos;
@@ -245,6 +246,9 @@ export function orden(carpeta, parche) {
 export const COPIA = `<script type="module">for (const b of document.querySelectorAll('.orden button')) b.addEventListener('click', async () => { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = 'Copiada'; });</script>`;
 
 const COMO = { arreglado: ['Arreglado', 'ok'], sigue: ['Lo ha cambiado, pero sigue fallando', ''], dudoso: ['Ha cambiado algo, pero no está claro que lo arregle', 'duda'], 'no compila': ['Lo que hizo no compila', ''], 'rompe pruebas': ['Lo que hizo rompe otras cosas', ''], 'no cambia nada': ['Lo que hizo no cambia nada', ''], 'sin cambios': ['No ha encontrado la causa', ''] };
+/** Qué cambia ese arreglo en las demás pantallas: un trozo de cada una, antes y ahora. */
+const OTRAS = ({ numero, otras: { miradas, cambian } }) => (!miradas ? '' : !cambian.length ? `<p class="otras">${miradas === 1 ? 'En la otra pantalla que se conoce' : `En las otras ${miradas} pantallas que se conocen`} no cambia nada.</p>` : `<div class="otras"><h4>También cambia ${cambian.length === 1 ? 'algo en otra pantalla' : `en otras ${cambian.length} pantallas`}</h4><p>De las otras ${miradas} que se conocen. Puede ser a propósito o un descuido: míralo antes de quedarte el arreglo.</p>
+${cambian.map((x, k) => `<h5>${x.pasos.length ? seguro(x.pasos.join(' · ')) : 'Al abrir'}</h5>${x.error ? `<p>Ya no se llega con los mismos pasos: ${seguro(x.error)}</p>` : ''}${x.pega.length ? `<p><b>Ahora salen pegados:</b> ${x.pega.slice(0, 5).map((t) => `«${seguro(t)}»`).join(', ')}</p>` : ''}${x.fotos ? `<div class="par">${[['antes', 'Antes'], ['ahora', 'Ahora']].map(([a, que]) => `<figure><figcaption>${que}</figcaption><img src="otra-${numero}-${k + 1}-${a}.png" alt="${que} del arreglo" width="${x.ancho}" height="${x.alto}" loading="lazy"></figure>`).join('')}</div>` : ''}${x.cambia.length ? `<details><summary>Los textos que cambian</summary><pre>${seguro(x.cambia.slice(0, 20).join('\n'))}</pre></details>` : ''}`).join('\n')}</div>`);
 /** Lo que propone el Arreglador: sale de arreglos.json. */
 export async function pintaArreglos(destino) {
   const { nombre, carpeta, arreglos } = JSON.parse(await readFile(join(destino, 'arreglos.json'), 'utf8')), bien = arreglos.filter((a) => a.estado === 'arreglado');
@@ -256,7 +260,7 @@ export async function pintaArreglos(destino) {
 <main>${arreglos.map((a) => `<article class="fallo" id="a${a.numero}"><h3>${seguro(a.titulo)}</h3><span class="estado ${COMO[a.estado][1]}">${COMO[a.estado][0]}</span>
 ${a.antes ? pareja({ ...a, ...a.antes }, `antes-${a.numero}`, a.ahora, `ahora-${a.numero}`) : ''}<dl${a.antes ? '' : ' class="solo"'}><div><dt>Tendría que pasar</dt><dd>${seguro(a.esperado)}</dd></div>
 ${a.explica ? `<div><dt>Qué ha hecho</dt><dd>${seguro(a.explica)}</dd></div>` : ''}${a.juez ? `<div><dt>${a.antes ? 'Cómo queda' : 'Por qué no vale'}</dt><dd>${seguro(a.juez)}</dd></div>` : ''}${a.antes ? `<div><dt>Comprobado</dt><dd>Compila${a.pasan ? ` y pasan las ${a.pasan} pruebas del proyecto` : '; el proyecto no tiene pruebas'}.</dd></div></dl></div>
-<pre class="parche">${parche(a.parche)}</pre>${orden(carpeta, join(destino, `arreglo-${a.numero}.patch`))}` : '</dl>'}</article>`).join('')}</main>
+<pre class="parche">${parche(a.parche)}</pre>${a.otras ? OTRAS(a) : ''}${orden(carpeta, join(destino, `arreglo-${a.numero}.patch`))}` : `</dl>${a.otras?.cambian.length ? OTRAS(a) : ''}`}</article>`).join('')}</main>
 <footer>Hecho por Hermes y Qwen4 en este PC. Los arreglos están hechos uno encima de otro: si quieres varios, aplícalos en orden.</footer>
 ${JUNTOS}${COPIA}`, bien.length === arreglos.length ? 'bien' : ''));
   return f;

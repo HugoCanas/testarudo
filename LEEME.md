@@ -61,6 +61,10 @@ Hermes recibe el aviso de Testarudo (lo que promete el programa, lo que hace y l
 se compruebe. Comprobar es compilar, pasar las pruebas del proyecto y repetir los pasos del fallo. Luego Qwen4, que no sabe cómo lo ha hecho,
 compara la versión de antes con la de ahora y dice si está arreglado. Si no, se deshace y lo intenta otra vez sabiendo lo que salió mal.
 
+**También mira las demás pantallas.** Vuelve a abrir todas las que encontró Testarudo, antes y después del arreglo, y enseña las que ya no se ven igual. Si en alguna quedan textos
+pegados que estaban separados («Zelda19,99 €»), el arreglo no vale. Lo demás lo decides tú, porque puede ser a propósito. Solo en webs, y con sesiones hechas a partir de ahora: las de
+antes no guardaban cómo se llega a cada pantalla.
+
 Al acabar abre una página con los dos vídeos de cada fallo, el cambio exacto y la orden para aplicarlo. **A tu proyecto no llega nada si no la
 ejecutas tú.** Las pruebas no se pueden cambiar, para que no «arregle» la prueba en vez del programa. Sabe con webs de Vite, de Angular y de Ionic; con apps de Android todavía no.
 
