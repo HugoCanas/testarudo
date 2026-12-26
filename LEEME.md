@@ -34,6 +34,10 @@ número al final:
 
     node testarudo.mjs D:\IA\tareas\celdas D:\IA\tareas\reparto 3
 
+**Se puede parar cuando quieras**, para jugar o porque te vas. Guarda por dónde va en cada paso, y otro día sigue con la misma copia, los fallos que llevaba y las
+vueltas que faltaban: en el Taller, «Seguir por donde iba», y desde la terminal, `node testarudo.mjs CARPETA --sigue`. De la vuelta que estaba a medias se pierde lo que
+Hermes estuviera pensando, no lo que ya había apuntado.
+
 Si al revisar un aviso ves que no es un fallo, ponle `"descartado": "por qué"` en el `sesion.json` de esa sesión y vuelve a pintarla:
 
     node -e "import('./informe.mjs').then(async (m) => { await m.pinta('sesiones/LA-SESION'); await m.portada('sesiones'); })"

@@ -12,7 +12,7 @@ import { nombreDe } from './codigo.mjs';
 import { enteroDe, servidorDe } from './doble.mjs';
 import { leidas, nota } from './informe.mjs';
 import { esApp } from './manos-android.mjs';
-import { despierto } from './testarudo.mjs';
+import { aMedias, despierto } from './testarudo.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url)), PUERTO = 5340;
 const vale = (c) => esApp(c) || (existsSync(join(c, 'package.json')) && ['index.html', 'angular.json'].some((f) => existsSync(join(c, f)))); // Angular e Ionic tienen su index.html en src
@@ -29,10 +29,12 @@ export async function programas(casas = AJUSTES.casas, aqui = AQUI) {
     const clave = nombreDe(carpeta), s = suyas.get(carpeta), en = s && join(aqui, 'sesiones', s.d), hoja = hojas.find((h) => h.slice(0, -extname(h).length) === clave), tarea = join(carpeta, '.agentes', 'TAREA.md');
     const manual = manuales[clave]?.at(-1), [memoria, defensa] = [memorias, defensas].map((l) => l[nombreDe(enteroDe(carpeta))]?.at(-1)), simu = simulacros[clave]?.at(-1), suya = simu && join(simu, 'examen.md'), solucion = simu && readdirSync(simu).filter((x) => x.startsWith('solucion-')).sort().map((x) => join(simu, x, 'index.html')).findLast(existsSync);
     const [doble, corregidos, ejercicio, respuestas] = await Promise.all([json(join(aqui, 'dobles', clave, 'doble.json')), Promise.all((examenes[clave] ?? []).map(async (d) => ({ pagina: join(d, 'index.html'), ...(await json(join(d, 'examen.json'))) }))), simu && json(join(simu, 'examen.json')), json(join(aqui, 'tribunales', `${clave}.json`), [])]), examen = corregidos.findLast((x) => !x.hoja?.startsWith(join(aqui, 'simulacros'))), practica = simu && corregidos.findLast((x) => x.hoja === suya), notas = respuestas.map((p) => p.intentos?.at(-1)?.nota).filter((n) => n !== undefined);
+    const medias = await aMedias(carpeta, join(aqui, 'sesiones'));
     const quedan = s?.fallos.filter((f) => f.ahora?.estado !== 'ya no'), arreglo = quedan?.find((f) => f.arreglo?.estado === 'arreglado')?.arreglo, foto = s && ['zona-1.jpg', `${s.fallos[0]?.archivo}.png`].map((f) => join(en, f)).find(existsSync); // la primera pantalla
     return {
       carpeta, nombre: s?.nombre ?? clave, app: esApp(carpeta), foto, cuando: Math.max(Date.parse(s?.acaba ?? 0), statSync(carpeta).mtimeMs), enunciado: hoja ? join(aqui, 'enunciados', hoja) : existsSync(tarea) ? tarea : undefined,
       prueba: s && { pagina: join(en, 'index.html'), fallos: s.fallos.length, quedan: quedan.length, cuando: s.acaba, corte: s.corte, minutos: s.minutos },
+      medias: medias && { hechas: medias.hechas, vueltas: medias.vueltas, fallos: medias.fallos, cuando: medias.cuando },
       arregla: arreglo && { pagina: join(en, arreglo.pagina), hechos: quedan.filter((f) => f.arreglo?.estado === 'arreglado').length },
       examina: examen && { pagina: examen.pagina, puntos: examen.puntos.length, cumple: examen.puntos.filter((p) => p.resultado === 'cumple').length },
       manual: manual && { pagina: join(manual, 'index.html') },
@@ -45,7 +47,7 @@ export async function programas(casas = AJUSTES.casas, aqui = AQUI) {
   }))).sort((a, b) => !!b.prueba - !!a.prueba || b.cuando - a.cuando);
 }
 
-const ORDENES = { prueba: (p) => ['testarudo.mjs', p.carpeta], arregla: (p) => ['arregla.mjs', p.carpeta], examina: (p) => ['examina.mjs', p.enunciado, p.carpeta], manual: (p) => ['manual.mjs', p.carpeta], memoria: (p) => ['memoria.mjs', p.carpeta], defensa: (p) => ['defensa.mjs', p.carpeta], tribunal: (p) => ['tribunal.mjs', p.carpeta], doble: (p) => ['doble.mjs', p.carpeta, '--otra-vez', '--solo'], usa: (p) => ['doble.mjs', p.carpeta],
+const ORDENES = { prueba: (p) => ['testarudo.mjs', p.carpeta], sigue: (p) => ['testarudo.mjs', p.carpeta, '--sigue'], arregla: (p) => ['arregla.mjs', p.carpeta], examina: (p) => ['examina.mjs', p.enunciado, p.carpeta], manual: (p) => ['manual.mjs', p.carpeta], memoria: (p) => ['memoria.mjs', p.carpeta], defensa: (p) => ['defensa.mjs', p.carpeta], tribunal: (p) => ['tribunal.mjs', p.carpeta], doble: (p) => ['doble.mjs', p.carpeta, '--otra-vez', '--solo'], usa: (p) => ['doble.mjs', p.carpeta],
   simulacro: (p) => ['simulacro.mjs', p.carpeta, ...(p.enunciado?.startsWith(join(AQUI, 'enunciados')) ? [p.enunciado] : [])], corrige: (p) => ['examina.mjs', p.simulacro.hoja, p.carpeta], resuelve: (p) => ['soluciona.mjs', dirname(p.simulacro.hoja)] }; // el examen de clase, si lo ha puesto, sirve de muestra
 const QWEN = { despierto, apaga: () => { try { execFileSync('taskkill', ['/im', 'basalt.exe', '/f'], { windowsHide: true, stdio: 'ignore' }); } catch { /* ya estaba apagado */ } } };
 
@@ -109,6 +111,7 @@ export async function taller({ puerto = PUERTO, aqui = AQUI, casas = AJUSTES.cas
     if (pathname === '/manda') {
       if (!p || !Object.hasOwn(ordenes, a.que)) return mal('Ese programa no está en la lista.');
       if (a.que === 'examina' && !p.enunciado) return mal('Falta el enunciado.');
+      if (a.que === 'sigue' && !p.medias) return mal('Ese programa no tiene ninguna prueba a medias.');
       if (['corrige', 'resuelve'].includes(a.que) && !p.simulacro) return mal('Ese programa no tiene ningún simulacro.');
       if (a.que === 'usa') { const { fallo, dice } = p.doble?.pagina ? await usa(p) : { fallo: 'Ese programa no tiene doble.' }; return fallo ? mal(fallo) : da({ ...(await estado()), dice }); }
       if (!cola.some((t) => t.p.carpeta === p.carpeta && t.que === a.que)) { cola.push({ n: ++ultimo, que: a.que, p, dice: '' }); sigue(); }

@@ -24,10 +24,11 @@ it('junta lo que se sabe de cada programa, hace los trabajos de uno en uno y lo 
   const memo = join(aqui, 'memorias', 'una-2026-12-20-09-00', 'index.html'); await pon(memo, '');
   await pon(join(aqui, 'tribunales', 'una.json'), [{ intentos: [{ nota: 2 }, { nota: 8 }] }, { intentos: [{ nota: 5 }] }, {}]);
   await pon(join(aqui, 'dobles', 'una', 'doble.json'), { grupos: [{ llamadas: [1, 2] }, { llamadas: [3] }], choques: [{}], dudas: [] }); await pon(join(aqui, 'dobles', 'una', 'index.html'), '');
+  const media = join(aqui, 'sesiones', 'dos-2026-12-24-10-00'); await pon(join(media, 'cuaderno.bin'), ''); await pon(join(media, 'a-medias.json'), { carpeta: join(casa, 'dos'), vueltas: 5, hechas: 2, fallos: 1, minutos: 40, cuando: '2026-12-24T11:00:00Z' });
   await pon(join(d, 'abre.mjs'), 'console.log("Preparo la app"); setTimeout(() => console.log("http://127.0.0.1:5350"), 50); setInterval(() => {}, 1000);');
   await pon(join(d, 'tarda.mjs'), 'console.log("empiezo"); setInterval(() => {}, 1000);'); await pon(join(d, 'rapido.mjs'), 'console.log("hecho", process.argv[2]);'); await pon(join(d, 'mal.mjs'), 'throw new Error("no se puede");');
   let apagada = 0, encendida = false; const vistas = [];
-  const t = await taller({ puerto: 0, aqui, casas: [casa], ensena: (f) => vistas.push(f), qwen: { despierto: async () => encendida, apaga: () => { apagada++; encendida = false; } }, ordenes: { usa: () => [join(d, 'abre.mjs')], prueba: () => [join(d, 'tarda.mjs')], manual: (p) => [join(d, 'rapido.mjs'), p.carpeta], examina: () => [join(d, 'mal.mjs')], corrige: () => [join(d, 'mal.mjs')], resuelve: () => [join(d, 'mal.mjs')] } });
+  const t = await taller({ puerto: 0, aqui, casas: [casa], ensena: (f) => vistas.push(f), qwen: { despierto: async () => encendida, apaga: () => { apagada++; encendida = false; } }, ordenes: { usa: () => [join(d, 'abre.mjs')], prueba: () => [join(d, 'tarda.mjs')], sigue: () => [join(d, 'rapido.mjs')], manual: (p) => [join(d, 'rapido.mjs'), p.carpeta], examina: () => [join(d, 'mal.mjs')], corrige: () => [join(d, 'mal.mjs')], resuelve: () => [join(d, 'mal.mjs')] } });
   const ve = async (ruta) => (await fetch(t.url + ruta)).json(), manda = async (ruta, x, cabeceras) => { const r = await fetch(t.url + ruta, { method: 'POST', headers: cabeceras, body: typeof x === 'string' ? x : JSON.stringify(x) }); return [r.status, await r.json().catch(() => ({}))]; };
   try {
     const [una, dos, ...mas] = await ve('programas');
@@ -36,6 +37,8 @@ it('junta lo que se sabe de cada programa, hace los trabajos de uno en uno y lo 
     assert.deepEqual(una.simulacro, { pagina: join(simu, 'index.html'), hoja: join(simu, 'examen.md'), minutos: 90, correccion: join(suyo, 'index.html'), nota: 7.5, solucion: join(simu, 'solucion-2026-12-22-11-00', 'index.html') }, 'su corrección no se mezcla con la del enunciado de verdad');
     assert.deepEqual([dos.nombre, dos.prueba, dos.enunciado, dos.simulacro], ['dos', undefined, undefined, undefined]);
     assert.deepEqual([una.doble, dos.doble], [{ pagina: join(aqui, 'dobles', 'una', 'index.html'), peticiones: 3, choques: 1 }, undefined], 'dos no tiene servidor ni doble');
+    assert.deepEqual([una.medias, dos.medias], [undefined, { hechas: 2, vueltas: 5, fallos: 1, cuando: '2026-12-24T11:00:00Z' }]);
+    assert.match((await manda('manda', { que: 'sigue', carpeta: una.carpeta }))[1].fallo, /ninguna prueba a medias/);
     assert.equal(await (await fetch(`${t.url}foto?de=${encodeURIComponent(una.carpeta)}`)).text(), 'PNG');
     // Abrir la app con su doble no espera a la cola, y al abrir otra se cierra
     assert.equal((await manda('manda', { que: 'usa', carpeta: una.carpeta }))[0], 200); const primera = t.abierta();
