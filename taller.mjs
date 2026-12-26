@@ -50,14 +50,16 @@ export async function programas(casas = AJUSTES.casas, aqui = AQUI) {
 const ORDENES = { prueba: (p) => ['testarudo.mjs', p.carpeta], sigue: (p) => ['testarudo.mjs', p.carpeta, '--sigue'], arregla: (p) => ['arregla.mjs', p.carpeta], examina: (p) => ['examina.mjs', p.enunciado, p.carpeta], manual: (p) => ['manual.mjs', p.carpeta], memoria: (p) => ['memoria.mjs', p.carpeta], defensa: (p) => ['defensa.mjs', p.carpeta], tribunal: (p) => ['tribunal.mjs', p.carpeta], doble: (p) => ['doble.mjs', p.carpeta, '--otra-vez', '--solo'], usa: (p) => ['doble.mjs', p.carpeta],
   simulacro: (p) => ['simulacro.mjs', p.carpeta, ...(p.enunciado?.startsWith(join(AQUI, 'enunciados')) ? [p.enunciado] : [])], corrige: (p) => ['examina.mjs', p.simulacro.hoja, p.carpeta], resuelve: (p) => ['soluciona.mjs', dirname(p.simulacro.hoja)] }; // el examen de clase, si lo ha puesto, sirve de muestra
 const QWEN = { despierto, apaga: () => { try { execFileSync('taskkill', ['/im', 'basalt.exe', '/f'], { windowsHide: true, stdio: 'ignore' }); } catch { /* ya estaba apagado */ } } };
+const PC = () => spawn('shutdown', ['/s', '/t', '0'], { windowsHide: true, stdio: 'ignore' }); // la cuenta atrás la llevamos aquí: con la de Windows se cierra todo a la fuerza, también lo que tengas sin guardar
 
-/** Abre el Taller. `casas`, `ordenes` y `qwen` se pueden cambiar para probarlo sin la IA. */
-export async function taller({ puerto = PUERTO, aqui = AQUI, casas = AJUSTES.casas, ordenes = ORDENES, qwen = QWEN, ensena = (f) => spawn('explorer.exe', [f]) } = {}) {
+/** Abre el Taller. `casas`, `ordenes`, `qwen` y `apagaPC` se pueden cambiar para probarlo sin la IA. */
+export async function taller({ puerto = PUERTO, aqui = AQUI, casas = AJUSTES.casas, ordenes = ORDENES, qwen = QWEN, ensena = (f) => spawn('explorer.exe', [f]), apagaPC = PC, margen = 120000 } = {}) {
   const cola = [], hechos = [];
-  let lista = await programas(casas, aqui), ultimo = 0, estaba, abierta;
+  let lista = await programas(casas, aqui), ultimo = 0, estaba, abierta, luego = false, seApaga, reloj; // si hay que apagar el PC cuando acabe todo, y a qué hora, si ya ha acabado
+  const noApagues = () => { luego = false; seApaga = undefined; clearTimeout(reloj); };
   const sigue = async () => {
     const t = cola[0];
-    if (!t) { if (estaba === false) qwen.apaga(); estaba = undefined; return; } // si lo encendió un trabajo de aquí, al acabar deja libre la gráfica
+    if (!t) { if (estaba === false) qwen.apaga(); estaba = undefined; if (luego) { luego = false; seApaga = Date.now() + margen; reloj = setTimeout(() => { seApaga = undefined; apagaPC(); }, margen); } return; } // si lo encendió un trabajo de aquí, al acabar deja libre la gráfica
     if (t.desde) return;
     t.desde = Date.now();
     estaba ??= await qwen.despierto();
@@ -83,9 +85,9 @@ export async function taller({ puerto = PUERTO, aqui = AQUI, casas = AJUSTES.cas
     });
   };
   const quita = (t) => { if (t?.h) mata(t.h.pid); else if (t) cola.splice(cola.indexOf(t), 1); };
-  const para = () => { cola.splice(1); quita(cola[0]); estaba = undefined; qwen.apaga(); };
+  const para = () => { noApagues(); cola.splice(1); quita(cola[0]); estaba = undefined; qwen.apaga(); };
   const cuenta = (t) => ({ n: t.n, que: t.que, carpeta: t.p.carpeta, nombre: t.p.nombre, desde: t.desde, bien: t.bien, minutos: t.minutos, dice: t.dice.trimEnd().split('\n').slice(-40).join('\n') });
-  const estado = async () => ({ cola: cola.map(cuenta), hechos: hechos.slice(0, 5).map(cuenta), despierto: await qwen.despierto(), libre: freemem() / 2 ** 30 });
+  const estado = async () => ({ cola: cola.map(cuenta), hechos: hechos.slice(0, 5).map(cuenta), despierto: await qwen.despierto(), libre: freemem() / 2 ** 30, luego, seApaga: seApaga && Math.max(0, Math.round((seApaga - Date.now()) / 1000)) });
   const pagina = await readFile(join(AQUI, 'taller.html'));
   const s = createServer(async (q, r) => {
     const da = (x, n = 200) => r.writeHead(n, { 'content-type': 'application/json' }).end(JSON.stringify(x)), mal = (fallo) => da({ fallo }, 400);
@@ -114,8 +116,9 @@ export async function taller({ puerto = PUERTO, aqui = AQUI, casas = AJUSTES.cas
       if (a.que === 'sigue' && !p.medias) return mal('Ese programa no tiene ninguna prueba a medias.');
       if (['corrige', 'resuelve'].includes(a.que) && !p.simulacro) return mal('Ese programa no tiene ningún simulacro.');
       if (a.que === 'usa') { const { fallo, dice } = p.doble?.pagina ? await usa(p) : { fallo: 'Ese programa no tiene doble.' }; return fallo ? mal(fallo) : da({ ...(await estado()), dice }); }
-      if (!cola.some((t) => t.p.carpeta === p.carpeta && t.que === a.que)) { cola.push({ n: ++ultimo, que: a.que, p, dice: '' }); sigue(); }
-    } else if (pathname === '/quita') quita(cola.find((t) => t.n === a.n));
+      if (!cola.some((t) => t.p.carpeta === p.carpeta && t.que === a.que)) { if (seApaga) { noApagues(); luego = true; } cola.push({ n: ++ultimo, que: a.que, p, dice: '' }); sigue(); }
+    } else if (pathname === '/quita') { const t = cola.find((x) => x.n === a.n); if (t && cola.length === 1) noApagues(); quita(t); } // si paras tú el último, es que estás delante
+    else if (pathname === '/apaga') { if (a.si && !cola.length) return mal('No hay nada en marcha.'); if (a.si) luego = true; else noApagues(); }
     else if (pathname === '/para') para();
     else if (pathname === '/trae') {
       const suyas = partes(resolve(String(a.ruta ?? '').trim().replace(/^"|"$/g, '') || '.')), f = join(aqui, 'taller.json');

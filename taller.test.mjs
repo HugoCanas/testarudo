@@ -89,3 +89,21 @@ it('junta lo que se sabe de cada programa, hace los trabajos de uno en uno y lo 
     assert.ok(existsSync(join(aqui, 'taller.json')));
   } finally { t.para(); t.s.close(); t.s.closeAllConnections(); }
 });
+
+it('apaga el PC cuando acaba todo, si se lo has pedido y no te has echado atrás', async () => {
+  const d = await mkdtemp(join(tmpdir(), 'testarudo-')), casa = join(d, 'webs'), pon = async (r, t) => { await mkdir(join(r, '..'), { recursive: true }); await writeFile(r, t); }; let apagado = 0;
+  for (const n of ['una', 'dos']) { await pon(join(casa, n, 'package.json'), '{}'); await pon(join(casa, n, 'index.html'), ''); }
+  await pon(join(d, 'rapido.mjs'), 'setTimeout(() => {}, 150);'); await pon(join(d, 'tarda.mjs'), 'setInterval(() => {}, 1000);');
+  const t = await taller({ puerto: 0, aqui: join(d, 'aqui'), casas: [casa], ensena: () => {}, margen: 700, apagaPC: () => apagado++, qwen: { despierto: async () => true, apaga: () => {} }, ordenes: { manual: () => [join(d, 'rapido.mjs')], prueba: () => [join(d, 'tarda.mjs')] } });
+  const pide = async (ruta, x) => (await fetch(t.url + ruta, x && { method: 'POST', body: JSON.stringify(x) })).json(), manda = (que, n) => pide('manda', { que, carpeta: join(casa, n) }), acaba = () => espera(async () => !(await pide('estado')).cola.length), pausa = () => new Promise((ok) => setTimeout(ok, 1000));
+  try {
+    assert.match((await pide('apaga', { si: true })).fallo, /nada en marcha/);
+    await manda('manual', 'una'); await acaba(); await pausa(); assert.equal(apagado, 0, 'si no se pide, no');
+    // Mientras cuenta se puede echar atrás, o mandarle otra cosa: entonces espera también a esa
+    await manda('manual', 'una'); await manda('manual', 'dos'); assert.equal((await pide('apaga', { si: true })).luego, true); await acaba();
+    assert.equal((await pide('estado')).seApaga, 1); await pide('para', {}); await pausa(); assert.equal(apagado, 0);
+    await manda('manual', 'una'); await pide('apaga', { si: true }); await acaba(); assert.equal((await manda('manual', 'dos')).luego, true); await acaba(); assert.equal(apagado, 0); await pausa(); assert.equal(apagado, 1);
+    // Si paras tú el último trabajo es que estás delante
+    const { cola: [x] } = await manda('prueba', 'una'); await pide('apaga', { si: true }); await pide('quita', { n: x.n }); await acaba(); const { luego, seApaga } = await pide('estado'); assert.deepEqual([luego, seApaga], [false, undefined]); await pausa(); assert.equal(apagado, 1);
+  } finally { t.para(); t.s.close(); t.s.closeAllConnections(); }
+});

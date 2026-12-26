@@ -59,6 +59,7 @@ button[aria-disabled=true]{border-color:var(--raya);color:var(--floja);cursor:no
 .marcha li{display:flex;flex-wrap:wrap;gap:.2rem 1rem;align-items:baseline;padding-block:.25rem}
 .marcha li button{margin-inline-start:auto}
 details{margin-top:.6rem}summary{cursor:pointer;color:var(--floja)}
+.luego{display:flex;width:fit-content;gap:.6rem;align-items:center;margin-top:.6rem;cursor:pointer}.luego input{width:1.15rem;height:1.15rem;margin:0;accent-color:var(--azul)}
 pre{margin:.6rem 0 0;max-height:18rem;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;font:.8438rem/1.55 "Cascadia Code",Consolas,monospace}
 .otra{padding:.5rem .6rem;display:grid;gap:.4rem}
 .otra label{font-weight:600}.otra input{width:100%;padding:.45rem .7rem;border:1.5px solid var(--floja);border-radius:8px;background:var(--fondo)}
@@ -110,20 +111,20 @@ const UTILES = (p) => [
 const PROGRAMA = (p) => (p ? `<div class="cabeza"><div><h2 id="nombre" tabindex="-1">${nada(p.nombre)}</h2><p class="ruta">${nada(p.carpeta)}</p></div>${p.foto ? `<img class="vista" src="/foto?de=${encodeURIComponent(p.carpeta)}" alt="La primera pantalla de ${nada(p.nombre)}">` : ''}</div>${UTILES(p)}` : '');
 
 function pinta() {
-  const t = e.cola[0], hace = t && `${HACE[t.que]} ${t.nombre}`, ocupada = !!t || e.despierto;
+  const t = e.cola[0], adios = e.seApaga !== undefined, hace = adios ? 'El PC se va a apagar' : t && `${HACE[t.que]} ${t.nombre}`, ocupada = !!t || e.despierto || adios;
   $('luz').className = `luz ${ocupada ? 'ocupada' : 'libre'}`;
   if ($('titulo').textContent !== (hace ?? (ocupada ? 'La gráfica está ocupada' : 'La gráfica está libre'))) $('titulo').textContent = hace ?? (ocupada ? 'La gráfica está ocupada' : 'La gráfica está libre');
   document.title = hace ?? 'El Taller';
-  $('detalle').textContent = t ? `Desde hace ${rato((Date.now() - t.desde) / 60000)}${e.cola.length > 1 ? `. Después, ${cuantos(e.cola.length - 1, 'trabajo más', 'trabajos más')}` : ''}. No juegues a la vez.${['prueba', 'sigue'].includes(t.que) ? ' Si lo paras, otro día puede seguir por donde iba.' : ''}` : ocupada ? 'Qwen4 está encendido y no hace nada.' : `Puedes jugar. Hay ${coma(e.libre ?? 0)} GB de memoria libre.`;
-  $('para').hidden = !ocupada; $('para').textContent = t ? 'Parar todo y dejar libre la gráfica' : 'Apagarlo y dejar libre la gráfica';
+  $('detalle').textContent = adios ? `Ya ha acabado todo. Se apaga dentro de ${cuantos(e.seApaga, 'segundo', 'segundos')}.` : t ? `Desde hace ${rato((Date.now() - t.desde) / 60000)}${e.cola.length > 1 ? `. Después, ${cuantos(e.cola.length - 1, 'trabajo más', 'trabajos más')}` : ''}. No juegues a la vez.${['prueba', 'sigue'].includes(t.que) ? ' Si lo paras, otro día puede seguir por donde iba.' : ''}` : ocupada ? 'Qwen4 está encendido y no hace nada.' : `Puedes jugar. Hay ${coma(e.libre ?? 0)} GB de memoria libre.`;
+  $('para').hidden = !ocupada; $('para').textContent = adios ? 'No apagar el PC' : t ? 'Parar todo y dejar libre la gráfica' : 'Apagarlo y dejar libre la gráfica';
   // La cola, con lo que va diciendo el de ahora
   $('marcha').hidden = !e.cola.length && !e.hechos.length;
   const acabados = e.hechos.map((h) => { const p = lista.find((x) => x.carpeta === h.carpeta), f = h.que === 'sigue' ? p?.prueba?.pagina : h.que === 'corrige' ? p?.simulacro?.correccion : h.que === 'resuelve' ? p?.simulacro?.solucion : p?.[h.que]?.pagina; return `<li><span${h.bien ? '' : ' class="malo"'}>${h.bien ? HIZO[h.que] : `No ha acabado: ${SERA[h.que].toLowerCase()}`} ${nada(h.nombre)}</span><small>${rato(h.minutos)}</small>${h.bien && f ? ver(f, 'Ver el resultado') : ''}</li>${h.bien ? '' : `<li><pre>${nada(h.dice.split('\n').slice(-3).join('\n'))}</pre></li>`}`; }).join('');
   pon(cajas.cola, e.cola.map((x, i) => `<li><span>${i ? SERA[x.que] : HACE[x.que]} ${nada(x.nombre)}</span><button type="button" class="enlace" data-quita="${x.n}">${i ? 'Quitar' : x.que === 'tribunal' ? 'Terminar' : 'Parar este'}</button></li>`).join(''));
-  pon(cajas.hechos, acabados); cajas.ya.hidden = !acabados; cajas.ahora.hidden = !e.cola.length; cajas.dice.hidden = !t?.dice;
+  pon(cajas.hechos, acabados); cajas.ya.hidden = !acabados; cajas.ahora.hidden = !e.cola.length; cajas.dice.hidden = !t?.dice; $('luego').checked = e.luego;
   if (t && cajas.pre.textContent !== t.dice) { const abajo = cajas.pre.scrollTop + cajas.pre.clientHeight >= cajas.pre.scrollHeight - 5; cajas.pre.textContent = t.dice; if (abajo) cajas.pre.scrollTop = 1e9; }
 }
-$('marcha').innerHTML = '<div data-c="ahora"><h3>Ahora</h3><ul data-c="cola"></ul><details data-c="dice"><summary>Ver lo que va haciendo</summary><pre data-c="pre" tabindex="0" aria-label="Lo que va haciendo"></pre></details></div><div data-c="ya"><h3>Acabados</h3><ul data-c="hechos"></ul></div>';
+$('marcha').innerHTML = '<div data-c="ahora"><h3>Ahora</h3><ul data-c="cola"></ul><label class="luego"><input type="checkbox" id="luego"> Apagar el PC cuando acabe todo</label><details data-c="dice"><summary>Ver lo que va haciendo</summary><pre data-c="pre" tabindex="0" aria-label="Lo que va haciendo"></pre></details></div><div data-c="ya"><h3>Acabados</h3><ul data-c="hechos"></ul></div>';
 const cajas = Object.fromEntries([...$('marcha').querySelectorAll('[data-c]')].map((x) => [x.dataset.c, x]));
 $('lista').innerHTML = '<div id="filas"></div><form class="otra" id="otra"><label for="ruta">Añadir otro programa</label><input id="ruta" name="ruta" required placeholder="Pega aquí la ruta de su carpeta" autocomplete="off" spellcheck="false"><button>Añadir</button></form>';
 
@@ -151,6 +152,7 @@ document.addEventListener('click', intenta(async ({ target }) => {
   else if (b.id === 'para') { e = await llama('/para', {}); pinta(); }
 }));
 document.addEventListener('change', intenta(async ({ target }) => {
+  if (target.id === 'luego') { e = await llama('/apaga', { si: target.checked }); return pinta(); }
   if (!('papel' in target.dataset) || !target.files[0]) return;
   const r = await fetch(`/enunciado?${new URLSearchParams({ de: elegido, nombre: target.files[0].name })}`, { method: 'POST', body: target.files[0] });
   if (!r.ok) throw new Error((await r.json()).fallo);
