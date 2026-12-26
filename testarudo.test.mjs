@@ -1,11 +1,12 @@
 // node --test
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, parse } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { AJUSTES } from './ajustes.mjs';
 import { graba } from './graba-web.mjs';
 import { informe, orden, pinta, portada } from './informe.mjs';
@@ -235,7 +236,7 @@ describe('Testarudo', { concurrency: 8 }, () => {
     const { destino, hechas, vueltas, fallos } = await aMedias(carpeta, sesiones);
     assert.deepEqual([hechas, vueltas, fallos], [1, 3, 1]);
 
-    await writeFile(join(carpeta, 'index.html'), '<h1>Otra cosa</h1>'); // mientras tanto has seguido programando: se acaba de probar lo de entonces
+    await writeFile(join(carpeta, 'index.html'), '<h1>Otra cosa</h1>'); // mientras tanto has seguido programando: se sigue con la copia de entonces
     const s = await prueba({ sigue: true }, async () => { assert.match(await usa(P('Sumar uno')), /^Pasada 3, desde cero[^]*Llevas 0 → Llevas 1/); assert.match(await pide('usar', { desde: 2, pasos: [P('Crear')] }), /primero repite los 1 pasos de la 2/); assert.match(await apunta('El azar', 4), /Van 2/); }, async () => ({ corte: 'la conversación se hizo larga' }), async () => ({ corte: 'la conversación se hizo larga' }));
     s.cierra();
     assert.equal(s.destino, destino); assert.deepEqual(vistos.map(([n]) => n), ['1', '2', '2b', '3', '3b'], 'no se pisan los registros, y la primera vuelta no se repite');
@@ -247,6 +248,13 @@ describe('Testarudo', { concurrency: 8 }, () => {
     const fin = await prueba({ sigue: true }, async () => { await usa(P('Bajar')); }); fin.cierra();
     assert.equal(vistos.at(-1)[0], '3bb'); assert.deepEqual([fin.hechas, fin.corte, fin.c.pasadas.length], [3, '', 5]);
     await olvida(destino); assert.equal(await aMedias(carpeta, sesiones), undefined);
+  });
+
+  it('si una sesión falla, el programa acaba, que si no la cola del Taller se quedaría esperando', async () => {
+    const sesiones = await mkdtemp(join(tmpdir(), 'testarudo-')), carpeta = fileURLToPath(new URL('prueba', import.meta.url));
+    const programa = `import { sesion } from ${JSON.stringify(new URL('testarudo.mjs', import.meta.url).href)};
+await sesion(${JSON.stringify(carpeta)}, 1, () => {}, { sesiones: ${JSON.stringify(sesiones)}, puerto: 5392, espera: 0, encarga: async () => ({ corte: 'Hermes no llegó a terminar', medias: '' }) }).catch((e) => console.log(e.message));`;
+    assert.match((await promisify(execFile)(process.execPath, ['--input-type=module', '-e', programa], { timeout: 170000 })).stdout, /^Hermes no llegó a terminar\. Mira/);
   });
 
   it('hace el informe con un vídeo por fallo y sin colar código de los títulos, y la lista de webs', async () => {

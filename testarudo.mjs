@@ -333,10 +333,11 @@ export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = fa
     } catch (e) { avisa(`   No se ha podido guardar por dónde va: ${e.message}`); }
   };
   if (previa) avisa(`Sigo por donde iba: ${hechas} de ${focos.length} vueltas hechas y ${c.fallos.length} fallos apuntados`);
-  const mcp = await ofrece(c, (que, a, t) => { guarda(); avisa(que === 'apuntar' ? `   ${/^Se repite/.test(t) ? '✖ fallo' : '– descartado'}: ${a.titulo}` : `   ${a.pasos?.map(manos.dicho).join(' · ').slice(0, 150) || 'mira la pantalla'}`); }, puerto);
-  await paraHermes();
   const libre = (n) => (existsSync(join(destino, `hermes-${n}.jsonl`)) ? libre(`${n}b`) : `${n}`); // el registro de antes no se pisa
+  let mcp;
   try {
+    mcp = await ofrece(c, (que, a, t) => { guarda(); avisa(que === 'apuntar' ? `   ${/^Se repite/.test(t) ? '✖ fallo' : '– descartado'}: ${a.titulo}` : `   ${a.pasos?.map(manos.dicho).join(' · ').slice(0, 150) || 'mira la pantalla'}`); }, puerto);
+    await paraHermes();
     if (!raros) {
       raros = manos === web ? await c.barre() : []; // en el móvil cada toque son veinte segundos, y casi todo está detrás de un login
       if (raros.length) avisa(`Al tocarlo todo una vez, no responden ${raros.length}: ${raros.map((x) => x.split(' → ')[0]).join(', ')}`);
@@ -359,10 +360,8 @@ export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = fa
       guarda();
       if (!usada) { avisa(`   Se ha vuelto a cortar: ${pena}. Lo dejo aquí, con lo que ya había`); break; }
     }
-  } finally {
-    await paraHermes();
-    mcp.close(); mcp.closeAllConnections();
-  }
+  } catch (e) { cierra(); throw e; } // con la web todavía servida, el programa no acabaría nunca
+  finally { await paraHermes(); mcp?.close(); mcp?.closeAllConnections(); }
   return { c, destino, nombre, carpeta, donde, cierra, vueltas: focos.length, hechas, corte, minutos: (Date.now() - empieza) / 60000 };
 }
 
@@ -379,10 +378,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       const medias = !sigue && (await aMedias(carpeta)); if (medias) console.log(`La última vez se quedó a medias (${medias.hechas} de ${medias.vueltas} vueltas, ${medias.fallos} fallos) y esta empieza de cero. Para seguir aquella: node testarudo.mjs CARPETA --sigue`);
       const s = await sesion(carpeta, vueltas, console.log, { sigue }), { c, destino, minutos } = s;
       console.log('Grabo los vídeos');
-      await informe(s);
+      await informe(s).finally(s.cierra);
       if (!s.corte) await olvida(destino); // si le falta alguna vuelta, se puede seguir
       console.log(`\n${c.fallos.length} fallos en ${minutos.toFixed(1)} min, con ${c.pasadas.length} pasadas${s.corte ? `. INCOMPLETA, ${s.hechas} de ${s.vueltas} vueltas: ${s.corte}` : ''}\n${c.lista()}\n${join(destino, 'index.html')}`);
-      s.cierra();
       if (arregla && !android.esApp(s.carpeta)) await (await import('./arregla.mjs')).arreglaSesion(sesiones, (await leidas(sesiones)).find((x) => x.d === basename(destino))).catch((e) => console.error(`No lo he podido arreglar: ${e.message}`));
       hecho = hecho === undefined ? join(destino, 'index.html') : null; // con varias webs se abre la lista
     } catch (e) { console.error(`No se ha podido: ${e.message}`); process.exitCode = 1; } // una web que falla no para las demás
