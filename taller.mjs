@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { freemem } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AJUSTES, mata } from './ajustes.mjs';
 import { nombreDe } from './codigo.mjs';
 import { enteroDe, servidorDe } from './doble.mjs';
 import { leidas, nota } from './informe.mjs';
@@ -14,13 +15,12 @@ import { esApp } from './manos-android.mjs';
 import { despierto } from './testarudo.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url)), PUERTO = 5340;
-const CASAS = ['D:\\IA\\tareas', 'C:\\Users\\hugob\\Desktop\\DAM2\\DAM2\\Android\\Ejercicios']; // donde están sus programas; de otros sitios se añaden en la página
 const vale = (c) => esApp(c) || (existsSync(join(c, 'package.json')) && ['index.html', 'angular.json'].some((f) => existsSync(join(c, f)))); // Angular e Ionic tienen su index.html en src
 const partes = (c) => (vale(c) || !existsSync(c) ? [c] : readdirSync(c).map((d) => join(c, d))).filter(vale); // un trabajo en grupo es una carpeta con la app, el servidor…
 const json = (f, si) => readFile(f, 'utf8').then(JSON.parse).catch(() => si);
 
 /** Todos los programas y lo que se sabe de cada uno: sale de lo que ha dejado guardado cada herramienta. */
-export async function programas(casas = CASAS, aqui = AQUI) {
+export async function programas(casas = AJUSTES.casas, aqui = AQUI) {
   const sesiones = await leidas(join(aqui, 'sesiones')).catch(() => []), suyas = new Map(sesiones.map((s) => [s.carpeta, s])); // la última de cada carpeta
   const hechas = async (donde) => Object.groupBy((await readdir(join(aqui, donde)).catch(() => [])).sort().map((d) => join(aqui, donde, d)).filter((d) => existsSync(join(d, 'index.html'))), (d) => basename(d).slice(0, -17)); // NOMBRE-2026-12-24-03-15
   const [examenes, manuales, memorias, defensas, simulacros, hojas, { carpetas }] = await Promise.all([hechas('examinados'), hechas('manuales'), hechas('memorias'), hechas('defensas'), hechas('simulacros'), readdir(join(aqui, 'enunciados')).catch(() => []), json(join(aqui, 'taller.json'), { carpetas: [] })]);
@@ -47,11 +47,10 @@ export async function programas(casas = CASAS, aqui = AQUI) {
 
 const ORDENES = { prueba: (p) => ['testarudo.mjs', p.carpeta], arregla: (p) => ['arregla.mjs', p.carpeta], examina: (p) => ['examina.mjs', p.enunciado, p.carpeta], manual: (p) => ['manual.mjs', p.carpeta], memoria: (p) => ['memoria.mjs', p.carpeta], defensa: (p) => ['defensa.mjs', p.carpeta], tribunal: (p) => ['tribunal.mjs', p.carpeta], doble: (p) => ['doble.mjs', p.carpeta, '--otra-vez', '--solo'], usa: (p) => ['doble.mjs', p.carpeta],
   simulacro: (p) => ['simulacro.mjs', p.carpeta, ...(p.enunciado?.startsWith(join(AQUI, 'enunciados')) ? [p.enunciado] : [])], corrige: (p) => ['examina.mjs', p.simulacro.hoja, p.carpeta], resuelve: (p) => ['soluciona.mjs', dirname(p.simulacro.hoja)] }; // el examen de clase, si lo ha puesto, sirve de muestra
-const mata = (...a) => { try { execFileSync('taskkill', [...a, '/f'], { windowsHide: true, stdio: 'ignore' }); } catch { /* ya no estaba */ } };
-const QWEN = { despierto, apaga: () => mata('/im', 'basalt.exe') };
+const QWEN = { despierto, apaga: () => { try { execFileSync('taskkill', ['/im', 'basalt.exe', '/f'], { windowsHide: true, stdio: 'ignore' }); } catch { /* ya estaba apagado */ } } };
 
 /** Abre el Taller. `casas`, `ordenes` y `qwen` se pueden cambiar para probarlo sin la IA. */
-export async function taller({ puerto = PUERTO, aqui = AQUI, casas = CASAS, ordenes = ORDENES, qwen = QWEN, ensena = (f) => spawn('explorer.exe', [f]) } = {}) {
+export async function taller({ puerto = PUERTO, aqui = AQUI, casas = AJUSTES.casas, ordenes = ORDENES, qwen = QWEN, ensena = (f) => spawn('explorer.exe', [f]) } = {}) {
   const cola = [], hechos = [];
   let lista = await programas(casas, aqui), ultimo = 0, estaba, abierta;
   const sigue = async () => {
@@ -71,7 +70,7 @@ export async function taller({ puerto = PUERTO, aqui = AQUI, casas = CASAS, orde
       sigue();
     });
   };
-  const cierra = () => { if (abierta) mata('/pid', String(abierta.pid), '/t'); };
+  const cierra = () => { if (abierta) mata(abierta.pid); };
   /** Abre la app con su doble. No usa la gráfica, así que no espera a la cola. */
   const usa = (p) => {
     cierra(); // siempre se abre en la misma dirección
@@ -81,7 +80,7 @@ export async function taller({ puerto = PUERTO, aqui = AQUI, casas = CASAS, orde
       h.on('close', () => ok({ fallo: dice.trim().split('\n').slice(-3).join(' ') || 'No se ha podido abrir.' }));
     });
   };
-  const quita = (t) => { if (t?.h) mata('/pid', String(t.h.pid), '/t'); else if (t) cola.splice(cola.indexOf(t), 1); };
+  const quita = (t) => { if (t?.h) mata(t.h.pid); else if (t) cola.splice(cola.indexOf(t), 1); };
   const para = () => { cola.splice(1); quita(cola[0]); estaba = undefined; qwen.apaga(); };
   const cuenta = (t) => ({ n: t.n, que: t.que, carpeta: t.p.carpeta, nombre: t.p.nombre, desde: t.desde, bien: t.bien, minutos: t.minutos, dice: t.dice.trimEnd().split('\n').slice(-40).join('\n') });
   const estado = async () => ({ cola: cola.map(cuenta), hechos: hechos.slice(0, 5).map(cuenta), despierto: await qwen.despierto(), libre: freemem() / 2 ** 30 });
@@ -136,7 +135,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try {
     const { url, cola, cierra } = await taller();
     console.log(`\n${url}\nPara cerrarlo, cierra esta ventana: se para lo que esté haciendo.\n`);
-    for (const x of ['SIGINT', 'SIGHUP']) process.on(x, () => { cierra(); if (cola[0]?.h) mata('/pid', String(cola[0].h.pid), '/t'); process.exit(); }); // SIGHUP es cerrar la ventana
+    for (const x of ['SIGINT', 'SIGHUP']) process.on(x, () => { cierra(); if (cola[0]?.h) mata(cola[0].h.pid); process.exit(); }); // SIGHUP es cerrar la ventana
     spawn('explorer.exe', [url]);
   } catch (e) {
     if (e.code !== 'EADDRINUSE') throw e;

@@ -6,6 +6,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { freemem } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AJUSTES, mata } from './ajustes.mjs';
 import { nombreDe } from './codigo.mjs';
 import { graba } from './graba-web.mjs';
 import { informe, leidas, portada } from './informe.mjs';
@@ -14,7 +15,7 @@ import * as manosWeb from './manos-web.mjs';
 import { cambios, corta, huella, localiza, mismo, resumen } from './pantalla.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
-const HERMES = 'D:/IA/hermes/hermes-agent/.hermes/bin/hermes.exe', ENTORNO = { ...process.env, HERMES_HOME: 'D:\\IA\\hermes\\datos' };
+const ENTORNO = { ...process.env, HERMES_HOME: AJUSTES.datosHermes };
 const PUERTO = 5320; // el mismo que en el perfil de Hermes: D:\IA\hermes\datos\profiles\testarudo\config.yaml
 
 export const web = { ...manosWeb, graba };
@@ -224,9 +225,9 @@ export const despierto = () => fetch(`${QWEN}/models`, { signal: AbortSignal.tim
 export async function enciende(ligero) {
   if (await despierto()) return;
   console.log('Enciendo Qwen4…');
-  spawn('explorer.exe', [`D:\\IA\\basalt\\qwen4-basalt${ligero ? '-menos-ram' : ''}.bat`]);
+  spawn('explorer.exe', [join(AJUSTES.basalt, `qwen4-basalt${ligero ? '-menos-ram' : ''}.bat`)]);
   for (let i = 0; i < 60; i++) { await new Promise((ok) => setTimeout(ok, 3000)); if (await despierto()) return; }
-  throw new Error(`Qwen4 no arranca. Si hay un juego abierto, ciérralo. Si no, mira D:\\IA\\basalt\\basalt${ligero ? '-menos-ram' : ''}.log`);
+  throw new Error(`Qwen4 no arranca. Si hay un juego abierto, ciérralo. Si no, mira ${join(AJUSTES.basalt, `basalt${ligero ? '-menos-ram' : ''}.log`)}`);
 }
 /** La forma de una respuesta, para leerla. El servidor usa el esquema solo para que lo que salga encaje: al modelo no le llega ni una de sus explicaciones. */
 export function enClaro(f) {
@@ -249,8 +250,8 @@ export async function pregunta(texto, fotos, forma, { tope = 6000, piensa = fals
 
 const TOPE = 25 * 60000; // una vuelta dura de 4 a 10 minutos: si pasa de aquí, Hermes está colgado
 const corre = (args, salida, cwd) => new Promise((listo) => {
-  const h = spawn(HERMES, args, { env: ENTORNO, cwd, windowsHide: true, stdio: ['ignore', salida ? 'pipe' : 'ignore', salida ? 'pipe' : 'ignore'] });
-  const tope = setTimeout(() => spawn('taskkill', ['/pid', h.pid, '/t', '/f'], { windowsHide: true, stdio: 'ignore' }), TOPE);
+  const h = spawn(AJUSTES.hermes, args, { env: ENTORNO, cwd, windowsHide: true, stdio: ['ignore', salida ? 'pipe' : 'ignore', salida ? 'pipe' : 'ignore'] });
+  const tope = setTimeout(() => mata(h.pid), TOPE);
   if (salida) { const f = createWriteStream(salida); h.stdout.pipe(f, { end: false }); h.stderr.pipe(f, { end: false }); h.on('close', () => f.end()); }
   h.on('close', (n) => { clearTimeout(tope); listo(n); }).on('error', () => { clearTimeout(tope); listo(-1); });
 });

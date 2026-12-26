@@ -1,8 +1,8 @@
 // Lo que vale para cualquier pantalla, sea de una web o de un móvil: decirla con palabras, comparar dos y encontrar un control por su nombre.
 // Una pantalla es una lista de { nivel, rol, nombre, estado, valor, lugar, pista }. Cada juego de manos la saca a su manera.
-import { createRequire } from 'node:module';
+import { pide } from './ajustes.mjs';
 
-const { PNG } = createRequire('D:/IA/agentes/navegador/package.json')('playwright-core/lib/utilsBundle');
+const { PNG } = pide('playwright-core/lib/utilsBundle');
 
 export const TOCABLES = new Set(['button', 'link', 'textbox', 'searchbox', 'combobox', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'spinbutton', 'slider', 'gridcell', 'treeitem']);
 export const LUGARES = new Set(['region', 'article', 'form', 'dialog', 'alertdialog', 'navigation', 'complementary', 'group', 'tabpanel', 'table', 'grid', 'figure', 'listitem', 'search', 'menu', 'list']);

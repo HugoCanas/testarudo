@@ -1,0 +1,20 @@
+# Pasa las pruebas solo, en un Windows de GitHub, cada vez que se sube algo. Lo de Android y Angular se salta: allí no están.
+name: Pruebas
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: npm test

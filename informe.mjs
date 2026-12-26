@@ -2,10 +2,10 @@
 // Los datos quedan en sesion.json y la página sale solo de ahí: para quitar un aviso falso se le pone "descartado": "por qué" y se vuelve a pintar.
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
-import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
+import { pide } from './ajustes.mjs';
 
-const { jpegjs } = createRequire('D:/IA/agentes/navegador/package.json')('playwright-core/lib/utilsBundle');
+const { jpegjs } = pide('playwright-core/lib/utilsBundle');
 export const seguro = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const fecha = (iso) => new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' }), cuantos = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;

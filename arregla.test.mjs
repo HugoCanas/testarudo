@@ -6,6 +6,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'no
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { it } from 'node:test';
+import { AJUSTES } from './ajustes.mjs';
 import { banco, conSangria, taller } from './arregla.mjs';
 import { abre, sirve } from './manos-web.mjs';
 
@@ -22,7 +23,7 @@ it('deja cambiar solo la copia, no las pruebas, y dice si compila, si pasan las 
   const d = await mkdtemp(join(tmpdir(), 'testarudo-')), proyecto = join(d, 'proyecto'), modulos = join(proyecto, 'node_modules'), pon = (r, t) => writeFile(join(proyecto, r), t), lee = (...r) => readFile(join(...r), 'utf8');
   await mkdir(join(proyecto, 'src'), { recursive: true });
   await mkdir(join(d, 'servidor', 'src'), { recursive: true }); await writeFile(join(d, 'servidor', 'src', 'Datos.php'), '<?php\n$precio = 9; // sumando\n');
-  await symlink('D:\\IA\\tareas\\reparto\\node_modules', modulos, 'junction');
+  await symlink(AJUSTES.modulos, modulos, 'junction');
   let t, casas = [];
   try {
     await pon('package.json', '{"type":"module"}'); await pon('index.html', '<p id="n">0</p><button id="b">Sumar</button><p><i>Precio</i> <b>9 €</b></p><script type="module" src="/src/main.js"></script>');
@@ -64,7 +65,7 @@ it('deja cambiar solo la copia, no las pruebas, y dice si compila, si pasan las 
     execFileSync('git', ['apply', 'arreglo.patch'], { cwd: proyecto });
     assert.equal(await lee(proyecto, 'src/suma.js'), await lee(d, 'copia', 'src/suma.js'));
   } finally { for (const s of casas) { s.close(); s.closeAllConnections(); } await t?.cierra(); await unlink(modulos); }
-  assert.ok(existsSync('D:\\IA\\tareas\\reparto\\node_modules\\vite'));
+  assert.ok(existsSync(join(AJUSTES.modulos, 'vite')));
 });
 
 const ANGULAR = 'C:\\Users\\hugob\\juegalmi\\reto1juegalmi\\ionic\\node_modules'; // los de JuegAlmi, que solo se leen
@@ -103,8 +104,9 @@ bootstrapApplication(App);
   assert.ok(existsSync(join(ANGULAR, '@angular', 'cli')));
 });
 
-it('y las apps de Android: las compila con Gradle, pasa sus pruebas y repite los pasos en el emulador', async () => {
-  const d = await mkdtemp(join(tmpdir(), 'testarudo-')), proyecto = join(d, 'proyecto'), suyo = 'C:/Users/hugob/Desktop/DAM2/DAM2/Android/Ejercicios/Proyecto_Individual1_Examen';
+const ANDROID = join(AJUSTES.casas[1] ?? '', 'Proyecto_Individual1_Examen');
+it('y las apps de Android: las compila con Gradle, pasa sus pruebas y repite los pasos en el emulador', { skip: !existsSync(ANDROID) && 'No está Android Studio con ese proyecto' }, async () => {
+  const d = await mkdtemp(join(tmpdir(), 'testarudo-')), proyecto = join(d, 'proyecto'), suyo = ANDROID;
   const pon = async (r, t) => { await mkdir(dirname(join(proyecto, r)), { recursive: true }); await writeFile(join(proyecto, r), t); }, PANTALLA = 'app/src/main/java/com/prueba/suma/Pantalla.java';
   for (const f of ['gradle', 'gradle.properties', 'settings.gradle.kts', 'build.gradle.kts']) await cp(join(suyo, f), join(proyecto, f), { recursive: true }); // las versiones que ya hay bajadas en este PC
   await pon('app/build.gradle.kts', `plugins { alias(libs.plugins.android.application) }

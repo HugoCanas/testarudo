@@ -5,15 +5,14 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { cp, readFile, rm, symlink, unlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { createRequire } from 'node:module';
 import { basename, extname, join, parse, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { pide } from './ajustes.mjs';
 import { nombreDe } from './codigo.mjs';
 import { motor } from './motor.mjs';
 import { cambiada, cambios, control, corta, distancia, distinta, firma, frase, fueraDe, hacia, llamado, localiza, LUGARES, molde, salto, sinCifras, TOCABLES, zona } from './pantalla.mjs';
 
-const pide = createRequire('D:/IA/agentes/navegador/package.json'); // el Playwright de los agentes, para no instalar otro
 const { chromium } = pide('playwright'), moviles = new Map(), cabeceras = new WeakMap(); // dónde hay una app de móvil hecha como web, y la carpeta con sus archivos; y lo que manda cada navegador en sus peticiones
 const PERMISOS = ['clipboard-read', 'clipboard-write'], DE_MOVIL = (u) => moviles.has(u.origin);
 const { PNG } = pide('playwright-core/lib/utilsBundle');

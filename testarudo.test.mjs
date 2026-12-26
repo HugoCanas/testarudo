@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, parse } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { AJUSTES } from './ajustes.mjs';
 import { graba } from './graba-web.mjs';
 import { informe, orden, pinta, portada } from './informe.mjs';
 import { cierre, dicho, entradas } from './manos-android.mjs';
@@ -302,7 +303,7 @@ describe('Testarudo', { concurrency: 8 }, () => {
       const carpeta = join(d, raiz, dentro); await mkdir(join(carpeta, 'src'), { recursive: true }); await writeFile(join(carpeta, 'src', 'a.txt'), 'uno\ndos\n');
       if (raiz !== 'sin git') execFileSync('git', ['init', '-q', join(d, raiz)]);
       const copiada = /<code>(.*?)<\/code>/s.exec(orden(carpeta, parche))[1].replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n));
-      execFileSync('powershell.exe', ['-NoProfile', '-Command', copiada], { stdio: 'pipe' });
+      execFileSync(...(process.platform === 'win32' ? ['powershell.exe', ['-NoProfile', '-Command', copiada]] : ['sh', ['-c', copiada]]), { stdio: 'pipe' });
       assert.match(await readFile(join(carpeta, 'src', 'a.txt'), 'utf8'), /^uno\s+DOS\s+$/, `${raiz}: ${copiada}`);
     }
   });
@@ -339,7 +340,7 @@ list "lista": [hay más: desliza abajo]
   it('compila el código de ahora, no lo que hubiera en dist, y sin tocar el proyecto', async () => {
     const d = await mkdtemp(join(tmpdir(), 'testarudo-')), proyecto = join(d, 'proyecto'), modulos = join(proyecto, 'node_modules'), pon = (r, t) => writeFile(join(proyecto, r), t), lee = (r) => readFile(join(r, 'index.html'), 'utf8');
     await mkdir(join(proyecto, 'dist'), { recursive: true });
-    await symlink('D:\\IA\\tareas\\reparto\\node_modules', modulos, 'junction');
+    await symlink(AJUSTES.modulos, modulos, 'junction');
     try {
       await pon('package.json', '{}'); await pon('dist/index.html', 'viejo'); await pon('index.html', '<p>nuevo</p>');
       await pon('vite.config.js', 'import { writeFileSync } from "node:fs"; export default { plugins: [{ name: "x", closeBundle() { writeFileSync("dist/index.html", "pisado <p>nuevo</p>"); } }] }'); // como hace Nébula

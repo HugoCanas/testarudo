@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { pide } from './ajustes.mjs';
 import { defensa } from './defensa.mjs';
 
-const { PNG } = createRequire('D:/IA/agentes/navegador/package.json')('playwright-core/lib/utilsBundle');
+const { PNG } = pide('playwright-core/lib/utilsBundle');
 const rellena = (f) => (f.type === 'object' ? Object.fromEntries(Object.entries(f.properties).map(([k, v]) => [k, rellena(v)])) : f.type === 'array' ? Array.from({ length: f.minItems ?? 1 }, (_, i) => (f.items.enum ? f.items.enum[i % f.items.enum.length] : rellena(f.items))) : f.enum?.[0] ?? (/Cómo lo hace/.test(f.description) ? 'Palabra '.repeat(70) : "Lo que diría la IA', "));
 const LEE = `import json, sys
 from pptx import Presentation

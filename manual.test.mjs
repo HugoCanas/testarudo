@@ -6,12 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
 import { createServer } from 'node:http';
-import { createRequire } from 'node:module';
+import { pide } from './ajustes.mjs';
 import { prepara } from './manos-web.mjs';
 import { color, corrigeFaltas, guarda, libro, ordena } from './manual.mjs';
 import { cuaderno } from './testarudo.mjs';
 
-const { PNG, jpegjs } = createRequire('D:/IA/agentes/navegador/package.json')('playwright-core/lib/utilsBundle');
+const { PNG, jpegjs } = pide('playwright-core/lib/utilsBundle');
 
 it('guarda apartados que se pueden repetir, con lo que se escribe y el botón en la misma foto', async () => {
   const d = await mkdtemp(join(tmpdir(), 'testarudo-')), web = join(d, 'web');

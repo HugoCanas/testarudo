@@ -11,10 +11,11 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { codigo } from './codigo.mjs';
 import { dobleDe, notaDoble, sirve } from './manos-web.mjs';
+import { AJUSTES } from './ajustes.mjs';
 import { cambios, control, distancia, distinta, firma, frase, hacia, llamado, localiza, mismo, quien, salto, TOCABLES, zona } from './pantalla.mjs';
 
 const corre = promisify(execFile), AQUI = dirname(fileURLToPath(import.meta.url));
-const SDK = join(process.env.LOCALAPPDATA, 'Android', 'Sdk'), JAVA = 'C:\\Program Files\\Android\\Android Studio\\jbr\\bin';
+const { android: SDK, java: JAVA } = AJUSTES;
 const ADB = join(SDK, 'platform-tools', 'adb.exe'), PUERTO = 5580, SERIE = `emulator-${PUERTO}`; // un puerto propio, para no confundirlo con el que abra Android Studio
 const ultimo = (d) => join(d, readdirSync(d).filter((x) => /\d/.test(x)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1));
 const duerme = (ms) => new Promise((ok) => setTimeout(ok, ms));

@@ -3,11 +3,11 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pide } from './ajustes.mjs';
 
-const { chromium } = createRequire('D:/IA/agentes/navegador/package.json')('playwright');
+const { chromium } = pide('playwright');
 const W = 1920, H = 1080, FPS = 60;
 
 /** Un navegador que sepa hacer mp4: el de Playwright no trae ese formato. Se abre vacío, sin tocar el del usuario. */

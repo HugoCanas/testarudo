@@ -1,11 +1,11 @@
 // Cada fallo se tiene que notar en su copia, y en la que junta los que tocan, y no en la sana: node comprobar.mjs [apps]
-import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
+import { pide } from '../ajustes.mjs';
 import { FALLOS, PUESTOS } from './fallos.mjs';
 
-const { chromium } = createRequire('D:/IA/agentes/navegador/package.json')('playwright');
+const { chromium } = pide('playwright');
 const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const servidor = createServer(async (q, r) => {
   const ruta = q.url.split('?')[0].replace(/\/$/, '/index.html');

@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, symlink, unlink, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
+import { AJUSTES } from './ajustes.mjs';
 import { codigo } from './codigo.mjs';
 import { comprobador, hazDoble } from './doble.mjs';
 import { pasada, prepara, sirve } from './manos-web.mjs';
@@ -121,7 +122,7 @@ it('lo hace leyendo el código, y si lo que contesta no encaja con los tipos de 
   const d = await mkdtemp(join(tmpdir(), 'testarudo-')), app = join(d, 'tienda'), modulos = join(app, 'node_modules'), pon = async (r, t) => { await mkdir(join(app, r, '..'), { recursive: true }); await writeFile(join(app, r), t); };
   await pon('src/models/producto.ts', 'export type Tipo = "juego" | "consola";\nexport interface Producto { readonly id: number; tipo: Tipo; precio: number; foto?: string | null }\nexport interface Pagina<T> { datos: T[]; total: number }\n');
   await pon('src/services/api.ts', "import type { Pagina, Producto } from '../models/producto';\nconst API = 'https://tienda.example/api';\nexport const lista = (): Promise<Pagina<Producto>> => fetch(`${API}/productos`).then((r) => r.json());\nexport const crea = (p: Producto): Promise<Producto> => fetch(`${API}/productos`, { method: 'POST', body: JSON.stringify(p) }).then((r) => r.json());\n");
-  await symlink('D:\\IA\\tareas\\reparto\\node_modules', modulos, 'junction');
+  await symlink(AJUSTES.modulos, modulos, 'junction');
   const dichas = [], lee = "'GET /productos': () => ({ datos: datos.productos, total: datos.productos.length })", crea = "'POST /productos': ({ body }) => { const p = { id: id(datos.productos), ...body }; datos.productos.push(p); return responde(201, p); }";
   const respuestas = [
     { bases: ['https://tienda.example/api', 'https://inventada.example/api'], llamadas: [{ metodo: 'GET', ruta: 'https://tienda.example/api/productos?q=x', manda: '', tipo: 'Pagina<Producto>', archivo: 'src/services/api.ts', grupo: 'Productos' }, { metodo: 'POST', ruta: '/productos', manda: 'tipo, precio', tipo: 'Producto', archivo: 'src/services/api.ts', grupo: 'productos' }] },
@@ -160,7 +161,7 @@ it('también lee las apps de Android: la interfaz de Retrofit, quien la usa, los
 });
 
 it('si contesta vacío lo dice una vez, sin quejarse de cómo está escrita la comprobación', async () => {
-  const d = await mkdtemp(join(tmpdir(), 'testarudo-')); await mkdir(join(d, 'src')); await writeFile(join(d, 'src', 'pedido.ts'), 'export interface Pedido { id: number }\n'); await symlink('D:\\IA\\tareas\\reparto\\node_modules', join(d, 'node_modules'), 'junction');
+  const d = await mkdtemp(join(tmpdir(), 'testarudo-')); await mkdir(join(d, 'src')); await writeFile(join(d, 'src', 'pedido.ts'), 'export interface Pedido { id: number }\n'); await symlink(AJUSTES.modulos, join(d, 'node_modules'), 'junction');
   try { assert.deepEqual(await comprobador(codigo(d))([[{ clave: 'POST /pedidos', tipo: 'Pedido' }, null]]), ["POST /pedidos: lo que contesta no es Pedido. Type 'null' is not assignable to type 'Pedido'."]); } finally { await unlink(join(d, 'node_modules')); }
 });
 
@@ -179,7 +180,7 @@ it('si el servidor de verdad contesta algo que la app no espera, no lo corrige: 
   await pon('app/src/models/aviso.ts', 'export interface Aviso { id: number; paso: number }\n');
   await pon('app/src/api.ts', "import type { Aviso } from './models/aviso';\nconst API = 'https://taller.example/api';\nexport const avisos = (): Promise<Aviso[]> => fetch(`${API}/avisos`).then((r) => r.json());\n");
   await pon('servidor/src/AvisoController.php', "<?php\nclass AvisoController {\n  // …\n    'paso' => $cancelado ? null : $n, // null si está cancelado\n}\n");
-  await symlink('D:\\IA\\tareas\\reparto\\node_modules', modulos, 'junction');
+  await symlink(AJUSTES.modulos, modulos, 'junction');
   const dichas = [], codigo = "({ datos }) => ({ 'GET /avisos': () => datos.avisos })", que = 'La app espera un número en «paso», pero el servidor manda null si está cancelado', linea = "'paso' => $cancelado ? null : $n,", choca = (linea, entonces = 'falla igual') => ({ quejas: [{ numero: 1, linea, manda: 'null', entonces, que }] });
   const respuestas = [
     { bases: ['https://taller.example/api'], llamadas: [{ metodo: 'GET', ruta: '/avisos', manda: '', tipo: 'Aviso[]', archivo: 'src/api.ts', grupo: 'avisos' }] },

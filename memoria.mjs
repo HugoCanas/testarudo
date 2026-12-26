@@ -5,9 +5,9 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { appendFile, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pide } from './ajustes.mjs';
 import { taller } from './arregla.mjs';
 import { CLAVE, codigo, nombreDe, PRUEBA } from './codigo.mjs';
 import { enteroDe, frase, junta, objeto } from './doble.mjs';
@@ -17,7 +17,7 @@ import { color, imprime, TAPA } from './manual.mjs';
 import { dibuja, PLANOS, rutas, tablas, tecnologias } from './planos.mjs';
 import { enciende, manosDe, pregunta } from './testarudo.mjs';
 
-const AQUI = dirname(fileURLToPath(import.meta.url)), { chromium } = createRequire('D:/IA/agentes/navegador/package.json')('playwright');
+const AQUI = dirname(fileURLToPath(import.meta.url)), { chromium } = pide('playwright');
 const json = (f) => (existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : undefined), cuantos = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 /** Sin direcciones de internet ni claves: ni las lee la IA ni salen en el documento. */
 const sinSecretos = (t) => t.replace(CLAVE, '…').replace(/\bhttps?:\/\/[^\s'"`<>)\\]+/g, 'https://…').replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, '…');

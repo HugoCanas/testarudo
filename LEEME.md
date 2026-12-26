@@ -204,6 +204,10 @@ prometido por escrito ni salta a la vista.
 
 Las comprobaciones, con una página y una app pequeñas: `node --test "*.test.mjs"` (dos minutos) y `node --test android/prueba.mjs` (enciende el emulador; ocho).
 
+**En otro ordenador:** las rutas de este PC están todas en `ajustes.mjs`. En otro, `npm install` baja Playwright y lo que hace falta para las comprobaciones, y lo que esté en
+otro sitio se dice en un `ajustes.json` al lado, por ejemplo `{ "casas": ["C:\\proyectos"] }`. Cada vez que se sube algo a GitHub, las comprobaciones se pasan solas en un Windows de allí
+(`.github/workflows/pruebas.yml`), menos las de Android y Angular. Para usar Testarudo de verdad sí hacen falta Hermes, Qwen4 y una tarjeta gráfica.
+
 ## El primer examen
 
 Dos apps, Celdas y Flujo, copiadas con seis fallos puestos a propósito en cada una (`examen/fallos.mjs`). `romper.mjs` compila

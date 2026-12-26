@@ -1,13 +1,13 @@
 // node --test presenta.test.mjs
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
+import { pide } from './ajustes.mjs';
 import { guion, NAVEGADOR, presenta } from './presenta.mjs';
 
-const pide = createRequire('D:/IA/agentes/navegador/package.json'), { chromium } = pide('playwright'), { PNG } = pide('playwright-core/lib/utilsBundle');
+const { chromium } = pide('playwright'), { PNG } = pide('playwright-core/lib/utilsBundle');
 const lisa = (r, g, b) => { const p = new PNG({ width: 320, height: 200 }); for (let i = 0; i < p.data.length; i += 4) p.data.set([r, g, b, 255], i); return PNG.sync.write(p); };
 
 it('hace un vídeo que se puede ver y que enseña cada paso cuando toca', { skip: !NAVEGADOR && 'no hay Chrome, Edge ni Brave' }, async () => {

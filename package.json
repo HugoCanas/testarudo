@@ -1,0 +1,13 @@
+{
+  "name": "testarudo",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test \"*.test.mjs\"" },
+  "devDependencies": {
+    "playwright": "1.56.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.0",
+    "vitest": "^3.2.4"
+  }
+}

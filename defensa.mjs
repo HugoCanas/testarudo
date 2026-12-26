@@ -4,15 +4,15 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pide } from './ajustes.mjs';
 import { codigo, nombreDe } from './codigo.mjs';
 import { enteroDe, frase, junta, objeto } from './doble.mjs';
 import { leidas, seguro } from './informe.mjs';
 import { enciende, pregunta } from './testarudo.mjs';
 
-const AQUI = dirname(fileURLToPath(import.meta.url)), { chromium } = createRequire('D:/IA/agentes/navegador/package.json')('playwright');
+const AQUI = dirname(fileURLToPath(import.meta.url)), { chromium } = pide('playwright');
 const json = (f) => (existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : undefined);
 /** La última carpeta que dejó una herramienta para ese proyecto. */
 export const ultima = (donde, nombre, hoja) => { const d = join(AQUI, donde); return existsSync(d) ? readdirSync(d).sort().map((x) => join(d, x)).findLast((x) => x.slice(0, -17) === join(d, nombre) && existsSync(join(x, hoja))) : undefined; };

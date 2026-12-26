@@ -4,14 +4,14 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AJUSTES } from './ajustes.mjs';
 import { codigo, nombreDe } from './codigo.mjs';
 import { pintaExamen } from './informe.mjs';
 import { apaga, esApp } from './manos-android.mjs';
 import { corta, resumen } from './pantalla.mjs';
 import { cuaderno, cuenta, enciende, llano, manda, manosDe, pregunta } from './testarudo.mjs';
 
-const PDF = 'C:/Program Files/Git/mingw64/bin/pdftotext.exe';
-export const enunciado = async (r) => (/\.pdf$/i.test(r) ? execFileSync(PDF, ['-layout', '-enc', 'UTF-8', r, '-'], { encoding: 'utf8', windowsHide: true }) : await readFile(r, 'utf8')).replace(/\n{3,}/g, '\n\n').trim();
+export const enunciado = async (r) => (/\.pdf$/i.test(r) ? execFileSync(AJUSTES.pdf, ['-layout', '-enc', 'UTF-8', r, '-'], { encoding: 'utf8', windowsHide: true }) : await readFile(r, 'utf8')).replace(/\n{3,}/g, '\n\n').trim();
 
 /** Qwen4 saca del enunciado lo que pide, punto por punto: [{ que, cita, vale }]. Lo que no copia una frase del texto se quita, que es que se lo ha inventado. */
 export async function puntos(texto) {

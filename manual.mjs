@@ -2,9 +2,9 @@
 // node manual.mjs CARPETA [--abre]
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pide } from './ajustes.mjs';
 import { nombreDe } from './codigo.mjs';
 import { seguro } from './informe.mjs';
 import { apaga, esApp } from './manos-android.mjs';
@@ -12,7 +12,7 @@ import { mismo } from './pantalla.mjs';
 import { presenta } from './presenta.mjs';
 import { cuaderno, cuenta, enciende, manda, manosDe, pregunta } from './testarudo.mjs';
 
-const pide = createRequire('D:/IA/agentes/navegador/package.json'), { chromium } = pide('playwright'), { PNG, jpegjs } = pide('playwright-core/lib/utilsBundle');
+const { chromium } = pide('playwright'), { PNG, jpegjs } = pide('playwright-core/lib/utilsBundle');
 
 const sinTildes = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 /** El paso, dicho para una persona. Con `oculto` si lo que se toca no lleva escrito ese nombre, como un icono: habrá que decirlo de otra manera. */

@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, symlink, unlink, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
+import { AJUSTES } from './ajustes.mjs';
 import { soluciona, trozos } from './soluciona.mjs';
 
 it('parte el parche en trozos y sabe de qué archivo es cada uno', () => {
@@ -17,7 +18,7 @@ it('parte el parche en trozos y sabe de qué archivo es cada uno', () => {
 it('hace el ejercicio en una copia, no se fía de lo que se rompe después de comprobarlo y explica cada cambio', async () => {
   const d = await mkdtemp(join(tmpdir(), 'testarudo-')), proyecto = join(d, 'proyecto'), modulos = join(proyecto, 'node_modules'), pon = (r, t) => writeFile(join(proyecto, r), t), destino = join(d, 'sale');
   await mkdir(join(proyecto, 'src'), { recursive: true });
-  await symlink('D:\\IA\\tareas\\reparto\\node_modules', modulos, 'junction');
+  await symlink(AJUSTES.modulos, modulos, 'junction');
   await pon('package.json', '{"type":"module"}'); await pon('index.html', '<ul id="l"></ul><button id="m">Añadir</button>\n<script type="module" src="/src/main.js"></script>\n');
   await pon('src/main.js', "const l = document.getElementById('l');\ndocument.getElementById('m').onclick = () => { l.append(Object.assign(document.createElement('li'), { textContent: 'Uno' })); };\n");
   const examen = { nombre: 'proyecto', carpeta: proyecto, minutos: 20, ejercicios: [

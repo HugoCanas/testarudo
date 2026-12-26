@@ -1,12 +1,12 @@
 // Graba el vídeo de un fallo en una web: repite sus pasos despacio, con el cursor, el clic y un rótulo pintados encima.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { ffmpeg } from './ajustes.mjs';
 import { dicho, pasada } from './manos-web.mjs';
 import { mismo } from './pantalla.mjs';
 
-const NAVEGADORES = join(process.env.LOCALAPPDATA, 'ms-playwright'), FFMPEG = join(NAVEGADORES, readdirSync(NAVEGADORES).find((d) => d.startsWith('ffmpeg-')), 'ffmpeg-win64.exe'); // el que trae Playwright
+const FFMPEG = ffmpeg();
 
 // Va dentro de la página que se graba: un cursor, el aro del clic y el rótulo. No se puede tocar ni la oye quien describe la pantalla.
 const CAPA = ({ rotulo, tecla, x, y, clic, fin }) => {
