@@ -2,9 +2,9 @@
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, renameSync, writeFileSync } from 'node:fs';
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { freemem } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deserialize, serialize } from 'node:v8';
 import { AJUSTES, mata } from './ajustes.mjs';
@@ -195,13 +195,15 @@ const herramientas = ({ ACCIONES, COSA }) => [
     inputSchema: { type: 'object', required: ['titulo', 'pasada', 'paso', 'promesa', 'esperado', 'obtenido'], properties: { titulo: { type: 'string', description: 'Qué falla, en una frase corta' }, pasada: { type: 'integer', description: 'La pasada más corta que lo enseña' }, paso: { type: 'integer', description: 'El número del paso de esa pasada donde se ve el fallo. Los de después se quitan' }, promesa: { type: 'string', description: 'La frase que promete lo que no se cumple, copiada tal cual del encargo o de la pantalla' }, esperado: { type: 'string', description: 'Qué tendría que pasar' }, obtenido: { type: 'string', description: 'Qué pasa' }, sustituye: { type: 'integer', description: 'Si es el mismo fallo que otro ya apuntado, visto mejor o con menos pasos: el número de aquel' } } } },
 ];
 
+const gasta = { usando: 0, preguntando: 0 }; // milisegundos: usando el programa, y en preguntas sueltas a Qwen4 mientras tanto, que no son usarlo
 /** Le da a Hermes las herramientas de `c` (protocolo MCP por HTTP, solo en este PC). Cada una es una función suya con el mismo nombre. */
 export function ofrece(c, avisa = () => {}, puerto = PUERTO) {
   let cola = Promise.resolve(), fin = 0;
   const atiende = async ({ name, arguments: a = {} }) => {
     if (!c.herramientas.some((h) => h.name === name)) return { content: [{ type: 'text', text: `No existe ${name}` }], isError: true };
     if (Date.now() - fin > 300) c.quedan--; // lo que pide a la vez es un solo turno y llega seguido; del siguiente lo separan siempre más de 700 ms
-    const { texto, foto } = await c[name](a).catch((e) => ({ texto: `Error: ${e.message}` }));
+    const desde = Date.now(), preguntaba = gasta.preguntando, { texto, foto } = await c[name](a).catch((e) => ({ texto: `Error: ${e.message}` }));
+    gasta.usando += Date.now() - desde - (gasta.preguntando - preguntaba);
     avisa(name, a, texto);
     const aviso = c.quedan < 7 ? `\n\nTe quedan ${Math.max(0, c.quedan)} turnos. ${c.prisa}` : '';
     fin = Date.now();
@@ -243,13 +245,37 @@ export function enClaro(f) {
 const CHINO = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/; // a veces se le escapa una palabra en su idioma
 /** Le hace una pregunta a Qwen4, con fotos si hace falta, y devuelve su respuesta con la forma que se le pide (un esquema JSON). Sin forma, el texto tal cual, y con `piensa` se lo piensa antes: tarda más y acierta más. */
 export async function pregunta(texto, fotos, forma, { tope = 6000, piensa = false, repetida = false } = {}) {
-  const r = await fetch(`${QWEN}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen4', temperature: 0, max_tokens: tope,
+  const desde = Date.now(), r = await fetch(`${QWEN}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen4', temperature: 0, max_tokens: tope,
     messages: [{ role: 'user', content: [...fotos.map((f) => ({ type: 'image_url', image_url: { url: `data:image/png;base64,${f.toString('base64')}` } })), { type: 'text', text: forma ? `${texto}\n\nContesta solo con un JSON así, con lo que explica cada ‹…› en su sitio:\n${enClaro(forma)}` : texto }] }],
     ...(!forma && { chat_template_kwargs: { enable_thinking: piensa } }), ...(forma && { response_format: { type: 'json_schema', json_schema: { name: 'respuesta', strict: true, schema: forma } } }) }) }), j = await r.json();
+  gasta.preguntando += Date.now() - desde;
   if (j.choices?.[0].finish_reason !== 'stop') throw new Error(`Qwen4 no ha contestado: ${j.error?.message ?? j.choices?.[0].finish_reason ?? r.status}`);
   const dice = j.choices[0].message.content;
   if (!repetida && CHINO.test(dice) && !CHINO.test(texto)) return pregunta(`${texto}\n\nEscribe solo en español, sin una sola palabra en otro alfabeto.`, fotos, forma, { tope, piensa, repetida: true });
   return forma ? JSON.parse(dice) : dice;
+}
+
+const CUENTAS = { leyendo: 'prompt_seconds', escribiendo: 'decode_seconds', leido: 'prompt_tokens', recordado: 'prefix_cache_hit_tokens', escrito: 'generation_tokens' };
+/** Pone en marcha un cronómetro. Al pararlo dice en qué se ha ido el rato, en milisegundos: usando el programa, y leyendo y escribiendo Qwen4, que lo cuenta Basalt. Así se sabe qué merece la pena acelerar, y si un cambio se nota de verdad. */
+export async function cronometro(motor = new URL(QWEN).origin) {
+  const cuenta = async () => {
+    const t = await fetch(`${motor}/metrics?format=prometheus`, { signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.text() : ''), () => ''), suma = (n) => t.matchAll(new RegExp(`^basalt_${n}_total(?:\\{.*\\})? (\\S+)$`, 'gm')).reduce((s, [, x]) => s + Number(x), 0); // una línea por modelo
+    return t.includes('basalt_decode_seconds_total') ? Object.fromEntries(Object.entries(CUENTAS).map(([k, n]) => [k, suma(n) * (n.endsWith('seconds') ? 1000 : 1)])) : undefined;
+  };
+  const antes = await cuenta(), usaba = gasta.usando, desde = Date.now();
+  return async () => {
+    const total = Date.now() - desde, usando = gasta.usando - usaba, ahora = await cuenta(), con = await fetch(`${motor}/props`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json(), () => ({}));
+    return { total, usando, ...(antes && ahora && ahora.escribiendo >= antes.escribiendo && Object.fromEntries(Object.keys(CUENTAS).map((k) => [k, ahora[k] - antes[k]]))), modelo: con.model_path?.split(/[\\/]/).at(-1), basalt: con.basalt?.version }; // si se ha apagado y encendido por medio, sus cuentas empiezan de cero y no valen
+  };
+}
+const enMinutos = (ms) => (ms / 60000).toLocaleString('es', { maximumFractionDigits: 1 }), porSegundo = (tokens, ms) => (ms ? Math.round(tokens / (ms / 1000)) : 0);
+/** Eso mismo, en una línea. */
+export const enQue = (t) => `${enMinutos(t.total)} min: ${enMinutos(t.usando)} usando el programa, ${t.leyendo === undefined ? `${enMinutos(t.total - t.usando)} pensando` : `${enMinutos(t.leyendo)} leyendo, ${enMinutos(t.escribiendo)} escribiendo (${porSegundo(t.escrito, t.escribiendo)} tokens por segundo) y ${enMinutos(Math.max(0, t.total - t.usando - t.leyendo - t.escribiendo))} en lo demás`}`;
+const TIEMPOS = join(AQUI, 'tiempos.csv');
+/** Una línea por encargo en tiempos.csv, que se abre con Excel. */
+export async function anota(trabajo, t, archivo = TIEMPOS) {
+  const nuevo = !existsSync(archivo), n = (x) => (x === undefined ? '' : x.toLocaleString('es', { maximumFractionDigits: 2, useGrouping: false })), m = (ms) => n(ms === undefined ? undefined : ms / 60000);
+  await appendFile(archivo, `${nuevo ? '\ufeffcuándo;trabajo;minutos;usando el programa;leyendo;escribiendo;tokens nuevos que lee;tokens que escribe;lee por segundo;escribe por segundo;modelo;Basalt\r\n' : ''}${[new Date().toLocaleString('sv-SE'), trabajo, m(t.total), m(t.usando), m(t.leyendo), m(t.escribiendo), n(t.leido && t.leido - t.recordado), n(t.escrito), n(t.leyendo && porSegundo(t.leido - t.recordado, t.leyendo)), n(t.escribiendo && porSegundo(t.escrito, t.escribiendo)), t.modelo ?? '', t.basalt ?? ''].join(';')}\r\n`);
 }
 
 const TOPE = 25 * 60000; // una vuelta dura de 4 a 10 minutos: si pasa de aquí, Hermes está colgado
@@ -273,8 +299,11 @@ export const paraHermes = () => corre(['gateway', 'stop']);
 export async function hermes(destino, nombre, texto, turnos) {
   const registro = join(destino, `hermes-${nombre}.jsonl`);
   await writeFile(join(destino, `encargo-${nombre}.md`), texto);
-  const salida = await corre(['-p', 'testarudo', 'chat', '-Q', '--query-file', `encargo-${nombre}.md`, '-t', 'mcp-testarudo', '--max-turns', String(turnos), '--format', 'stream-json'], registro, destino);
-  return { salida, registro, ...acaba(await readFile(registro, 'utf8').catch(() => '')) };
+  const para = await cronometro(), salida = await corre(['-p', 'testarudo', 'chat', '-Q', '--query-file', `encargo-${nombre}.md`, '-t', 'mcp-testarudo', '--max-turns', String(turnos), '--format', 'stream-json'], registro, destino);
+  const tiempo = await para();
+  console.log(`   ${enQue(tiempo)}`);
+  await anota(`${relative(AQUI, destino)} ${nombre}`, tiempo).catch((e) => console.log(`   No se ha podido escribir tiempos.csv: ${e.message}`)); // si está abierto en Excel, no deja
+  return { salida, registro, tiempo, ...acaba(await readFile(registro, 'utf8').catch(() => '')) };
 }
 
 /** Le da a Hermes esas herramientas para un solo encargo, y se las quita cuando acaba. */
@@ -321,13 +350,13 @@ export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = fa
   const { donde, promesas = era.promesas, nota, cierra } = await (previa ? manos.abre(copia) : manos.prepara(carpeta, copia)), focos = manos.FOCOS.slice(0, era.vueltas ?? vueltas);
   await mkdir(destino, { recursive: true });
   const c = cuaderno(donde, manos, promesas, era.c), empieza = Date.now() - (era.minutos ?? 0) * 60000;
-  let { medias = '', hechas = 0, cola = [...focos.keys()], raros } = era, corte = '', repetida = false, rotas = []; // `cola` son las vueltas que faltan, y `rotas`, las que se han cortado dos veces
+  let { medias = '', hechas = 0, cola = [...focos.keys()], raros, tiempos = [] } = era, corte = '', repetida = false, rotas = []; // `cola` son las vueltas que faltan, y `rotas`, las que se han cortado dos veces
   // En cada paso: si se corta (se apaga el PC, lo paras para jugar), se puede seguir otro día.
   const guarda = () => {
     const minutos = (Date.now() - empieza) / 60000, cuando = new Date().toISOString();
     try {
       writeFileSync(join(destino, 'fallos.json'), JSON.stringify(c.fallos.map((f) => ({ titulo: f.titulo, promesa: f.promesa, esperado: f.esperado, obtenido: f.obtenido, pasos: f.hechos.map((h) => h.paso) })), null, 1)); // para examen/juez.mjs
-      writeFileSync(join(destino, `${CUADERNO}.nuevo`), serialize({ c: c.guardado(), promesas, vueltas: focos.length, medias, hechas, cola: [...rotas, ...cola], raros, minutos }));
+      writeFileSync(join(destino, `${CUADERNO}.nuevo`), serialize({ c: c.guardado(), promesas, vueltas: focos.length, medias, hechas, cola: [...rotas, ...cola], raros, tiempos, minutos }));
       renameSync(join(destino, `${CUADERNO}.nuevo`), join(destino, CUADERNO)); // de golpe, para que nunca quede uno a medio escribir
       writeFileSync(join(destino, MEDIAS), JSON.stringify({ carpeta, vueltas: focos.length, hechas, fallos: c.fallos.length, minutos, cuando }));
     } catch (e) { avisa(`   No se ha podido guardar por dónde va: ${e.message}`); }
@@ -348,7 +377,7 @@ export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = fa
       c.quedan = TURNOS;
       const antes = c.pasadas.length, a = await encarga(destino, libre(i + 1), encargo(c, focos[i], promesas, nota, medias, raros), TURNOS), usada = c.pasadas.length > antes;
       const pena = (c.pasadas.length - antes < TURNOS / 2 && a.corte) || (usada ? '' : `Hermes no usó ${manos.COSA.la}`), van = c.fallos.length; // cortada con media vuelta hecha, vale: repetirla entera cuesta otros 25 minutos
-      medias = a.medias;
+      medias = a.medias; if (a.tiempo) tiempos.push({ vuelta: i + 1, ...a.tiempo });
       raros = manos === android && i === 1 && !pena ? await c.tuerce().catch(() => []) : pena ? raros : [];
       if (manos === android && i === 1 && !pena) avisa(`Al repetirlo girando el móvil salen distintas ${raros.length} cosas${c.fallos.slice(van).map((f) => `\n   ✖ fallo: ${f.titulo}`).join('')}`);
       await android.apaga(); // cuanto más rato lleva encendido, más memoria coge, y con menos de 2 GB libres Qwen4 deja de contestar. La siguiente pasada lo enciende limpio
@@ -362,7 +391,7 @@ export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = fa
     }
   } catch (e) { cierra(); throw e; } // con la web todavía servida, el programa no acabaría nunca
   finally { await paraHermes(); mcp?.close(); mcp?.closeAllConnections(); }
-  return { c, destino, nombre, carpeta, donde, cierra, vueltas: focos.length, hechas, corte, minutos: (Date.now() - empieza) / 60000 };
+  return { c, destino, nombre, carpeta, donde, cierra, vueltas: focos.length, hechas, corte, tiempos, minutos: (Date.now() - empieza) / 60000 };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

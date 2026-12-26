@@ -141,12 +141,12 @@ document.querySelectorAll('video').forEach((v) => vigia.observe(v));
 </script>`));
 }
 
-export async function informe({ c, destino, nombre, carpeta, donde, minutos, vueltas, hechas, corte }) {
+export async function informe({ c, destino, nombre, carpeta, donde, minutos, vueltas, hechas, corte, tiempos }) {
   await mkdir(destino, { recursive: true });
   const fallos = [], era = await readFile(join(destino, 'sesion.json'), 'utf8').then(JSON.parse, () => ({ fallos: [] })), marca = (f) => { const { descartado } = era.fallos.find((x) => x.titulo === f.titulo) ?? {}; return descartado ? { descartado } : {}; }; // si se ha seguido otro día, lo que ya habías descartado sigue descartado
   for (let i = 0; i < c.fallos.length; i += 3) fallos.push(...(await Promise.all(c.fallos.slice(i, i + 3).map(async (f, k) => { const archivo = `fallo-${i + k + 1}`; await writeFile(join(destino, `${archivo}.png`), f.foto); return { titulo: f.titulo, promesa: f.promesa, esperado: f.esperado, obtenido: f.obtenido, archivo, pasos: f.hechos.map((h) => h.paso), frases: f.hechos.map((h) => c.manos.dicho(h.paso)), ...marca(f), ...(await c.manos.graba(donde, f, destino, archivo)) }; }))));
   const zonas = await Promise.all([...c.zonas].slice(0, 14).map(async ([z, { foto, toques, desde }], i) => { await writeFile(join(destino, `zona-${i + 1}.jpg`), foto); const { width: w, height: h } = jpegjs.decode(foto); return { z, desde, toques, w, h }; }));
-  await writeFile(join(destino, 'sesion.json'), JSON.stringify({ nombre, carpeta, cosa: c.manos.COSA.la, acaba: new Date().toISOString(), minutos, vueltas, hechas, corte, pasadas: c.pasadas.length, pasos: c.pasadas.reduce((s, p) => s + p.hechos.length, 0), faltan: c.sinTocar(), fallos, zonas }, null, 1));
+  await writeFile(join(destino, 'sesion.json'), JSON.stringify({ nombre, carpeta, cosa: c.manos.COSA.la, acaba: new Date().toISOString(), minutos, vueltas, hechas, corte, tiempos, pasadas: c.pasadas.length, pasos: c.pasadas.reduce((s, p) => s + p.hechos.length, 0), faltan: c.sinTocar(), fallos, zonas }, null, 1));
   await pinta(destino);
   return fallos;
 }

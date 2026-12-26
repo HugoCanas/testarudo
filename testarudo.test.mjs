@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, parse } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -14,7 +15,7 @@ import { cierre, dicho, entradas } from './manos-android.mjs';
 import { abre, pasada, prepara, sirve, web } from './manos-web.mjs';
 import { localiza, resumen } from './pantalla.mjs';
 import { repasa } from './repaso.mjs';
-import { acaba, aMedias, cuaderno, cuenta, encargo, ofrece, enClaro, olvida, pregunta, sesion } from './testarudo.mjs';
+import { acaba, aMedias, anota, cronometro, cuaderno, cuenta, encargo, enQue, ofrece, enClaro, olvida, pregunta, sesion } from './testarudo.mjs';
 
 const P = (en) => ({ accion: 'pulsa', en });
 let casa, url;
@@ -255,6 +256,32 @@ describe('Testarudo', { concurrency: 8 }, () => {
     const programa = `import { sesion } from ${JSON.stringify(new URL('testarudo.mjs', import.meta.url).href)};
 await sesion(${JSON.stringify(carpeta)}, 1, () => {}, { sesiones: ${JSON.stringify(sesiones)}, puerto: 5392, espera: 0, encarga: async () => ({ corte: 'Hermes no llegó a terminar', medias: '' }) }).catch((e) => console.log(e.message));`;
     assert.match((await promisify(execFile)(process.execPath, ['--input-type=module', '-e', programa], { timeout: 170000 })).stdout, /^Hermes no llegó a terminar\. Mira/);
+  });
+
+  it('el cronómetro separa lo que se va en usar el programa de lo que se va en pensar', async () => {
+    let vez = 0; // las cuentas de Basalt, con dos modelos, antes y después
+    const motor = createServer((q, r) => {
+      if (q.url === '/props') return r.end(JSON.stringify({ model_path: 'D:\\IA\\basalt\\modelos\\Qwen4.basalt', basalt: { version: '0.7.3' } }));
+      const [leido, recordado, escrito, leyendo, escribiendo] = vez++ ? [90000, 60000, 5000, 20, 45.5] : [1000, 0, 200, 1, 2];
+      r.end(`# HELP basalt_prompt_tokens_total Number\n${Object.entries({ prompt_tokens: leido, prefix_cache_hit_tokens: recordado, generation_tokens: escrito, prompt_seconds: leyendo, decode_seconds: escribiendo }).map(([k, v]) => `basalt_${k}_total{model_name="qwen4"} ${v}\nbasalt_${k}_total{model_name="otro {raro}"} 7`).join('\n')}\n`);
+    });
+    await new Promise((ok) => motor.listen(0, '127.0.0.1', ok));
+    const url = `http://127.0.0.1:${motor.address().port}`, para = await cronometro(url), sinCuentas = await cronometro('http://127.0.0.1:9');
+    const lenta = { herramientas: [{ name: 'usar' }], quedan: 9, usar: async () => { await new Promise((ok) => setTimeout(ok, 300)); return { texto: 'ya' }; } }, s = await ofrece(lenta, () => {}, 5393);
+    for (let i = 0; i < 2; i++) { await fetch('http://127.0.0.1:5393/mcp', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'usar', arguments: {} } }) }); await new Promise((ok) => setTimeout(ok, 200)); }
+    s.close(); s.closeAllConnections();
+    const t = await para(), solo = await sinCuentas(); motor.close(); motor.closeAllConnections();
+    assert.ok(t.usando >= 590 && t.usando < 1000, `${t.usando}`); assert.ok(t.total >= t.usando + 390, `${t.total}`);
+    assert.deepEqual({ ...t, total: 0, usando: 0 }, { total: 0, usando: 0, leyendo: 19000, escribiendo: 43500, leido: 89000, recordado: 60000, escrito: 4800, modelo: 'Qwen4.basalt', basalt: '0.7.3' });
+    assert.deepEqual(Object.keys(solo).filter((k) => solo[k] !== undefined), ['total', 'usando'], 'si Basalt no contesta, no se inventa nada');
+    assert.equal(enQue({ ...t, total: 120000, usando: 30000 }), '2 min: 0,5 usando el programa, 0,3 leyendo, 0,7 escribiendo (110 tokens por segundo) y 0,5 en lo demás');
+    assert.equal(enQue({ total: 120000, usando: 30000 }), '2 min: 0,5 usando el programa, 1,5 pensando');
+
+    const tabla = join(await mkdtemp(join(tmpdir(), 'testarudo-')), 'tiempos.csv');
+    await anota('sesiones/celdas 1', { ...t, total: 120000, usando: 30000 }, tabla); await anota('sesiones/celdas 2', { total: 60000, usando: 6000 }, tabla);
+    const [cabeza, una, dos, fin] = (await readFile(tabla, 'utf8')).split('\r\n');
+    assert.match(cabeza, /^\ufeffcuándo;trabajo;minutos;/); assert.match(una, /;sesiones\/celdas 1;2;0,5;0,32;0,73;29000;4800;1526;110;Qwen4\.basalt;0\.7\.3$/); assert.match(dos, /;sesiones\/celdas 2;1;0,1;;;;;;;;$/); assert.equal(fin, '');
+    assert.equal(new Set([cabeza, una, dos].map((l) => l.split(';').length)).size, 1);
   });
 
   it('hace el informe con un vídeo por fallo y sin colar código de los títulos, y la lista de webs', async () => {

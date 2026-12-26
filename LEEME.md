@@ -201,6 +201,10 @@ sin él solo puede apuntar lo que salta a la vista.
 - Si una vuelta se corta, se repite una vez. Si se vuelve a cortar, el informe dice que está incompleto y por qué.
 - De la web no sale nada: los envíos a otros sitios y los enlaces de fuera se cortan.
 
+**Cuánto tarda y en qué:** después de cada encargo dice cuánto se ha ido en usar el programa y cuánto en que Qwen4 lea y escriba, y lo apunta en `tiempos.csv`, con el modelo y la
+versión de Basalt. Sirve para dos cosas: saber qué merece la pena acelerar, y ver si un cambio se nota de verdad, haciendo el mismo trabajo antes y después. Se abre con Excel,
+pero ciérralo antes de lanzar otro: mientras está abierto no se puede escribir en él.
+
 Para probar otra cosa (un programa de Windows, por ejemplo) hacen falta otras manos con las mismas funciones que `manos-android.mjs`.
 
 Lo que no ve: fallos que solo salen con las animaciones puestas (se usa sin ellas, para leer valores finales), y lo que nadie ha
