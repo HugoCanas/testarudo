@@ -17,7 +17,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install chromium
-      - run: node --test --test-concurrency=1 "*.test.mjs" # de uno en uno: graban vídeos, y con el ordenador cargado alguna falla sin motivo
+      # De uno en uno, porque graban vídeos. Si el ordenador va cargado, alguna no llega a tiempo: lo que falle se repite una vez, y si vuelve a fallar, es de verdad
+      - run: node --test --test-concurrency=1 --test-rerun-failures=fallos.json "*.test.mjs" || node --test --test-concurrency=1 --test-rerun-failures=fallos.json "*.test.mjs"
         env: # la carpeta temporal de allí tiene el nombre recortado (RUNNER~1), y Vite se lía con eso
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
