@@ -59,6 +59,7 @@ figcaption small{font-weight:400;color:var(--floja);flex:none}
 .foto-web img{display:block;width:100%;height:auto;aspect-ratio:8/5;object-fit:cover;object-position:top;border-radius:6px;outline:1px solid var(--raya)}
 .fuera{padding:0;margin:0;list-style:none;display:grid;gap:.75rem;max-width:65ch}.fuera b{display:block;font-weight:600}
 .sueltos{display:flex;flex-wrap:wrap;gap:.4rem 1.4rem;padding:0;margin:0;list-style:none}
+.lineas{padding:0;margin:0;list-style:none}.lineas li{border-top:1px solid var(--raya);padding:.55rem 0;display:grid;grid-template-columns:minmax(0,16rem) minmax(0,1fr);gap:.2rem 1.5rem}.lineas span{overflow-wrap:anywhere}.lineas code{font:.875rem/1.5 "Cascadia Code",Consolas,monospace;color:var(--floja);overflow-wrap:anywhere}@media(max-width:40rem){.lineas li{grid-template-columns:1fr}}
 .bien header{background:#17663a}header a{color:inherit;text-underline-offset:.2em}
 .estado{display:inline-block;margin:0 0 1rem;padding:.2rem .75rem;border-radius:99px;font-weight:600;background:light-dark(#fdeceb,#46201d)}.estado.ok{background:light-dark(#e2f4e8,#173a26)}.estado.duda{background:light-dark(#fbf0d2,#40340f)}
 .par{display:grid;grid-template-columns:1fr 1fr;gap:1.25rem}.par figure{position:static}.par figcaption{height:auto;padding-bottom:.5rem}
@@ -115,6 +116,12 @@ ${nodos.map((n, i) => `<figure style="left:${n.x}px;top:${n.y}px;width:${ANCHO}p
 </div></div>`;
 }
 
+/** Qué parte de su código se ha ejecutado, en una frase. */
+const NADIE = ({ funciones, usadas, faltan }) => {
+  const sueltas = funciones - usadas, enteros = faltan.filter((x) => x.entero).length;
+  if (!faltan.length) return `Nada: las ${funciones} funciones tuyas que hay en ella se han ejecutado al menos una vez.`;
+  return `${[sueltas && `De las ${funciones} funciones tuyas que se han cargado, ${sueltas === 1 ? 'una no se ha ejecutado' : `${sueltas} no se han ejecutado`} ni una vez`, enteros && `${enteros === 1 ? 'un archivo no se ha llegado' : `${enteros} archivos no se han llegado`} ni a cargar`].filter(Boolean).join(', y ').replace(/^u/, 'U')}. O Testarudo no ha llegado hasta ahí, y entonces de eso no puede decir nada, o ya no lo usa nadie y sobra.`;
+};
 /** Escribe index.html con lo que dice sesion.json. */
 export async function pinta(destino) {
   const s = JSON.parse(await readFile(join(destino, 'sesion.json'), 'utf8')), fallos = s.fallos.filter((f) => !f.descartado), fuera = s.fallos.filter((f) => f.descartado);
@@ -126,7 +133,8 @@ ${fallos.length ? `<ol class="indice">${fallos.map((f, i) => `<li><a href="#fall
 <main>${fallos.map((f, i) => FALLO(f, i, basename(destino))).join('')}
 ${fuera.length ? `<section><h2>Descartado al revisarlo</h2><p>También apuntó esto, pero no es un fallo.</p><ul class="fuera">${fuera.map((f) => `<li><b>${seguro(f.titulo)}</b> ${seguro(f.descartado)}</li>`).join('')}</ul></section>` : ''}
 <section><h2>Por dónde ha pasado</h2><p>Cada punto azul es un sitio donde ha pulsado o escrito. Las flechas dicen desde qué pantalla llegó a cada una.</p>${mapa(s.zonas, s.cosa)}</section>
-<section><h2>Lo que no ha tocado</h2><p>${s.faltan.length ? 'Estos controles los ha visto pero no los ha usado, así que de ellos no puede decir nada.' : 'Nada: ha usado todos los controles que ha visto.'}</p>${s.faltan.length ? `<ul class="sueltos">${s.faltan.slice(0, 60).map((t) => `<li>${seguro(t.replace(/^\w+ "(.*)"$/s, '$1') || t)}</li>`).join('')}</ul>` : ''}</section></main>
+<section><h2>Lo que no ha tocado</h2><p>${s.faltan.length ? 'Estos controles los ha visto pero no los ha usado, así que de ellos no puede decir nada.' : 'Nada: ha usado todos los controles que ha visto.'}</p>${s.faltan.length ? `<ul class="sueltos">${s.faltan.slice(0, 60).map((t) => `<li>${seguro(t.replace(/^\w+ "(.*)"$/s, '$1') || t)}</li>`).join('')}</ul>` : ''}</section>${s.codigo ? `
+<section><h2>El código que no se ha ejecutado</h2><p>${NADIE(s.codigo)}</p>${s.codigo.faltan.length ? `<ul class="lineas">${s.codigo.faltan.slice(0, 40).map((x) => `<li><span>${seguro(x.archivo)}${x.entero ? '' : `:${x.linea}`}</span>${x.entero ? '<span>El archivo entero: no se ha llegado a cargar.</span>' : `<code>${seguro(x.codigo)}</code>`}</li>`).join('')}</ul>${s.codigo.faltan.length > 40 ? `<p>Y ${s.codigo.faltan.length - 40} más, en sesion.json.</p>` : ''}` : ''}</section>` : ''}</main>
 <footer>Hecho en este PC con Hermes y Qwen4.</footer>
 <script type="module">
 const quieto = matchMedia('(prefers-reduced-motion: reduce)');
@@ -141,12 +149,12 @@ document.querySelectorAll('video').forEach((v) => vigia.observe(v));
 </script>`));
 }
 
-export async function informe({ c, destino, nombre, carpeta, donde, minutos, vueltas, hechas, corte, tiempos }) {
+export async function informe({ c, destino, nombre, carpeta, donde, minutos, vueltas, hechas, corte, tiempos, codigo }) {
   await mkdir(destino, { recursive: true });
   const fallos = [], era = await readFile(join(destino, 'sesion.json'), 'utf8').then(JSON.parse, () => ({ fallos: [] })), marca = (f) => { const { descartado } = era.fallos.find((x) => x.titulo === f.titulo) ?? {}; return descartado ? { descartado } : {}; }; // si se ha seguido otro día, lo que ya habías descartado sigue descartado
   for (let i = 0; i < c.fallos.length; i += 3) fallos.push(...(await Promise.all(c.fallos.slice(i, i + 3).map(async (f, k) => { const archivo = `fallo-${i + k + 1}`; await writeFile(join(destino, `${archivo}.png`), f.foto); return { titulo: f.titulo, promesa: f.promesa, esperado: f.esperado, obtenido: f.obtenido, archivo, pasos: f.hechos.map((h) => h.paso), frases: f.hechos.map((h) => c.manos.dicho(h.paso)), ...marca(f), ...(await c.manos.graba(donde, f, destino, archivo)) }; }))));
   const zonas = await Promise.all([...c.zonas].slice(0, 14).map(async ([z, { foto, toques, desde }], i) => { await writeFile(join(destino, `zona-${i + 1}.jpg`), foto); const { width: w, height: h } = jpegjs.decode(foto); return { z, desde, toques, w, h }; }));
-  await writeFile(join(destino, 'sesion.json'), JSON.stringify({ nombre, carpeta, cosa: c.manos.COSA.la, acaba: new Date().toISOString(), minutos, vueltas, hechas, corte, tiempos, pasadas: c.pasadas.length, pasos: c.pasadas.reduce((s, p) => s + p.hechos.length, 0), faltan: c.sinTocar(), fallos, zonas }, null, 1));
+  await writeFile(join(destino, 'sesion.json'), JSON.stringify({ nombre, carpeta, cosa: c.manos.COSA.la, acaba: new Date().toISOString(), minutos, vueltas, hechas, corte, tiempos, pasadas: c.pasadas.length, pasos: c.pasadas.reduce((s, p) => s + p.hechos.length, 0), faltan: c.sinTocar(), codigo, fallos, zonas }, null, 1));
   await pinta(destino);
   return fallos;
 }

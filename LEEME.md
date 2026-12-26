@@ -198,6 +198,9 @@ sin él solo puede apuntar lo que salta a la vista.
 - **Cada aviso tiene que citar la frase que no se cumple**, del encargo o de la pantalla. Si cita media, se le enseña entera antes de apuntarlo.
 - **Un fallo solo se apunta si sale dos veces más** al repetir los mismos pasos sin IA. Si hay algo en marcha, como un contador, los números no
   cuentan: salen distintos cada vez aunque el fallo sea el mismo.
+- **El informe dice también qué funciones de tu código no se han ejecutado en toda la prueba**, con su archivo y su línea. O nadie ha llegado hasta ahí, o ya no las usa nadie y sobran.
+  Lo cuenta el propio navegador, y vale para Vite, Angular y las webs sin compilar. Con `--pistas`, además se lo va contando a Hermes entre vuelta y vuelta para que lo busque;
+  está apagado hasta comprobar con Trama si así encuentra más.
 - Si una vuelta se corta, se repite una vez. Si se vuelve a cortar, el informe dice que está incompleto y por qué.
 - De la web no sale nada: los envíos a otros sitios y los enlaces de fuera se cortan.
 

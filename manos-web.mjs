@@ -12,6 +12,7 @@ import { pide } from './ajustes.mjs';
 import { nombreDe } from './codigo.mjs';
 import { motor } from './motor.mjs';
 import { cambiada, cambios, control, corta, distancia, distinta, firma, frase, fueraDe, hacia, llamado, localiza, LUGARES, molde, salto, sinCifras, TOCABLES, zona } from './pantalla.mjs';
+import { sinUsar, vigila } from './usado.mjs';
 
 const { chromium } = pide('playwright'), moviles = new Map(), cabeceras = new WeakMap(); // dónde hay una app de móvil hecha como web, y la carpeta con sus archivos; y lo que manda cada navegador en sus peticiones
 const PERMISOS = ['clipboard-read', 'clipboard-write'], DE_MOVIL = (u) => moviles.has(u.origin);
@@ -240,7 +241,7 @@ async function invisibles(p, entera) {
  * `mira(p, momento, datos)` deja asomarse a quien graba el vídeo. `solos` es lo que se sabe que cambia solo; si no se da, se averigua al abrir.
  * Con `repasa` busca al acabar textos que no se ven: en lo que haya en pantalla o, si no hay pasos, en la página entera.
  */
-export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, movimiento } = {}) {
+export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, movimiento, codigo } = {}) {
   // Sin eso suaviza las letras de dos maneras, según el momento, y parece que cambia la imagen.
   const nav = await chromium.launch({ args: ['--disable-lcd-text'] }), sucesos = [], esperando = [], casa = new URL(url).origin, suya = { 'x-pasada': randomUUID() };
   try {
@@ -263,6 +264,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
     p.on('dialog', (d) => { sucesos.push(`La página pregunta «${corta(d.message(), 160)}» y se le dice que sí`); return d.accept(); });
     p.on('download', (d) => esperando.push(d.path().then((r) => readFile(r, 'utf8')).then((t) => sucesos.push(`DESCARGA «${d.suggestedFilename()}» con: ${corta(JSON.stringify(t), 400)}`), () => sucesos.push(`La descarga «${d.suggestedFilename()}» ha fallado`))));
     ctx.on('page', (o) => { if (o !== p) { sucesos.push(`Se abre otra pestaña: ${corta(o.url(), 90)}`); esperando.push(o.close().catch(() => {})); } });
+    const toma = codigo ? await vigila(p).catch(() => undefined) : undefined;
     await p.goto(url, { waitUntil: 'load', timeout: 15000 });
 
     let vaiven = 0;
@@ -339,6 +341,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
       const z = zona(pagina(p), antes, escrito);
       if (!zonas.has(z)) zonas.set(z, await retrato(p, { fullPage: true, type: 'jpeg', quality: 60 }));
       await mira?.(p, 'despues', { i, paso, hecho });
+      if (!deprisa) await toma?.().catch(() => {});
       if (hecho.error) break;
     }
     await Promise.all(esperando);
@@ -346,6 +349,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
     const final = { hechos, alAbrir, pantalla: antes, foto: await retrato(p), zonas, zona: zona(pagina(p), antes, escrito), tocables, escrito, texto: firma(antes), solos, vaiven, pegados: [...juntos] };
     await mira?.(p, 'fin', final);
     if (repasa) final.invisibles = await invisibles(p, !pasos.length).catch(() => []);
+    if (toma) final.codigo = await toma().catch(() => undefined);
     return final;
   } finally { await nav.close(); }
 }
@@ -410,12 +414,12 @@ const VITE = 'vite/bin/vite.js';
 /** Dónde deja la web compilada cada herramienta: dist (Vite), build, www (Ionic) o dist\NOMBRE\browser (Angular). */
 const hecha = (d) => ['dist', 'build', 'www', 'www/browser', ...(existsSync(join(d, 'dist')) ? readdirSync(join(d, 'dist')).map((x) => `dist/${x}/browser`) : [])].map((x) => join(d, x)).find((x) => existsSync(join(x, 'index.html')));
 
-/** Compila esa copia con la herramienta del proyecto, que está en sus módulos, y la deja en dist. Si no compila, lanza lo que dice la herramienta. */
-export async function compila(copia, modulos) {
+/** Compila esa copia con la herramienta del proyecto, que está en sus módulos, y la deja en dist. Con `mapa`, dejando dicho de qué línea sale cada cosa. Si no compila, lanza lo que dice la herramienta. */
+export async function compila(copia, modulos, mapa) {
   const angular = existsSync(join(copia, 'angular.json')), dist = join(copia, 'dist');
   if (angular) await rm(dist, { recursive: true, force: true }); // si queda la de antes, parecería la de ahora
   const lejos = parse(modulos).root !== parse(resolve(copia)).root; // con los módulos en otro disco, Angular no encuentra sus archivos si no se le dice esto
-  try { await promisify(execFile)(process.execPath, [join(modulos, angular ? NG : VITE), 'build', ...(angular ? (lejos ? ['--preserve-symlinks'] : []) : ['--base', '/', '--outDir', 'dist', '--emptyOutDir'])], { cwd: copia, windowsHide: true, maxBuffer: 2 ** 26, env: { ...process.env, NO_COLOR: '1', NG_CLI_ANALYTICS: 'false' } }); }
+  try { await promisify(execFile)(process.execPath, [join(modulos, angular ? NG : VITE), 'build', ...(angular ? [...(lejos ? ['--preserve-symlinks'] : []), ...(mapa ? ['--source-map'] : [])] : ['--base', '/', '--outDir', 'dist', '--emptyOutDir', ...(mapa ? ['--sourcemap', 'hidden'] : [])])], { cwd: copia, windowsHide: true, maxBuffer: 2 ** 26, env: { ...process.env, NO_COLOR: '1', NG_CLI_ANALYTICS: 'false' } }); }
   catch (e) { throw new Error((e.stderr || e.message).trim()); }
   const raiz = hecha(copia);
   if (raiz && raiz !== dist) await cp(raiz, dist, { recursive: true });
@@ -428,7 +432,7 @@ export async function web(carpeta, salida) {
     const sobra = new Set(['node_modules', 'dist', '.git', ...(angular ? DE_ANGULAR : [])].map((d) => join(carpeta, d))), enlace = join(salida, 'node_modules');
     await cp(carpeta, salida, { recursive: true, filter: (r) => !sobra.has(r) });
     await symlink(modulos, enlace, 'junction');
-    try { await compila(salida, modulos); }
+    try { await compila(salida, modulos, true); }
     catch (e) { throw new Error(`${basename(carpeta)} no compila:\n${e.message.slice(0, 1500)}`); }
     finally { await unlink(enlace); } // si se queda, quien borre la copia podría llevarse por delante los módulos de verdad
   } else {
@@ -446,7 +450,7 @@ export const notaDoble = (doble, la) => `Lo que ${la} pide a su servidor se lo d
 export async function abre(salida) {
   const doble = await readFile(join(salida, 'doble.json'), 'utf8').then(JSON.parse, () => undefined), casa = await sirve(join(salida, 'dist'), { doble });
   if (existsSync(join(salida, 'ionic.config.json'))) moviles.set(`http://127.0.0.1:${casa.address().port}`, join(salida, 'dist'));
-  return { nota: doble && notaDoble(doble, COSA.la), donde: `http://127.0.0.1:${casa.address().port}/`, cierra() { casa.close(); casa.closeAllConnections(); } };
+  return { nota: doble && notaDoble(doble, COSA.la), donde: `http://127.0.0.1:${casa.address().port}/`, codigo: (cuentas) => sinUsar(salida, cuentas, `http://127.0.0.1:${casa.address().port}`), cierra() { casa.close(); casa.closeAllConnections(); } };
 }
 
 /** Dónde está el servidor de mentira de esa app, si lo tiene. */

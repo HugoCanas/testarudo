@@ -14,6 +14,7 @@ import { informe, leidas, portada } from './informe.mjs';
 import * as android from './manos-android.mjs';
 import * as manosWeb from './manos-web.mjs';
 import { cambios, corta, huella, localiza, mismo, resumen } from './pantalla.mjs';
+import { suma } from './usado.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url)), SESIONES = join(AQUI, 'sesiones');
 const ENTORNO = { ...process.env, HERMES_HOME: AJUSTES.datosHermes };
@@ -42,7 +43,7 @@ export const cuenta = (h, vaiven = 0) => {
 /** Lo que Hermes puede hacer y lo que se va sabiendo de lo que prueba. `donde` es lo que entienden esas manos: la dirección de una web o una app instalable. `promesas` es su encargo. `previo` es lo que dio `guardado` otro día, para seguir por donde iba. */
 export function cuaderno(donde, manos = web, promesas = '', previo = {}) {
   const { pasada, dicho } = manos, { la } = manos.COSA;
-  const { pasadas = [], fallos = [], vistos = new Map(), tocados = new Set(), zonas = new Map(), largas = new Set(), dudas = new Map(), avisados = new Set() } = previo;
+  const { pasadas = [], fallos = [], vistos = new Map(), tocados = new Set(), zonas = new Map(), largas = new Set(), dudas = new Map(), avisados = new Set(), cuentas = new Map() } = previo;
   let { solos, vaiven = 0 } = previo; // lo que se mueve solo; se averigua en la primera pasada
   const poco = ({ foto, pantalla, zonas, tocables, ...r }) => r; // lo que ya vio Hermes no hace falta guardarlo
   const sinTocar = () => [...vistos].filter(([c]) => !tocados.has(c) && !c.startsWith('option ')).map(([, e]) => `${e.rol} "${e.nombre}"`); // con su nombre de verdad, que es como se pulsa
@@ -52,6 +53,7 @@ export function cuaderno(donde, manos = web, promesas = '', previo = {}) {
     const camino = [...r.hechos.map((h) => h.zona), r.zona]; // por dónde ha ido pasando
     for (const [z, foto] of r.zonas) if (!zonas.has(z)) zonas.set(z, { foto, toques: [], desde: camino[camino.indexOf(z) - 1] });
     for (const h of r.hechos) if (h.toque) zonas.get(h.zona)?.toques.push(h.toque);
+    suma(cuentas, r.codigo); delete r.codigo;
   };
   /** La frase entera del encargo, o de alguna pantalla que se haya visto, de donde sale esa cita. Nada si no está en ningún sitio. */
   const consta = (cita) => {
@@ -62,9 +64,9 @@ export function cuaderno(donde, manos = web, promesas = '', previo = {}) {
   const lista = () => fallos.map((f, i) => `${i + 1}. ${f.titulo}`).join('\n') || 'ninguno';
 
   return {
-    manos, pasadas, fallos, vistos, tocados, zonas, sinTocar, lista, herramientas: herramientas(manos), quedan: Infinity, prisa: 'Si has visto algún fallo y no está apuntado, apúntalo ya.', // los turnos que le quedan en esta vuelta
+    manos, pasadas, fallos, vistos, tocados, zonas, cuentas, sinTocar, lista, herramientas: herramientas(manos), quedan: Infinity, prisa: 'Si has visto algún fallo y no está apuntado, apúntalo ya.', // los turnos que le quedan en esta vuelta
     /** Todo lo que hace falta para seguir otro día con otro cuaderno. */
-    guardado: () => ({ pasadas: pasadas.map(poco), fallos: fallos.map((f) => ({ ...poco(f), foto: f.foto })), vistos, tocados, zonas, largas, dudas, avisados, solos, vaiven }),
+    guardado: () => ({ pasadas: pasadas.map(poco), fallos: fallos.map((f) => ({ ...poco(f), foto: f.foto })), vistos, tocados, zonas, largas, dudas, avisados, cuentas, solos, vaiven }),
     /** Sin IA: toca una vez cada botón y cada enlace que sale al abrir, en el PC y en un móvil, y devuelve los que no responden. Una IA se cansa antes de probarlos todos. */
     async barre() {
       const raros = new Map();
@@ -142,7 +144,7 @@ export function cuaderno(donde, manos = web, promesas = '', previo = {}) {
       if (desde && !base) return { texto: `No hay ninguna pasada ${desde}. Van ${pasadas.length}.` };
       const antes = base?.hechos.filter((h) => !h.error).map((h) => h.paso) ?? [];
       if (antes.length + pasos.length > 80) return { texto: 'Son demasiados pasos seguidos: empieza una pasada nueva.' };
-      const r = await pasada(donde, [...antes, ...pasos], { sabidos: antes.length, solos, repasa: true });
+      const r = await pasada(donde, [...antes, ...pasos], { sabidos: antes.length, solos, repasa: true, codigo: true });
       if (!solos) ({ solos, vaiven } = r);
       r.previos = antes.length;
       const n = pasadas.push(r);
@@ -313,7 +315,7 @@ export async function manda(c, destino, nombre, texto, turnos, avisa) {
   return hermes(destino, nombre, texto, turnos).finally(async () => { await paraHermes(); mcp.close(); mcp.closeAllConnections(); });
 }
 
-export const encargo = (c, foco, promesas, nota, medias = '', raros = []) => `Pruebas ${c.manos.COSA.nombre} usándola como una persona, hasta encontrar lo que falla. Tienes dos herramientas: usar (abre ${c.manos.COSA.la} desde cero, hace los pasos y te cuenta qué cambia en cada uno) y apuntar (guarda un fallo). Sus nombres enteros son mcp__testarudo__usar y mcp__testarudo__apuntar.
+export const encargo = (c, foco, promesas, nota, medias = '', raros = [], nadie = []) => `Pruebas ${c.manos.COSA.nombre} usándola como una persona, hasta encontrar lo que falla. Tienes dos herramientas: usar (abre ${c.manos.COSA.la} desde cero, hace los pasos y te cuenta qué cambia en cada uno) y apuntar (guarda un fallo). Sus nombres enteros son mcp__testarudo__usar y mcp__testarudo__apuntar.
 
 ${promesas ? `Esto es lo que pidió su dueño. Lo que habla de código no te toca; lo que promete a quien la usa, sí:\n<<<\n${promesas}\n>>>` : 'No hay encargo escrito: fíjate en lo que prometen sus propios textos.'}
 
@@ -330,7 +332,7 @@ En esta vuelta: ${foco}
 
 Ya apuntados, no los repitas:
 ${c.lista()}
-${medias ? `\nLa vuelta anterior se quedó sin turnos y dejó esto escrito. Si cuenta algún fallo que no esté apuntado, empieza por comprobarlo y apuntarlo:\n<<<\n${medias}\n>>>\n` : ''}${raros.length ? `\n${c.manos.COSA.raros}\n${raros.slice(0, 30).map((x) => `- ${x}`).join('\n')}\n` : ''}${c.vistos.size ? `\nSin tocar todavía: ${c.sinTocar().slice(0, 25).join(', ') || 'nada'}\n` : ''}
+${medias ? `\nLa vuelta anterior se quedó sin turnos y dejó esto escrito. Si cuenta algún fallo que no esté apuntado, empieza por comprobarlo y apuntarlo:\n<<<\n${medias}\n>>>\n` : ''}${raros.length ? `\n${c.manos.COSA.raros}\n${raros.slice(0, 30).map((x) => `- ${x}`).join('\n')}\n` : ''}${c.vistos.size ? `\nSin tocar todavía: ${c.sinTocar().slice(0, 25).join(', ') || 'nada'}\n` : ''}${nadie.length ? `\nDe su código, esto no se ha ejecutado todavía ninguna vez. No son fallos: es una pista de lo que falta por usar. Piensa cómo se llega a cada cosa desde la pantalla y pruébalo; si no se llega de ninguna manera, déjalo:\n${nadie.slice(0, 15).map((x) => `- ${x.archivo}${x.entero ? ', entero: puede ser una pantalla en la que no has entrado' : `, línea ${x.linea}: ${x.codigo}`}`).join('\n')}\n` : ''}
 Cuando no se te ocurra nada más que probar en esta vuelta, responde solo FIN.`;
 
 const CUADERNO = 'cuaderno.bin', MEDIAS = 'a-medias.json'; // el cuaderno entero, y lo que se dice de él en el Taller
@@ -343,11 +345,11 @@ export async function aMedias(carpeta, sesiones = SESIONES) {
 export const olvida = (destino) => Promise.all([MEDIAS, CUADERNO].map((f) => rm(join(destino, f), { force: true })));
 
 /** Prueba esa carpeta. Con `sigue`, si la última vez se quedó a medias continúa por donde iba: la misma copia, los fallos que llevaba y las vueltas que faltan. */
-export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = false, sesiones = SESIONES, encarga = hermes, puerto = PUERTO, espera = ESPERA } = {}) {
+export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = false, pistas = false, sesiones = SESIONES, encarga = hermes, puerto = PUERTO, espera = ESPERA } = {}) {
   carpeta = resolve(carpeta);
   const manos = manosDe(carpeta), previa = sigue ? await aMedias(carpeta, sesiones) : undefined, era = previa ? deserialize(await readFile(join(previa.destino, CUADERNO))) : {};
   const nombre = nombreDe(carpeta), dia = new Date().toLocaleString('sv-SE').replace(/[ :]/g, '-').slice(0, 16), destino = previa?.destino ?? join(sesiones, `${nombre}-${dia}`), copia = join(destino, 'copia');
-  const { donde, promesas = era.promesas, nota, cierra } = await (previa ? manos.abre(copia) : manos.prepara(carpeta, copia)), focos = manos.FOCOS.slice(0, era.vueltas ?? vueltas);
+  const { donde, promesas = era.promesas, nota, codigo, cierra } = await (previa ? manos.abre(copia) : manos.prepara(carpeta, copia)), focos = manos.FOCOS.slice(0, era.vueltas ?? vueltas);
   await mkdir(destino, { recursive: true });
   const c = cuaderno(donde, manos, promesas, era.c), empieza = Date.now() - (era.minutos ?? 0) * 60000;
   let { medias = '', hechas = 0, cola = [...focos.keys()], raros, tiempos = [] } = era, corte = '', repetida = false, rotas = []; // `cola` son las vueltas que faltan, y `rotas`, las que se han cortado dos veces
@@ -361,6 +363,7 @@ export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = fa
       writeFileSync(join(destino, MEDIAS), JSON.stringify({ carpeta, vueltas: focos.length, hechas, fallos: c.fallos.length, minutos, cuando }));
     } catch (e) { avisa(`   No se ha podido guardar por dónde va: ${e.message}`); }
   };
+  const nadie = () => { try { return c.cuentas.size ? codigo?.(c.cuentas) : undefined; } catch { return undefined; } }; // lo que no ha ejecutado nadie de su código. Es un extra: si no se puede saber, se sigue igual
   if (previa) avisa(`Sigo por donde iba: ${hechas} de ${focos.length} vueltas hechas y ${c.fallos.length} fallos apuntados`);
   const libre = (n) => (existsSync(join(destino, `hermes-${n}.jsonl`)) ? libre(`${n}b`) : `${n}`); // el registro de antes no se pisa
   let mcp;
@@ -375,7 +378,7 @@ export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = fa
       const [i] = cola;
       avisa(`Vuelta ${i + 1} de ${focos.length}: ${focos[i].split(/[:.]/)[0]}`);
       c.quedan = TURNOS;
-      const antes = c.pasadas.length, a = await encarga(destino, libre(i + 1), encargo(c, focos[i], promesas, nota, medias, raros), TURNOS), usada = c.pasadas.length > antes;
+      const antes = c.pasadas.length, a = await encarga(destino, libre(i + 1), encargo(c, focos[i], promesas, nota, medias, raros, pistas ? nadie()?.faltan : []), TURNOS), usada = c.pasadas.length > antes;
       const pena = (c.pasadas.length - antes < TURNOS / 2 && a.corte) || (usada ? '' : `Hermes no usó ${manos.COSA.la}`), van = c.fallos.length; // cortada con media vuelta hecha, vale: repetirla entera cuesta otros 25 minutos
       medias = a.medias; if (a.tiempo) tiempos.push({ vuelta: i + 1, ...a.tiempo });
       raros = manos === android && i === 1 && !pena ? await c.tuerce().catch(() => []) : pena ? raros : [];
@@ -391,11 +394,11 @@ export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = fa
     }
   } catch (e) { cierra(); throw e; } // con la web todavía servida, el programa no acabaría nunca
   finally { await paraHermes(); mcp?.close(); mcp?.closeAllConnections(); }
-  return { c, destino, nombre, carpeta, donde, cierra, vueltas: focos.length, hechas, corte, tiempos, minutos: (Date.now() - empieza) / 60000 };
+  return { c, destino, nombre, carpeta, donde, cierra, vueltas: focos.length, hechas, corte, tiempos, codigo: nadie(), minutos: (Date.now() - empieza) / 60000 };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [abre, arregla, sigue] = ['--abre', '--arregla', '--sigue'].map((x) => process.argv.includes(x)), carpetas = process.argv.slice(2).filter((x) => !x.startsWith('--')), vueltas = /^\d+$/.test(carpetas.at(-1)) ? Number(carpetas.pop()) : undefined;
+  const [abre, arregla, sigue, pistas] = ['--abre', '--arregla', '--sigue', '--pistas'].map((x) => process.argv.includes(x)), carpetas = process.argv.slice(2).filter((x) => !x.startsWith('--')), vueltas = /^\d+$/.test(carpetas.at(-1)) ? Number(carpetas.pop()) : undefined;
   const sesiones = SESIONES;
   let hecho;
   for (const carpeta of carpetas) {
@@ -405,7 +408,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       const libre = freemem() / 2 ** 30; // el emulador llega a gastar 4,6 GB, Hermes medio, y Qwen4 se para si quedan menos de 2
       if (android.esApp(resolve(carpeta)) && libre < 7.5) throw new Error(`quedan ${libre.toLocaleString('es', { maximumFractionDigits: 1 })} GB de memoria libre y hacen falta 7,5. Cierra lo que tengas abierto; si Qwen4 ya lo estaba, también su ventana, y lo enciendo yo con menos memoria`);
       const medias = !sigue && (await aMedias(carpeta)); if (medias) console.log(`La última vez se quedó a medias (${medias.hechas} de ${medias.vueltas} vueltas, ${medias.fallos} fallos) y esta empieza de cero. Para seguir aquella: node testarudo.mjs CARPETA --sigue`);
-      const s = await sesion(carpeta, vueltas, console.log, { sigue }), { c, destino, minutos } = s;
+      const s = await sesion(carpeta, vueltas, console.log, { sigue, pistas }), { c, destino, minutos } = s;
       console.log('Grabo los vídeos');
       await informe(s).finally(s.cierra);
       if (!s.corte) await olvida(destino); // si le falta alguna vuelta, se puede seguir
