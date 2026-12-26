@@ -151,6 +151,7 @@ ${previo ? `\nYa lo ha intentado otro y no salió bien:\n${previo}\nNo repitas l
  */
 export async function arregla({ carpeta, fallos, destino, promesas = '', avisa = console.log, turnos = 40, intentos = 2 }) {
   const t = await taller(resolve(carpeta), join(destino, 'taller')), { manos } = t, servidor = servidorDe(resolve(carpeta)), salida = [];
+  const apunta = async () => { await writeFile(join(destino, 'arreglos.json'), JSON.stringify({ nombre: nombreDe(resolve(carpeta)), carpeta: resolve(carpeta), arreglos: salida }, null, 1)); return pintaArreglos(destino); };
   try {
     let base = await t.revisa();
     if (base.construye) throw new Error(`El proyecto no se construye ni antes de tocarlo:\n${corta(base.construye, 800)}`);
@@ -182,12 +183,11 @@ export async function arregla({ carpeta, fallos, destino, promesas = '', avisa =
         }
         await manos.apaga?.(); // el emulador coge más memoria cuanto más rato lleva
         base = await t.revisa(); // también si no salió: lo construido era del intento que se ha deshecho
-        salida.push(r);
+        salida.push(r); await apunta(); // si se corta, los que ya están hechos se pueden ver
       }
     } finally { vieja.cierra(); nueva.cierra(); }
   } finally { await t.cierra(); }
-  await writeFile(join(destino, 'arreglos.json'), JSON.stringify({ nombre: nombreDe(resolve(carpeta)), carpeta: resolve(carpeta), arreglos: salida }, null, 1));
-  return { arreglos: salida, pagina: await pintaArreglos(destino) };
+  return { arreglos: salida, pagina: await apunta() };
 }
 
 /** Intenta arreglar lo que encontró esa sesión (una de `leidas`) y que todavía sale, y lo deja apuntado en ella. Devuelve la página, o nada si no había qué arreglar. */
