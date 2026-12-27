@@ -55,13 +55,13 @@ function ayudas() {
 /** Lo que se lee en la página abierta. Va dentro del navegador, así que no puede usar nada de fuera. */
 async function recoge() {
   const { ve, camino, llama } = window.vistazo, dato = (n) => document.querySelector(`meta[name="${n}" i],meta[property="${n}" i]`)?.content?.trim() ?? '';
-  // «undefined» suelto o al lado de un precio es un fallo; en una frase, o en una página con trozos de código, es que habla de programación
-  const deCodigo = [...document.querySelectorAll('pre,code')].some(ve), RESTO = /\[object Object\]|\bInvalid Date\b|\{\{\s*[\w.]+\s*\}\}|\$\{[\w.]+\}|(?:^|[:,$€£(#·|/-]\s*|\d\s*)(?:undefined|null|NaN)(?=\s*(?:$|[€$£%.!?)·|/-]|\d|undefined|null|NaN))/, sueltos = [], nodos = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  // «undefined» suelto, al lado de un precio, contando algo («undefined km») o en un saludo es un fallo; en una frase, o en una página con trozos de código, es que habla de programación
+  const deCodigo = [...document.querySelectorAll('pre,code')].some(ve), RESTO = /\[object Object\]|\bInvalid Date\b|\{\{\s*[\w.]+\s*\}\}|\$\{[\w.]+\}|(?:^|[:,$€£(#·|/-]\s*|\d\s*)(?:undefined|null|NaN)(?=\s*(?:$|[€$£%.!?)·|/-]|\d|undefined|null|NaN))/, CUENTA = /(?:^|\P{L})(?:undefined|null|NaN)\s+(?:[kcm]?m|[km]?g|m?l|h|s|min|seg|[kmg]b|px|euros?|eur|usd|horas?|minutos?|segundos?|d[ií]as?|semanas?|mes(?:es)?|años?|personas?|plazas?|puntos?|unidades|uds?|productos?|art[ií]culos?|resultados?|comentarios?|votos?|reseñas?|opiniones|visitas?|hours?|minutes?|seconds?|days?|weeks?|months?|years?|people|points?|items?|products?|results?|comments?|votes?|reviews?|likes?|views?)(?!\p{L})/iu, SALUDO = /(?:^|\P{L})(?:hola|bienvenid[oa]|gracias|hello|hi|hey|welcome|thanks)\s+(?:undefined|null)(?=\s*(?:$|[,.!)]))/iu, sueltos = [], nodos = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n; (n = nodos.nextNode()); ) {
     const t = n.data.trim(), e = n.parentElement;
     if (!t || e.closest('code,pre,samp,kbd,textarea,script,style,noscript') || !ve(e)) continue;
     const suya = e.closest('p,li,td,th,dd,dt,label,button,a,h1,h2,h3,h4,h5,h6,div')?.innerText.trim() ?? '', linea = suya && suya.length < 80 && !suya.includes('\n') ? suya : t; // «Total: » y «NaN» suelen ir en dos trozos
-    if ((!deCodigo && linea.length < 80 && RESTO.test(linea) && /undefined|null|NaN|object|Invalid|[{]/.test(t)) || /\blorem ipsum\b/i.test(t)) sueltos.push({ texto: linea.replace(/\s+/g, ' ').slice(0, 80), sel: camino(e) });
+    if ((!deCodigo && linea.length < 80 && (RESTO.test(linea) || CUENTA.test(linea) || SALUDO.test(linea)) && /undefined|null|NaN|object|Invalid|[{]/.test(t)) || /\blorem ipsum\b/i.test(t)) sueltos.push({ texto: linea.replace(/\s+/g, ' ').slice(0, 80), sel: camino(e) });
   }
   const texto = document.body.innerText, veces = (r) => texto.match(r)?.length ?? 0, imagenes = [];
   for (const e of document.images) {

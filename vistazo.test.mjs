@@ -38,19 +38,19 @@ it('encuentra lo que está roto y lo enseña en su sitio', async () => {
 <p style="color:#bbb">Un texto gris que casi no se lee</p><p>Precio: undefined €</p><p>Total: <b>NaN</b></p><img src="/no-esta.png" width="200" height="90"><div id="fondo"></div>
 <button data-clave="${CLAVE}"><svg width="20" height="20"><circle cx="9" cy="9" r="8"/></svg></button><button onclick="noExiste()">Comprar</button><button>Avisar</button><table style="width:900px"><tr><td>Zelda</td></tr></table>
 <script>document.querySelector('#carrito').textContent = '0';</script></body></html>`,
-    'contacto.html': `<html lang="es"><head><meta charset="utf-8"><title>Contacto</title></head><body><h1>Contacto</h1><p>Hola, undefined</p><!-- aquí no se mira si cabe: sin la etiqueta de los móviles sale todo pequeño --><div style="width:2000px">Ancho</div><input name="correo"></body></html>`,
+    'contacto.html': `<html lang="es"><head><meta charset="utf-8"><title>Contacto</title></head><body><h1>Contacto</h1><p>Hola, undefined</p><p>Hola undefined</p><p>Distancia: undefined km</p><p>Quedan NaN plazas</p><!-- aquí no se mira si cabe: sin la etiqueta de los móviles sale todo pequeño --><div style="width:2000px">Ancho</div><input name="correo"></body></html>`,
   }, { pulsa: true });
   assert.equal(titulo, `Hay ${rotas} cosas rotas`);
   assert.deepEqual(de('pagina').map((x) => x.replace(/^.*? \| /, '')), ['el enlace «Ofertas» | /ofertas.html no existe (404)']);
   assert.match(de('abrir')[0], /Cannot set properties of null.*en la propia página, línea \d/); assert.deepEqual(de('pulsar'), ['/ | el botón «Comprar» | noExiste is not defined']);
   assert.deepEqual([de('falta'), de('fondo'), de('imagen')], [['/ | /estilos.css no existe (404)'], ['/ | /fondo.png no existe (404)'], ['/ | /no-esta.png']]);
-  assert.deepEqual(de('relleno').sort(), ['/ | «Precio: undefined €»', '/ | «Total: NaN»', '/contacto.html | «Hola, undefined»']);
+  assert.deepEqual(de('relleno').sort(), ['/ | «Precio: undefined €»', '/ | «Total: NaN»', '/contacto.html | «Distancia: undefined km»', '/contacto.html | «Hola undefined»', '/contacto.html | «Hola, undefined»', '/contacto.html | «Quedan NaN plazas»']);
   assert.deepEqual(de('ancla'), ['/ | el enlace «Ayuda»', '/ | el enlace «Preguntas» | lleva a #preguntas, que no está en la página']);
   assert.deepEqual(de('ancho'), [`/ | la tabla «Zelda» | sobran ${/\d+/.exec(de('ancho')[0].split('sobran')[1])[0]} px`], 'la tabla, no la casilla de dentro');
   assert.deepEqual(de('nada'), ['/ | un botón sin texto', '/ | el botón «Avisar»'], 'el enlace que no hace nada ya está dicho');
   assert.deepEqual([de('clave'), de('movil'), de('doctype'), de('idioma'), de('titulo')], [['/ | Una clave de Stripe (sk_liv…)'], ['/contacto.html'], ['/contacto.html'], ['/ | Pone lang="en" y está en español'], ['/ | Se llama «Vite + React»']]);
   if (j.conAxe) assert.deepEqual([de('contraste').length, de('alt'), de('nombre')], [1, ['/ | la foto «no-esta.png»'], ['/ | un botón sin texto', '/contacto.html | la casilla «correo»']]);
-  for (const x of j.salen.filter((x) => ['pagina', 'pulsar', 'imagen', 'relleno', 'ancla', 'ancho', 'nada'].includes(x.tipo))) assert.ok(x.foto && existsSync(join(destino, x.foto.archivo)), `falta la foto de ${x.tipo}`);
+  for (const tipo of ['pagina', 'pulsar', 'imagen', 'relleno', 'ancla', 'ancho', 'nada']) { const l = j.salen.filter((x) => x.tipo === tipo); assert.equal(l.filter((x) => x.foto && existsSync(join(destino, x.foto.archivo))).length, Math.min(3, l.length), `faltan fotos de ${tipo}`); } // de cada clase, tres como mucho
   const lista = await readFile(join(destino, 'para-tu-ia.txt'), 'utf8'), html = await readFile(pagina, 'utf8');
   assert.match(lista, /Selector: body>table\. Código: <table style="width:900px">/); assert.match(html, /Hay una clave secreta a la vista/);
   for (const t of [lista, html, JSON.stringify(j)]) assert.ok(!t.includes(CLAVE), 'la clave entera no sale en ningún sitio');
@@ -60,7 +60,7 @@ it('de una web que está bien no dice nada, aunque lleve cosas que lo parecen', 
   const cabeza = (t) => `<!doctype html><html lang="es"><head>${CABEZA}<title>${t}</title><meta name="description" content="Pan de leña"><meta property="og:image" content="/foto.png"><link rel="icon" href="${FOTO}"></head><body style="font:18px/1.5 sans-serif">`;
   const { titulo, avisos, j } = await mira({
     'index.html': `${cabeza('Panadería')}<main><h1>Panadería</h1><nav><a href="/">Inicio</a> · <a href="index.html">Portada</a> · <a href="/horario.html">Horario</a> · <a href="#panes">Panes</a> · <a href="#" id="menu">Menú</a> · <a href="#" aria-current="page">1</a> · <a href="mailto:a@b.es">Escríbenos</a></nav>
-<div style="height:0;overflow:hidden"><a href="/horario.html">Plegado</a></div><p>${FRASE}</p><p>En Java un int no puede ser null, y NaN sale al dividir cero entre cero: se explica en undefined, null y NaN.</p>
+<div style="height:0;overflow:hidden"><a href="/horario.html">Plegado</a></div><p>${FRASE}</p><p>En Java un int no puede ser null, y NaN sale al dividir cero entre cero: se explica en undefined, null y NaN.</p><h3>undefined behavior</h3><p>Kotlin tiene null safety</p><p>El valor null minimiza los avisos</p>
 <img src="${FOTO}" alt="Un dibujo sin medidas" width="80" height="40"><img src="${FOTO}" alt="Más abajo" loading="lazy" width="80" height="40"><div style="overflow-x:auto" tabindex="0" role="region" aria-label="Precios"><table style="width:900px"><tr><td>Barra</td></tr></table></div><div style="width:calc(100% + 9px)">Se sale tan poco que no se nota</div>
 <button onclick="document.querySelector('#dice').textContent = 'Encargado'">Encargar</button> <button aria-disabled="true">Agotado</button><p id="dice" role="status"></p><h2 id="panes">Panes</h2></main>
 <script>document.querySelector('#menu').addEventListener('click', (e) => { e.preventDefault(); document.querySelector('#dice').textContent = 'El menú'; }); Promise.reject(new Error('The play() request was interrupted'));</script></body></html>`,
