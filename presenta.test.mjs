@@ -32,7 +32,7 @@ it('hace un vídeo que se puede ver y que enseña cada paso cuando toca', { skip
     await p.evaluate(async () => { const v = document.querySelector('video'); v.src = URL.createObjectURL(await (await fetch('/v.mp4')).blob()); await new Promise((ok, mal) => { v.onloadeddata = ok; v.onerror = () => mal(new Error(v.error.message)); }); });
     const ve = (t) => p.evaluate(async (t) => {
       const v = document.querySelector('video');
-      await new Promise((ok) => { v.requestVideoFrameCallback(ok); v.currentTime = t; });
+      await new Promise((ok) => { const mira = (_, { mediaTime }) => (Math.abs(mediaTime - t) < 0.1 ? ok() : v.requestVideoFrameCallback(mira)); v.requestVideoFrameCallback(mira); v.currentTime = t; }); // el primero que llega puede ser todavía el de antes
       const c = new OffscreenCanvas(v.videoWidth, v.videoHeight).getContext('2d');
       c.drawImage(v, 0, 0);
       return { mide: [v.videoWidth, v.videoHeight], dura: v.duration, dentro: [...c.getImageData(700, 200, 1, 1).data], fuera: [...c.getImageData(60, 500, 1, 1).data] }; // dentro de la ventana, lejos del ratón; y el fondo
