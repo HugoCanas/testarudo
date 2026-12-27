@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // El botón «Algo no va»: se pone en tu web con una línea. Quien la usa lo pulsa cuando algo falla, escribe qué ha pasado y te llega con los pasos que ha dado, listo para que Testarudo lo repita.
-// node boton.mjs [CARPETA] [--correo=hola@mi-web.com] [--github=usuario/repo] [--envia=https://…]   → deja ahí algo-no-va.js y dice qué línea hay que poner
-import { existsSync, realpathSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+// node boton.mjs [CARPETA] [--correo=hola@mi-web.com] [--github=usuario/repo] [--envia=https://…]   → deja ahí algo-no-va.js y dice qué línea hay que poner. Con --pon la pone en tus páginas
+// Con --github y --web=https://mi-web.com, además, GitHub repite solo cada aviso que llegue y contesta si es verdad
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EN } from './en.mjs';
 import { fraseador, junta } from './frases.mjs';
@@ -85,11 +86,56 @@ export const frasesDe = (codigo) => { const usa = new Set([...codigo.matchAll(/\
 /** El archivo entero, para dejarlo en una web. Se le dice qué hacer con lo que mande la gente en la propia etiqueta: data-correo, data-github o data-envia. */
 export const guion = () => { const f = [oye, junta, fraseador, traductor.toString().startsWith('function') ? traductor : `const traductor = ${traductor}`].map(String).join('\n'); return `// El botón «Algo no va», de Testarudo. Nada sale de aquí hasta que quien usa la web lo ve y pulsa «Enviar».\n(() => {\n${f};\nconst d = (document.currentScript ?? document.querySelector('script[src*="algo-no-va"]'))?.dataset ?? {};\n(${algoNoVa})({ ...d }, ${JSON.stringify(frasesDe(`${algoNoVa}${fraseador}`))}, { oye, junta, fraseador, traductor });\n})();\n`; };
 
+const FLUJO = (paquete, web) => `# ${di`Hecho por Testarudo: cuando llega un aviso del botón «Algo no va», lo repite y contesta si es verdad.`}
+name: ${di`Algo no va`}
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: read
+  issues: write
+jobs:
+  repite:
+    if: contains(github.event.issue.body, '[testarudo:')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npx -y playwright@1.56.1 install --with-deps chromium
+      - run: npx -y ${paquete} fallo "\${{ github.repository }}#\${{ github.event.issue.number }}" --donde=${web} --comenta
+        env:
+          GITHUB_TOKEN: \${{ github.token }}
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: ${di`fotos`}
+          path: testarudo/fallos
+`;
+/**
+ * Deja el botón en esa carpeta. `correo`, `github` o `envia` dicen a dónde van los avisos. Con `pon` escribe además la línea en las páginas que haya.
+ * Devuelve { archivo, linea, puesta, flujo }: la línea que hay que poner, en qué páginas se ha puesto ya y, si GitHub va a contestar solo, el archivo que lo hace.
+ */
+export async function poneBoton(carpeta, { pon, web, ...van } = {}) {
+  const d = resolve(carpeta); if (!existsSync(d)) throw new Error(di`No encuentro la carpeta ${d}.`);
+  const publica = ['public', 'static'].map((x) => join(d, x)).find(existsSync), suya = existsSync(join(d, 'package.json')) && publica ? publica : d, archivo = join(suya, 'algo-no-va.js'); // en Vite, Next o Astro lo que va tal cual está en public
+  for (const [k, vale] of [['correo', /^[^\s"<>@]+@[^\s"<>@]+$/], ['github', /^[\w.-]+\/[\w.-]+$/], ['envia', /^(https?:\/)?\/[^\s"<>]+$/]]) if (van[k] && !vale.test(van[k])) throw new Error(di`«${van[k]}» no vale para --${k}.`);
+  if (web && !/^https?:\/\/[\w.-]+(:\d+)?(\/[\w.~/-]*)?$/.test(web)) throw new Error(di`«${web}» no vale para --web: pon la dirección de tu web, como https://mi-web.com`);
+  await writeFile(archivo, guion());
+  const linea = (desde = '') => `<script src="${desde}algo-no-va.js"${['correo', 'github', 'envia'].filter((k) => van[k]).map((k) => ` data-${k}="${van[k]}"`).join('')} defer></script>`, puesta = [];
+  if (pon) for (const f of readdirSync(d, { recursive: true }).filter((f) => /\.html?$/i.test(f) && !/(^|[\\/])(node_modules|dist|build|out|\.[^\\/]+)[\\/]/.test(f))) {
+    const t = await readFile(join(d, f), 'utf8'), i = t.toLowerCase().lastIndexOf('</body>'); if (/algo-no-va\.js/.test(t) || i < 0) continue;
+    await writeFile(join(d, f), `${t.slice(0, i)}${linea(suya === d ? '../'.repeat(f.split(sep).length - 1) : '/')}\n${t.slice(i)}`); puesta.push(f);
+  }
+  let flujo; if (van.github && web) { flujo = join(d, '.github', 'workflows', 'algo-no-va.yml'); await mkdir(join(d, '.github', 'workflows'), { recursive: true }); await writeFile(flujo, FLUJO(JSON.parse(readFileSync(new URL('package.json', import.meta.url), 'utf8')).desde, web)); }
+  return { archivo, linea: linea(suya === d ? '' : '/'), puesta, flujo, llega: !!(van.correo || van.github || van.envia) };
+}
+
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
-  const [donde = '.'] = process.argv.slice(2).filter((x) => !x.startsWith('--')), dato = (n) => process.argv.find((x) => x.startsWith(`--${n}=`))?.slice(n.length + 3), d = resolve(donde);
-  if (!existsSync(d)) { console.log(di`No encuentro la carpeta ${d}.`); process.exit(1); }
-  const publica = ['public', 'static'].map((x) => join(d, x)).find(existsSync), suya = existsSync(join(d, 'package.json')) && publica ? publica : d; // en Vite, Next o Astro lo que va tal cual está en public
-  await writeFile(join(suya, 'algo-no-va.js'), guion());
-  const mas = ['correo', 'github', 'envia'].filter(dato).map((n) => ` data-${n}="${dato(n)}"`).join('');
-  console.log(`${di`Hecho`}: ${join(suya, 'algo-no-va.js')}\n\n${di`Pon esta línea en tu página, antes de </body>`}:\n\n  <script src="${suya === d ? '' : '/'}algo-no-va.js"${mas} defer></script>\n${mas ? '' : `\n${di`Así, quien lo use descarga un archivo y te lo manda. Para que te llegue directamente, añádele data-correo="tu@correo" o data-github="usuario/repositorio".`}\n`}\n${di`Cuando te llegue uno: testarudo fallo ARCHIVO`}`);
+  const [donde = '.'] = process.argv.slice(2).filter((x) => !x.startsWith('--')), dato = (n) => process.argv.find((x) => x.startsWith(`--${n}=`))?.slice(n.length + 3) || undefined;
+  try {
+    const r = await poneBoton(donde, { pon: process.argv.includes('--pon'), ...Object.fromEntries(['correo', 'github', 'envia', 'web'].map((k) => [k, dato(k)])) });
+    console.log([r.puesta.length ? di`Puesto en ${r.puesta.slice(0, 8).join(', ')}${r.puesta.length > 8 ? '…' : ''}.` : `${di`Hecho`}: ${relative(process.cwd(), r.archivo) || r.archivo}\n${di`Pon esta línea en tus páginas, antes de </body>:`}\n\n  ${r.linea}\n`, !r.llega && di`Así, quien lo use descarga un archivo y te lo manda. Para que te llegue solo, añade --correo=tu@correo o --github=usuario/repositorio.`, r.flujo && di`Y cuando llegue uno a GitHub, él mismo lo repetirá y contestará si es verdad: sube también ${relative(process.cwd(), r.flujo)}.`, di`Cuando te llegue un aviso: testarudo fallo ARCHIVO`].filter(Boolean).join('\n'));
+  } catch (e) { console.log(e.message); process.exitCode = 1; }
 }

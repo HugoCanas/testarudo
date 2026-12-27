@@ -8,6 +8,7 @@ import { lanza, pide } from './ajustes.mjs';
 import { habla } from './idioma.mjs';
 import { seguro } from './informe.mjs';
 import { color, imprime } from './manual.mjs';
+import { enPlaywright } from './prueba.mjs';
 
 const { jpegjs } = pide('playwright-core/lib/utilsBundle');
 
@@ -50,7 +51,7 @@ figure{margin:0;border:1px solid var(--raya);border-radius:10px;overflow:hidden;
 .marca.alta b{translate:55% 0}.marca.fuera b{translate:0 -55%}
 dialog{border:0;padding:0;background:none;max-width:none;max-height:none;width:min(98vw,calc(96vh*var(--forma,1.6)));margin:auto}dialog::backdrop{background:#000c}dialog .foto{cursor:zoom-out;border-radius:8px;overflow:hidden}
 .pie{margin-top:clamp(2.5rem,6vw,4.5rem);padding-top:1.5rem;border-top:1px solid var(--raya);display:flex;flex-wrap:wrap;gap:.75rem 1rem;align-items:center}
-.pie button{font:600 1rem/1 inherit;font-family:inherit;padding:.8rem 1.15rem;border:0;border-radius:8px;background:var(--marca);color:#fff;cursor:pointer}.pie button:hover{filter:brightness(1.12)}.pie p{margin:0;color:var(--floja)}
+.pie button{font:inherit;font-weight:600;line-height:1;padding:.8rem 1.15rem;border:0;border-radius:8px;background:var(--marca);color:#fff;cursor:pointer}.pie button:hover{filter:brightness(1.12)}.pie p{margin:0;color:var(--floja)}
 :focus-visible{outline:3px solid var(--marca);outline-offset:3px}header :focus-visible{outline-color:#fff}
 @media (max-width:56rem){.escena{grid-template-columns:minmax(0,1fr)}ol{position:static}}
 @page{size:A4;margin:15mm 15mm 17mm;@bottom-center{content:counter(page);font:9pt "Segoe UI",sans-serif;color:#555b68}}
@@ -122,6 +123,8 @@ export async function pintaGuia(destino) {
 <html lang="${IDIOMA}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${seguro(g.titulo)}</title><style>${ESTILO}</style></head>
 <body style="--marca:${marca}"><header><div><h1>${seguro(g.titulo)}</h1><p>${donde ? `${di`Empieza en ${'\u0001'}.`.replace('\u0001', `<a href="${seguro(g.donde)}">${seguro(donde)}</a>`)} ` : ''}${seguro(que)} ${di`Hecha el ${cuando}.`}</p></div></header>
 <main>${partes.join('\n')}<div class="pie"><button type="button">${di`Copiar la guía entera`}</button><p role="status">${di`Para pegarla en un documento o en un correo, con sus fotos.`}</p></div></main><dialog aria-label="${di`La foto en grande`}"></dialog><script>(${vida})(${JSON.stringify({ copiada: di`Copiada. Ya la puedes pegar donde quieras.`, mal: di`No se ha podido copiar. Prueba a abrir la guía en Chrome o en Edge.` })})</script></body></html>`);
+  const suyos = g.escenas.flatMap((e) => e.pasos), k = suyos.findIndex((p) => p.para); // la misma guía, como prueba de Playwright, para quien programa
+  if (suyos.every((p) => p.paso)) await writeFile(join(destino, 'prueba.spec.js'), enPlaywright({ titulo: g.titulo, casa: g.donde ?? 'http://localhost:5173/', pasos: suyos.map((p) => p.paso), frases: suyos.map((p) => p.dicho), para: k < 0 ? undefined : k, pone: k < 0 ? g.final.titulares ?? [] : [] }));
   const nav = await lanza();
   try {
     const p = await nav.newPage({ colorScheme: 'light' }); await p.goto(pathToFileURL(html).href);

@@ -2,13 +2,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { it } from 'node:test';
 import { lanza } from './ajustes.mjs';
-import { casa } from './casa.mjs';
+import { casa, TRABAJOS } from './casa.mjs';
 
 const AQUI = fileURLToPath(new URL('.', import.meta.url)), orden = (...a) => spawnSync(process.execPath, [join(AQUI, 'entra.mjs'), ...a], { encoding: 'utf8' });
 
@@ -30,6 +30,24 @@ it('se escribe una web, se elige qué hacer y sale el resultado, sin que otra we
     await p.locator('#hechos li', { hasText: 'Encargar pan' }).locator('summary').click(); await p.getByRole('button', { name: 'Quitar de la lista' }).click(); await p.waitForFunction(() => document.querySelectorAll('#hechos li').length === 1); assert.ok(existsSync(join(suyo, 'papelera', 'guias-pan-1', 'guia.json')), 'no se borra: se aparta');
     const pide = (ruta, mas) => fetch(c.url + ruta, mas).then((r) => r.status);
     assert.equal(await pide('haz', { method: 'POST', headers: { origin: 'https://mala.example', 'content-type': 'application/json' }, body: '{"que":"mira","donde":"x.com"}' }), 403); assert.equal(await pide('haz', { method: 'POST', body: '{"que":"mira"}' }), 405); assert.equal(await pide('ver/guias/..%2f..%2fpackage.json'), 404);
+  } finally { await n.close(); c.cierra(); }
+});
+
+it('pone el botón «Algo no va» en una web y repite el aviso que llega', async () => {
+  const suyo = await mkdtemp(join(tmpdir(), 'casa-')), falso = join(suyo, 'falso.mjs'), web = join(suyo, 'mi web'); await mkdir(web); await writeFile(join(web, 'index.html'), '<body>Hola</body>');
+  const aviso = JSON.stringify({ testarudo: 1, dice: 'No me deja pagar', empieza: 'https://mi-web.com/', pasos: [{ accion: 'pulsa', en: 'button "Pagar"' }] });
+  await writeFile(falso, `import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'; const [, , que, donde = ''] = process.argv, d = ${JSON.stringify(suyo)} + '/fallos/no-1', otra = que === d; mkdirSync(d, { recursive: true }); writeFileSync(d + '/index.html', '<h1>Informe</h1>'); writeFileSync(d + '/fallo.json', JSON.stringify({ fallo: otra ? JSON.parse(readFileSync(d + '/fallo.json')).fallo : JSON.parse(readFileSync(que, 'utf8')), donde, estado: otra ? 'arreglado' : 'pasa', titulo: otra ? 'Arreglado: ya no pasa' : 'Es verdad', cuando: new Date().toISOString() })); if (!otra) process.exit(1);`);
+  const c = await casa({ puerto: 0, suyo, trabajos: { ...TRABAJOS, fallo: (x) => [falso, ...TRABAJOS.fallo(x).slice(1)], refallo: (x) => [falso, ...TRABAJOS.refallo(x).slice(1)] } }), n = await lanza();
+  try {
+    const p = await n.newPage(), d = p.getByRole('dialog'); await p.goto(c.url);
+    await p.getByRole('button', { name: 'Poner el botón «Algo no va»' }).click(); await d.getByLabel('La carpeta de tu web').fill('mi-web.com'); await d.getByRole('button', { name: 'Ponerlo' }).click(); await d.getByText('hace falta la carpeta de tu web').waitFor();
+    await d.getByLabel('La carpeta de tu web').fill(web); await d.getByLabel('A qué correo').fill('hola@mi-web.com'); await d.getByRole('button', { name: 'Ponerlo' }).click(); await p.locator('.marcha .bien').waitFor({ timeout: 8000 });
+    assert.match(await readFile(join(web, 'index.html'), 'utf8'), /Hola<script src="algo-no-va\.js" data-correo="hola@mi-web\.com" defer><\/script>\n<\/body>/); assert.ok(existsSync(join(web, 'algo-no-va.js')));
+    // Llega un aviso: se elige el archivo, sale el resultado y luego se comprueba que ya está arreglado
+    await p.getByRole('button', { name: 'Repetir lo que le pasó' }).click(); await d.getByLabel('Pega el correo').fill('hola'); await d.getByRole('button', { name: 'Repetirlo' }).click(); await d.getByText('no hay ningún aviso').waitFor();
+    await d.getByLabel('O elige el archivo').setInputFiles({ name: 'algo.json', mimeType: 'application/json', buffer: Buffer.from(aviso) }); await d.getByLabel('Dónde tienes esa web').fill('localhost:5173'); await d.getByRole('button', { name: 'Repetirlo' }).click();
+    const suyos = p.locator('#hechos li', { hasText: 'No me deja pagar' }); await suyos.getByText('Es verdad').waitFor({ timeout: 8000 }); assert.equal(JSON.parse(await readFile(join(suyo, 'fallos', 'no-1', 'fallo.json'), 'utf8')).donde, '--donde=http://localhost:5173/');
+    await suyos.getByRole('button', { name: '¿Está ya arreglado?' }).click(); await suyos.getByText('Arreglado: ya no pasa').waitFor({ timeout: 8000 }); assert.equal(await p.locator('#hechos li').count(), 1);
   } finally { await n.close(); c.cierra(); }
 });
 

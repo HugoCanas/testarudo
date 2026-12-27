@@ -12,7 +12,7 @@ form{display:grid;gap:1.5rem;max-width:36rem}
 label{display:grid;gap:.4rem;font-weight:600}label small{font-weight:400;color:var(--floja);font-size:1rem}
 input[type=text]{font:inherit;font-size:1.1875rem;color:inherit;background:var(--fondo);border:1.5px solid var(--raya);border-radius:9px;padding:.75rem .9rem;width:100%}
 input[type=text]:hover{border-color:var(--floja)}
-button{font:600 1.0625rem/1.2 inherit;font-family:inherit;color:inherit;background:var(--plano);border:0;border-radius:9px;padding:.8rem 1.2rem;cursor:pointer}
+button{font:inherit;font-size:1.0625rem;font-weight:600;line-height:1.2;color:inherit;background:var(--plano);border:0;border-radius:9px;padding:.8rem 1.2rem;cursor:pointer}
 button:hover{background:light-dark(#e4e8ef,#2a303b)}
 button.va{background:var(--marca);color:#fff}button.va:hover{background:light-dark(#173fae,#5580ff)}
 :focus-visible{outline:3px solid var(--marca);outline-offset:2px}
@@ -28,7 +28,7 @@ textarea:hover{border-color:var(--raya)}textarea:focus{border-color:var(--marca)
 .escena{display:grid;grid-template-columns:minmax(15rem,1fr) minmax(0,2.3fr);gap:1rem 2.25rem;align-items:start;margin-top:clamp(2.25rem,5vw,3.5rem)}
 .pasos{list-style:none;padding:0;margin:0;display:grid;gap:.9rem}
 .pasos li{display:grid;grid-template-columns:2rem minmax(0,1fr) auto;gap:.6rem;align-items:start;font-size:1.125rem;line-height:1.45}
-.num{display:grid;place-items:center;width:2rem;height:2rem;border-radius:50%;background:var(--marca);color:#fff;font:700 1rem/1 inherit;font-family:inherit;font-variant-numeric:tabular-nums}
+.num{display:grid;place-items:center;width:2rem;height:2rem;border-radius:50%;background:var(--marca);color:#fff;font:inherit;font-size:1rem;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
 .quita{padding:.35rem .6rem;font-size:.9375rem;font-weight:400;color:var(--floja);background:none}
 .para{grid-column:2/-1;display:flex;gap:.5rem;align-items:start;font-size:.9375rem;font-weight:400;color:var(--floja);line-height:1.4}.para input{margin:.2rem 0 0;width:1rem;height:1rem;accent-color:var(--marca)}
 figure{margin:0}.foto{position:relative;container-type:inline-size;border-radius:9px;outline:1px solid var(--raya);overflow:hidden;cursor:crosshair;touch-action:none;user-select:none}
@@ -67,7 +67,7 @@ const $ = (x, r = document) => r.querySelector(x), el = (t, mas = {}, ...dentro)
 let e, chica, puesta;
 
 // Los mandos: en una ventanita que se queda siempre encima y, si el navegador no sabe hacerla, aquí
-const MESA = `body{margin:0;padding:1rem;font:1rem/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;display:grid;grid-template-rows:auto 1fr auto;gap:.75rem;height:100vh;box-sizing:border-box}h1{font-size:1.125rem;margin:0;display:flex;gap:.5rem;align-items:center}h1::before{content:"";width:.7rem;height:.7rem;border-radius:50%;background:#d32f22}h1.quieto::before{background:#9aa1ae}ol{margin:0;padding-inline-start:1.6rem;overflow:auto;align-content:start}li{padding-block:.15rem;overflow-wrap:anywhere}li:last-child{font-weight:600}.nada{color:light-dark(#555b68,#a7adba);margin:0}.mandos{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}button{font:600 1rem/1.2 inherit;font-family:inherit;padding:.65rem;border:0;border-radius:8px;background:light-dark(#eef1f5,#2a303b);color:inherit;cursor:pointer}.va{grid-column:1/-1;background:#1f4fd1;color:#fff}:focus-visible{outline:3px solid #1f4fd1;outline-offset:2px}:root{color-scheme:light dark}`;
+const MESA = `body{margin:0;padding:1rem;font:1rem/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;display:grid;grid-template-rows:auto 1fr auto;gap:.75rem;height:100vh;box-sizing:border-box}h1{font-size:1.125rem;margin:0;display:flex;gap:.5rem;align-items:center}h1::before{content:"";width:.7rem;height:.7rem;border-radius:50%;background:#d32f22}h1.quieto::before{background:#9aa1ae}ol{margin:0;padding-inline-start:1.6rem;overflow:auto;align-content:start}li{padding-block:.15rem;overflow-wrap:anywhere}li:last-child{font-weight:600}.nada{color:light-dark(#555b68,#a7adba);margin:0}.mandos{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}button{font:inherit;font-size:1rem;font-weight:600;line-height:1.2;padding:.65rem;border:0;border-radius:8px;background:light-dark(#eef1f5,#2a303b);color:inherit;cursor:pointer}.va{grid-column:1/-1;background:#1f4fd1;color:#fff}:focus-visible{outline:3px solid #1f4fd1;outline-offset:2px}:root{color-scheme:light dark}`;
 const mandos = () => el('div', { className: 'mandos' }, el('button', { type: 'button', textContent: di`Quitar el último`, onclick: () => pide('quita'), disabled: !e.dichos.length }), el('button', { type: 'button', textContent: e.pausado ? di`Seguir` : di`Pausa`, onclick: () => pide('pausa') }), el('button', { type: 'button', className: 'va', textContent: di`Terminar`, onclick: () => pide('acaba') }));
 const lista = () => (e.dichos.length ? el('ol', { className: 'dichos' }, ...e.dichos.map((t) => el('li', {}, el('span', { textContent: t })))) : el('p', { className: 'nada', textContent: di`Todavía no has hecho nada.` }));
 function pon() {

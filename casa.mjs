@@ -2,28 +2,31 @@
 // node casa.mjs [--sin-abrir]
 import { spawn } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
-import { mkdir, readdir, readFile, rename } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { abreFuera, mata, SUYO } from './ajustes.mjs';
+import { abreFuera, aparte, mata, SUYO, tira } from './ajustes.mjs';
+import { lee as leeAviso } from './fallo.mjs';
 import { di, FRASES, IDIOMA, LENGUA, traductor } from './idioma.mjs';
 import { direccionDe } from './vistazo.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url)), PUERTO = 5330;
 const json = (f) => readFile(f, 'utf8').then(JSON.parse).catch(() => undefined);
 /** Lo que se puede pedir desde la página: qué programa se abre y con qué. */
-export const TRABAJOS = { mira: ({ donde }) => ['vistazo.mjs', donde], ensena: ({ donde, titulo }) => ['ensena.mjs', donde, ...(titulo ? [`--titulo=${titulo}`] : [])], repite: ({ hecho }) => ['repite.mjs', hecho.carpeta], aldia: ({ hecho }) => ['repite.mjs', hecho.carpeta, '--al-dia'] };
+export const TRABAJOS = { mira: ({ donde }) => ['vistazo.mjs', donde], ensena: ({ donde, titulo }) => ['ensena.mjs', donde, ...(titulo ? [`--titulo=${titulo}`] : [])], repite: ({ hecho }) => ['repite.mjs', hecho.carpeta], aldia: ({ hecho }) => ['repite.mjs', hecho.carpeta, '--al-dia'],
+  boton: ({ donde, correo }) => ['boton.mjs', donde, '--pon', ...(correo ? [`--correo=${correo}`] : [])], fallo: ({ aviso, donde }) => ['fallo.mjs', aviso, ...(donde ? [`--donde=${donde}`] : [])], refallo: ({ hecho }) => ['fallo.mjs', hecho.carpeta] };
 
 /** Lo que ya se ha hecho, lo último primero: sale de lo que ha dejado guardado cada herramienta. */
 export async function hechos(suyo = SUYO) {
   const lee = async (clase, archivo, saca) => (await Promise.all((await readdir(join(suyo, clase)).catch(() => [])).map(async (d) => { const j = await json(join(suyo, clase, d, archivo)); return j && { clase, id: `${clase}/${d}`, carpeta: join(suyo, clase, d), ...saca(j, join(suyo, clase, d)) }; }))).filter(Boolean);
-  const [vistazos, guias] = await Promise.all([
+  const [vistazos, guias, fallos] = await Promise.all([
     lee('vistazos', 'vistazo.json', (j, d) => ({ nombre: j.nombre, dice: j.titulo, donde: j.donde, cuando: j.acaba, foto: existsSync(join(d, 'pc.jpg')) && 'pc.jpg', rotas: j.rotas, paginas: j.paginas?.length })),
     lee('guias', 'guia.json', (j, d) => ({ nombre: j.titulo, dice: di`Guía de ${j.escenas.flatMap((e) => e.pasos).length} pasos`, donde: j.donde, cuando: j.hecha, foto: existsSync(join(d, 'fotos', '1.jpg')) && 'fotos/1.jpg', guia: true, vigilada: j.vigilada })),
+    lee('fallos', 'fallo.json', (j, d) => ({ nombre: j.fallo?.dice?.split('\n')[0].slice(0, 120) || di`Algo no va`, dice: j.titulo, cuando: j.cuando, foto: existsSync(join(d, 'final.jpg')) && 'final.jpg', rotas: ['pasa', 'atascado'].includes(j.estado) ? 1 : 0, bien: j.estado === 'arreglado', fallo: true })),
   ]);
-  return [...vistazos, ...guias].filter((x) => x.cuando).sort((a, b) => Date.parse(b.cuando) - Date.parse(a.cuando));
+  return [...vistazos, ...guias, ...fallos].filter((x) => x.cuando).sort((a, b) => Date.parse(b.cuando) - Date.parse(a.cuando));
 }
 
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.pdf': 'application/pdf', '.webm': 'video/webm', '.mp4': 'video/mp4', '.json': 'application/json', '.md': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8' };
@@ -32,11 +35,11 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
   const cola = []; let n = 0, lista = await hechos(suyo);
   const html = (await readFile(join(AQUI, 'casa.html'), 'utf8')).replace(/\{\{(.+?)\}\}/g, (_, t) => di(t)).replace('/*DI*/', () => `const LENGUA = '${LENGUA}', di = (${traductor})(${JSON.stringify(FRASES).replaceAll('<', '\\u003c')});`).replace('lang="es"', `lang="${IDIOMA}"`);
   const cuenta = ({ h, ...t }) => ({ ...t, dice: t.dice.trimEnd().split('\n').filter(Boolean).slice(-6) }), estado = () => ({ cola: cola.map(cuenta), hechos: lista.map(({ carpeta, ...x }) => x) });
-  const empieza = (que, x, nombre) => {
+  const empieza = (que, x, nombre, sobra) => {
     const t = { n: ++n, que, nombre, desde: Date.now(), dice: '' }; cola.push(t);
-    t.h = spawn(process.execPath, trabajos[que](x), { cwd: AQUI, env: { ...process.env, TESTARUDO_IDIOMA: IDIOMA }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    t.h = spawn(process.execPath, trabajos[que](x), { cwd: AQUI, env: { ...process.env, TESTARUDO_IDIOMA: IDIOMA, TESTARUDO_CARPETA: suyo }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     for (const s of [t.h.stdout, t.h.stderr]) s.setEncoding('utf8').on('data', (d) => { t.dice = (t.dice + d).slice(-8000); });
-    t.h.on('close', async (codigo) => { const antes = new Set(lista.map((x) => x.id)); lista = await hechos(suyo); Object.assign(t, { acaba: Date.now(), bien: codigo === 0, hecho: lista.find((x) => !antes.has(x.id))?.id }); });
+    t.h.on('close', async (codigo) => { const antes = new Set(lista.map((x) => x.id)); lista = await hechos(suyo); Object.assign(t, { acaba: Date.now(), bien: codigo === 0, hecho: lista.find((x) => !antes.has(x.id))?.id ?? (que === 'refallo' ? x.hecho.id : undefined) }); await tira(sobra); });
   };
   const s = createServer(async (q, r) => {
     const da = (x, c = 200) => r.writeHead(c, { 'content-type': 'application/json' }).end(JSON.stringify(x)), mal = (fallo) => da({ fallo }, 400), yo = `127.0.0.1:${s.address().port}`;
@@ -55,10 +58,19 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
     const hecho = lista.find((x) => x.id === a.id);
     if (ruta === '/haz') {
       if (!Object.hasOwn(trabajos, a.que)) return mal('?');
+      const llega = a.que === 'fallo' && String(a.aviso ?? '').trim(); let sobra;
       const escrito = String(a.donde ?? '').trim().replace(/^"|"$/g, '').replace(/^~(?=[\\/])/, homedir()), donde = hecho ? hecho.donde : existsSync(escrito) && escrito ? resolve(escrito) : direccionDe(escrito);
+      if (a.que === 'boton' && !(donde && existsSync(donde))) return mal(di`Para esto hace falta la carpeta de tu web, donde están sus archivos.`);
+      if (a.que === 'boton' && a.correo && !/^[^\s"<>@]+@[^\s"<>@]+$/.test(a.correo)) return mal(di`Ese correo no está bien escrito.`);
+      if (a.que === 'fallo') { // lo que se pega se guarda aparte, para dárselo al que lo repite
+        if (!llega) return mal(di`Pega el aviso, o elige el archivo.`);
+        if (escrito && !donde) return mal(di`No encuentro «${escrito}». Escribe la dirección de una web, como mi-web.com, o la carpeta de un proyecto tuyo.`);
+        if (!/^https:\/\/github\.com\/\S+$/.test(llega)) { try { leeAviso(llega); } catch (e) { return mal(e.message); } sobra = aparte('aviso'); await writeFile(join(sobra, 'aviso.txt'), llega); }
+        empieza('fallo', { aviso: sobra ? join(sobra, 'aviso.txt') : llega, donde }, sobra ? leeAviso(llega).dice.split('\n')[0].slice(0, 120) || di`Algo no va` : llega, sobra); return da(estado());
+      }
       if (!hecho && !donde && !(a.que === 'ensena' && !escrito)) return mal(escrito ? di`No encuentro «${escrito}». Escribe la dirección de una web, como mi-web.com, o la carpeta de un proyecto tuyo.` : di`Escribe primero qué web quieres.`);
       if (cola.some((t) => !t.acaba && t.que === a.que && t.nombre === (hecho?.nombre ?? donde))) return mal(di`Ya está en ello.`);
-      empieza(a.que, { donde: donde ?? '', titulo: a.titulo, hecho }, hecho?.nombre ?? donde ?? '');
+      empieza(a.que, { donde: donde ?? '', titulo: a.titulo, correo: a.correo, hecho }, hecho?.nombre ?? donde ?? '');
     } else if (ruta === '/para') { const t = cola.find((x) => x.n === a.n); if (t && !t.acaba) mata(t.h.pid); else if (t) cola.splice(cola.indexOf(t), 1); }
     else if (ruta === '/abre') { if (!hecho) return mal(di`Eso ya no está.`); abreFuera(a.que === 'pdf' ? join(hecho.carpeta, (await readdir(hecho.carpeta)).find((x) => x.endsWith('.pdf'))) : hecho.carpeta); }
     else if (ruta === '/quita') { if (!hecho) return mal(di`Eso ya no está.`); await mkdir(papelera, { recursive: true }); await rename(hecho.carpeta, join(papelera, hecho.id.replace('/', '-'))); lista = await hechos(suyo); } // no se borra: se aparta

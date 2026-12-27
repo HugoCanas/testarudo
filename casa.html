@@ -13,12 +13,17 @@ h2{font:650 1.5rem/1.2 "Segoe UI Variable Display","Segoe UI",system-ui,sans-ser
 .donde input:hover{border-color:var(--floja)}.donde input::placeholder{color:var(--floja);opacity:.8}
 .donde span{display:block;margin-top:.5rem;color:var(--floja)}
 .haz{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:1rem;margin-top:1.5rem}
-button{font:600 1rem/1.25 inherit;font-family:inherit;color:inherit;background:var(--plano);border:0;border-radius:9px;padding:.65rem 1rem;cursor:pointer}
+button{font:inherit;font-size:1rem;font-weight:600;line-height:1.25;color:inherit;background:var(--plano);border:0;border-radius:9px;padding:.65rem 1rem;cursor:pointer}
 button:hover{background:light-dark(#e4e8ef,#2a303b)}
 .haz button{text-align:start;padding:1.15rem 1.25rem 1.3rem;border-radius:12px;font-weight:400;color:var(--floja);line-height:1.45;align-content:start;display:grid;gap:.3rem}
 .haz b{font-size:1.25rem;font-weight:650;color:var(--tinta);letter-spacing:-.01em}
 .haz button:first-child{background:var(--marca);color:#fffd}.haz button:first-child b{color:#fff}.haz button:first-child:hover{background:light-dark(#173fae,#5580ff)}
 :focus-visible{outline:3px solid var(--marca);outline-offset:2px}
+.otra{margin:1.5rem 0 0;color:var(--floja)}.otra button{font-size:inherit;background:none;padding:0;border-radius:3px;color:var(--tinta);text-decoration:underline;text-underline-offset:.2em;text-decoration-color:var(--raya)}.otra button:hover{background:none;text-decoration-color:currentColor}
+dialog{border:0;border-radius:16px;padding:clamp(1.25rem,4vw,2rem);width:min(38rem,calc(100vw - 1.5rem));max-height:calc(100dvh - 1.5rem);overflow:auto;background:var(--fondo);color:inherit;box-shadow:0 20px 70px #0006}dialog::backdrop{background:#0009}
+dialog h2{margin:0 0 .5rem}dialog p{margin:0 0 1.25rem;color:var(--floja)}dialog p.mal{color:var(--rojo)}dialog label{display:block;font-weight:600;margin-bottom:1.1rem}dialog label span{display:block;font-weight:400;color:var(--floja);font-size:.9375rem;margin-top:.3rem}
+dialog input,dialog textarea{display:block;font:inherit;font-weight:400;width:100%;margin-top:.35rem;color:inherit;background:var(--fondo);border:1.5px solid var(--raya);border-radius:9px;padding:.6rem .8rem}dialog textarea{resize:vertical;min-height:6.5rem}dialog input[type=file]{padding:.45rem .6rem}
+.si{background:var(--marca);color:#fff}.si:hover{background:light-dark(#173fae,#5580ff)}dialog .botones{justify-content:start}
 .mal{color:var(--rojo);font-weight:600;margin:1rem 0 0}
 .lista{list-style:none;margin:0;padding:0}
 .lista li{display:grid;grid-template-columns:11rem minmax(0,1fr) auto;gap:.5rem 1.5rem;align-items:center;padding-block:1.1rem;border-top:1px solid var(--raya)}
@@ -39,29 +44,48 @@ details div{position:absolute;z-index:1;inset:calc(100% + .35rem) 0 auto auto;di
   <div class="haz">
     <button name="que" value="mira"><b>{{Buscar lo que está roto}}</b>{{La abre entera, en el ordenador y en el móvil, y te enseña cada fallo con su foto. Tarda un minuto.}}</button>
     <button name="que" value="ensena"><b>{{Hacer una guía}}</b>{{Haz tú algo una vez y sale la guía con los pasos y las fotos, en una página y en PDF.}}</button>
+    <button type="button" id="pon"><b>{{Poner el botón «Algo no va»}}</b>{{Va en tu propia web. A quien algo no le funcione lo pulsa, y te llega lo que ha hecho paso a paso.}}</button>
   </div>
   <p class="mal" role="alert" hidden></p>
+  <p class="otra">{{¿Te ha llegado un aviso de ese botón?}} <button type="button" id="llega">{{Repetir lo que le pasó}}</button></p>
 </form>
+<dialog id="d-pon" aria-labelledby="t-pon"><form method="dialog" data-que="boton"><h2 id="t-pon">{{Poner el botón «Algo no va»}}</h2><p>{{Añade una línea a tus páginas y un archivo, algo-no-va.js. No se envía nada hasta que quien lo pulsa ve lo que manda y le da a Enviar.}}</p>
+  <label>{{La carpeta de tu web}}<input name="donde" autocomplete="off" spellcheck="false" placeholder="D:\webs\mi-web"></label>
+  <label>{{A qué correo te llegan los avisos}}<input name="correo" type="email" autocomplete="email"><span>{{Se puede leer en el código de tu web. Si lo dejas vacío, quien avise descarga un archivo y te lo manda como quiera.}}</span></label>
+  <p class="mal" role="alert" hidden></p><div class="botones"><button class="si">{{Ponerlo}}</button><button type="button" class="no">{{Cancelar}}</button></div></form></dialog>
+<dialog id="d-llega" aria-labelledby="t-llega"><form method="dialog" data-que="fallo"><h2 id="t-llega">{{Repetir lo que le pasó}}</h2><p>{{Doy los mismos pasos en un navegador y te digo si es verdad y dónde se rompe.}}</p>
+  <label>{{Pega el correo entero, o la dirección de GitHub donde está}}<textarea name="aviso" spellcheck="false"></textarea></label>
+  <label>{{O elige el archivo que te han mandado}}<input type="file" accept=".json,.txt,.eml"></label>
+  <label>{{Dónde tienes esa web en tu ordenador}}<input name="donde" autocomplete="off" spellcheck="false" placeholder="http://localhost:5173"><span>{{Su dirección o su carpeta. Si lo dejas vacío, se prueba en la publicada y me paro antes de enviar nada.}}</span></label>
+  <p class="mal" role="alert" hidden></p><div class="botones"><button class="si">{{Repetirlo}}</button><button type="button" class="no">{{Cancelar}}</button></div></form></dialog>
 <section id="marcha" aria-live="polite" hidden><h2>{{En marcha}}</h2><ul class="lista marcha"></ul></section>
 <section id="hechos" hidden><h2>{{Lo que ya has hecho}}</h2><ul class="lista"></ul></section>
 </main><script type="module">
 /*DI*/
 const $ = (x) => document.querySelector(x), el = (t, mas = {}, ...dentro) => { const e = Object.assign(document.createElement(t), mas); e.append(...dentro); return e; };
-const manda = async (ruta, x) => { const r = await fetch(ruta, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(x) }), j = await r.json().catch(() => ({})); mal(j.fallo); if (r.ok) pinta(j); return r.ok; }, mal = (t) => { $('.mal').textContent = t ?? ''; $('.mal').hidden = !t; };
+const manda = async (ruta, x, donde) => { const r = await fetch(ruta, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(x) }), j = await r.json().catch(() => ({})); mal(j.fallo, donde); if (r.ok) pinta(j); return r.ok; }, mal = (t, donde = $('main>form')) => { const m = donde.querySelector('.mal'); m.textContent = t ?? ''; m.hidden = !t; };
 const ver = (h, f = 'index.html') => `ver/${h.id.split('/').map(encodeURIComponent).join('/')}/${f}`;
 const boton = (texto, f, mas) => el('button', { type: 'button', textContent: texto, onclick: f, ...mas }), hace = (iso) => { const d = new Date(iso), m = (Date.now() - d) / 60000; return m < 2 ? di`ahora mismo` : m < 60 ? di`hace ${Math.round(m)} minutos` : d.toLocaleDateString(LENGUA, { day: 'numeric', month: 'long', ...(m < 1440 * 6 && { hour: 'numeric', minute: '2-digit' }) }); };
-const QUE = { mira: (n) => di`Buscando lo que está roto en ${n}`, ensena: (n) => di`Haciendo una guía de ${n}`, repite: (n) => di`Comprobando «${n}»`, aldia: (n) => di`Poniendo al día «${n}»` }, corto = (n) => n.replace(/^https?:\/\/(www\.)?|\/$/g, '');
+const QUE = { mira: (n) => di`Buscando lo que está roto en ${n}`, ensena: (n) => di`Haciendo una guía de ${n}`, repite: (n) => di`Comprobando «${n}»`, aldia: (n) => di`Poniendo al día «${n}»`, boton: (n) => di`El botón «Algo no va» en ${n}`, fallo: (n) => di`Repitiendo «${n}»`, refallo: (n) => di`Comprobando si «${n}» está arreglado` }, corto = (n) => n.replace(/^https?:\/\/(www\.)?|\/$/g, '');
 let antes = '', reloj;
 function pinta(e) {
   clearTimeout(reloj); reloj = setTimeout(mira, e.cola.some((t) => !t.acaba) ? 900 : 5000);
   const ahora = JSON.stringify(e); if (ahora === antes) return; antes = ahora;
   $('#marcha').hidden = !e.cola.length; $('#hechos').hidden = !e.hechos.length;
-  $('.marcha').replaceChildren(...e.cola.toReversed().map((t) => { const h = e.hechos.find((x) => x.id === t.hecho); return el('li', {}, el('div', {}, h ? el('a', { href: ver(h), target: '_blank', textContent: h.nombre }) : el('b', { className: t.acaba ? '' : 'gira', textContent: (QUE[t.que] ?? ((n) => n))(corto(t.nombre)) }), h ? el('p', { className: h.rotas ? 'rota' : 'bien', textContent: h.dice }) : t.acaba && !t.bien ? el('p', { className: 'rota', textContent: di`No ha salido bien` }) : ''), el('div', { className: 'botones' }, h ? boton(di`Ver el resultado`, () => open(ver(h))) : '', boton(t.acaba ? di`Quitar de aquí` : di`Parar`, () => manda('para', { n: t.n }))), h || !t.dice.length ? '' : el('pre', { textContent: t.dice.join('\n') })); }));
-  $('#hechos .lista').replaceChildren(...e.hechos.slice(0, 60).map((h) => el('li', {}, h.foto ? el('img', { src: ver(h, h.foto), alt: '', loading: 'lazy' }) : el('span', { className: 'sin' }), el('div', {}, el('a', { href: ver(h), target: '_blank', textContent: h.nombre }), el('p', { className: h.rotas ? 'rota' : '', textContent: h.dice }), el('p', { textContent: hace(h.cuando) })), el('div', { className: 'botones' },
-    ...(h.guia ? [boton(di`Ver el PDF`, () => manda('abre', { id: h.id, que: 'pdf' })), boton(di`¿Sigue funcionando?`, () => manda('haz', { que: 'repite', id: h.id }))] : h.donde ? [boton(di`Volver a mirar`, () => manda('haz', { que: 'mira', id: h.id }))] : []), el('details', {}, el('summary', { textContent: di`Más` }), el('div', {}, h.guia ? boton(di`Hacer las fotos otra vez`, () => manda('haz', { que: 'aldia', id: h.id })) : '', boton(di`Abrir la carpeta`, () => manda('abre', { id: h.id })), boton(di`Quitar de la lista`, () => manda('quita', { id: h.id }))))))));
+  $('.marcha').replaceChildren(...e.cola.toReversed().map((t) => { const h = e.hechos.find((x) => x.id === t.hecho); return el('li', {}, el('div', {}, h ? el('a', { href: ver(h), target: '_blank', textContent: h.nombre }) : el('b', { className: t.acaba ? '' : 'gira', textContent: (QUE[t.que] ?? ((n) => n))(corto(t.nombre)) }), h ? el('p', { className: h.rotas ? 'rota' : 'bien', textContent: h.dice }) : t.acaba && t.bien ? el('p', { className: 'bien', textContent: di`Hecho` }) : t.acaba && !t.bien ? el('p', { className: 'rota', textContent: di`No ha salido bien` }) : ''), el('div', { className: 'botones' }, h ? boton(di`Ver el resultado`, () => open(ver(h))) : '', boton(t.acaba ? di`Quitar de aquí` : di`Parar`, () => manda('para', { n: t.n }))), h || !t.dice.length ? '' : el('pre', { textContent: t.dice.join('\n') })); }));
+  $('#hechos .lista').replaceChildren(...e.hechos.slice(0, 60).map((h) => el('li', {}, h.foto ? el('img', { src: ver(h, h.foto), alt: '', loading: 'lazy' }) : el('span', { className: 'sin' }), el('div', {}, el('a', { href: ver(h), target: '_blank', textContent: h.nombre }), el('p', { className: h.rotas ? 'rota' : h.bien ? 'bien' : '', textContent: h.dice }), el('p', { textContent: hace(h.cuando) })), el('div', { className: 'botones' },
+    ...(h.guia ? [boton(di`Ver el PDF`, () => manda('abre', { id: h.id, que: 'pdf' })), boton(di`¿Sigue funcionando?`, () => manda('haz', { que: 'repite', id: h.id }))] : h.fallo ? [boton(di`¿Está ya arreglado?`, () => manda('haz', { que: 'refallo', id: h.id }))] : h.donde ? [boton(di`Volver a mirar`, () => manda('haz', { que: 'mira', id: h.id }))] : []), el('details', {}, el('summary', { textContent: di`Más` }), el('div', {}, h.guia ? boton(di`Hacer las fotos otra vez`, () => manda('haz', { que: 'aldia', id: h.id })) : '', boton(di`Abrir la carpeta`, () => manda('abre', { id: h.id })), boton(di`Quitar de la lista`, () => manda('quita', { id: h.id }))))))));
   for (const d of document.querySelectorAll('details')) d.addEventListener('toggle', () => { if (d.open) for (const o of document.querySelectorAll('details[open]')) if (o !== d) o.open = false; });
 }
 const mira = () => fetch('estado').then((r) => r.json()).then(pinta).catch(() => { reloj = setTimeout(mira, 4000); mal(di`Testarudo está cerrado. Vuelve a abrirlo y sigue por aquí.`); });
-$('form').addEventListener('submit', async (ev) => { ev.preventDefault(); if (await manda('haz', { que: ev.submitter?.value ?? 'mira', donde: ev.target.donde.value })) $('#marcha').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+$('main>form').addEventListener('submit', async (ev) => { ev.preventDefault(); if (await manda('haz', { que: ev.submitter?.value ?? 'mira', donde: ev.target.donde.value })) $('#marcha').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+// Las dos cosas que hay que rellenar antes
+const abre = (d, x) => { d.querySelector('form').reset(); mal('', d); for (const [k, v] of Object.entries(x)) d.querySelector(`[name=${k}]`).value = v; d.showModal(); };
+$('#pon').addEventListener('click', () => abre($('#d-pon'), { donde: $('main>form').donde.value })); $('#llega').addEventListener('click', () => abre($('#d-llega'), {}));
+for (const d of document.querySelectorAll('dialog')) {
+  d.querySelector('.no').addEventListener('click', () => d.close());
+  d.querySelector('[type=file]')?.addEventListener('change', async (ev) => { const [f] = ev.target.files; if (f) d.querySelector('[name=aviso]').value = await f.text(); });
+  d.addEventListener('submit', async (ev) => { ev.preventDefault(); const f = ev.target; if (await manda('haz', { que: f.dataset.que, ...Object.fromEntries([...f.elements].filter((e) => e.name).map((e) => [e.name, e.value])) }, d)) { d.close(); $('#marcha').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } });
+}
 mira();
 </script></body></html>

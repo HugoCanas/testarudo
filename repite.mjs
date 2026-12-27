@@ -10,10 +10,9 @@ import { guardaGuia } from './guia.mjs';
 import { di, LENGUA } from './idioma.mjs';
 import { ACCIONES, aria, busca, porque, prepara } from './manos-web.mjs';
 import { sinCifras } from './pantalla.mjs';
+import { DE_PRUEBA } from './prueba.mjs';
 
 const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
-/** Lo que se pone donde la persona puso lo suyo. Lo demás se da en variables: TESTARUDO_CLAVE, TESTARUDO_CORREO… */
-const DE_PRUEBA = { correo: 'prueba@example.com', telefono: '600000000', cp: '48001', direccion: 'Calle Mayor 1', nacimiento: '1990-01-31', apellidos: 'Prueba Prueba', nombre: 'Prueba', dni: '00000000T' };
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
 /** Encuentra lo que toca ese paso, aunque tarde en salir. Si ya no se llama igual pero sigue en su sitio, vale, y se dice. */

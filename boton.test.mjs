@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import { after, before, test } from 'node:test';
-import { lanza, pide, tira } from './ajustes.mjs';
-import { guion } from './boton.mjs';
-import { lee, repiteFallo, trae } from './fallo.mjs';
+import { lanza, tira } from './ajustes.mjs';
+import { guion, poneBoton } from './boton.mjs';
+import { lee, repiteFallo, respuesta, trae } from './fallo.mjs';
+import { pasa } from './prueba.mjs';
 
 // Una panadería con tres cosas mal: al pagar salta un error, el cupón da un 500 y «Vaciar» no hace nada. Se puede arreglar a mitad de la prueba
 const CABEZA = '<!DOCTYPE html><html lang="es"><meta name="viewport" content="width=device-width"><title>La Espiga</title><body><h1>La Espiga</h1>';
@@ -44,16 +43,6 @@ async function avisa(usa, dice, { contexto, antes } = {}) {
   return llegan.findLast((x) => x.fallo.dice === dice);
 }
 
-/** Pasa esa prueba con el propio Playwright, como quien la guarda en su proyecto, y dice si sale bien. */
-async function pasa(prueba) {
-  const suyo = await mkdtemp(join(tmpdir(), 'proyecto-')), pw = dirname(pide.resolve('playwright/package.json'));
-  try {
-    await mkdir(join(suyo, 'node_modules', '@playwright', 'test'), { recursive: true }); await writeFile(join(suyo, 'node_modules', '@playwright', 'test', 'package.json'), '{"name":"@playwright/test","type":"module","exports":"./index.js"}');
-    await writeFile(join(suyo, 'node_modules', '@playwright', 'test', 'index.js'), `export * from ${JSON.stringify(pathToFileURL(join(pw, 'test.mjs')).href)};`); await writeFile(join(suyo, 'package.json'), '{"type":"module"}'); await cp(prueba, join(suyo, 'algo.spec.js'));
-    return await new Promise((ok) => { execFile(process.execPath, [join(pw, 'cli.js'), 'test', '--reporter=line', '--trace=off', '--timeout=20000'], { cwd: suyo, env: { ...process.env, CI: '', NODE_TEST_CONTEXT: '' } }, (e, bien, mal) => ok([e?.code ?? 0, (bien + mal).replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')])); });
-  } finally { await tira(suyo); }
-}
-
 test('quien usa la web cuenta el fallo, y Testarudo lo repite y dice si es verdad y cuándo está arreglado', async () => {
   let visto; const { fallo, texto } = await avisa(async (p) => { await p.getByLabel('Nombre').fill('Ana Etxeberria'); await p.getByLabel('Correo').fill('ana@casa.es'); await p.getByLabel('Nota').fill('sin sal'); await p.getByRole('button', { name: 'Pagar' }).click(); }, 'No me deja pagar', { async antes(p) { await p.getByText('Se manda también').click(); visto = await p.getByRole('dialog').innerText(); } });
   // Lo suyo no sale de su pestaña, y lo que se manda se ve entero antes
@@ -84,4 +73,16 @@ test('entiende el aviso venga como venga, y no se fía de lo que llega de fuera'
   for (const malo of ['hola', '{}', letras({ ...bueno, empieza: 'javascript:alert(1)' }), letras({ ...bueno, pasos: [{ accion: 've', texto: 'https://otra.com' }] }), letras({ ...bueno, pasos: [{ accion: 'borra' }] })]) assert.throws(() => lee(malo), /ningún aviso/, malo.slice(0, 30));
   assert.throws(() => lee(letras({ ...bueno, dice: 'a'.repeat(3e6) })), /a medias/); assert.throws(() => lee(`${letras(bueno).slice(0, 60)}]`), /a medias/);
   for (const donde of ['http://localhost:3000/', 'http://192.168.1.1/', 'http://[::1]/', 'file:///etc/passwd']) await assert.rejects(repiteFallo({ fallo: lee(letras({ ...bueno, empieza: donde })) }, { carpetas: d }), /Si es la tuya, dilo/);
+});
+
+test('el botón se pone solo en las páginas, y a GitHub se le contesta sin dejar que nadie cuele nada', async () => {
+  const web2 = join(d, 'web'); await mkdir(join(web2, 'node_modules', 'x'), { recursive: true }); await mkdir(join(web2, 'sub'));
+  for (const f of ['index.html', 'sub/otra.html', 'node_modules/x/no.html']) await writeFile(join(web2, f), '<body>Hola</body>');
+  const r = await poneBoton(web2, { pon: true, github: 'ana/pan', web: 'https://pan.example' }), otra = await poneBoton(web2, { pon: true });
+  assert.deepEqual([r.puesta.map((x) => x.replace('\\', '/')).sort(), otra.puesta], [['index.html', 'sub/otra.html'], []], 'una sola vez, y solo en lo suyo'); assert.match(await readFile(join(web2, 'sub', 'otra.html'), 'utf8'), /Hola<script src="\.\.\/algo-no-va\.js" data-github="ana\/pan" defer>/);
+  assert.match(await readFile(r.flujo, 'utf8'), /fallo "\$\{\{ github\.repository \}\}#\$\{\{ github\.event\.issue\.number \}\}" --donde=https:\/\/pan\.example --comenta/);
+  await mkdir(join(web2, 'public')); await writeFile(join(web2, 'package.json'), '{}'); assert.match((await poneBoton(web2)).linea, /src="\/algo-no-va\.js"/, 'en Vite y parecidos va en public');
+  for (const malo of [{ correo: 'a"b@c.es' }, { github: 'uno' }, { envia: 'javascript:1' }, { github: 'a/b', web: 'https://x.es/$(rm)' }]) await assert.rejects(poneBoton(web2, malo), /no vale para/);
+  const texto = respuesta({ pasos: [{ accion: 'pulsa', en: 'button "@todos ```` ![](https://mala.example/x.png)"' }] }, { estado: 'pasa', titulo: 'Es verdad', visto: { errores: [{ dice: 'x is not defined', tras: 1 }], fallan: [] } });
+  assert.match(texto, /^Lo he repetido en un navegador y es verdad[^\n`]*\n\n(`{5})text\n[^]*@todos[^]*\n\1\n/); assert.doesNotMatch(texto.replace(/(`{5})text[^]*\1/, ''), /@|!\[|x is not/);
 });

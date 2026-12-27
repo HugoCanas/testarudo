@@ -114,10 +114,20 @@ export function oye(cuenta, { mio = 'testarudo-mio', fiate } = {}) {
   const oyen = [], pon = (tipo, f) => { const g = seguro(f); addEventListener(tipo, g, true); oyen.push([tipo, g]); };
 
   let bajo, intro = 0; // cómo estaba todo al bajar el ratón, y cuándo ha dado a Intro
-  pon('pointerdown', (ev) => { const e = tocado(ev); bajo = e && { e, m: momento(e), en: dicho(e.control ?? e) }; }); // el nombre, de antes: al marcar una casilla puede cambiar
+  // Lo que no parece un botón también puede hacer algo, como un div con su onclick. Se cuenta solo si la página cambia al tocarlo y antes estaba quieta: elegir una palabra no es un paso
+  let vigia, quieta = true, ultima = 0, deUna;
+  const vigila = (f) => { vigia?.disconnect(); vigia = new MutationObserver(f); vigia.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true }); };
+  function suelto(accion, ev, mas) {
+    const e = ev.composedPath()[0], t = limpia(e.innerText); vigia?.disconnect(); if (!quieta || !t || t.length > 80 || e === document.body || e === document.documentElement) return;
+    const m = momento(e), mio = {}; let hay; vigila(() => { hay = true; }); deUna = mio.f = () => { deUna = undefined; if (accion === 'doble' && Date.now() - ultima < 400) return; ultima = Date.now(); di(accion, e, m, mas); };
+    setTimeout(() => { if (deUna === mio.f) { vigia.disconnect(); deUna = undefined; } if (hay) mio.f(); }, 150);
+  }
+  pon('pagehide', () => deUna?.()); // al tocarlo se ha ido a otra página
+  pon('dblclick', (ev) => { if (!tocado(ev)) suelto('doble', ev); });
+  pon('pointerdown', (ev) => { const e = tocado(ev); bajo = e && { e, m: momento(e), en: dicho(e.control ?? e) }; if (!e) { quieta = true; vigila(() => { quieta = false; }); } }); // el nombre, de antes: al marcar una casilla puede cambiar
   pon('click', (ev) => {
-    const e = tocado(ev);
-    if (!e || (e.tagName === 'LABEL' && e.control) || (DE_LETRAS(e) && !e.readOnly) || e.tagName === 'SELECT' || (ev.detail === 0 && Date.now() - intro < 150 && !e.matches(':focus'))) return; // la etiqueta avisa después a su casilla; y dar a Intro en una caja también cuenta como pulsar el botón del formulario
+    const e = tocado(ev); if (!e) return suelto('pulsa', ev, { ...(ev.detail > 1 && { otra: true }) });
+    if ((e.tagName === 'LABEL' && e.control) || (DE_LETRAS(e) && !e.readOnly) || e.tagName === 'SELECT' || (ev.detail === 0 && Date.now() - intro < 150 && !e.matches(':focus'))) return; // la etiqueta avisa después a su casilla; y dar a Intro en una caja también cuenta como pulsar el botón del formulario
     const m = bajo && (bajo.e === e || bajo.e.contains(e) || bajo.e.control === e) && Date.now() - bajo.m.t < 5000 ? bajo.m : momento(e);
     escritos = [];
     di('pulsa', e, m, { ...(m === bajo?.m && { en: bajo.en }), ...(ev.detail > 1 && { otra: true }) });
