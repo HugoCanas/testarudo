@@ -44,7 +44,7 @@ function lineas(aria) {
 }
 
 /** El control con ese nombre o, si no hay, el texto que diga eso. */
-async function busca(p, en, entradas) {
+export async function busca(p, en, entradas) {
   const { e, nombre, n, nada } = localiza(en, entradas);
   if (e) {
     const iguales = entradas.filter((x) => x.rol === e.rol && x.nombre === e.nombre);
@@ -55,7 +55,7 @@ async function busca(p, en, entradas) {
   throw nada;
 }
 
-const porque = (error) => {
+export const porque = (error) => {
   const t = String(error.message ?? error);
   if (/not enabled/.test(t)) return 'no se puede: está desactivado';
   const tapa = /^[^<\n]*<([^>\n]{1,120})>[^\n]*intercepts pointer events/m.exec(t);
@@ -151,7 +151,7 @@ export function dicho({ accion, en = '', texto = '', a = '', archivo }) {
     arrastra: `Arrastra ${e} ${d ? hacia(d) : `hasta ${llamado(a)}`}${con}`, sube: `Pulsa ${e} y elige un archivo ${archivo ?? 'datos.csv'} con ${t}`, recarga: 'Recarga la página', atras: 'Vuelve atrás en el navegador', espera: `Espera ${texto || 1} s`, ventana: `Pon la ventana a ${texto}`, conexion: CORTADA.test(texto) ? 'Quita la conexión a Internet' : 'Vuelve a poner la conexión a Internet', ubicacion: /\d/.test(texto) ? `Ponte en ${texto}` : 'No des permiso para saber dónde estás', reloj: `Adelanta el reloj ${texto}`, agita: 'Agita el móvil', lee: `Mira ${e}` }[accion] ?? accion;
 }
 
-const aria = async (p, solos) => lineas(await p.locator('body').ariaSnapshot().catch(() => '')).map((e) => (solos?.has(molde(e)) ? { ...e, nombre: sinCifras(e.nombre), valor: sinCifras(e.valor) } : e));
+export const aria = async (p, solos) => lineas(await p.locator('body').ariaSnapshot().catch(() => '')).map((e) => (solos?.has(molde(e)) ? { ...e, nombre: sinCifras(e.nombre), valor: sinCifras(e.valor) } : e));
 /** Espera a que la pantalla lleve un rato sin cambiar: lo que se va con una animación tarda dos o tres décimas en irse. */
 async function quieta(p, solos) {
   let a = await aria(p, solos), iguales = 0;

@@ -1,9 +1,9 @@
 // Dónde está cada cosa en este PC. En otro ordenador (o en la nube) se dice en un ajustes.json al lado de este archivo, que no se sube: solo lo que cambie.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const suyos = fileURLToPath(new URL('ajustes.json', import.meta.url)), CASA = process.env.LOCALAPPDATA ?? join(homedir(), ...(process.platform === 'darwin' ? ['Library', 'Caches'] : ['.cache']));
@@ -34,6 +34,12 @@ export async function lanza(opciones = {}) {
   }
   throw new Error('No encuentro ningún navegador. Con esto se baja uno (150 MB): npx playwright install chromium');
 }
+
+const DE_AQUI = dirname(fileURLToPath(import.meta.url));
+/** Dónde se deja lo que se hace: en la carpeta del proyecto o, si se ha abierto con npx, en la que esté la persona. */
+export const SUYO = /[\\/]node_modules[\\/]/.test(DE_AQUI) ? process.cwd() : DE_AQUI;
+/** Abre un archivo, una carpeta o una dirección con el programa de siempre del ordenador. */
+export const abreFuera = (que) => spawn(...(process.platform === 'win32' ? ['explorer.exe', [que]] : [process.platform === 'darwin' ? 'open' : 'xdg-open', [que]]), { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
 
 /** El ffmpeg que trae Playwright, que se llama distinto en cada sistema. */
 export function ffmpeg() {

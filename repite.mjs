@@ -1,0 +1,146 @@
+// El vigilante: repite él solo lo que se enseñó una vez, y avisa si ya no sale igual. Se para antes de comprar, enviar o borrar nada.
+// node repite.mjs CARPETA-DE-LA-GUIA [--al-dia: vuelve a hacer las fotos] [--ventana: para verlo]
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { lanza } from './ajustes.mjs';
+import { frasea, grabadora, redacta, TUYO } from './ensena.mjs';
+import { guardaGuia, hoy } from './guia.mjs';
+import { di, LENGUA } from './idioma.mjs';
+import { ACCIONES, aria, busca, porque } from './manos-web.mjs';
+import { sinCifras } from './pantalla.mjs';
+
+const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+/** Lo que se pone donde la persona puso lo suyo. Lo demás se da en variables: TESTARUDO_CLAVE, TESTARUDO_CORREO… */
+const DE_PRUEBA = { correo: 'prueba@example.com', telefono: '600000000', cp: '48001', direccion: 'Calle Mayor 1', nacimiento: '1990-01-31', apellidos: 'Prueba Prueba', nombre: 'Prueba', dni: '00000000T' };
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+/** Encuentra lo que toca ese paso, aunque tarde en salir. Si ya no se llama igual pero sigue en su sitio, vale, y se dice. */
+export async function halla(p, paso, tope = 8000) {
+  const f = (paso.marco && p.frames().find((x) => x.url().startsWith(paso.marco))) || p, fin = Date.now() + tope; let mal;
+  const seVe = async (l) => { if (await l.isVisible().catch(() => false)) return true; await l.evaluate((e) => { for (let x = e.parentElement; x; x = x.parentElement) if (x.checkVisibility()) return void x.setAttribute('data-testarudo-encima', ''); }).catch(() => {}); await f.locator('[data-testarudo-encima]').first().hover({ timeout: 1000 }).catch(() => {}); await f.locator('[data-testarudo-encima]').evaluateAll((l) => l.forEach((e) => e.removeAttribute('data-testarudo-encima'))).catch(() => {}); return l.isVisible().catch(() => false); }; // un menú que se abre al pasar el ratón
+  for (let i = 0; Date.now() < fin; i++) {
+    if (paso.en) try { const [l] = await busca(f, paso.en, await aria(f)); if (await seVe(l)) return { l }; const letrero = (await l.evaluateHandle((e) => e.labels?.[0] ?? null, undefined, { timeout: 500 }).catch(() => null))?.asElement(); if (await letrero?.isVisible()) return { l: letrero }; /* una casilla dibujada a mano: se pulsa su letrero */ mal = new Error(di`está, pero no se ve`); } catch (e) { mal = e; }
+    const l = paso.sel && f.locator(paso.sel); // por su sitio: enseguida si se llama igual y solo está escondido, y al cabo de un rato si ha cambiado de nombre
+    if (l && await l.count().catch(() => 0) === 1) {
+      const ahora = await l.evaluate((e) => `"${(e.innerText || e.textContent || e.ariaLabel || e.placeholder || '').replace(/\s+/g, ' ').trim().slice(0, 80)}"`).catch(() => ''), igual = !paso.en || (ahora.length > 2 && paso.en.includes(ahora.slice(1, -1)));
+      if ((igual || i > 4 || Date.now() > fin - 700) && (await seVe(l))) return { l, ...(!igual && { ahora }) };
+    }
+    await pausa(300);
+  }
+  throw mal ?? new Error(di`ya no está`);
+}
+
+const valor = (paso, datos) => {
+  if (!paso.dato) return paso.texto ?? '';
+  const v = datos[`TESTARUDO_${paso.dato.toUpperCase()}`] ?? DE_PRUEBA[paso.dato];
+  if (v === undefined) throw new Error(di`hace falta ${TUYO[paso.dato]}. Se le da en la variable ${`TESTARUDO_${paso.dato.toUpperCase()}`}`);
+  return v;
+};
+async function haz(p, l, paso, datos) {
+  const x = { ...paso, texto: valor(paso, datos) };
+  if (paso.accion === 've') return p.goto(paso.texto, { waitUntil: 'domcontentloaded' });
+  if (paso.accion === 'atras') return p.goBack({ waitUntil: 'domcontentloaded' });
+  if (paso.accion === 'sube') return l.setInputFiles((paso.archivo || 'prueba.txt').split(', ').map((name) => ({ name, mimeType: /\.(png|jpe?g|webp|gif)$/i.test(name) ? 'image/png' : 'text/plain', buffer: /\.(png|jpe?g|webp|gif)$/i.test(name) ? PIXEL : Buffer.from('Prueba') })));
+  if (paso.accion === 'escribe' && paso.hasta) return l.fill(x.texto);
+  if (paso.accion === 'elige') return l.selectOption(x.texto.split(', ').map((label) => ({ label })));
+  if (paso.accion === 'arrastra') return l.dragTo((await halla(p, { en: paso.a, sel: paso.aSel })).l);
+  if (paso.accion === 'pulsa') x.texto = '';
+  for (let i = 0; i < (paso.veces ?? 1); i++) await ACCIONES[paso.accion](p, l, x);
+  if (paso.intro) await p.keyboard.press('Enter');
+  return undefined;
+}
+
+/**
+ * Repite la guía de esa carpeta. Con `alDia` vuelve a hacer las fotos y la pinta de nuevo, con los textos que se hubieran retocado.
+ * Devuelve { bien, dice, paso, cambiados, hasta }: en qué paso se ha quedado, qué botones se llaman ahora de otra manera y si se ha parado antes de enviar algo.
+ */
+export async function repite(carpeta, { alDia, ventana, datos = process.env, donde, avisa = () => {}, tope } = {}) {
+  const g = JSON.parse(await readFile(join(carpeta, 'guia.json'), 'utf8')), todos = g.escenas.flatMap((e) => e.pasos), t0 = Date.now(), casa = donde ?? g.donde, errores = [], cambiados = [];
+  if (!casa) throw new Error(di`Esta guía es de una web de tu ordenador: di dónde está con --donde=http://localhost:5173`);
+  const nav = await lanza({ headless: !ventana });
+  try {
+    const ctx = await nav.newContext({ viewport: { width: 1280, height: 800 }, locale: LENGUA }), hojas = [], ojo = (p) => { hojas.push(p); p.setDefaultTimeout(5000); p.on('dialog', (d) => d.accept().catch(() => {})); p.on('pageerror', (e) => errores.push(e.message.split('\n')[0])); p.on('close', () => hojas.splice(hojas.indexOf(p), 1)); };
+    ctx.on('page', ojo);
+    const oido = alDia && (await grabadora(ctx, { fiate: true, avisa })); let p = await ctx.newPage(), parado;
+    const cuenta = async (mas) => { const foto = await p.screenshot({ type: 'jpeg', quality: 85 }).catch(() => undefined); return { titulo: g.titulo, ...mas, foto, cambiados, errores: [...new Set(errores)].slice(0, 5), segundos: Math.round((Date.now() - t0) / 100) / 10 }; };
+    try { const r = await p.goto(casa, { waitUntil: 'domcontentloaded', timeout: 30000 }); if (r?.status() >= 400) return await cuenta({ bien: false, dice: di`La web contesta con un error ${r.status()}` }); }
+    catch (e) { return await cuenta({ bien: false, dice: di`No se puede abrir ${casa}: ${/ERR_[A-Z_]+/.exec(e.message)?.[0] ?? e.message.split('\n')[0]}` }); }
+    for (const [i, { paso, para, dicho }] of todos.entries()) {
+      const queda = (e) => cuenta({ bien: false, paso: i + 1, dice: di`Se queda en el paso ${i + 1}, «${dicho}»: ${porque(e)}` }), dentro = !['ve', 'atras', 'tecla'].includes(paso.accion);
+      try {
+        const { l, ahora } = dentro ? await halla(p, paso, tope) : {};
+        const antes = frasea(paso), luego = ahora && frasea({ ...paso, en: ahora, letrero: undefined }); if (ahora && antes !== luego) cambiados.push({ paso: i + 1, antes, ahora: luego });
+        if (para) { if (!(await l.isEnabled())) throw new Error(di`está desactivado`); parado = i; if (oido) { await l.evaluate((e) => window.testarudoOye.toca(e)); await pausa(400); } break; }
+        const habia = hojas.length; await haz(p, l, paso, datos);
+        if (paso.pestana) for (let k = 0; k < 40 && hojas.length === habia; k++) await pausa(100);
+        p = hojas.at(-1) ?? p; await p.waitForLoadState('domcontentloaded').catch(() => {}); await pausa(oido ? 350 : 60);
+      } catch (e) { return await queda(e); }
+    }
+    if (oido) await alDiaDe(carpeta, g, await oido.fin(), parado);
+    if (parado !== undefined) return await cuenta({ bien: true, hasta: parado + 1, dice: cambiados.length ? di`Sigue funcionando, pero hay cosas que ya no se llaman igual` : di`Sigue funcionando. Me he parado antes de «${todos[parado].dicho}», para no hacerlo de verdad` });
+    const quiere = (g.final.titulares ?? []).map(sinCifras), lee = () => p.evaluate(() => [...document.querySelectorAll('h1,h2,h3,[role=alert],[role=status],[role=heading]')].map((e) => e.innerText.replace(/\s+/g, ' ').trim()).filter(Boolean)).catch(() => []);
+    let l = await lee(); for (let i = 0; i < 20 && quiere.length && !l.some((t) => quiere.includes(sinCifras(t))); i++) { await pausa(300); l = await lee(); }
+    if (quiere.length && !l.some((t) => quiere.includes(sinCifras(t)))) return await cuenta({ bien: false, dice: di`Llega al final, pero ya no pone lo mismo: antes ponía «${g.final.titulares[0]}» y ahora «${l[0] ?? di`nada`}»` });
+    return await cuenta({ bien: true, dice: cambiados.length ? di`Sigue funcionando, pero hay cosas que ya no se llaman igual` : di`Sigue funcionando` });
+  } finally { await nav.close(); }
+}
+
+/** La guía de antes con las fotos de ahora. Los textos que retocó la persona se quedan, y desde donde se ha parado se queda lo de antes. */
+async function alDiaDe(carpeta, g, visto, parado) {
+  const viejos = g.escenas.flatMap((e) => e.pasos), nueva = redacta(visto, g), lee = async (e) => ({ ...e, tapa: [], ...(e.foto && { foto: await readFile(join(carpeta, e.foto)) }) }); let i = 0;
+  for (const e of nueva.escenas) for (const p of e.pasos) { const v = viejos[i++]; if (!v) continue; if (v.dicho !== frasea(v.paso) || frasea(v.paso) === p.dicho) p.dicho = v.dicho; if (v.para) p.para = true; else delete p.para; p.paso = { ...p.paso, ...(v.paso.dato && { dato: v.paso.dato, texto: undefined }) }; }
+  let k = 0; const quedan = []; for (const e of g.escenas) { k += e.pasos.length; if (parado !== undefined && k > parado + 1) quedan.push(await lee({ ...e, pasos: e.pasos.slice(Math.max(0, e.pasos.length - (k - parado - 1))) })); }
+  await guardaGuia(carpeta, { ...g, hecha: nueva.hecha, escenas: [...nueva.escenas, ...quedan], final: parado === undefined ? { ...nueva.final, dicho: g.final.dicho } : await lee(g.final) });
+}
+
+const ACCION = (guias, paquete) => `# Hecho por Testarudo: cada mañana repite estas guías y, si algo ha dejado de funcionar, GitHub te manda un correo.
+name: ${di`Vigilante`}
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+jobs:
+  vigila:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npx -y playwright@1.56.1 install --with-deps chromium
+      - run: npx -y ${paquete} vigila ${guias}
+        env: # lo tuyo se guarda en los secretos del repositorio, en Settings > Secrets and variables > Actions
+          TESTARUDO_CLAVE: \${{ secrets.TESTARUDO_CLAVE }}
+          TESTARUDO_CORREO: \${{ secrets.TESTARUDO_CORREO }}
+          TESTARUDO_USUARIO: \${{ secrets.TESTARUDO_USUARIO }}
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: ${di`fotos`}
+          path: ${guias}/**/vigila-*.jpg
+`;
+/** Deja en ese repositorio de Git lo que hace falta para que GitHub repita la guía cada mañana, gratis y con el ordenador apagado. */
+export async function enGitHub(carpeta, repo = process.cwd()) {
+  if (!existsSync(join(repo, '.git'))) throw new Error(di`Esto se hace desde la carpeta de un proyecto que esté en GitHub`);
+  const suya = join(repo, '.testarudo', basename(resolve(carpeta)).replace(/(-\d+){5}$/, '')), { desde } = JSON.parse(await readFile(new URL('package.json', import.meta.url), 'utf8')), flujo = join(repo, '.github', 'workflows', 'testarudo.yml');
+  await mkdir(suya, { recursive: true }); await mkdir(dirname(flujo), { recursive: true });
+  await cp(join(carpeta, 'guia.json'), join(suya, 'guia.json')); await writeFile(flujo, ACCION('.testarudo', desde));
+  return [flujo, suya];
+}
+
+/** Las guías que hay en esa carpeta: ella misma o las que lleve dentro. */
+export const guiasDe = (d) => (existsSync(join(d, 'guia.json')) ? [d] : existsSync(d) ? readdirSync(d).map((x) => join(d, x)).filter((x) => existsSync(join(x, 'guia.json'))) : []);
+
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  const que = process.argv.slice(2).filter((x) => !x.startsWith('--')), tiene = (x) => process.argv.includes(`--${x}`), donde = process.argv.find((x) => x.startsWith('--donde='))?.slice(8), l = que.flatMap((x) => guiasDe(resolve(x)));
+  if (!l.length) { console.log(di`Di qué guía quieres repetir: la carpeta que hizo Enseña.`); process.exit(1); }
+  for (const d of l) {
+    if (tiene('en-github')) { console.log((await enGitHub(d)).join('\n')); continue; }
+    const r = await repite(d, { alDia: tiene('al-dia'), ventana: tiene('ventana'), donde, avisa: console.log });
+    if (!r.bien) { process.exitCode = 1; if (r.foto) { const f = join(d, `vigila-${hoy()}.jpg`); await writeFile(f, r.foto); r.dice += `\n   ${f}`; } }
+    console.log(`${r.bien ? '✔' : '✘'} ${r.titulo}: ${r.dice}${r.cambiados.map((c) => `\n   ${di`Paso ${c.paso}`}: ${c.antes} → ${c.ahora}`).join('')}${r.errores.map((e) => `\n   ${di`La web ha dado este error`}: ${e}`).join('')}`);
+  }
+}

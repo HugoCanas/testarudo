@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Usa tu web como una persona y te enseña lo que está roto",
   "private": true,
+  "desde": "github:HugoCanas/testarudo#mejoras",
   "type": "module",
   "engines": { "node": ">=22" },
   "bin": { "testarudo": "vistazo.mjs" },

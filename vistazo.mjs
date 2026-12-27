@@ -1,22 +1,20 @@
 #!/usr/bin/env node
 // Vistazo: mira una web entera en un minuto y dice lo que está roto, con una foto de cada cosa. Sin IA, sin tarjeta gráfica y en cualquier ordenador.
 // node vistazo.mjs mi-web.com [--pulsa] [--paginas=15] [--exige]   ·   node vistazo.mjs CARPETA
-import { spawn } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { lanza, pide } from './ajustes.mjs';
+import { abreFuera, lanza, pide, SUYO } from './ajustes.mjs';
 import { nombreDe, secretos } from './codigo.mjs';
 import { cuantos, pintaVistazo } from './informe.mjs';
 import { prepara } from './manos-web.mjs';
 import { corta } from './pantalla.mjs';
 import { cuaderno } from './testarudo.mjs';
 
-const AQUI = dirname(fileURLToPath(import.meta.url)), SUYO = /[\\/]node_modules[\\/]/.test(AQUI) ? process.cwd() : AQUI; // con npx, el informe se deja donde esté la persona
 const TOPE = 15, MOVIL = 390, FOTOS = 3; // páginas que se abren, ancho del móvil y fotos de cada clase de fallo
 const NO_TOCAR = /log.?out|sign.?out|salir|cerrar.?sesi|delete|remove|borrar|eliminar|unsubscribe|de.baja/i; // ni se abren ni se pulsan, por si hacen algo
 const INOCENTES = /ResizeObserver loop|play\(\)|AbortError|NotAllowedError|^Script error/; // salen en webs que van bien, y quien las usa no nota nada
@@ -312,7 +310,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     if (!esDireccion(donde)) { console.log('Preparar una copia de la web…'); copia = await mkdtemp(join(realpathSync.native(tmpdir()), 'vistazo-')); casa = await prepara(donde, copia); }
     const { pagina, titulo, rotas } = await vistazo({ donde: casa?.donde ?? donde, nombre: casa && clave, copia: !!casa, destino, pulsa: !!casa || deCasa(donde) || tiene('pulsa'), varias: !!casa && sonVarias(join(copia, 'dist')), tope: Number(process.argv.find((x) => /^--paginas=\d+$/.test(x))?.split('=')[1]) || undefined });
     console.log(`\n${titulo}\n${pagina}`);
-    if (tiene('abre')) spawn(...(process.platform === 'win32' ? ['explorer.exe', [pagina]] : [process.platform === 'darwin' ? 'open' : 'xdg-open', [pagina]]), { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
+    if (tiene('abre')) abreFuera(pagina);
     if (tiene('exige') && rotas) process.exitCode = 1; // para usarlo en un programa que no deja publicar si algo está roto
   } catch (e) { console.log(`\n${e.message}`); process.exitCode = 1; } finally { casa?.cierra(); if (copia) await rm(copia, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch(() => {}); }
 }

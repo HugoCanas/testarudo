@@ -71,7 +71,7 @@ export async function zip(destino, nombre, archivos) {
   return sitio;
 }
 /** Lo descomprime con el programa del sistema, no con lo nuestro: así se sabe que lo abre cualquiera. */
-export const descomprime = (f, donde) => (process.platform === 'win32' ? corre(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', f, '-C', donde], { windowsHide: true }) : corre('unzip', ['-q', f, '-d', donde]));
+export const descomprime = (f, donde) => (process.platform === 'win32' ? corre(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', f, '-C', donde], { windowsHide: true }) : corre('unzip', ['-q', f, '-d', donde], { env: { ...process.env, LC_ALL: process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8' } })); // sin decirle la lengua, en algunos Linux «año» sale como a#U00f1o
 
 const TEXTO = /\.(m?[jt]sx?|vue|s?css|html?|json|java|kts?|gradle|xml|properties|php|twig|py|cs|sql|ya?ml|sh|bat|ini|toml|env\.\w+)$/i, CODIGO = /\.(m?[jt]sx?|vue|s?css|html?|php)$/i;
 const RUTA = /["'`(]((?:[A-Za-z]:(?:\\{1,2}|\/)|\/Users\/\w+\/)[^"'`)\n<>|*?]{2,})/g;
