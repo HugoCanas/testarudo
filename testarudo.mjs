@@ -88,8 +88,8 @@ export function cuaderno(donde, manos = web, promesas = '', previo = {}) {
           for (let x; Date.now() < hasta && (x = cola.shift());) {
             const en = van[x[0]] > 1 ? x.join(' #') : x[0], p = raros.has(en) ? null : await pasada(donde, [...previos, { accion: 'pulsa', en }], { ...suyas, solos }).catch(() => null), t = p ? cuenta(p.hechos.at(-1), vaiven).trim() : '';
             // «Vaciar la lista» no hace nada si la lista está vacía: antes de sospechar, otra vez con la página ya usada
-            if (/^NO CAMBIA NADA/.test(t) && usada.length && !(await pasada(donde, [...previos, ...usada, { accion: 'pulsa', en }], { ...suyas, solos, sabidos: previos.length + usada.length }).then((r) => (r.hechos.at(-1).error ? 'NO' : cuenta(r.hechos.at(-1), vaiven).trim()), () => 'NO')).startsWith('NO')) continue;
-            if (/^NO CAMBIA NADA|la imagen sí \(un 0,|^Fuera de ese control|ERROR de la página|Error en la consola|no lleva a ningún sitio|lo tapa/m.test(t)) { raros.set(en, `${en}${movil ? ', en un móvil' : ''} → ${t.replace(/\s+/g, ' ')}`); cada?.({ en, movil, hecho: p.hechos.at(-1), dice: t }); }
+            if (NADA.test(t) && usada.length && !NADA.test(await pasada(donde, [...previos, ...usada, { accion: 'pulsa', en }], { ...suyas, solos, sabidos: previos.length + usada.length }).then((r) => (r.hechos.at(-1).error ? 'NO CAMBIA NADA' : cuenta(r.hechos.at(-1), vaiven).trim()), () => 'NO CAMBIA NADA'))) continue;
+            if (NADA.test(t) || /ERROR de la página|Error en la consola|no lleva a ningún sitio|lo tapa/.test(t)) { raros.set(en, `${en}${movil ? ', en un móvil' : ''} → ${t.replace(/\s+/g, ' ')}`); cada?.({ en, movil, hecho: p.hechos.at(-1), dice: t }); }
           }
         }));
       }
@@ -198,6 +198,7 @@ export function cuaderno(donde, manos = web, promesas = '', previo = {}) {
   };
 }
 
+const NADA = /^NO CAMBIA NADA|la imagen sí \(un 0,|^Fuera de ese control/m; // al pulsarlo no pasa nada: como mucho, cambia el propio botón
 const MUCHOS = 25; // con más pasos, el vídeo no hay quien lo siga
 const herramientas = ({ ACCIONES, COSA }) => [
   { name: 'usar', description: COSA.usar,

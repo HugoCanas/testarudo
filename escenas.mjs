@@ -35,6 +35,8 @@ export function escenario() {
       const e = abierta ?? nueva(h, m);
       e.pasos.push(uno); pon(e, m, h.antesDe(m.t)); cierra();
     },
+    /** Ha llegado otra foto de esa pestaña: si se está escribiendo en ella, vale la nueva. */
+    refresca(h) { const f = h.ultima(); if (abierta?.h === h && f) Object.assign(abierta, { foto: f.data, mide: f.mide }); },
     /** Ha ido a una página escribiendo su dirección, o ha vuelto atrás: no hay nada que enseñar en la foto. */
     va(h, { url, titulo, vuelta }) { cierra(); escenas.push({ h, url, titulo, pasos: [{ paso: vuelta ? { accion: 'atras' } : { accion: 've', texto: url }, caja: null }], tapa: [], sinFoto: true }); },
     /** El último paso que se dio como mucho tres segundos antes de `t`: es el que ha provocado lo que acaba de pasar. */
@@ -45,6 +47,9 @@ export function escenario() {
     acaba() { clearTimeout(abierta?.reloj); if (abierta) pon(abierta, { tapa: abierta.tapa, cajas: {} }, abierta.h.ultima()); cierra(); return escenas.map(({ h, reloj, ...e }) => ({ ...e, sinFoto: !e.foto })); },
   };
 }
+
+/** La guía con lo que se le ha cambiado al retocarla: textos, pasos que se quitan y trozos que se tapan. */
+export const conCambios = (g, x) => ({ ...g, titulo: x.titulo, que: x.que, ...(x.fallo && { fallo: { ...g.fallo, ...x.fallo } }), escenas: x.escenas.map((e) => ({ ...g.escenas[e.i], tapa: e.tapa, pasos: e.pasos.map((p) => ({ ...g.escenas[e.i].pasos[p.i], dicho: p.dicho, para: p.para })) })).filter((e) => e.pasos.length), final: { ...g.final, dicho: x.final.dicho, tapa: x.final.tapa } });
 
 const COMPRA = /compra|paga|pedido|encarg|reserv|contrat|publica|borr|elimin|buy|pay|order|checkout|book|publish|delete|remove/i, ENVIA = /confirm|acepta|guarda|env[ií]a|suscri|apunt|inscri|reg[ií]str|send|submit|save|subscribe|sign.?up|accept/i;
 /** Hasta dónde se puede repetir solo: antes de lo primero que compre, envíe o borre algo. Entrar con la cuenta o buscar no cuentan. */

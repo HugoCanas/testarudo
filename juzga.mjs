@@ -80,6 +80,8 @@ const SECRETAS = [['de una IA', /\bsk-[\w-]{20,}/g, (t) => /\d/.test(t) && /[A-Z
 /** Las claves que hay en ese texto y no tendría que ver nadie: de qué son y dónde empiezan. Una clase de CSS que se llama sk-algo no cuenta. */
 export const secretos = (t) => SECRETAS.flatMap(([de, r, si = () => true]) => [...t.matchAll(r)].filter((m) => si(m[0])).map((m) => ({ de, clave: m[0], sitio: m.index })));
 
+/** Si esa dirección es de este mismo ordenador. */
+export const deCasa = (u) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(u).hostname);
 /** Direcciones que ni se abren ni se pulsan, por si hacen algo. */
 export const NO_TOCAR = /log.?out|sign.?out|salir|cerrar.?sesi|delete|remove|borrar|eliminar|unsubscribe|de.baja/i;
 /** Lo que pide robots.txt que no abran los programas. Gana la regla más larga. */

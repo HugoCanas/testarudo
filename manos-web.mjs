@@ -90,6 +90,8 @@ export const ACCIONES = {
     if (/^(date|time|month|week|datetime-local|color|range)$/.test(await l.evaluate((e) => e.type ?? ''))) return l.fill(texto);
     await l.click(); await p.keyboard.press('ControlOrMeta+a'); // en un Mac es la tecla cmd
     await (texto ? p.keyboard.type(texto) : p.keyboard.press('Delete'));
+    // La coma de los decimales solo vale si el navegador está en español: en los demás se la come, y 1,50 se queda en 150
+    if (/^-?\d+,\d+$/.test(texto) && (await l.evaluate((e) => e.type === 'number' && e.value).catch(() => false)) === texto.replace(',', '')) await l.fill(texto.replace(',', '.'));
   },
   teclea: (p, _, { texto = '' }) => p.keyboard.type(texto),
   tecla: (p, _, { texto = '' }) => p.keyboard.press(texto.split('+').map((t) => (/\+/.test(texto) && t.trim().length === 1 ? t.trim().toLowerCase() : tecla(t))).join('+')),

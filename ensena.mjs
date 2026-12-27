@@ -6,7 +6,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { abreFuera, aparte, guardaEn, hoy, lanza, tira } from './ajustes.mjs';
-import { dondePara, escenario, redacta as deEscenas } from './escenas.mjs';
+import { conCambios, dondePara, escenario, redacta as deEscenas } from './escenas.mjs';
 import { fraseador } from './frases.mjs';
 import { di, FRASES, LENGUA, traductor } from './idioma.mjs';
 import { guardaGuia } from './guia.mjs';
@@ -140,8 +140,7 @@ export async function ensena({ donde = '', titulo = '', carpetas = guardaEn('gui
         fase = 'edita'; await m.bringToFront(); await pinta(); avisa(di`Guía hecha: ${hecho.html}`); alEditar?.(m, hace).catch(falla);
       },
       async guarda(x) {
-        const elige = (e, i) => ({ ...guia.escenas[i], tapa: e.tapa, pasos: e.pasos.map((p) => ({ ...guia.escenas[i].pasos[p.i], dicho: p.dicho, para: p.para })) });
-        const antes = guia; guia = { ...guia, titulo: x.titulo, que: x.que, escenas: x.escenas.map((e) => elige(e, e.i)).filter((e) => e.pasos.length), final: { ...guia.final, dicho: x.final.dicho, tapa: x.final.tapa } };
+        const antes = guia; guia = conCambios(guia, x);
         try { await guarda(); } catch (e) { return { mal: e.message.split('\n')[0] }; } finally { guia = antes; }
         return { hecho };
       },

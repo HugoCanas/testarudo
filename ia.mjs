@@ -45,8 +45,8 @@ async function modelosDe(ia, tope = 1500) {
   const p = /^http:/.test(ia.url) ? await da('/props') : undefined; // llama.cpp dice cuánto le cabe y si ve fotos
   return { modelos: l.data.filter((m) => !NO_HABLA.test(m.id)).map((m) => ({ id: m.id, encendido: !!p, ojos: p?.modalities?.vision, cabe: p?.default_generation_settings?.n_ctx })) };
 }
-/** El mejor para esto de los que haya: el que ya está encendido, el que sabe usar herramientas, el que ve fotos y, a igualdad, el más grande de los que caben con holgura. */
-export const elige = (l, cabe = totalmem() * 0.6) => l.toSorted((a, b) => (b.manos !== false) - (a.manos !== false) || ((b.pesa ?? 0) <= cabe) - ((a.pesa ?? 0) <= cabe) || !!b.encendido - !!a.encendido || !!b.ojos - !!a.ojos || (b.pesa ?? 0) - (a.pesa ?? 0))[0];
+/** El mejor para esto de los que haya: el que ya está encendido, el que sabe usar herramientas, el que ve fotos y, a igualdad, el más grande de los que caben con holgura. Si no cabe ninguno, el más pequeño. */
+export const elige = (l, tope = totalmem() * 0.6) => { const cabe = (m) => (m.pesa ?? 0) <= tope; return l.toSorted((a, b) => (b.manos !== false) - (a.manos !== false) || cabe(b) - cabe(a) || !!b.encendido - !!a.encendido || !!b.ojos - !!a.ojos || ((b.pesa ?? 0) - (a.pesa ?? 0)) * (cabe(a) ? 1 : -1))[0]; };
 
 const SUYA = join(homedir(), '.testarudo.json'), leeSuya = (f = SUYA) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return {}; } };
 /** La que eligió la persona con «testarudo ia MODELO». */

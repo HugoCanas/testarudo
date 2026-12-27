@@ -35,7 +35,7 @@ it('encuentra la IA que haya, elige la que mejor vale y no guarda ninguna llave'
     await assert.rejects(buscaIA({ modelo: 'otra', suya: {}, conocidas, env }), /No tienes «otra». Hay: grande:70b/); await assert.rejects(buscaIA({ pedida: '127.0.0.1:9', suya: {}, conocidas, env }), /no contesta ninguna IA/); assert.equal(await buscaIA({ suya: {}, conocidas: [nada], env }), undefined);
     assert.equal((await buscaIA({ suya: { url: 'http://127.0.0.1:9/v1', modelo: 'x' }, conocidas, env })).modelo, 'buena:8b', 'si la que eligió está apagada, vale otra');
   } finally { o.cierra(); }
-  assert.equal(elige([{ id: 'a', manos: true, pesa: 5 }, { id: 'b', manos: true, pesa: 9 }, { id: 'c', pesa: 99 }], 50).id, 'b'); assert.equal(elige([{ id: 'a', manos: true, pesa: 9 }, { id: 'b', manos: true, pesa: 5, encendido: true }], 50).id, 'b');
+  assert.equal(elige([{ id: 'a', manos: true, pesa: 5 }, { id: 'b', manos: true, pesa: 9 }, { id: 'c', pesa: 99 }], 50).id, 'b'); assert.equal(elige([{ id: 'a', manos: true, pesa: 90 }, { id: 'b', manos: true, pesa: 60 }], 50).id, 'b', 'si no cabe ninguna, la que menos ocupe'); assert.equal(elige([{ id: 'a', manos: true, pesa: 9 }, { id: 'b', manos: true, pesa: 5, encendido: true }], 50).id, 'b');
   assert.deepEqual([prepara({ url: 'https://api.openai.com/v1' }).memoria, prepara({ url: 'http://localhost:1234/v1', cabe: 4096 }).memoria], [100000, 4096]);
 });
 

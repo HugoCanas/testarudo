@@ -1,4 +1,4 @@
-// Lo que cuenta la gente con el botón «Algo no va»: Testarudo da los mismos pasos en un navegador, dice si es verdad y enseña dónde se rompe.
+// Lo que cuenta la gente con el botón «Algo no va» o con la extensión del navegador: Testarudo da los mismos pasos en un navegador, dice si es verdad y enseña dónde se rompe.
 // node fallo.mjs ARCHIVO | TEXTO DEL CORREO | https://github.com/usuario/repo/issues/12 | CARPETA (para ver si ya está arreglado)  [--donde=http://localhost:5173 o la carpeta de tu web] [--envia] [--ventana]
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -20,6 +20,7 @@ const deAqui = (u) => new URL(u).protocol === 'file:' || /^(localhost|.*\.localh
 /** El aviso que hay en ese texto: el archivo que se descarga, el correo o lo que se ha escrito en GitHub. Lo manda gente de fuera, así que solo se coge lo que se conoce, y con su medida. */
 export function lee(texto) {
   const mal = () => new Error(di`Ahí no hay ningún aviso del botón «Algo no va».`); let x;
+  texto = /<script type="application\/json" id="testarudo">([^<]+)</.exec(texto)?.[1] ?? texto; // la página que se descarga desde la extensión
   try { x = JSON.parse(texto); x = x.fallo ?? x; } catch {
     const letras = /\[testarudo:([\w\s=-]{20,}?)\]/.exec(texto)?.[1].replace(/=\r?\n|\s/g, ''); if (!letras) throw mal();
     try { x = JSON.parse(inflateRawSync(Buffer.from(letras, 'base64url'), { maxOutputLength: 2e6 }).toString()); } catch { throw new Error(di`Ese aviso ha llegado a medias: cópialo entero, hasta el corchete del final.`); }

@@ -66,7 +66,7 @@ export function colorDe(data) {
 }
 
 /** Va dentro de la guía: verla de paso en paso, con la foto en grande, y el botón que la copia entera, con sus fotos, para pegarla en un documento o en un correo. */
-function vida(t) {
+export function vida(t) {
   const d = document.querySelector('dialog'), pone = (s) => d.querySelector(s), [antes, luego] = d.querySelectorAll('nav button'); let va = 0, junta = [];
   // Lo que no tiene foto («Entra en…») se lee con la siguiente
   const hojas = [...document.querySelectorAll('.escena')].flatMap((e) => { junta.push(...e.querySelectorAll('li,.fin')); if (!e.querySelector('.foto')) return []; const h = { foto: e.querySelector('.foto'), textos: junta }; junta = []; return [h]; });
@@ -111,6 +111,8 @@ function vida(t) {
 }
 
 
+/** Lo que dice la página mientras se usa. */
+export const textosDe = (di) => ({ copiada: di`Copiada. Ya la puedes pegar donde quieras.`, mal: di`No se ha podido copiar. Prueba a abrir la guía en Chrome o en Edge.`, sigue: di`Siguiente`, cierra: di`Cerrar` });
 /**
  * La página entera de la guía `g`, en el idioma de `di`. `foto(e)` da la dirección de la foto de una escena, y `marca` es el color de la web.
  * Si `g.fallo` está, no es una guía sino un aviso: lleva delante lo que pasa y lo que tendría que pasar, detrás lo que ha dado error por dentro y, sin que se vea, lo que Testarudo necesita para repetirlo.
@@ -123,7 +125,7 @@ export function paginaGuia(g, { di, IDIOMA, LENGUA, marca, foto }) {
   partes.push(`<section class="escena"><p class="fin">${seguro(g.final.dicho)}</p>${FOTO(g.final, di`La pantalla al acabar`)}</section>`);
   const DATO = (que, t) => (t?.trim() ? `<div class="dato"><h2>${que}</h2><p>${seguro(t.trim())}</p></div>` : ''), LISTA = (l) => `<ul>${l.map((x) => `<li>${seguro(x)}</li>`).join('')}</ul>`;
   const dentro = f ? `<section class="dentro">${f.malos?.length ? `<h2>${di`Lo que ha dado error por dentro`}</h2>${LISTA(f.malos)}` : ''}<h2>${di`Con qué se ha visto`}</h2><p>${seguro(f.equipo)}</p></section>` : '';
-  const T = { copiada: di`Copiada. Ya la puedes pegar donde quieras.`, mal: di`No se ha podido copiar. Prueba a abrir la guía en Chrome o en Edge.`, sigue: di`Siguiente`, cierra: di`Cerrar` }, hayFotos = [...g.escenas, g.final].some((e) => e.foto);
+  const T = textosDe(di), hayFotos = [...g.escenas, g.final].some((e) => e.foto);
   return `<!DOCTYPE html>
 <html lang="${IDIOMA}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${seguro(g.titulo)}</title><style>${ESTILO}</style></head>
 <body style="--marca:${marca}"><header><div><h1>${seguro(g.titulo)}</h1><p>${donde ? `${di`Empieza en ${'\u0001'}.`.replace('\u0001', `<a href="${seguro(g.donde)}">${seguro(donde)}</a>`)} ` : ''}${seguro(que)} ${f ? di`Visto el ${cuando}.` : di`Hecha el ${cuando}.`}</p>${hayFotos ? `<button type="button" class="boton empieza">${di`Verla paso a paso`}</button>` : ''}</div></header>
