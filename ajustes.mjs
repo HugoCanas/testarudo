@@ -22,14 +22,14 @@ if (!existsSync(AJUSTES.modulos)) AJUSTES.modulos = AQUI; // donde no están los
 /** Para pedir Playwright y lo que trae dentro. */
 export const pide = createRequire(existsSync(AJUSTES.navegador) ? AJUSTES.navegador : import.meta.url);
 
-const PASO = process.env.HTTPS_PROXY || process.env.https_proxy; // en algunas empresas se sale a Internet por ahí
+const PASO = process.env.HTTPS_PROXY || process.env.https_proxy; // en algunas empresas se sale a Internet por ahí. Lo de este ordenador no: el <-loopback> va el primero porque manda la última regla, y si falta lo pone Playwright al final
 const NAVEGADORES = [undefined, 'chrome', 'msedge']; // el de Playwright y, si no está, el Chrome o el Edge que ya tenga el ordenador
 let vale;
 /** Abre un navegador sin ventana. Así se puede usar en un ordenador en el que no se ha bajado nada más. */
 export async function lanza(opciones = {}) {
   const { chromium } = pide('playwright');
   for (const channel of vale ?? NAVEGADORES) {
-    try { const n = await chromium.launch({ ...(PASO && { proxy: { server: PASO, bypass: 'localhost,127.0.0.1,[::1]' } }), ...opciones, channel }); vale = [channel]; return n; }
+    try { const n = await chromium.launch({ ...(PASO && { proxy: { server: PASO, bypass: '<-loopback>,localhost,127.0.0.1,[::1]' } }), ...opciones, channel }); vale = [channel]; return n; }
     catch (e) { if (!/Executable doesn't exist|is not found at|not supported on/.test(e.message)) throw e; }
   }
   throw new Error('No encuentro ningún navegador. Con esto se baja uno (150 MB): npx playwright install chromium');
