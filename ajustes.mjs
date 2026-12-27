@@ -1,9 +1,10 @@
 // Dónde está cada cosa en este PC. En otro ordenador (o en la nube) se dice en un ajustes.json al lado de este archivo, que no se sube: solo lo que cambie.
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join, parse } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const suyos = fileURLToPath(new URL('ajustes.json', import.meta.url)), CASA = process.env.LOCALAPPDATA ?? join(homedir(), ...(process.platform === 'darwin' ? ['Library', 'Caches'] : ['.cache']));
@@ -36,8 +37,17 @@ export async function lanza(opciones = {}) {
 }
 
 const DE_AQUI = dirname(fileURLToPath(import.meta.url));
-/** Dónde se deja lo que se hace: en la carpeta del proyecto o, si se ha abierto con npx, en la que esté la persona. */
-export const SUYO = /[\\/]node_modules[\\/]/.test(DE_AQUI) ? process.cwd() : DE_AQUI;
+/** Una carpeta en la que tenga sentido dejar algo: no la raíz del disco ni las de Windows, que es donde arrancan a veces los programas que abre otro. */
+const sirve = (d) => { try { accessSync(d, constants.W_OK); return parse(d).root !== d && !/[\\/]Windows([\\/]|$)/i.test(d); } catch { return false; } };
+/** Dónde se deja lo que se hace: aquí mismo o, si se ha abierto con npx, en una carpeta «testarudo» donde esté la persona. */
+export const SUYO = process.env.TESTARUDO_CARPETA ?? (/[\\/]node_modules[\\/]/.test(DE_AQUI) ? join(sirve(process.cwd()) ? process.cwd() : homedir(), 'testarudo') : DE_AQUI);
+/** La carpeta de esa clase de cosas (vistazos, guias…). Si está dentro de un proyecto de la persona, su Git no la ve. */
+export const guardaEn = (clase, suyo = SUYO) => { if (suyo !== DE_AQUI && !existsSync(join(suyo, '.gitignore'))) { mkdirSync(suyo, { recursive: true }); writeFileSync(join(suyo, '.gitignore'), '*\n'); } return join(suyo, clase); };
+/** Una carpeta de usar y tirar, y cómo se tira: en Windows, lo que se acaba de cerrar tarda un poco en soltarse. */
+export const aparte = (nombre) => mkdtempSync(join(realpathSync.native(tmpdir()), `${nombre}-`));
+export const tira = (d) => d && rm(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch(() => {});
+/** Ahora, como se pone detrás del nombre de una carpeta: 2026-12-24-03-15. */
+export const hoy = (d = new Date()) => [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()].map((x) => String(x).padStart(2, '0')).join('-');
 /** Abre un archivo, una carpeta o una dirección con el programa de siempre del ordenador. */
 export const abreFuera = (que) => spawn(...(process.platform === 'win32' ? ['explorer.exe', [que]] : [process.platform === 'darwin' ? 'open' : 'xdg-open', [que]]), { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
 

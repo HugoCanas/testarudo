@@ -5,12 +5,11 @@ import { realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { lanza, pide } from './ajustes.mjs';
-import { di, IDIOMA, LENGUA } from './idioma.mjs';
+import { habla } from './idioma.mjs';
 import { seguro } from './informe.mjs';
 import { color, imprime } from './manual.mjs';
 
 const { jpegjs } = pide('playwright-core/lib/utilsBundle');
-export const hoy = (d = new Date()) => [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()].map((x) => String(x).padStart(2, '0')).join('-');
 
 /** Tapa esos trozos de la foto de verdad (lo de debajo se borra, no se difumina, para que no se pueda recuperar) y le quita lo que le sobre por abajo si está vacío. Devuelve también qué parte del alto queda. */
 export function apana(foto, tapa = [], cajas = []) {
@@ -111,7 +110,7 @@ export async function guardaGuia(destino, g) {
 
 /** Pinta la guía de esa carpeta: una página suelta con todo dentro, el PDF y el texto con sus fotos para una wiki o un README. */
 export async function pintaGuia(destino) {
-  const g = JSON.parse(await readFile(join(destino, 'guia.json'), 'utf8')), conFoto = g.escenas.find((e) => e.foto) ?? g.final, lee = async (f) => readFile(join(destino, f)), marca = conFoto.foto ? color(await lee(conFoto.foto)) : 'rgb(32 36 46)';
+  const g = JSON.parse(await readFile(join(destino, 'guia.json'), 'utf8')), { di, IDIOMA, LENGUA } = habla(g.idioma), conFoto = g.escenas.find((e) => e.foto) ?? g.final, lee = async (f) => readFile(join(destino, f)), marca = conFoto.foto ? color(await lee(conFoto.foto)) : 'rgb(32 36 46)';
   let n = 0; const total = g.escenas.flatMap((e) => e.pasos).length, donde = g.donde && sitio(g.donde), cuando = new Date(g.hecha).toLocaleDateString(LENGUA, { day: 'numeric', month: 'long', year: 'numeric' });
   const MARCA = ({ caja: c, n }) => (c ? `<i class="marca${c[1] < 3 ? ' alta' : ''}${c[0] + c[2] > 97.5 ? ' fuera' : ''}" style="left:${c[0]}%;top:${c[1]}%;width:${c[2]}%;height:${c[3]}%" aria-hidden="true">${n ? `<b>${n}</b>` : ''}</i>` : '');
   const FOTO = async (e, alt, van = []) => (e.foto ? `<figure>${sitio(e.url, e.titulo) ? `<div class="sitio">${CANDADO}<span>${seguro(sitio(e.url, e.titulo))}</span></div>` : ''}<button type="button" class="foto" aria-label="${seguro(`${alt}. ${di`Verla en grande`}`)}"><img src="data:image/jpeg;base64,${(await lee(e.foto)).toString('base64')}" alt="" width="${e.mide[0]}" height="${e.mide[1]}">${van.map(MARCA).join('')}</button></figure>` : '');

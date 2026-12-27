@@ -1,13 +1,12 @@
 // El vigilante: repite él solo lo que se enseñó una vez, y avisa si ya no sale igual. Se para antes de comprar, enviar o borrar nada.
 // node repite.mjs CARPETA-DE-LA-GUIA [--al-dia: vuelve a hacer las fotos] [--ventana: para verlo]
 import { existsSync, readdirSync, realpathSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { lanza } from './ajustes.mjs';
+import { aparte, hoy, lanza, tira } from './ajustes.mjs';
 import { frasea, grabadora, redacta, TUYO } from './ensena.mjs';
-import { guardaGuia, hoy } from './guia.mjs';
+import { guardaGuia } from './guia.mjs';
 import { di, LENGUA } from './idioma.mjs';
 import { ACCIONES, aria, busca, porque, prepara } from './manos-web.mjs';
 import { sinCifras } from './pantalla.mjs';
@@ -58,7 +57,7 @@ async function haz(p, l, paso, datos) {
  * Devuelve { bien, dice, paso, cambiados, hasta }: en qué paso se ha quedado, qué botones se llaman ahora de otra manera y si se ha parado antes de enviar algo.
  */
 export async function repite(carpeta, { alDia, ventana, datos = process.env, donde, avisa = () => {}, tope } = {}) {
-  const g = JSON.parse(await readFile(join(carpeta, 'guia.json'), 'utf8')), todos = g.escenas.flatMap((e) => e.pasos), t0 = Date.now(), errores = [], cambiados = [], suya = !donde && !g.donde && g.carpeta && existsSync(g.carpeta), copia = suya && (await mkdtemp(join(realpathSync.native(tmpdir()), 'repite-'))), aqui = suya && (await prepara(g.carpeta, copia)), casa = donde ?? g.donde ?? aqui?.donde;
+  const g = JSON.parse(await readFile(join(carpeta, 'guia.json'), 'utf8')), todos = g.escenas.flatMap((e) => e.pasos), t0 = Date.now(), errores = [], cambiados = [], suya = !donde && !g.donde && g.carpeta && existsSync(g.carpeta), copia = suya && aparte('repite'), aqui = suya ? await prepara(g.carpeta, copia) : undefined, casa = donde ?? g.donde ?? aqui?.donde;
   if (!casa) throw new Error(di`Esta guía es de una web de tu ordenador: di dónde está con --donde=http://localhost:5173`);
   const nav = await lanza({ headless: !ventana });
   try {
@@ -85,7 +84,7 @@ export async function repite(carpeta, { alDia, ventana, datos = process.env, don
     let l = await lee(); for (let i = 0; i < 20 && quiere.length && !l.some((t) => quiere.includes(sinCifras(t))); i++) { await pausa(300); l = await lee(); }
     if (quiere.length && !l.some((t) => quiere.includes(sinCifras(t)))) return await cuenta({ bien: false, dice: di`Llega al final, pero ya no pone lo mismo: antes ponía «${g.final.titulares[0]}» y ahora «${l[0] ?? di`nada`}»` });
     return await cuenta({ bien: true, dice: cambiados.length ? di`Sigue funcionando, pero hay cosas que ya no se llaman igual` : di`Sigue funcionando` });
-  } finally { await nav.close(); aqui?.cierra?.(); if (copia) await rm(copia, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch(() => {}); }
+  } finally { await nav.close(); aqui?.cierra(); await tira(copia); }
 }
 
 /** La guía de antes con las fotos de ahora. Los textos que retocó la persona se quedan, y desde donde se ha parado se queda lo de antes. */
@@ -128,7 +127,7 @@ jobs:
 /** Deja en ese repositorio de Git lo que hace falta para que GitHub repita la guía cada mañana, gratis y con el ordenador apagado. */
 export async function enGitHub(carpeta, repo = process.cwd()) {
   if (!existsSync(join(repo, '.git'))) throw new Error(di`Esto se hace desde la carpeta de un proyecto que esté en GitHub`);
-  const suya = join(repo, '.testarudo', basename(resolve(carpeta)).replace(/(-\d+){5}$/, '')), { desde } = JSON.parse(await readFile(new URL('package.json', import.meta.url), 'utf8')), flujo = join(repo, '.github', 'workflows', 'testarudo.yml');
+  const suya = join(repo, '.testarudo', basename(resolve(carpeta)).replace(/(-\d+){5,6}$/, '')), { desde } = JSON.parse(await readFile(new URL('package.json', import.meta.url), 'utf8')), flujo = join(repo, '.github', 'workflows', 'testarudo.yml');
   await mkdir(suya, { recursive: true }); await mkdir(dirname(flujo), { recursive: true });
   const { carpeta: _, ...g } = JSON.parse(await readFile(join(carpeta, 'guia.json'), 'utf8')); await writeFile(join(suya, 'guia.json'), JSON.stringify(g, null, 1)); await writeFile(flujo, ACCION('.testarudo', desde));
   return [flujo, suya];

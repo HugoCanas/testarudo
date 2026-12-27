@@ -57,7 +57,7 @@ export async function graba(url, f, carpeta, nombre) {
   for (const [pausa, raton] of [[lenta, Math.max(lenta, 460)], [90, 90]]) {
     const tiempos = [];
     let guarda, mide;
-    const r = await pasada(url, f.hechos.map((h) => h.paso), { solos: f.solos, movimiento: f.movimiento, async mira(p, momento, { i, paso, hecho }) {
+    const r = await pasada(url, f.hechos.map((h) => h.paso), { solos: f.solos, movimiento: f.movimiento, callada: f.callada, async mira(p, momento, { i, paso, hecho }) {
       if (momento === 'abierta') { mide = p.viewportSize(); guarda = await filma(p); await capa(p, { rotulo: f.titulo }); await p.waitForTimeout(1500); }
       if (momento === 'antes') {
         tiempos.push(Date.now());

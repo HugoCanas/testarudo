@@ -44,8 +44,8 @@ function lineas(aria) {
 }
 
 /** El control con ese nombre o, si no hay, el texto que diga eso. */
-export async function busca(p, en, entradas) {
-  const { e, nombre, n, nada } = localiza(en, entradas);
+export async function busca(p, en, entradas, accion) {
+  const { e, nombre, n, nada } = localiza(en, entradas, accion);
   if (e) {
     const iguales = entradas.filter((x) => x.rol === e.rol && x.nombre === e.nombre);
     return [p.getByRole(e.rol, e.nombre ? { name: e.nombre, exact: true } : {}).nth(e.nombre ? iguales.indexOf(e) : entradas.filter((x) => x.rol === e.rol).indexOf(e)), e];
@@ -240,9 +240,9 @@ async function invisibles(p, entera) {
  * Abre `url` en un navegador nuevo, sin nada guardado, y hace los pasos. Los primeros `sabidos` ya se vieron: se hacen deprisa y sin contarlos.
  * `mira(p, momento, datos)` deja asomarse a quien graba el vídeo. `solos` es lo que se sabe que cambia solo; si no se da, se averigua al abrir.
  * Con `repasa` busca al acabar textos que no se ven: en lo que haya en pantalla o, si no hay pasos, en la página entera.
- * Con `sinEnviar` tampoco se manda nada a su propio servidor ni se pasa a otra página: es para mirar una web que está en marcha de verdad. Con `movil` se abre ya con el tamaño de un móvil, que no es lo mismo que encoger la ventana.
+ * Con `sinEnviar` tampoco se manda nada a su propio servidor ni se pasa a otra página: es para mirar una web que está en marcha de verdad. Con `callada` sí se pasa de página, pero tampoco se manda nada. Con `movil` se abre ya con el tamaño de un móvil, que no es lo mismo que encoger la ventana.
  */
-export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, movimiento, codigo, sinEnviar, movil } = {}) {
+export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, movimiento, codigo, sinEnviar, callada, movil } = {}) {
   // Sin eso suaviza las letras de dos maneras, según el momento, y parece que cambia la imagen.
   const nav = await lanza({ args: ['--disable-lcd-text'] }), sucesos = [], esperando = [], casa = new URL(url).origin, suya = { 'x-pasada': randomUUID() }; let dentro = false;
   try {
@@ -251,10 +251,10 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
     const ctx = await nav.newContext({ viewport: movil || moviles.has(casa) ? { width: 390, height: 844 } : { width: 1280, height: 800 }, locale: 'es-ES', reducedMotion: movimiento ? 'no-preference' : 'reduce', serviceWorkers: 'block', extraHTTPHeaders: suya, permissions: PERMISOS });
     cabeceras.set(ctx, suya);
     // De casa no sale nada: ni páginas de fuera ni envíos a otros servidores (un formulario de contacto mandaría mensajes de verdad).
-    await ctx.route((u) => (sinEnviar || u.origin !== casa) && /^https?:$/.test(u.protocol), (r) => {
-      const q = r.request();
-      if (/^(GET|HEAD|OPTIONS)$/.test(q.method()) && (!q.isNavigationRequest() || (new URL(q.url()).origin === casa && (!dentro || q.frame().parentFrame())))) return r.continue();
-      sucesos.push(`BLOQUEADO por Testarudo: la página quería ${q.isNavigationRequest() ? 'ir' : 'enviar datos'} a ${corta(q.url(), 90)}`);
+    await ctx.route((u) => (sinEnviar || callada || u.origin !== casa) && /^https?:$/.test(u.protocol), (r) => {
+      const q = r.request(), lee = /^(GET|HEAD|OPTIONS)$/.test(q.method());
+      if (lee && (!q.isNavigationRequest() || (new URL(q.url()).origin === casa && (callada || !dentro || q.frame().parentFrame())))) return r.continue();
+      sucesos.push(`BLOQUEADO por Testarudo: la página quería ${lee ? 'ir' : 'enviar datos'} a ${corta(q.url(), 90)}`);
       return r.abort();
     });
     await ctx.routeWebSocket((u) => u.host !== new URL(casa).host, (ws) => ws.close());
@@ -290,8 +290,8 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
         if (!hazlo) throw new Error(`no conozco la acción «${paso.accion}». Hay: ${Object.keys(ACCIONES).join(', ')}`);
         if (!SIN_SITIO.has(paso.accion) && paso.accion !== 'rueda' && !paso.en) throw new Error('falta decir dónde, en «en»');
         if (paso.accion === 'arrastra' && !paso.a) throw new Error('falta decir hasta dónde, en «a»: otro control, o una distancia como +200,-50');
-        const encuentra = async (en) => { try { return await busca(p, en, antes); } catch { return busca(p, en, (antes = await quieta(p, solos))); } };
-        const [l, e] = paso.en && !SIN_SITIO.has(paso.accion) ? await encuentra(paso.en) : [];
+        const encuentra = async (en, accion) => { try { return await busca(p, en, antes, accion); } catch { return busca(p, en, (antes = await quieta(p, solos)), accion); } };
+        const [l, e] = paso.en && !SIN_SITIO.has(paso.accion) ? await encuentra(paso.en, paso.accion) : [];
         if (e) hecho.control = control(e, escrito);
         if (e && !deprisa && AJUSTES.has(e.rol)) { ajuste = e; entera = await retrato(p, { fullPage: true }); }
         if (l) {
@@ -349,7 +349,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
     }
     await Promise.all(esperando);
     if (sucesos.length) (hechos.at(-1)?.sucesos ?? alAbrir).push(...sucesos.splice(0));
-    const final = { hechos, alAbrir, pantalla: antes, foto: await retrato(p), zonas, zona: zona(pagina(p), antes, escrito), tocables, escrito, texto: firma(antes), solos, vaiven, pegados: [...juntos] };
+    const final = { hechos, alAbrir, pantalla: antes, foto: await retrato(p), zonas, zona: zona(pagina(p), antes, escrito), tocables, escrito, texto: firma(antes), solos, vaiven, pegados: [...juntos], ...(callada && { callada }) };
     await mira?.(p, 'fin', final);
     if (repasa) final.invisibles = await invisibles(p, !pasos.length).catch(() => []);
     if (toma) final.codigo = await toma().catch(() => undefined);

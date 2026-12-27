@@ -143,7 +143,7 @@ ${fuera.length ? `<section><h2>Descartado al revisarlo</h2><p>También apuntó e
 <section><h2>Por dónde ha pasado</h2><p>Cada punto azul es un sitio donde ha pulsado o escrito. Las flechas dicen desde qué pantalla llegó a cada una.</p>${mapa(s.zonas, s.cosa)}</section>
 <section><h2>Lo que no ha tocado</h2><p>${s.faltan.length ? 'Estos controles los ha visto pero no los ha usado, así que de ellos no puede decir nada.' : 'Nada: ha usado todos los controles que ha visto.'}</p>${s.faltan.length ? `<ul class="sueltos">${s.faltan.slice(0, 60).map((t) => `<li>${seguro(t.replace(/^\w+ "(.*)"$/s, '$1') || t)}</li>`).join('')}</ul>` : ''}</section>${s.codigo ? `
 <section><h2>El código que no se ha ejecutado</h2><p>${NADIE(s.codigo)}</p>${s.codigo.faltan.length ? `<ul class="lineas">${s.codigo.faltan.slice(0, 40).map((x) => `<li><span>${seguro(x.archivo)}${x.entero ? '' : `:${x.linea}`}</span>${x.entero ? '<span>El archivo entero: no se ha llegado a cargar.</span>' : `<code>${seguro(x.codigo)}</code>`}</li>`).join('')}</ul>${s.codigo.faltan.length > 40 ? `<p>Y ${s.codigo.faltan.length - 40} más, en sesion.json.</p>` : ''}` : ''}</section>` : ''}</main>
-<footer>Hecho en este PC con Hermes y Qwen4.</footer>
+<footer>Hecho en este PC con ${seguro(s.quien ?? 'Hermes y Qwen4')}.</footer>
 <script type="module">
 const quieto = matchMedia('(prefers-reduced-motion: reduce)');
 for (const f of document.querySelectorAll('.fallo')) {
@@ -157,12 +157,12 @@ document.querySelectorAll('video').forEach((v) => vigia.observe(v));
 </script>`));
 }
 
-export async function informe({ c, destino, nombre, carpeta, donde, minutos, vueltas, hechas, corte, tiempos, codigo }) {
+export async function informe({ c, destino, nombre, carpeta, donde, minutos, vueltas, hechas, corte, tiempos, codigo, quien }) {
   await mkdir(destino, { recursive: true });
   const fallos = [], era = await readFile(join(destino, 'sesion.json'), 'utf8').then(JSON.parse, () => ({ fallos: [] })), marca = (f) => { const { descartado } = era.fallos.find((x) => x.titulo === f.titulo) ?? {}; return descartado ? { descartado } : {}; }; // si se ha seguido otro día, lo que ya habías descartado sigue descartado
   for (let i = 0; i < c.fallos.length; i += 3) fallos.push(...(await Promise.all(c.fallos.slice(i, i + 3).map(async (f, k) => { const archivo = `fallo-${i + k + 1}`; await writeFile(join(destino, `${archivo}.png`), f.foto); return { titulo: f.titulo, promesa: f.promesa, esperado: f.esperado, obtenido: f.obtenido, archivo, pasos: f.hechos.map((h) => h.paso), frases: f.hechos.map((h) => c.manos.dicho(h.paso)), ...marca(f), ...(await c.manos.graba(donde, f, destino, archivo)) }; }))));
   const zonas = await Promise.all([...c.zonas].slice(0, 14).map(async ([z, { foto, toques, desde, pasos }], i) => { await writeFile(join(destino, `zona-${i + 1}.jpg`), foto); const { width: w, height: h } = jpegjs.decode(foto); return { z, desde, pasos, toques, w, h }; }));
-  await writeFile(join(destino, 'sesion.json'), JSON.stringify({ nombre, carpeta, cosa: c.manos.COSA.la, acaba: new Date().toISOString(), minutos, vueltas, hechas, corte, tiempos, pasadas: c.pasadas.length, pasos: c.pasadas.reduce((s, p) => s + p.hechos.length, 0), faltan: c.sinTocar(), codigo, fallos, zonas }, null, 1));
+  await writeFile(join(destino, 'sesion.json'), JSON.stringify({ nombre, carpeta, quien, cosa: c.manos.COSA.la, acaba: new Date().toISOString(), minutos, vueltas, hechas, corte, tiempos, pasadas: c.pasadas.length, pasos: c.pasadas.reduce((s, p) => s + p.hechos.length, 0), faltan: c.sinTocar(), codigo, fallos, zonas }, null, 1));
   await pinta(destino);
   return fallos;
 }

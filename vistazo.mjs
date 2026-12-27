@@ -2,12 +2,11 @@
 // node vistazo.mjs mi-web.com [--pulsa] [--paginas=15] [--exige]   ·   node vistazo.mjs CARPETA
 import { lookup } from 'node:dns/promises';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { abreFuera, lanza, pide, SUYO } from './ajustes.mjs';
+import { abreFuera, aparte, guardaEn, hoy, lanza, pide, tira } from './ajustes.mjs';
 import { nombreDe, secretos } from './codigo.mjs';
 import { cuantos, pintaVistazo } from './informe.mjs';
 import { prepara } from './manos-web.mjs';
@@ -25,7 +24,8 @@ export const direccionDe = (x = '') => (esDireccion(x) ? URL.canParse(x) && new 
 export const claveDe = (x) => (esDireccion(x) ? corta(`${new URL(x).host}${new URL(x).pathname}`.replace(/[^\p{L}\p{N}.]+/gu, '-').replace(/^www\.|-+$/g, ''), 60).replace('…', '') : nombreDe(resolve(x)));
 const sinAlmohadilla = (u) => { const x = new URL(u); if (!x.hash.startsWith('#/')) x.hash = ''; return x.href; }, sinIndice = (u) => sinAlmohadilla(u).replace(/\/index\.html?$/i, '/');
 const DE_ROL = { button: ['el botón', 'un botón sin texto'], link: ['el enlace', 'un enlace sin texto'], tab: ['la pestaña', 'una pestaña sin texto'], switch: ['el interruptor', 'un interruptor sin nombre'], checkbox: ['la casilla', 'una casilla sin nombre'] };
-const deCasa = (u) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(u).hostname);
+/** Si esa dirección es de este mismo ordenador. */
+export const deCasa = (u) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(u).hostname);
 
 /** Si en esa carpeta hay una web de varias páginas, y no una app que las pinta todas desde la misma. */
 export const sonVarias = (raiz) => readdirSync(raiz, { recursive: true }).filter((f) => /\.html?$/i.test(f) && !/(^|[\\/])(404|200|offline)\.html?$/i.test(f)).length > 1;
@@ -300,16 +300,22 @@ export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, pu
   return pintaVistazo(destino);
 }
 
+/** Revisa lo que se le diga, la dirección de una web o la carpeta de un proyecto, y lo deja guardado con su fecha. Una carpeta se compila aparte: la suya no se toca. */
+export async function revisa(que, { pulsa, tope, avisa = console.log, carpetas = guardaEn('vistazos') } = {}) {
+  const clave = claveDe(que), destino = join(carpetas, `${clave}-${hoy()}`); let copia, casa;
+  try {
+    if (!esDireccion(que)) { avisa('Preparar una copia de la web…'); copia = aparte('vistazo'); casa = await prepara(que, copia); }
+    return { destino, ...(await vistazo({ donde: casa?.donde ?? que, nombre: casa && clave, copia: !!casa, destino, pulsa: !!casa || deCasa(que) || pulsa, varias: !!casa && sonVarias(join(copia, 'dist')), tope, avisa })) };
+  } finally { casa?.cierra(); await tira(copia); }
+}
+
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [que] = process.argv.slice(2).filter((x) => !x.startsWith('--')), tiene = (x) => process.argv.includes(`--${x}`), donde = que && (existsSync(que) ? resolve(que) : direccionDe(que));
   if (!donde) { console.log(que ? `No encuentro ${que}. Pon la dirección de una web (mi-web.com) o la carpeta de un proyecto.` : 'Escribe detrás la dirección de una web, o arrastra su carpeta encima de vistazo.bat.'); process.exit(1); }
-  const d = new Date(), clave = claveDe(donde), destino = join(SUYO, 'vistazos', `${clave}-${[d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()].map((x) => String(x).padStart(2, '0')).join('-')}`);
-  let copia, casa;
   try {
-    if (!esDireccion(donde)) { console.log('Preparar una copia de la web…'); copia = await mkdtemp(join(realpathSync.native(tmpdir()), 'vistazo-')); casa = await prepara(donde, copia); }
-    const { pagina, titulo, rotas } = await vistazo({ donde: casa?.donde ?? donde, nombre: casa && clave, copia: !!casa, destino, pulsa: !!casa || deCasa(donde) || tiene('pulsa'), varias: !!casa && sonVarias(join(copia, 'dist')), tope: Number(process.argv.find((x) => /^--paginas=\d+$/.test(x))?.split('=')[1]) || undefined });
+    const { pagina, titulo, rotas } = await revisa(donde, { pulsa: tiene('pulsa'), tope: Number(process.argv.find((x) => /^--paginas=\d+$/.test(x))?.split('=')[1]) || undefined });
     console.log(`\n${titulo}\n${pagina}`);
     if (tiene('abre')) abreFuera(pagina);
     if (tiene('exige') && rotas) process.exitCode = 1; // para usarlo en un programa que no deja publicar si algo está roto
-  } catch (e) { console.log(`\n${e.message}`); process.exitCode = 1; } finally { casa?.cierra(); if (copia) await rm(copia, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch(() => {}); }
+  } catch (e) { console.log(`\n${e.message}`); process.exitCode = 1; }
 }

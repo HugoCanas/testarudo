@@ -2,13 +2,12 @@
 // Sin IA. Las fotos se hacen mientras lo haces, así que vale también para webs en las que hay que entrar con tu cuenta.
 // node ensena.mjs [mi-web.com o CARPETA] [--titulo="Pedir cita"]
 import { existsSync, realpathSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { abreFuera, lanza, SUYO } from './ajustes.mjs';
+import { abreFuera, aparte, guardaEn, hoy, lanza, tira } from './ajustes.mjs';
 import { di, FRASES, LENGUA, traductor } from './idioma.mjs';
-import { guardaGuia, hoy } from './guia.mjs';
+import { guardaGuia } from './guia.mjs';
 import { prepara } from './manos-web.mjs';
 import { oye } from './oye.mjs';
 import { corta, llamado } from './pantalla.mjs';
@@ -149,9 +148,12 @@ export function redacta({ escenas, final }, { titulo, donde }) {
   return { titulo, donde, hecha: new Date().toISOString(), escenas: l, final: { ...final, dicho: final.titulares?.[0] ? di`Al acabar pone «${final.titulares[0]}».` : di`Al acabar queda así.` } };
 }
 
+/** Dónde se guarda la guía que se llama así. */
+export const carpetaGuia = (titulo, carpetas = guardaEn('guias')) => { const d = join(carpetas, `${titulo.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z\d]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'guia'}-${hoy()}`); for (let i = 0; ; i++) if (!existsSync(i ? `${d}-${i + 1}` : d)) return i ? `${d}-${i + 1}` : d; };
+
 const HOJA = 'https://testarudo.local/', AQUI = fileURLToPath(new URL('.', import.meta.url));
 /** Las ventanas: la de Testarudo, con la pregunta y luego la guía para retocarla, y la de la web. `alGrabar` deja a las pruebas hacer de persona. */
-export async function ensena({ donde = '', titulo = '', carpetas = join(SUYO, 'guias'), avisa = console.log, sinVentana, alGrabar, alEditar } = {}) {
+export async function ensena({ donde = '', titulo = '', carpetas = guardaEn('guias'), avisa = console.log, sinVentana, alGrabar, alEditar } = {}) {
   const nav = await lanza({ headless: !!sinVentana, args: ['--window-size=1180,860'] }); let g, suya, casa, copia, carpeta, guia, destino, hecho, fase = 'pregunta', listo, falla;
   const acabado = new Promise((ok, mal) => { listo = ok; falla = mal; });
   try {
@@ -167,7 +169,7 @@ export async function ensena({ donde = '', titulo = '', carpetas = join(SUYO, 'g
       async empieza(x) {
         titulo = x.titulo.trim() || di`Cómo se hace`; const pedido = x.donde.trim(), suyo = existsSync(pedido) ? resolve(pedido) : direccionDe(pedido);
         if (!suyo) return { mal: di`Eso no parece la dirección de una web. Tiene que ser algo como mi-web.com` };
-        if (!esDireccion(suyo)) { copia = await mkdtemp(join(realpathSync.native(tmpdir()), 'ensena-')); casa = await prepara(suyo, copia); }
+        if (!esDireccion(suyo)) { copia = aparte('ensena'); casa = await prepara(suyo, copia); }
         donde = casa?.donde ?? suyo; carpeta = casa && suyo;
         suya = await nav.newContext({ viewport: sinVentana ? { width: 1280, height: 800 } : null, locale: LENGUA });
         g = await grabadora(suya, { cambia: pinta, acaba: () => hace.acaba(), avisa });
@@ -187,7 +189,7 @@ export async function ensena({ donde = '', titulo = '', carpetas = join(SUYO, 'g
         const visto = await g.fin(); await suya.close().catch(() => {});
         if (!visto.escenas.length) { fase = 'pregunta'; g = undefined; return void (await pinta()); }
         guia = { ...redacta(visto, { titulo, donde: casa ? undefined : donde }), ...(carpeta && { carpeta }) }; // la carpeta solo sirve para repetirla en este ordenador
-        destino = join(carpetas, `${titulo.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z\d]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'guia'}-${hoy()}`);
+        destino = carpetaGuia(titulo, carpetas);
         await mkdir(destino, { recursive: true }); await guarda(); // ya está guardada: si cierra la ventana sin tocar nada, no se pierde
         fase = 'edita'; await m.bringToFront(); await pinta(); avisa(di`Guía hecha: ${hecho.html}`); alEditar?.(m, hace).catch(falla);
       },
@@ -205,7 +207,7 @@ export async function ensena({ donde = '', titulo = '', carpetas = join(SUYO, 'g
     if (alGrabar) await m.click('#va');
     await acabado;
     return hecho && { ...hecho, destino };
-  } finally { await nav.close().catch(() => {}); casa?.cierra(); if (copia) await rm(copia, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch(() => {}); }
+  } finally { await nav.close().catch(() => {}); casa?.cierra(); await tira(copia); }
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {

@@ -353,6 +353,7 @@ await sesion(${JSON.stringify(carpeta)}, 1, () => {}, { sesiones: ${JSON.stringi
     assert.equal(localiza('button ""', l).e, l[1]);
     assert.equal(localiza('button #3', l).e, l[2]);
     assert.match(localiza('button ""', [l[0]]).nada.message, /No está/);
+    const dos = [{ rol: 'searchbox', nombre: 'Buscar', lugar: '' }, { rol: 'button', nombre: 'Buscar', lugar: '' }]; assert.equal(localiza('Buscar', dos, 'escribe').e, dos[0], 'para escribir solo vale la caja'); assert.throws(() => localiza('Buscar', dos, 'pulsa'), /Hay 2/);
     assert.equal(dicho({ accion: 'pulsa', en: 'button "" #2' }), 'Toca uno que no tiene nombre (#2)');
     assert.equal(dicho({ accion: 'pulsa', en: 'list "Cosas" › option "Cosa 1"' }), 'Toca «Cosa 1»');
   });

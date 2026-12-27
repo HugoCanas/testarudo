@@ -57,8 +57,9 @@ export function resumen(entradas) {
   return corta(salida.join('\n'), 7000);
 }
 
-/** Encuentra lo que una persona llamaría así: 'Guardar', 'button "Guardar"' o 'Prioridad #2' si hay varios. */
-export function localiza(en, entradas) {
+const SIRVE = { escribe: new Set(['textbox', 'searchbox', 'combobox', 'spinbutton', 'slider']), elige: new Set(['combobox', 'listbox']) }; // donde se puede hacer eso
+/** Encuentra lo que una persona llamaría así: 'Guardar', 'button "Guardar"' o 'Prioridad #2' si hay varios. Si se dice qué se va a hacer, no duda entre la caja «Buscar» y el botón «Buscar» para escribir. */
+export function localiza(en, entradas, accion) {
   en = en.split(' › ').at(-1); // a veces copia la ruta entera: region "Notas" › button "Borrar"
   let [, rol, resto, n] = /^\s*(?:([a-z]+)(?=\s+["«]|\s*#\d|\s*$)\s*)?["«]?(.*?)["»]?\s*(?:#(\d+))?\s*$/s.exec(en);
   if (rol && !TOCABLES.has(rol) && !entradas.some((e) => e.rol === rol)) [rol, resto] = [undefined, `${rol} ${resto}`]; // «guardar» es un nombre, no un tipo de control
@@ -68,6 +69,7 @@ export function localiza(en, entradas) {
   if (!hay.length && nombre) hay = conRol.filter((e) => [e.nombre, e.pista, e.id].some((x) => x && igual(x, nombre)));
   if (!hay.length && nombre) hay = conRol.filter((e) => TOCABLES.has(e.rol) && e.nombre.toLowerCase().includes(nombre.toLowerCase()));
   if (!rol && hay.some((e) => TOCABLES.has(e.rol))) hay = hay.filter((e) => TOCABLES.has(e.rol));
+  if (hay.length > 1 && !n && SIRVE[accion]) { const l = hay.filter((e) => SIRVE[accion].has(e.rol)); if (l.length) hay = l; }
   if (hay.length > 1 && !n) throw new Error(`Hay ${hay.length} «${nombre || rol}»: ${hay.slice(0, 6).map((e, i) => `#${i + 1} ${e.rol} en ${e.lugar || 'la página'}`).join('; ')}. Pon el número detrás: ${en.trim()} #1`);
   const e = hay[(n ?? 1) - 1];
   if (e) return { e };
