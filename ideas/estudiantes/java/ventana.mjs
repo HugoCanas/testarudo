@@ -1,0 +1,13 @@
+import { fileURLToPath } from 'node:url';
+import { abre } from './prueba.mjs';
+const AQUI = fileURLToPath(new URL('.', import.meta.url)), m = abre(`${AQUI}ventana/out`, 'Agenda');
+const di = async (...o) => { m.manda(...o); return m.hasta(['hecho', 'mal', 'foto', 'pantalla'], 5000); }, sucesos = (l) => l.filter((x) => x.rompe || x.error).map((x) => (x.rompe ? `SE ROMPE: ${x.rompe} en ${x.en}` : '')).filter(Boolean);
+await new Promise((ok) => setTimeout(ok, 900));
+const mira = async () => { const r = await di('mira'); return r.pantalla; }, pinta = (p) => p.map((e) => `${'  '.repeat(e.nivel)}${e.rol} "${e.nombre}"${e.valor ? `: ${e.valor}` : ''}${e.estado.length ? ` [${e.estado}]` : ''}`).join('\n');
+const usa = async (accion, nombre, texto) => { const p = await mira(), e = p.find((x) => x.nombre === nombre && (accion === 'pulsa' ? x.rol !== 'text' : x.rol === 'textbox')); const r = await (accion === 'pulsa' ? di('pulsa', e.id) : di('rellena', e.id, texto)); const q = await mira(), a = new Set(p.map((x) => x.rol + x.nombre + x.valor + x.estado)), n = q.filter((x) => !a.has(x.rol + x.nombre + x.valor + x.estado)); console.log(`${accion} «${nombre}»${texto ? ` con «${texto}»` : ''} → ${[...sucesos(r.l), ...n.map((x) => `+ ${x.rol} "${x.nombre}"${x.valor ? `: ${x.valor}` : ''}${x.estado.length ? ` [${x.estado}]` : ''}`)].join('; ') || 'NO CAMBIA NADA'}`); };
+console.log(pinta(await mira()), '\n');
+await usa('pulsa', 'Guardar'); await di('foto', `${AQUI}aviso.png`); await usa('pulsa', 'Aceptar').catch(async () => usa('pulsa', 'OK'));
+await usa('rellena', 'Nombre', 'Ana'); await usa('rellena', 'Telefono', '612345678'); await usa('pulsa', 'Guardar'); await di('foto', `${AQUI}uno.png`);
+await usa('rellena', 'Nombre', 'Luis'); await usa('rellena', 'Telefono', '612 345 678'); await usa('pulsa', 'Guardar');
+await usa('pulsa', 'Borrar'); await usa('pulsa', 'Vaciar'); await di('foto', `${AQUI}dos.png`);
+m.cierra();
