@@ -1,16 +1,18 @@
 // El vigilante: repite él solo lo que se enseñó una vez, y avisa si ya no sale igual. Se para antes de comprar, enviar o borrar nada.
 // node repite.mjs CARPETA-DE-LA-GUIA [--al-dia: vuelve a hacer las fotos] [--ventana: para verlo]
-import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cadaDia } from './accion.mjs';
 import { aparte, hoy, lanza, tira } from './ajustes.mjs';
 import { frasea, grabadora, redacta, TUYO } from './ensena.mjs';
 import { guardaGuia } from './guia.mjs';
-import { di, LENGUA } from './idioma.mjs';
+import { di, IDIOMA, LENGUA } from './idioma.mjs';
 import { ACCIONES, aria, busca, porque, prepara } from './manos-web.mjs';
 import { sinCifras } from './pantalla.mjs';
 import { DE_PRUEBA } from './prueba.mjs';
+import { direccionDe, revisa } from './vistazo.mjs';
 
 const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -132,10 +134,12 @@ jobs:
           name: ${di`fotos`}
           path: ${guias}/**/vigila-*.jpg
 `;
+/** De dónde se baja Testarudo, para los que lo usen desde GitHub. */
+const DESDE = () => JSON.parse(readFileSync(new URL('package.json', import.meta.url), 'utf8')).desde;
 /** Deja en ese repositorio de Git lo que hace falta para que GitHub repita la guía cada mañana, gratis y con el ordenador apagado. */
 export async function enGitHub(carpeta, repo = process.cwd()) {
   if (!existsSync(join(repo, '.git'))) throw new Error(di`Esto se hace desde la carpeta de un proyecto que esté en GitHub`);
-  const suya = join(repo, '.testarudo', basename(resolve(carpeta)).replace(/(-\d+){5,6}$/, '')), { desde } = JSON.parse(await readFile(new URL('package.json', import.meta.url), 'utf8')), flujo = join(repo, '.github', 'workflows', 'testarudo.yml');
+  const suya = join(repo, '.testarudo', basename(resolve(carpeta)).replace(/(-\d+){5,6}$/, '')), desde = DESDE(), flujo = join(repo, '.github', 'workflows', 'testarudo.yml');
   await mkdir(suya, { recursive: true }); await mkdir(dirname(flujo), { recursive: true });
   const { carpeta: _, ...g } = JSON.parse(await readFile(join(carpeta, 'guia.json'), 'utf8')); await writeFile(join(suya, 'guia.json'), JSON.stringify(g, null, 1)); await writeFile(flujo, ACCION('.testarudo', desde));
   return [flujo, suya];
@@ -146,7 +150,12 @@ export const guiasDe = (d) => (existsSync(join(d, 'guia.json')) ? [d] : existsSy
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const que = process.argv.slice(2).filter((x) => !x.startsWith('--')), tiene = (x) => process.argv.includes(`--${x}`), donde = process.argv.find((x) => x.startsWith('--donde='))?.slice(8), l = que.flatMap((x) => guiasDe(resolve(x)));
-  if (!l.length) { console.log(di`Di qué guía quieres repetir: la carpeta que hizo Enseña.`); process.exit(1); }
+  const web = !l.length && que[0] && !existsSync(que[0]) && direccionDe(que[0]);
+  if (web) try { // no es una guía: es una web entera
+    if (tiene('en-github')) { const f = await cadaDia(web, { desde: DESDE(), idioma: IDIOMA }); console.log(`${f}\n${di`Súbelo a GitHub y ya está: cada mañana la mirará y, si algo se rompe, te llegará un correo.`}`); process.exit(); }
+    const r = await revisa(web, { avisa: console.log }); console.log(`\n${r.titulo}\n${r.nuevas || r.arregladas ? di`Desde la otra vez: ${r.arregladas} arregladas y ${r.nuevas} nuevas.` : di`No ha cambiado nada desde la otra vez, o es la primera.`}\n${r.pagina}`); process.exit(r.rotas ? 1 : 0);
+  } catch (e) { console.log(`\n${e.message}`); process.exit(1); }
+  if (!l.length) { console.log(di`Di qué guía quieres repetir (la carpeta que hizo Enseña) o qué web quieres vigilar (su dirección).`); process.exit(1); }
   for (const d of l) {
     if (tiene('en-github')) { console.log((await enGitHub(d)).join('\n')); continue; }
     const r = await repite(d, { alDia: tiene('al-dia'), ventana: tiene('ventana'), donde, avisa: console.log });

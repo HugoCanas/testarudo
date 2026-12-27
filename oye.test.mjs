@@ -21,3 +21,13 @@ it('llama a cada cosa igual que la buscarán después las manos', async () => {
     assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('button')].slice(-2).map((e) => window.testarudoOye.dicho(e))), ['button "Repetido" #1', 'button "Repetido" #2']);
   } finally { await n.close(); }
 });
+
+it('un toque en un texto cualquiera solo es un paso si hace algo él, no si lo hace lo que se toca después', async () => {
+  const n = await lanza();
+  try {
+    const p = await n.newPage(), oidos = []; await p.exposeFunction('cuenta', (x) => { if (x.que === 'paso') oidos.push(`${x.accion} ${x.en}`); });
+    await p.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: '<h1>Panes</h1><div onclick="this.after(document.createElement(\'hr\'))">Ficha</div><a href="/otra">Seguir</a>' })); await p.goto('http://web.test/'); await p.evaluate(`(${oye})(window.cuenta)`);
+    await p.locator('div').click(); await p.waitForTimeout(220); assert.deepEqual(oidos, ['pulsa "Ficha"']);
+    await p.locator('h1').click(); await p.locator('a').click(); await p.waitForURL('**/otra'); await p.waitForTimeout(100); assert.deepEqual(oidos.slice(1), ['pulsa link "Seguir"'], 'el título no ha hecho nada');
+  } finally { await n.close(); }
+});

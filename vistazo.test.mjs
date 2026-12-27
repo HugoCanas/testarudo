@@ -5,10 +5,12 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { it } from 'node:test';
+import { describe, it as prueba } from 'node:test';
 import { secretos } from './codigo.mjs';
 import { sirve } from './manos-web.mjs';
-import { claveDe, direccionDe, sonVarias, vetos, vistazo } from './vistazo.mjs';
+import { aQuien, claveDe, direccionDe, enDatos, resumen, revisa, sonVarias, vetos, vistazo } from './vistazo.mjs';
+
+const van = [], it = (...a) => van.push(a); // se apuntan aquí y al final se hacen de dos en dos, que casi todo es esperar al navegador
 
 const CABEZA = '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">', FOTO = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"/>')}`;
 const FRASE = 'Esta es la web de la tienda de la esquina, que está en la calle de siempre y abre por la mañana y por la tarde para que la gente compre los juegos y las consolas que quiera con calma.';
@@ -56,6 +58,28 @@ it('encuentra lo que está roto y lo enseña en su sitio', async () => {
   for (const t of [lista, html, JSON.stringify(j)]) assert.ok(!t.includes(CLAVE), 'la clave entera no sale en ningún sitio');
 });
 
+it('se fija también en lo que cansa: faltas, modo oscuro, el teclado, el dedo, lo que salta y a quién avisa', async () => {
+  const { titulo, rotas, de, j } = await mira({ 'index.html': `<!doctype html><html lang="es"><head>${CABEZA}<title>Tienda</title><meta name="description" content="x"><meta property="og:image" content="/f.png"><link rel="icon" href="${FOTO}">
+<style>body{font:18px/1.5 sans-serif}*{outline:none}.nota{color:#222}@media(prefers-color-scheme:dark){body{background:#111;color:#eee}}.x{font-size:9px;padding:0;margin:0;width:14px;height:14px;border:0}</style></head><body><h1>Tienda</h1><div id="hueco"></div><p>${FRASE.repeat(12)}</p><p>Escribe tu direccion y te la llevamos tambien el sabado. INFORMACION. Escribe a info@direccion.es o mira <code>accion</code>.</p><p class="nota">Una nota que en oscuro no se ve</p>
+<a href="#a" id="a">Uno</a> <a href="#b" id="b">Dos</a> <a href="#c" id="c">Tres</a> <span><button class="x">a</button><button class="x">b</button></span><footer>© 2019-2021 Tienda</footer>
+<script>for (const x of ['ga', 'fb']) fetch('/rastro-' + x).catch(() => {}); setTimeout(() => { document.querySelector('#hueco').style.height = '450px'; }, 150);</script></body></html>` }, { avisado: (u) => /rastro-ga/.test(u) ? 'Google Analytics' : /rastro-fb/.test(u) ? 'Facebook' : undefined });
+  assert.deepEqual(['https://region1.google-analytics.com/g/collect?v=2&gcs=G111', 'https://www.google-analytics.com/g/collect?v=2&gcs=G100', 'https://www.googletagmanager.com/gtag/js?id=G-1', 'https://www.facebook.com/tr/?id=1&ev=PageView', 'https://www.facebook.com/mi-tienda', 'https://www.clarity.ms/tag/abc'].map(aQuien), ['Google Analytics', undefined, undefined, 'Facebook', undefined, 'Microsoft Clarity']);
+  assert.deepEqual([titulo, rotas], ['No he encontrado nada roto', 0], JSON.stringify(j.salen)); assert.deepEqual(de('faltas'), ['/ | «direccion» | se escribe «dirección»', '/ | «tambien» | se escribe «también»']);
+  assert.deepEqual([de('rastrea'), de('viejo')], [['/ | Google Analytics, Facebook'], ['/ | Pone 2021']]); assert.match(de('salta')[0], /se mueve bastante/);
+  if (j.conAxe) { assert.match(de('oscuro').join(), /Una nota que en oscuro no se ve.*se lee a 1,/); assert.equal(de('contraste').length, 0); assert.match(de('dedo').join(), /mide 14x14 px/); } assert.match(de('foco')[0], /el enlace «Uno» \| y otros 4 de los 5 primeros/);
+});
+
+it('se acuerda de la otra vez: dice qué se ha arreglado y qué es nuevo, y se lo da en datos a otro programa', async () => {
+  const d = await mkdtemp(join(tmpdir(), 'testarudo-')), web = join(d, 'mi-web'), carpetas = join(d, 'vistazos'), pon = (t) => writeFile(join(web, 'index.html'), `<!doctype html><html lang="es"><head>${CABEZA}<title>Tienda</title><meta name="description" content="x"><meta property="og:image" content="/f.png"><link rel="icon" href="${FOTO}"></head><body style="font:18px sans-serif"><h1>Tienda</h1><p>${FRASE}</p>${t}</body></html>`);
+  await mkdir(join(carpetas, 'mi-web-2026-01-02-10-00'), { recursive: true }); await mkdir(web); await pon('<a href="/no.html">Rebajas</a>');
+  const antes = await vistazo({ donde: (await (async () => { const s = await sirve(web); van.casa = s; return `http://127.0.0.1:${s.address().port}/`; })()), nombre: 'mi-web', destino: join(carpetas, 'mi-web-2026-01-02-10-00'), copia: true, avisa: () => {} }); van.casa.close(); van.casa.closeAllConnections();
+  assert.deepEqual([antes.rotas, antes.nuevas, antes.arregladas], [1, 0, 0]); await pon('<p>Precio: undefined €</p>');
+  const r = await revisa(web, { carpetas, avisa: () => {} }), datos = await enDatos(r.destino), html = await readFile(r.pagina, 'utf8');
+  assert.deepEqual([r.rotas, r.nuevas, r.arregladas], [1, 1, 1]); assert.match(html, /1 cosa arreglada y 1 cosa nueva/); assert.match(html, /Se leen cosas que no tendrían que salir <span class="estado duda">Nuevo/); assert.match(html, /<h2>Arreglado desde (el|las) [^]*El enlace «Rebajas»: \/no\.html no existe/);
+  assert.deepEqual([datos.arreglado.map((x) => x.tipo), datos.avisos.map((x) => [x.tipo, x.roto, x.sitios[0].quien, x.sitios[0].nuevo])], [['pagina'], [['relleno', true, '«Precio: undefined €»', true]]]);
+  assert.match(resumen({ ...datos, nombre: '<b>x' }), /^## &#60;b&#62;x: Hay 1 cosa rota\n\n<details open><summary><b>✘ Se leen cosas/);
+});
+
 it('de una web que está bien no dice nada, aunque lleve cosas que lo parecen', async () => {
   const cabeza = (t) => `<!doctype html><html lang="es"><head>${CABEZA}<title>${t}</title><meta name="description" content="Pan de leña"><meta property="og:image" content="/foto.png"><link rel="icon" href="${FOTO}"></head><body style="font:18px/1.5 sans-serif">`;
   const { titulo, avisos, j } = await mira({
@@ -96,3 +120,5 @@ it('si no se puede abrir, dice por qué', async () => {
   await new Promise((ok) => { casa.close(ok); casa.closeAllConnections(); });
   await assert.rejects(vistazo({ donde: suya, destino, avisa: () => {} }), /No se puede abrir http.*: no hay nada en marcha en esa dirección/);
 });
+
+describe('Vistazo', { concurrency: 2 }, () => { for (const x of van) prueba(...x); });

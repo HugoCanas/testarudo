@@ -119,12 +119,13 @@ export function oye(cuenta, { mio = 'testarudo-mio', fiate } = {}) {
   const vigila = (f) => { vigia?.disconnect(); vigia = new MutationObserver(f); vigia.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true }); };
   function suelto(accion, ev, mas) {
     const e = ev.composedPath()[0], t = limpia(e.innerText); vigia?.disconnect(); if (!quieta || !t || t.length > 80 || e === document.body || e === document.documentElement) return;
-    const m = momento(e), mio = {}; let hay; vigila(() => { hay = true; }); deUna = mio.f = () => { deUna = undefined; if (accion === 'doble' && Date.now() - ultima < 400) return; ultima = Date.now(); di(accion, e, m, mas); };
-    setTimeout(() => { if (deUna === mio.f) { vigia.disconnect(); deUna = undefined; } if (hay) mio.f(); }, 150);
+    const m = momento(e), mio = { hay: false, di() { mio.hay = false; if (deUna === mio) deUna = undefined; if (accion === 'doble' && Date.now() - ultima < 400) return; ultima = Date.now(); di(accion, e, m, mas); } }; vigila(() => { mio.hay = true; }); deUna = mio;
+    setTimeout(() => { if (deUna === mio) { vigia.disconnect(); deUna = undefined; } if (mio.hay) mio.di(); }, 150);
   }
-  pon('pagehide', () => deUna?.()); // al tocarlo se ha ido a otra página
+  const pasaPagina = () => { if (deUna?.hay) deUna.di(); deUna = undefined; }; // si ya está con otra cosa, lo que cambie desde ahora no es por aquello
+  pon('pagehide', () => deUna?.di()); // al tocarlo se ha ido a otra página
   pon('dblclick', (ev) => { if (!tocado(ev)) suelto('doble', ev); });
-  pon('pointerdown', (ev) => { const e = tocado(ev); bajo = e && { e, m: momento(e), en: dicho(e.control ?? e) }; if (!e) { quieta = true; vigila(() => { quieta = false; }); } }); // el nombre, de antes: al marcar una casilla puede cambiar
+  pon('pointerdown', (ev) => { pasaPagina(); const e = tocado(ev); bajo = e && { e, m: momento(e), en: dicho(e.control ?? e) }; if (!e) { quieta = true; vigila(() => { quieta = false; }); } }); // el nombre, de antes: al marcar una casilla puede cambiar
   pon('click', (ev) => {
     const e = tocado(ev); if (!e) return suelto('pulsa', ev, { ...(ev.detail > 1 && { otra: true }) });
     if ((e.tagName === 'LABEL' && e.control) || (DE_LETRAS(e) && !e.readOnly) || e.tagName === 'SELECT' || (ev.detail === 0 && Date.now() - intro < 150 && !e.matches(':focus'))) return; // la etiqueta avisa después a su casilla; y dar a Intro en una caja también cuenta como pulsar el botón del formulario
@@ -146,7 +147,7 @@ export function oye(cuenta, { mio = 'testarudo-mio', fiate } = {}) {
     else if (e.type === 'file') di('sube', e, bajo?.e === e ? bajo.m : momento(e), { archivo: [...e.files].map((f) => f.name).join(', ') });
   });
   pon('keydown', (ev) => {
-    const e = ev.composedPath()[0]; if (!e.matches || ev.repeat) return;
+    const e = ev.composedPath()[0]; pasaPagina(); if (!e.matches || ev.repeat) return;
     const letras = DE_LETRAS(e), tecla = (texto) => { const m = momento(e); escritos = []; di('tecla', e, m, { texto }); };
     if (ev.key === 'Enter' && letras && !ev.isComposing) {
       const larga = e.tagName === 'TEXTAREA' || e.isContentEditable, m = momento(e);

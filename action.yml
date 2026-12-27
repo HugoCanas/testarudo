@@ -1,0 +1,73 @@
+# Testarudo dentro de GitHub, para cualquier proyecto:
+#   - uses: HugoCanas/testarudo@master
+#     with: { web: https://mi-web.com }
+# Mira la web en un navegador de verdad, deja un resumen y un archivo con las fotos y, si quieres, abre un aviso cuando algo se rompe y lo cierra cuando se arregla.
+name: Testarudo
+description: Opens your website in a real browser and shows what is broken, with a picture of each thing. No AI, no account, no setup.
+branding: { icon: eye, color: red }
+inputs:
+  web:
+    description: The address (https://my-web.com) or a folder with the website or the project. The folder is built apart; yours is not touched.
+    required: true
+  pages:
+    description: How many pages it opens at most.
+    default: '12'
+  press:
+    description: Also press every button on the first page of a published website. It never sends anything. Folders are always pressed.
+    default: 'false'
+  fail:
+    description: Whether the job turns red when something is broken.
+    default: 'true'
+  issue:
+    description: Open an issue when something breaks and close it when it is fixed. The job needs "permissions, issues, write".
+    default: 'false'
+  language:
+    description: es or en.
+    default: en
+outputs:
+  broken:
+    description: How many kinds of things are broken. 0 means none.
+    value: ${{ steps.mira.outputs.broken }}
+  folder:
+    description: Where the report is. It has an index.html, the pictures and para-tu-ia.txt, a list for your AI.
+    value: ${{ steps.mira.outputs.folder }}
+runs:
+  using: composite
+  steps:
+    - id: node # si ya hay uno que vale, no se cambia el del proyecto
+      shell: bash
+      run: if node -e "process.exit(+process.versions.node.split('.')[0] < 22)"; then echo vale=si; else echo vale=no; fi >> "$GITHUB_OUTPUT"
+    - if: steps.node.outputs.vale == 'no'
+      uses: actions/setup-node@v5
+      with: { node-version: 24 }
+    - shell: bash
+      run: cd "$GITHUB_ACTION_PATH" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error # sin bajar navegador: el Chrome de GitHub vale
+    - uses: actions/cache/restore@v4
+      with:
+        path: ${{ runner.temp }}/testarudo-antes
+        key: testarudo-${{ inputs.web }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: testarudo-${{ inputs.web }}-
+    - id: mira
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/accion.mjs"
+      env:
+        WEB: ${{ inputs.web }}
+        PAGES: ${{ inputs.pages }}
+        PRESS: ${{ inputs.press }}
+        ISSUE: ${{ inputs.issue }}
+        TESTARUDO_IDIOMA: ${{ inputs.language }}
+        GITHUB_TOKEN: ${{ github.token }}
+    - if: steps.mira.outputs.folder
+      uses: actions/upload-artifact@v5
+      with:
+        name: testarudo-${{ steps.mira.outputs.name }}
+        path: ${{ steps.mira.outputs.folder }}
+        overwrite: true
+    - if: steps.mira.outputs.folder
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ runner.temp }}/testarudo-antes
+        key: testarudo-${{ inputs.web }}-${{ github.run_id }}-${{ github.run_attempt }}
+    - if: inputs.fail == 'true' && steps.mira.outputs.broken != '0'
+      shell: bash
+      run: exit 1

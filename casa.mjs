@@ -22,7 +22,7 @@ export const TRABAJOS = { mira: ({ donde }) => ['vistazo.mjs', donde], ensena: (
 export async function hechos(suyo = SUYO) {
   const lee = async (clase, archivo, saca) => (await Promise.all((await readdir(join(suyo, clase)).catch(() => [])).map(async (d) => { const j = await json(join(suyo, clase, d, archivo)); return j && { clase, id: `${clase}/${d}`, carpeta: join(suyo, clase, d), ...saca(j, join(suyo, clase, d)) }; }))).filter(Boolean);
   const [vistazos, guias, fallos] = await Promise.all([
-    lee('vistazos', 'vistazo.json', (j, d) => ({ nombre: j.nombre, dice: j.titulo, donde: j.donde, cuando: j.acaba, foto: existsSync(join(d, 'pc.jpg')) && 'pc.jpg', rotas: j.rotas, paginas: j.paginas?.length })),
+    lee('vistazos', 'vistazo.json', (j, d) => ({ nombre: j.nombre, dice: j.titulo, donde: j.donde ?? j.carpeta, cuando: j.acaba, foto: existsSync(join(d, 'pc.jpg')) && 'pc.jpg', rotas: j.rotas, paginas: j.paginas?.length })),
     lee('guias', 'guia.json', (j, d) => ({ nombre: j.titulo, dice: di`Guía de ${j.escenas.flatMap((e) => e.pasos).length} pasos`, donde: j.donde, cuando: j.hecha, foto: existsSync(join(d, 'fotos', '1.jpg')) && 'fotos/1.jpg', guia: true, vigilada: j.vigilada })),
     lee('fallos', 'fallo.json', (j, d) => ({ nombre: j.fallo?.dice?.split('\n')[0].slice(0, 120) || di`Algo no va`, dice: j.titulo, cuando: j.cuando, foto: existsSync(join(d, 'final.jpg')) && 'final.jpg', rotas: ['pasa', 'atascado'].includes(j.estado) ? 1 : 0, bien: j.estado === 'arreglado', fallo: true })),
   ]);

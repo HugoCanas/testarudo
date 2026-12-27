@@ -9,6 +9,17 @@ concurrency: # si se sube algo más, lo de antes ya no hace falta
   group: pruebas-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  accion: # lo que usa quien pone Testarudo en su GitHub, tal como lo usa
+    name: la acción de GitHub
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: mkdir -p ../una-web && echo '<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Pan</title><h1>Pan</h1><a href="no.html">Rebajas</a>' > ../una-web/index.html
+      - uses: ./
+        id: mira
+        with: { web: ../una-web, fail: false, language: es }
+      - run: test "${{ steps.mira.outputs.broken }}" = 1 && test -f "${{ steps.mira.outputs.folder }}/index.html"
   pruebas:
     name: ${{ matrix.en }}, parte ${{ matrix.parte }} de ${{ matrix.de }}
     runs-on: ${{ matrix.en }}
