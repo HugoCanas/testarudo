@@ -35,7 +35,7 @@ it('de hacerlo una vez sale la guía, con lo de la persona tapado y sin su contr
       await clic(p.locator('h1')); // pulsar en un sitio cualquiera no es un paso
       await clic(p.getByRole('link', { name: 'Seguir' })); await p.waitForURL(/datos/); await p.waitForTimeout(250);
       await escribe('Nombre', 'Ana García'); await escribe('Correo', 'ana.garcia@correo.example'); await escribe('Contraseña', 'secretisima99');
-      await p.getByLabel('Recogida').focus(); await p.keyboard.press('ArrowDown'); await p.waitForTimeout(60);
+      await p.getByLabel('Recogida').focus(); await p.keyboard.type('Por la t'); await p.waitForTimeout(60); // con las flechas no vale: en un Mac despliegan la lista en vez de elegir
       await clic(p.getByText('Avísame cuando esté')); await p.waitForTimeout(150);
       await escribe('Una nota', 'Bien hecha'); await p.keyboard.press('Enter'); await p.keyboard.type('por favor', { delay: 8 }); await p.waitForTimeout(350);
       await clic(p.getByRole('button', { name: 'Comprar' })); await p.getByRole('heading', { name: 'Pedido hecho' }).waitFor(); await p.waitForTimeout(250); await hace.acaba();
