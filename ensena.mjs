@@ -87,7 +87,7 @@ export async function grabadora(ctx, { cambia = () => {}, acaba = () => {}, avis
     if (x.que === 'fallo') return avisa(x.dice);
     if (g.pausado || !hojas.has(page)) return undefined;
     cola = cola.then(async () => { // de uno en uno, en el orden en que pasan. Un momento, por si la foto de justo antes todavía está llegando
-      await pausa(70); let m = x.momento;
+      await pausa(70); let m = x.momento; await hojas.get(page)?.hazla().catch(() => {}); // si no ha llegado ninguna, se hace una
       if (page.frames().length > 1) { const mas = await deOtros(page, frame); if (frame !== page.mainFrame()) m = await enGrande(page, frame, m); m = { ...m, tapa: [...m.tapa, ...mas] }; }
       if (frame !== page.mainFrame()) x = { ...x, marco: frame.url().split(/[?#]/)[0] };
       apunta(hojas.get(page), x, m); cambia(g);
@@ -97,17 +97,16 @@ export async function grabadora(ctx, { cambia = () => {}, acaba = () => {}, avis
   await ctx.addInitScript({ content: `if (window.testarudoCuenta && /^(https?|file):/.test(location.protocol)) { (${oye})((x) => window.testarudoCuenta(x), { fiate: ${fiate} }); window.testarudoCuenta({ que: 'datos' }).then((l) => window.testarudoOye?.sabe(l)); }` });
 
   /** Va guardando lo último que se ha visto en esa pestaña. */
-  async function engancha(p) {
-    if (hojas.has(p)) return;
-    const fotos = [], h = { p, ultima: () => fotos.at(-1), vista: () => fotos.at(-1)?.vista ?? [1280, 800], antesDe: (t) => fotos.findLast((f) => f.t <= t) ?? fotos[0] }, cdp = await ctx.newCDPSession(p);
+  const enganches = new Map(), engancha = (p) => { if (!enganches.has(p)) enganches.set(p, mira(p)); return enganches.get(p); };
+  async function mira(p) {
+    const mete = (t, b, vista) => { let i = 2; while (i < b.length && !(b[i] === 0xff && b[i + 1] >= 0xc0 && b[i + 1] <= 0xc2)) i += 2 + b.readUInt16BE(i + 2); fotos.push({ t, data: b, mide: [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)], vista }); if (fotos.length > 90) fotos.splice(0, 30); };
+    const fotos = [], h = { hazla: async () => { if (!fotos.length) mete(Date.now(), await p.screenshot({ type: 'jpeg', quality: 90 }), await p.evaluate(() => [innerWidth, innerHeight])); }, p, ultima: () => fotos.at(-1), vista: () => fotos.at(-1)?.vista ?? [1280, 800], antesDe: (t) => fotos.findLast((f) => f.t <= t) ?? fotos[0] }, cdp = await ctx.newCDPSession(p);
     hojas.set(p, h); actual ??= h;
     cdp.on('Page.screencastFrame', ({ data, metadata: m, sessionId }) => {
-      const b = Buffer.from(data, 'base64'); let i = 2; while (i < b.length && !(b[i] === 0xff && b[i + 1] >= 0xc0 && b[i + 1] <= 0xc2)) i += 2 + b.readUInt16BE(i + 2);
-      fotos.push({ t: m.timestamp * 1000, data: b, mide: [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)], vista: [m.deviceWidth, m.deviceHeight] });
-      if (fotos.length > 90) fotos.splice(0, 30);
+      mete(m.timestamp * 1000, Buffer.from(data, 'base64'), [m.deviceWidth, m.deviceHeight]);
       cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
     });
-    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, everyNthFrame: 1 });
+    for (let i = 0; i < 8; i++) try { await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, everyNthFrame: 1 }); break; } catch { await pausa(150); } // mientras cambia de página no se puede
     // Si va a una página escribiendo su dirección, o vuelve atrás, no ha pulsado nada: se apunta por el historial
     const visitas = new Set(); let donde;
     p.on('framenavigated', async (f) => {
@@ -126,13 +125,14 @@ export async function grabadora(ctx, { cambia = () => {}, acaba = () => {}, avis
   for (const p of ctx.pages()) await engancha(p);
 
   return Object.assign(g, {
+    engancha,
     /** Quita el último paso de la guía. En la web, lo hecho, hecho está. */
     quita() { cierra(); const e = escenas.at(-1); e?.pasos.pop(); if (e && !e.pasos.length) escenas.pop(); cambia(g); },
     /** Cómo ha quedado todo: la última foto, lo que se lee en grande y los pasos. */
     async fin() {
       await cola; await pausa(300); clearTimeout(abierta?.reloj); if (abierta) pon(abierta, { tapa: abierta.tapa, cajas: {} }, abierta.h.ultima()); cierra();
       const h = actual ?? [...hojas.values()].at(-1), m = await h?.p.evaluate(() => ({ ...window.testarudoOye?.momento(), titulares: window.testarudoOye?.titulares() })).catch(() => undefined), f = h?.ultima();
-      return { escenas: escenas.filter((e) => e.foto || e.sinFoto).map(({ h, reloj, ...e }) => e), final: { foto: f?.data, mide: f?.mide, url: h?.p.url(), titulo: m?.titulo ?? '', tapa: m?.tapa ?? [], titulares: m?.titulares ?? [] } };
+      return { escenas: escenas.map(({ h, reloj, ...e }) => ({ ...e, sinFoto: !e.foto })), final: { foto: f?.data, mide: f?.mide, url: h?.p.url(), titulo: m?.titulo ?? '', tapa: m?.tapa ?? [], titulares: m?.titulares ?? [] } };
     },
   });
 }
@@ -152,7 +152,7 @@ export function redacta({ escenas, final }, { titulo, donde }) {
 const HOJA = 'https://testarudo.local/', AQUI = fileURLToPath(new URL('.', import.meta.url));
 /** Las ventanas: la de Testarudo, con la pregunta y luego la guía para retocarla, y la de la web. `alGrabar` deja a las pruebas hacer de persona. */
 export async function ensena({ donde = '', titulo = '', carpetas = join(SUYO, 'guias'), avisa = console.log, sinVentana, alGrabar, alEditar } = {}) {
-  const nav = await lanza({ headless: !!sinVentana, args: ['--window-size=1180,860'] }); let g, suya, casa, copia, guia, destino, hecho, fase = 'pregunta', listo, falla;
+  const nav = await lanza({ headless: !!sinVentana, args: ['--window-size=1180,860'] }); let g, suya, casa, copia, carpeta, guia, destino, hecho, fase = 'pregunta', listo, falla;
   const acabado = new Promise((ok, mal) => { listo = ok; falla = mal; });
   try {
     const mando = await nav.newContext({ viewport: sinVentana ? { width: 1280, height: 900 } : null, colorScheme: 'light' }), m = await mando.newPage();
@@ -168,7 +168,7 @@ export async function ensena({ donde = '', titulo = '', carpetas = join(SUYO, 'g
         titulo = x.titulo.trim() || di`Cómo se hace`; const pedido = x.donde.trim(), suyo = existsSync(pedido) ? resolve(pedido) : direccionDe(pedido);
         if (!suyo) return { mal: di`Eso no parece la dirección de una web. Tiene que ser algo como mi-web.com` };
         if (!esDireccion(suyo)) { copia = await mkdtemp(join(realpathSync.native(tmpdir()), 'ensena-')); casa = await prepara(suyo, copia); }
-        donde = casa?.donde ?? suyo;
+        donde = casa?.donde ?? suyo; carpeta = casa && suyo;
         suya = await nav.newContext({ viewport: sinVentana ? { width: 1280, height: 800 } : null, locale: LENGUA });
         g = await grabadora(suya, { cambia: pinta, acaba: () => hace.acaba(), avisa });
         const p = await suya.newPage();
@@ -186,7 +186,7 @@ export async function ensena({ donde = '', titulo = '', carpetas = join(SUYO, 'g
         fase = 'espera'; await pinta();
         const visto = await g.fin(); await suya.close().catch(() => {});
         if (!visto.escenas.length) { fase = 'pregunta'; g = undefined; return void (await pinta()); }
-        guia = redacta(visto, { titulo, donde: casa ? undefined : donde });
+        guia = { ...redacta(visto, { titulo, donde: casa ? undefined : donde }), ...(carpeta && { carpeta }) }; // la carpeta solo sirve para repetirla en este ordenador
         destino = join(carpetas, `${titulo.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z\d]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'guia'}-${hoy()}`);
         await mkdir(destino, { recursive: true }); await guarda(); // ya está guardada: si cierra la ventana sin tocar nada, no se pierde
         fase = 'edita'; await m.bringToFront(); await pinta(); avisa(di`Guía hecha: ${hecho.html}`); alEditar?.(m, hace).catch(falla);

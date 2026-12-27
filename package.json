@@ -6,7 +6,7 @@
   "desde": "github:HugoCanas/testarudo#mejoras",
   "type": "module",
   "engines": { "node": ">=22" },
-  "bin": { "testarudo": "vistazo.mjs" },
+  "bin": { "testarudo": "entra.mjs" },
   "scripts": { "test": "node --test \"*.test.mjs\"" },
   "dependencies": {
     "axe-core": "^4.14.1",

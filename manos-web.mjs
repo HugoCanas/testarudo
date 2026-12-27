@@ -88,7 +88,7 @@ export const ACCIONES = {
   async rueda(p, l, { texto = '' }) { const n = (/\d+/.exec(texto)?.[0] ?? 300) * (/arriba|izquierda/i.test(texto) ? -1 : 1); await (l ? l.hover() : p.mouse.move(p.viewportSize().width / 2, p.viewportSize().height / 2)); await p.mouse.wheel(...(DE_LADO.test(texto) ? [n, 0] : [0, n])); },
   async escribe(p, l, { texto = '' }) {
     if (/^(date|time|month|week|datetime-local|color|range)$/.test(await l.evaluate((e) => e.type ?? ''))) return l.fill(texto);
-    await l.click(); await p.keyboard.press('Control+a');
+    await l.click(); await p.keyboard.press('ControlOrMeta+a'); // en un Mac es la tecla cmd
     await (texto ? p.keyboard.type(texto) : p.keyboard.press('Delete'));
   },
   teclea: (p, _, { texto = '' }) => p.keyboard.type(texto),

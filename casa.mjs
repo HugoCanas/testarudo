@@ -1,0 +1,80 @@
+// La página de Testarudo: escribes una web, eliges qué quieres hacer con ella y ves el resultado. Funciona en cualquier ordenador, sin IA.
+// node casa.mjs [--sin-abrir]
+import { spawn } from 'node:child_process';
+import { existsSync, realpathSync } from 'node:fs';
+import { mkdir, readdir, readFile, rename } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { homedir } from 'node:os';
+import { dirname, extname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { abreFuera, mata, SUYO } from './ajustes.mjs';
+import { di, FRASES, IDIOMA, LENGUA, traductor } from './idioma.mjs';
+import { direccionDe } from './vistazo.mjs';
+
+const AQUI = dirname(fileURLToPath(import.meta.url)), PUERTO = 5330;
+const json = (f) => readFile(f, 'utf8').then(JSON.parse).catch(() => undefined);
+/** Lo que se puede pedir desde la página: qué programa se abre y con qué. */
+export const TRABAJOS = { mira: ({ donde }) => ['vistazo.mjs', donde], ensena: ({ donde, titulo }) => ['ensena.mjs', donde, ...(titulo ? [`--titulo=${titulo}`] : [])], repite: ({ hecho }) => ['repite.mjs', hecho.carpeta], aldia: ({ hecho }) => ['repite.mjs', hecho.carpeta, '--al-dia'] };
+
+/** Lo que ya se ha hecho, lo último primero: sale de lo que ha dejado guardado cada herramienta. */
+export async function hechos(suyo = SUYO) {
+  const lee = async (clase, archivo, saca) => (await Promise.all((await readdir(join(suyo, clase)).catch(() => [])).map(async (d) => { const j = await json(join(suyo, clase, d, archivo)); return j && { clase, id: `${clase}/${d}`, carpeta: join(suyo, clase, d), ...saca(j, join(suyo, clase, d)) }; }))).filter(Boolean);
+  const [vistazos, guias] = await Promise.all([
+    lee('vistazos', 'vistazo.json', (j, d) => ({ nombre: j.nombre, dice: j.titulo, donde: j.donde, cuando: j.acaba, foto: existsSync(join(d, 'pc.jpg')) && 'pc.jpg', rotas: j.rotas, paginas: j.paginas?.length })),
+    lee('guias', 'guia.json', (j, d) => ({ nombre: j.titulo, dice: di`Guía de ${j.escenas.flatMap((e) => e.pasos).length} pasos`, donde: j.donde, cuando: j.hecha, foto: existsSync(join(d, 'fotos', '1.jpg')) && 'fotos/1.jpg', guia: true, vigilada: j.vigilada })),
+  ]);
+  return [...vistazos, ...guias].filter((x) => x.cuando).sort((a, b) => Date.parse(b.cuando) - Date.parse(a.cuando));
+}
+
+const TIPOS = { '.html': 'text/html; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.pdf': 'application/pdf', '.webm': 'video/webm', '.mp4': 'video/mp4', '.json': 'application/json', '.md': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8' };
+/** Abre la página. `trabajos` se puede cambiar para probarla. */
+export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, papelera = join(suyo, 'papelera') } = {}) {
+  const cola = []; let n = 0, lista = await hechos(suyo);
+  const html = (await readFile(join(AQUI, 'casa.html'), 'utf8')).replace(/\{\{(.+?)\}\}/g, (_, t) => di(t)).replace('/*DI*/', () => `const LENGUA = '${LENGUA}', di = (${traductor})(${JSON.stringify(FRASES).replaceAll('<', '\\u003c')});`).replace('lang="es"', `lang="${IDIOMA}"`);
+  const cuenta = ({ h, ...t }) => ({ ...t, dice: t.dice.trimEnd().split('\n').filter(Boolean).slice(-6) }), estado = () => ({ cola: cola.map(cuenta), hechos: lista.map(({ carpeta, ...x }) => x) });
+  const empieza = (que, x, nombre) => {
+    const t = { n: ++n, que, nombre, desde: Date.now(), dice: '' }; cola.push(t);
+    t.h = spawn(process.execPath, trabajos[que](x), { cwd: AQUI, env: { ...process.env, TESTARUDO_IDIOMA: IDIOMA }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    for (const s of [t.h.stdout, t.h.stderr]) s.setEncoding('utf8').on('data', (d) => { t.dice = (t.dice + d).slice(-8000); });
+    t.h.on('close', async (codigo) => { const antes = new Set(lista.map((x) => x.id)); lista = await hechos(suyo); Object.assign(t, { acaba: Date.now(), bien: codigo === 0, hecho: lista.find((x) => !antes.has(x.id))?.id }); });
+  };
+  const s = createServer(async (q, r) => {
+    const da = (x, c = 200) => r.writeHead(c, { 'content-type': 'application/json' }).end(JSON.stringify(x)), mal = (fallo) => da({ fallo }, 400), yo = `127.0.0.1:${s.address().port}`;
+    if (q.headers.host !== yo || (q.headers.origin && q.headers.origin !== `http://${yo}`)) return r.writeHead(403).end(); // solo esta página, no otra que esté abierta en el navegador
+    const ruta = decodeURIComponent(new URL(q.url, 'http://x').pathname);
+    if (q.method === 'GET') {
+      if (ruta === '/') return r.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "frame-ancestors 'none'" }).end(html);
+      if (ruta === '/estado') return da(estado());
+      const f = resolve(suyo, `.${ruta.slice('/ver'.length)}`), h = ruta.startsWith('/ver/') && lista.find((x) => f.startsWith(x.carpeta + sep));
+      const cuerpo = h && TIPOS[extname(f)] && (await readFile(f).catch(() => undefined));
+      return cuerpo ? r.writeHead(200, { 'content-type': TIPOS[extname(f)], 'content-security-policy': "default-src 'self' data: blob: 'unsafe-inline'; connect-src 'none'; form-action 'none'" }).end(cuerpo) : r.writeHead(404).end(); // un informe enseña cosas de otras webs: que no pueda mandar nada
+    }
+    if (q.method !== 'POST' || !/^application\/json/.test(q.headers['content-type'] ?? '')) return r.writeHead(405).end();
+    const trozos = []; for await (const x of q) trozos.push(x);
+    let a; try { a = JSON.parse(Buffer.concat(trozos).toString() || '{}'); } catch { return mal('?'); }
+    const hecho = lista.find((x) => x.id === a.id);
+    if (ruta === '/haz') {
+      if (!Object.hasOwn(trabajos, a.que)) return mal('?');
+      const escrito = String(a.donde ?? '').trim().replace(/^"|"$/g, '').replace(/^~(?=[\\/])/, homedir()), donde = hecho ? hecho.donde : existsSync(escrito) && escrito ? resolve(escrito) : direccionDe(escrito);
+      if (!hecho && !donde && !(a.que === 'ensena' && !escrito)) return mal(escrito ? di`No encuentro «${escrito}». Escribe la dirección de una web, como mi-web.com, o la carpeta de un proyecto tuyo.` : di`Escribe primero qué web quieres.`);
+      if (cola.some((t) => !t.acaba && t.que === a.que && t.nombre === (hecho?.nombre ?? donde))) return mal(di`Ya está en ello.`);
+      empieza(a.que, { donde: donde ?? '', titulo: a.titulo, hecho }, hecho?.nombre ?? donde ?? '');
+    } else if (ruta === '/para') { const t = cola.find((x) => x.n === a.n); if (t && !t.acaba) mata(t.h.pid); else if (t) cola.splice(cola.indexOf(t), 1); }
+    else if (ruta === '/abre') { if (!hecho) return mal(di`Eso ya no está.`); abreFuera(a.que === 'pdf' ? join(hecho.carpeta, (await readdir(hecho.carpeta)).find((x) => x.endsWith('.pdf'))) : hecho.carpeta); }
+    else if (ruta === '/quita') { if (!hecho) return mal(di`Eso ya no está.`); await mkdir(papelera, { recursive: true }); await rename(hecho.carpeta, join(papelera, hecho.id.replace('/', '-'))); lista = await hechos(suyo); } // no se borra: se aparta
+    else return r.writeHead(404).end();
+    return da(estado());
+  });
+  await new Promise((ok, no) => s.on('error', no).listen(puerto, '127.0.0.1', ok));
+  return { url: `http://127.0.0.1:${s.address().port}/`, s, cola, cierra: () => { for (const t of cola) if (!t.acaba) mata(t.h.pid); s.close(); s.closeAllConnections(); } };
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  const abre = (u) => { if (!process.argv.includes('--sin-abrir')) abreFuera(u); };
+  try {
+    const c = await casa();
+    console.log(`\n${di`Testarudo está en ${c.url}`}\n${di`Para cerrarlo, cierra esta ventana o pulsa Ctrl+C.`}\n`);
+    for (const x of ['SIGINT', 'SIGHUP', 'SIGTERM']) process.on(x, () => { c.cierra(); process.exit(); });
+    abre(c.url);
+  } catch (e) { if (e.code !== 'EADDRINUSE') throw e; console.log(di`Ya estaba abierto.`); abre(`http://127.0.0.1:${PUERTO}/`); }
+}

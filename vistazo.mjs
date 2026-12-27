@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // Vistazo: mira una web entera en un minuto y dice lo que está roto, con una foto de cada cosa. Sin IA, sin tarjeta gráfica y en cualquier ordenador.
 // node vistazo.mjs mi-web.com [--pulsa] [--paginas=15] [--exige]   ·   node vistazo.mjs CARPETA
 import { lookup } from 'node:dns/promises';
