@@ -42,6 +42,7 @@ async function haz(p, l, paso, datos) {
   const x = { ...paso, texto: valor(paso, datos) };
   if (paso.accion === 've') return p.goto(paso.texto, { waitUntil: 'domcontentloaded' });
   if (paso.accion === 'atras') return p.goBack({ waitUntil: 'domcontentloaded' });
+  if (paso.accion === 'recarga') return p.reload({ waitUntil: 'domcontentloaded' });
   if (paso.accion === 'sube') return l.setInputFiles((paso.archivo || 'prueba.txt').split(', ').map((name) => ({ name, mimeType: /\.(png|jpe?g|webp|gif)$/i.test(name) ? 'image/png' : 'text/plain', buffer: /\.(png|jpe?g|webp|gif)$/i.test(name) ? PIXEL : Buffer.from('Prueba') })));
   if (paso.accion === 'escribe' && paso.hasta) return l.fill(x.texto);
   if (paso.accion === 'elige') return l.selectOption(x.texto.split(', ').map((label) => ({ label })));
@@ -53,6 +54,26 @@ async function haz(p, l, paso, datos) {
 }
 
 /**
+ * Da esos pasos en ese navegador, uno a uno, buscando cada cosa por su nombre. En el que diga `para` se queda, sin darlo. `oido` es la grabadora, si se están haciendo fotos.
+ * Devuelve { p, parado, mal }: la pestaña en la que acaba, en qué paso se ha parado a propósito y, si uno no se ha podido dar, cuál y por qué. A `cambia` le cuenta cómo se llama ahora lo que ya no se llama igual.
+ */
+export async function anda(ctx, casa, pasos, { datos = process.env, tope, oido, para = () => false, cambia = () => {}, cada = () => {} } = {}) {
+  const hojas = [], ojo = (p) => { hojas.push(p); p.setDefaultTimeout(5000); p.on('dialog', (d) => d.accept().catch(() => {})); p.on('close', () => hojas.splice(hojas.indexOf(p), 1)); };
+  ctx.on('page', ojo); let p = await ctx.newPage(); await oido?.engancha(p);
+  try { const r = await p.goto(casa, { waitUntil: 'domcontentloaded', timeout: 30000 }); if (r?.status() >= 400) return { p, noAbre: di`La web contesta con un error ${r.status()}` }; }
+  catch (e) { return { p, noAbre: di`No se puede abrir ${casa}: ${/ERR_[A-Z_]+/.exec(e.message)?.[0] ?? e.message.split('\n')[0]}` }; }
+  for (const [i, paso] of pasos.entries()) try {
+    const { l, ahora } = ['ve', 'atras', 'recarga', 'tecla'].includes(paso.accion) ? {} : await halla(p, paso, tope), antes = frasea(paso), luego = ahora && frasea({ ...paso, en: ahora, letrero: undefined }); if (ahora && antes !== luego) cambia({ paso: i + 1, antes, ahora: luego });
+    await cada(p, i, l);
+    if (para(i)) { if (l && !(await l.isEnabled())) throw new Error(di`está desactivado`); if (oido && l) { await l.evaluate((e) => window.testarudoOye.toca(e)); await pausa(400); } return { p, parado: i }; }
+    const habia = hojas.length; await haz(p, l, paso, datos);
+    if (paso.pestana) for (let k = 0; k < 40 && hojas.length === habia; k++) await pausa(100);
+    p = hojas.at(-1) ?? p; await p.waitForLoadState('domcontentloaded').catch(() => {}); await pausa(oido ? 350 : 60);
+  } catch (e) { return { p, mal: { i, porque: porque(e) } }; }
+  return { p };
+}
+
+/**
  * Repite la guía de esa carpeta. Con `alDia` vuelve a hacer las fotos y la pinta de nuevo, con los textos que se hubieran retocado.
  * Devuelve { bien, dice, paso, cambiados, hasta }: en qué paso se ha quedado, qué botones se llaman ahora de otra manera y si se ha parado antes de enviar algo.
  */
@@ -61,23 +82,11 @@ export async function repite(carpeta, { alDia, ventana, datos = process.env, don
   if (!casa) throw new Error(di`Esta guía es de una web de tu ordenador: di dónde está con --donde=http://localhost:5173`);
   const nav = await lanza({ headless: !ventana });
   try {
-    const ctx = await nav.newContext({ viewport: { width: 1280, height: 800 }, locale: LENGUA }), hojas = [], ojo = (p) => { hojas.push(p); p.setDefaultTimeout(5000); p.on('dialog', (d) => d.accept().catch(() => {})); p.on('pageerror', (e) => errores.push(e.message.split('\n')[0])); p.on('close', () => hojas.splice(hojas.indexOf(p), 1)); };
-    ctx.on('page', ojo);
-    const oido = alDia && (await grabadora(ctx, { fiate: true, avisa })); let p = await ctx.newPage(), parado; await oido?.engancha(p);
+    const ctx = await nav.newContext({ viewport: { width: 1280, height: 800 }, locale: LENGUA }); ctx.on('page', (p) => p.on('pageerror', (e) => errores.push(e.message.split('\n')[0])));
+    const oido = alDia && (await grabadora(ctx, { fiate: true, avisa })), { p, parado, mal, noAbre } = await anda(ctx, casa, todos.map((x) => x.paso), { datos, tope, oido, para: (i) => todos[i].para, cambia: (x) => cambiados.push(x) });
     const cuenta = async (mas) => { const foto = await p.screenshot({ type: 'jpeg', quality: 85 }).catch(() => undefined); return { titulo: g.titulo, ...mas, foto, cambiados, errores: [...new Set(errores)].slice(0, 5), segundos: Math.round((Date.now() - t0) / 100) / 10 }; };
-    try { const r = await p.goto(casa, { waitUntil: 'domcontentloaded', timeout: 30000 }); if (r?.status() >= 400) return await cuenta({ bien: false, dice: di`La web contesta con un error ${r.status()}` }); }
-    catch (e) { return await cuenta({ bien: false, dice: di`No se puede abrir ${casa}: ${/ERR_[A-Z_]+/.exec(e.message)?.[0] ?? e.message.split('\n')[0]}` }); }
-    for (const [i, { paso, para, dicho }] of todos.entries()) {
-      const queda = (e) => cuenta({ bien: false, paso: i + 1, dice: di`Se queda en el paso ${i + 1}, «${dicho}»: ${porque(e)}` }), dentro = !['ve', 'atras', 'tecla'].includes(paso.accion);
-      try {
-        const { l, ahora } = dentro ? await halla(p, paso, tope) : {};
-        const antes = frasea(paso), luego = ahora && frasea({ ...paso, en: ahora, letrero: undefined }); if (ahora && antes !== luego) cambiados.push({ paso: i + 1, antes, ahora: luego });
-        if (para) { if (!(await l.isEnabled())) throw new Error(di`está desactivado`); parado = i; if (oido) { await l.evaluate((e) => window.testarudoOye.toca(e)); await pausa(400); } break; }
-        const habia = hojas.length; await haz(p, l, paso, datos);
-        if (paso.pestana) for (let k = 0; k < 40 && hojas.length === habia; k++) await pausa(100);
-        p = hojas.at(-1) ?? p; await p.waitForLoadState('domcontentloaded').catch(() => {}); await pausa(oido ? 350 : 60);
-      } catch (e) { return await queda(e); }
-    }
+    if (noAbre) return await cuenta({ bien: false, dice: noAbre });
+    if (mal) return await cuenta({ bien: false, paso: mal.i + 1, dice: di`Se queda en el paso ${mal.i + 1}, «${todos[mal.i].dicho}»: ${mal.porque}` });
     if (oido) await alDiaDe(carpeta, g, await oido.fin(), parado);
     if (parado !== undefined) return await cuenta({ bien: true, hasta: parado + 1, dice: cambiados.length ? di`Sigue funcionando, pero hay cosas que ya no se llaman igual` : di`Sigue funcionando. Me he parado antes de «${todos[parado].dicho}», para no hacerlo de verdad` });
     const quiere = (g.final.titulares ?? []).map(sinCifras), lee = () => p.evaluate(() => [...document.querySelectorAll('h1,h2,h3,[role=alert],[role=status],[role=heading]')].map((e) => e.innerText.replace(/\s+/g, ' ').trim()).filter(Boolean)).catch(() => []);

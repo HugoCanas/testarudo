@@ -6,34 +6,15 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { abreFuera, aparte, guardaEn, hoy, lanza, tira } from './ajustes.mjs';
+import { fraseador } from './frases.mjs';
 import { di, FRASES, LENGUA, traductor } from './idioma.mjs';
 import { guardaGuia } from './guia.mjs';
 import { prepara } from './manos-web.mjs';
 import { oye } from './oye.mjs';
-import { corta, llamado } from './pantalla.mjs';
 import { direccionDe, esDireccion } from './vistazo.mjs';
 
 const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
-/** Lo que es de cada uno no se escribe en la guía: se dice qué hay que poner. */
-export const TUYO = { clave: di`tu contraseña`, codigo: di`el código que te llegue`, tarjeta: di`los datos de tu tarjeta`, iban: di`tu número de cuenta`, dni: di`tu DNI`, correo: di`tu correo`, telefono: di`tu teléfono`, cp: di`tu código postal`, direccion: di`tu dirección`, nacimiento: di`tu fecha de nacimiento`, apellidos: di`tus apellidos`, usuario: di`tu usuario`, nombre: di`tu nombre` };
-const TECLA = { Enter: di`Intro`, Escape: 'Esc', ArrowDown: di`Flecha abajo`, ArrowUp: di`Flecha arriba` };
-const sinIconos = (t) => t.replace(/[\p{Co}\p{So}\u{FE0F}\u{200D}]/gu, '').replace(/\s+/g, ' ').replace(/« /g, '«').replace(/ »/g, '»').trim();
-
-/** El paso, dicho para quien lea la guía. */
-export function frasea({ accion, en = '', letrero, texto = '', dato, a = '', veces = 1, intro, hasta, pestana, baja }) {
-  const solo = sinIconos(letrero ? `«${letrero}»` : llamado(en.replace(/ #\d+$/, ''))), sinNombre = !/«.*[\p{L}\d].*»/u.test(solo), q = corta(solo, 90), rol = /^\w+/.exec(en)?.[0];
-  const pon = dato ? TUYO[dato] : `«${corta(texto.replace(/\s+/g, ' ').trim(), 120)}»`, bis = veces === 2 ? ` ${di`dos veces`}` : veces > 2 ? ` ${di`${veces} veces`}` : '';
-  const dicho = {
-    pulsa: () => (sinNombre ? di`Pulsa aquí` : rol === 'checkbox' || rol === 'switch' ? di`Marca o desmarca ${q}` : rol === 'radio' || rol === 'option' ? di`Elige ${q}` : di`Pulsa ${q}`) + bis,
-    doble: () => (sinNombre ? di`Haz doble clic aquí` : di`Haz doble clic en ${q}`), menu: () => (sinNombre ? di`Haz clic derecho aquí` : di`Haz clic derecho en ${q}`),
-    escribe: () => (hasta ? (sinNombre ? di`Muévelo hasta ${pon}` : di`Mueve ${q} hasta ${pon}`) : !dato && !texto ? (sinNombre ? di`Borra lo que pone aquí` : di`Borra lo que pone en ${q}`) : sinNombre ? di`Escribe aquí ${pon}` : di`En ${q} escribe ${pon}`),
-    elige: () => (sinNombre ? di`Elige aquí ${pon}` : di`En ${q} elige ${pon}`), tecla: () => di`Pulsa la tecla ${TECLA[texto] ?? texto.replace('Control', 'Ctrl')}` + bis,
-    sube: () => (sinNombre ? di`Pulsa aquí y elige tu archivo` : di`Pulsa ${q} y elige tu archivo`), arrastra: () => di`Arrastra ${q} hasta ${corta(sinIconos(llamado(a.replace(/ #\d+$/, ''))), 90)}`,
-    ve: () => di`Entra en ${texto.replace(/^https?:\/\/(www\.)?|\/$/g, '')}`, atras: () => di`Vuelve atrás`,
-  }[accion]?.() ?? accion;
-  return dicho + (intro ? ` ${di`y pulsa Intro`}` : '') + (pestana ? `. ${di`Se abre otra pestaña`}` : '') + (baja ? `. ${di`Se descarga «${baja}»`}` : '');
-}
-
+export const { TUYO, frasea } = fraseador(di);
 const ESCRIBE = new Set(['escribe', 'elige']), SIN_MAS = /^(typed|address_bar|generated|auto_bookmark|keyword|keyword_generated)$/;
 const COMPRA = /compra|paga|pedido|encarg|reserv|contrat|publica|borr|elimin|buy|pay|order|checkout|book|publish|delete|remove/i, ENVIA = /confirm|acepta|guarda|env[ií]a|suscri|apunt|inscri|reg[ií]str|send|submit|save|subscribe|sign.?up|accept/i;
 /**
