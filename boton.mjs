@@ -9,14 +9,12 @@ import { fileURLToPath } from 'node:url';
 import { EN } from './en.mjs';
 import { fraseador, junta } from './frases.mjs';
 import { di, traductor } from './idioma.mjs';
-import { oye } from './oye.mjs';
+import { oye, oyeErrores, sinSuyo } from './oye.mjs';
 
 /** Va dentro de la web de la persona. No sale nada de la página hasta que quien la usa lo ve y pulsa «Enviar»: hasta entonces está solo en su pestaña, y se borra al cerrarla. */
-function algoNoVa(suyo, EN, { oye, junta, fraseador, traductor }) {
+function algoNoVa(suyo, EN, { oye, oyeErrores, sinSuyo: limpia, junta, fraseador, traductor }) {
   const MIO = 'algo-no-va', TOPE = 80; if (window.algoNoVa) return;
   const di = traductor(/^(es|ca|gl|eu)\b/i.test(document.documentElement.lang || navigator.language) ? {} : EN), { frasea } = fraseador(di), el = (t, mas = {}, ...dentro) => { const e = Object.assign(document.createElement(t), mas); e.append(...dentro); return e; };
-  // Una dirección, sin lo que pueda ser de alguien: su correo, o el código con el que ha entrado
-  const limpia = (u) => { const x = new URL(u, location.href); for (const [k, v] of [...x.searchParams]) if (/token|key|pass|auth|sess|code|sig|mail|tel|user|name/i.test(k) || /@/.test(v) || v.length > 40) x.searchParams.delete(k); if (!/^#[!/]?[\w\-/.]{0,60}$/.test(x.hash)) x.hash = ''; x.username = x.password = ''; return x.href; };
   const nuevo = () => ({ empieza: limpia(location.href), pasos: [], errores: [], fallan: [] }), leido = (() => { try { return JSON.parse(sessionStorage.getItem(MIO)); } catch { return null; } })(); let v = leido ?? nuevo(), ultimo = 0;
   const guarda = () => { try { sessionStorage.setItem(MIO, JSON.stringify(v)); } catch { /* no deja guardar: vale lo de esta página */ } };
   const apunta = (x) => {
@@ -30,15 +28,11 @@ function algoNoVa(suyo, EN, { oye, junta, fraseador, traductor }) {
   if (leido) { if (n?.type === 'reload') apunta({ accion: 'recarga', url: limpia(location.href) }); else if (n?.type === 'back_forward') apunta({ accion: 'atras', url: limpia(location.href) }); else if (!u || !document.referrer || new URL(document.referrer).origin !== location.origin) apunta({ accion: 've', texto: limpia(location.href), url: limpia(location.href) }); } else guarda();
   addEventListener('popstate', () => { if (Date.now() - ultimo > 600) apunta({ accion: 'atras', url: limpia(location.href) }); });
   // Lo que falla por dentro
-  const mete = (l, x, igual) => { if (l.length < 20 && !l.some((y) => igual(y))) { l.push({ ...x, tras: v.pasos.length }); guarda(); } }, corto = (u) => { const x = new URL(limpia(u)); return x.origin === location.origin ? x.pathname + x.search : x.href; };
-  const falla = (dice, sitio) => mete(v.errores, { dice: String(dice).slice(0, 300), ...(sitio && { sitio }) }, (y) => y.dice === dice);
-  addEventListener('error', (ev) => { const e = ev.target; if (e && e !== window && (e.src || e.href)) return mete(v.fallan, { que: 'GET', donde: corto(e.src || e.href), da: 0 }, (y) => y.donde === corto(e.src || e.href)); if (ev.message && !/ResizeObserver loop|^Script error/.test(ev.message)) falla(ev.message.replace(/^Uncaught /, ''), ev.filename && `${corto(ev.filename)}:${ev.lineno}:${ev.colno}`); }, true);
-  addEventListener('unhandledrejection', (ev) => falla(ev.reason?.message ?? ev.reason, /(?:https?:\/\/[^\s)]+?):(\d+):(\d+)/.exec(ev.reason?.stack ?? '')?.[0].replace(location.origin, '')));
-  const manda = (que, donde) => { const p = v.pasos.at(-1); if (p && !/^(GET|HEAD|OPTIONS)$/i.test(que) && new URL(donde, location.href).origin !== 'null' && Date.now() - ultimo < 3000) { p.envia = true; guarda(); } }, mal = (que, donde, da) => mete(v.fallan, { que: que.toUpperCase(), donde: corto(donde), da }, (y) => y.donde === corto(donde) && y.da === da);
-  const pide = window.fetch, abre = XMLHttpRequest.prototype.open;
-  if (pide) window.fetch = function (q, mas) { const que = mas?.method ?? q?.method ?? 'GET', donde = String(q?.url ?? q), r = pide.apply(this, arguments); manda(que, donde); r.then((x) => { if (x.status >= 400) mal(que, donde, x.status); }, (e) => { if (e?.name !== 'AbortError') mal(que, donde, 0); }); return r; };
-  XMLHttpRequest.prototype.open = function (que, donde) { this.addEventListener('loadstart', () => manda(que, donde)); this.addEventListener('loadend', () => { if (this.status >= 400) mal(que, donde, this.status); }); this.addEventListener('error', () => mal(que, donde, 0)); return abre.apply(this, arguments); };
-  addEventListener('submit', (ev) => { if (ev.target.method === 'post') setTimeout(() => { if (!ev.defaultPrevented) manda('POST', ev.target.action); }, 0); }, true);
+  const mete = (l, x, igual) => { if (l.length < 20 && !l.some((y) => igual(y))) { l.push({ ...x, tras: v.pasos.length }); guarda(); } };
+  const { pide } = oyeErrores(({ que, metodo, ...x }) => {
+    if (que === 'error') mete(v.errores, x, (y) => y.dice === x.dice); if (que === 'falla') mete(v.fallan, { que: metodo, ...x }, (y) => y.donde === x.donde && y.da === x.da);
+    if (que === 'envia') { const p = v.pasos.at(-1); if (p && Date.now() - ultimo < 3000) { p.envia = true; guarda(); } }
+  }, limpia);
 
   // El botón y lo que se abre al pulsarlo
   const casa = document.createElement(MIO), raiz = casa.attachShadow({ mode: 'open' }), hoja = new CSSStyleSheet();
@@ -84,7 +78,7 @@ summary{cursor:pointer;font-weight:600;padding:4px 0}details{margin:14px 0}detai
 /** Las frases en inglés que hacen falta en ese trozo de código, y no las demás. */
 export const frasesDe = (codigo) => { const usa = new Set([...codigo.matchAll(/\bdi`((?:\\.|\$\{(?:[^{}`]|`(?:\\.|[^`])*`|\{[^{}]*\})*\}|[^`\\])*)`/g)].map((m) => { let i = 0; return m[1].replace(/\$\{(?:[^{}`]|`(?:\\.|[^`])*`|\{[^{}]*\})*\}/g, () => `{${i++}}`); })); return Object.fromEntries(Object.entries(EN).filter(([k]) => usa.has(k))); };
 /** El archivo entero, para dejarlo en una web. Se le dice qué hacer con lo que mande la gente en la propia etiqueta: data-correo, data-github o data-envia. */
-export const guion = () => { const f = [oye, junta, fraseador, traductor.toString().startsWith('function') ? traductor : `const traductor = ${traductor}`].map(String).join('\n'); return `// El botón «Algo no va», de Testarudo. Nada sale de aquí hasta que quien usa la web lo ve y pulsa «Enviar».\n(() => {\n${f};\nconst d = (document.currentScript ?? document.querySelector('script[src*="algo-no-va"]'))?.dataset ?? {};\n(${algoNoVa})({ ...d }, ${JSON.stringify(frasesDe(`${algoNoVa}${fraseador}`))}, { oye, junta, fraseador, traductor });\n})();\n`; };
+export const guion = () => { const f = [oye, oyeErrores, junta, fraseador, ...Object.entries({ traductor, sinSuyo }).map(([k, x]) => `const ${k} = ${x};`)].map(String).join('\n'); return `// El botón «Algo no va», de Testarudo. Nada sale de aquí hasta que quien usa la web lo ve y pulsa «Enviar».\n(() => {\n${f};\nconst d = (document.currentScript ?? document.querySelector('script[src*="algo-no-va"]'))?.dataset ?? {};\n(${algoNoVa})({ ...d }, ${JSON.stringify(frasesDe(`${algoNoVa}${fraseador}`))}, { oye, oyeErrores, sinSuyo, junta, fraseador, traductor });\n})();\n`; };
 
 const FLUJO = (paquete, web) => `# ${di`Hecho por Testarudo: cuando llega un aviso del botón «Algo no va», lo repite y contesta si es verdad.`}
 name: ${di`Algo no va`}

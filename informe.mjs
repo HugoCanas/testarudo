@@ -5,9 +5,11 @@ import { execFileSync } from 'node:child_process';
 import { basename, join } from 'node:path';
 import { pide } from './ajustes.mjs';
 import { esDireccion } from './direcciones.mjs';
+import { seguro } from './frases.mjs';
+import { VE } from './juzga.mjs';
 
+export { seguro };
 const { jpegjs } = pide('playwright-core/lib/utilsBundle');
-export const seguro = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const fecha = (iso) => new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' });
 /** «Desde el 3 de mayo» o, si ha sido hoy mismo, «desde las 10:30». */
@@ -310,52 +312,6 @@ ${pesa > 5e6 ? `<section><h2>Lo que más pesa de lo que va</h2><ul class="lineas
   return { pagina: f, titulo };
 }
 
-/** Lo que puede salir en un vistazo, en el orden en que se enseña: si está roto, cómo se llama, por qué importa y cómo se arregla. */
-const VE = {
-  clave: [true, 'Hay una clave secreta a la vista', 'Cualquiera que abra la web puede copiarla y usarla. Si es de pago, la pagas tú.', 'Anúlala en la página donde la creaste y haz otra. La nueva va en tu servidor, nunca en el código que recibe el navegador.'],
-  vacia: [true, 'Se abre en blanco', 'Quien entra no ve nada.', 'Ábrela, pulsa F12 y mira en Consola qué error sale.'],
-  pagina: [true, 'Enlaces a páginas que no existen', 'Quien pulsa se encuentra un error y se va.', 'Corrige la dirección o quita el enlace. Si la página sale al pulsar pero no al recargarla, el problema es el alojamiento: hay que decirle que todas las direcciones abran index.html.'],
-  abrir: [true, 'Sale un error al abrir', 'Cuando salta un error, lo que venía detrás no se hace: puede faltar algo en la página, o que un botón no funcione.', 'Ve a la línea que pone y mira qué se usa ahí antes de que exista.'],
-  pulsar: [true, 'Sale un error al pulsar', 'Quien pulsa espera que pase algo, y se queda a medias.', 'Púlsalo con la consola abierta (F12) y mira en qué línea salta.'],
-  formulario: [true, 'Un formulario que no llega a ningún sitio', 'Quien lo rellena cree que te ha escrito, y tú no te enteras.', 'Haz que envíe lo escrito a tu servidor. Si tu web no tiene servidor, hay servicios que te lo mandan al correo, como Formspree o Web3Forms: te dan una dirección y va en el action del formulario.'],
-  local: [true, 'Busca cosas en tu propio ordenador', 'Pide algo a localhost, que es el ordenador de quien la abre. En el tuyo funciona y en los demás no.', 'Pon la dirección pública de tu servidor en la configuración de la web y vuelve a publicarla.'],
-  servidor: [true, 'El servidor falla', 'La página pide algo a tu servidor y él no contesta bien, así que lo que venía de ahí no sale.', 'Mira si está en marcha y qué error apuntó a esa hora.'],
-  falta: [true, 'Pide un archivo que no está', 'Se queda sin su aspecto, su letra o parte de lo que hace.', 'Comprueba el nombre, con sus mayúsculas, y que el archivo se haya subido.'],
-  imagen: [true, 'Fotos que no se ven', 'Sale un hueco o el dibujo de foto rota.', 'Comprueba el nombre, con sus mayúsculas, y que la foto se haya subido.'],
-  fondo: [true, 'Fotos de fondo que no están', 'Donde tendría que estar la foto sale un hueco o un color liso.', 'Comprueba el nombre, con sus mayúsculas, y que la foto se haya subido.'],
-  relleno: [true, 'Se leen cosas que no tendrían que salir', 'Son restos de programación o textos de relleno. Dan la impresión de que la web no funciona.', 'Mira qué dato falta en ese sitio y pon algo para cuando no lo haya.'],
-  ancho: [true, 'No cabe en un móvil', 'Hay que mover la página de lado para leerla.', 'Quita el ancho fijo a lo que se sale (width en píxeles) y pon max-width: 100%. Si es una tabla, métela en una caja con overflow-x: auto.'],
-  movil: [true, 'No está preparada para móviles', 'En un móvil sale todo diminuto.', 'Pon esto en la cabecera (head): <meta name="viewport" content="width=device-width, initial-scale=1">'],
-  ancla: [true, 'Enlaces que no hacen nada', 'Se pulsan y no pasa nada.', 'Ponles la dirección buena. Si llevan a un sitio de la misma página, comprueba que haya algo con ese id.'],
-  insegura: [true, 'La dirección no es segura', 'El navegador avisa a quien entra de que no se fíe, y lo que escriba se puede leer por el camino.', 'Activa HTTPS en tu alojamiento. Casi todos lo dan gratis.'],
-  tapado: [false, 'Algo tapa un botón', 'No se puede pulsar.', 'Mira qué tiene encima: suele ser una capa invisible o algo con z-index.'],
-  nada: [false, 'Al pulsarlo no se nota nada', 'Puede ser a propósito, por ejemplo si todavía no hay nada que guardar. Si no, falta avisar de lo que ha pasado.', 'Pruébalo tú y decide.'],
-  salta: [false, 'Las cosas se mueven mientras carga', 'Vas a pulsar algo, cambia de sitio y pulsas otra cosa.', 'Ponles su tamaño desde el principio: width y height en las fotos, y un hueco del alto que toque para lo que llega después.'],
-  lenta: [false, 'Tarda en salir', 'Mucha gente se va antes de verla.', 'Aligera lo primero que se ve: fotos más pequeñas, menos letras distintas y lo que no haga falta al principio, para después.'],
-  kilos: [false, 'Pesa demasiado para abrirla con datos', 'En un móvil con poca cobertura tarda muchísimo, y gasta los datos de quien entra.', 'Haz más pequeño lo que más pesa, y carga el resto solo cuando se llega a ello: loading="lazy".'],
-  consola: [false, 'Se queja la consola del navegador', 'No se ve, pero suele avisar de algo que acaba fallando.', 'Pulsa F12 y mira en Consola.'],
-  fuera: [false, 'Enlaces a otras webs que ya no existen', 'Quien pulsa se encuentra un error.', 'Cámbialos o quítalos.'],
-  contraste: [false, 'Textos que cuesta leer', 'El color de la letra se parece demasiado al del fondo. Al sol, o con la vista cansada, no se lee.', 'Oscurece la letra o aclara el fondo hasta llegar al contraste que pone.'],
-  oscuro: [false, 'En modo oscuro hay cosas que no se leen', 'Mucha gente tiene el ordenador o el móvil en oscuro, y ve la web así.', 'Revisa esos colores dentro de @media (prefers-color-scheme: dark): suele quedar una letra oscura sobre un fondo que se ha vuelto oscuro.'],
-  foco: [false, 'Con el teclado no se sabe dónde estás', 'Quien no puede usar el ratón va con el tabulador, y aquí no se ve qué tiene elegido.', 'Quita outline: none de los estilos, o pon otro aviso: :focus-visible { outline: 3px solid }.'],
-  dedo: [false, 'Botones que cuesta acertar con el dedo', 'Son tan pequeños y están tan juntos que se pulsa el de al lado.', 'Dales por lo menos 24x24 píxeles, o sepáralos.'],
-  faltas: [false, 'Faltas de ortografía', 'Dan la impresión de que la web está hecha con prisa.', 'Corrígelas. Si es un nombre propio, no hagas caso.'],
-  nombre: [false, 'Botones, enlaces o casillas sin nombre', 'Quien no ve usa un lector que lee en alto, y aquí no puede decir para qué sirve.', 'Si es un icono, ponle aria-label. Si es una casilla, ponle su label.'],
-  alt: [false, 'Fotos sin descripción', 'Quien no ve no sabe qué hay, y Google tampoco.', 'Escribe en alt lo que se ve. Si es de adorno, déjalo vacío: alt="".'],
-  zoom: [false, 'No deja ampliar con los dedos', 'Quien ve poco necesita acercarse.', 'Quita user-scalable=no y maximum-scale de la etiqueta viewport.'],
-  accesible: [false, 'Otras cosas que estorban a quien no ve o no usa ratón', 'Los lectores de pantalla y el teclado se lían aquí.', 'Cada una dice lo que le falta.'],
-  lengua: [false, 'No dice en qué idioma está', 'Los lectores la leen con otro acento y el navegador ofrece traducirla.', 'Ponlo al principio: <html lang="es">.'],
-  idioma: [false, 'Dice que está en otro idioma', 'Los lectores la leen con otro acento y el navegador ofrece traducirla.', 'Cambia lang al principio del todo, en la etiqueta html.'],
-  titulo: [false, 'La pestaña no dice qué página es', 'Es lo que se ve en la pestaña, en los favoritos y en Google.', 'Ponle a cada página un title que diga qué hay en ella.'],
-  descripcion: [false, 'No se describe a sí misma', 'Google pone un trozo cualquiera debajo del nombre.', 'Resúmela en una frase, en la cabecera: <meta name="description" content="…">'],
-  compartir: [false, 'Al mandar el enlace sale sin foto', 'En WhatsApp, Discord o LinkedIn se ve solo la dirección.', 'Pon en la cabecera una foto de 1200x630: <meta property="og:image" content="https://…">'],
-  icono: [false, 'No tiene icono propio', 'En la pestaña y en los favoritos no se distingue de otras.', 'Pon el tuyo en la cabecera: <link rel="icon" href="…">'],
-  pesada: [false, 'Fotos mucho más grandes de lo que se ven', 'Tardan en salir y gastan datos en el móvil.', 'Guárdalas con el ancho al que se ven, o el doble como mucho, y en formato WebP.'],
-  rastrea: [false, 'Avisa a otras empresas de que has entrado', 'Lo hace nada más abrir, sin preguntar. En Europa hay que pedir permiso antes, y rechazar tiene que ser igual de fácil que aceptar.', 'No cargues esos programas hasta que la persona diga que sí. Si no los usas, quítalos: la web irá más rápida.'],
-  viejo: [false, 'El año del pie se ha quedado viejo', 'Parece que nadie la cuida desde entonces.', 'Haz que se ponga solo: new Date().getFullYear().'],
-  noindex: [false, 'Le pide a Google que no la enseñe', 'Si es a propósito, está bien. Si no, nadie la va a encontrar buscando.', 'Quita noindex de la etiqueta robots.'],
-  doctype: [false, 'Le falta la primera línea', 'Sin ella el navegador la pinta como en los años 90, y algunas medidas salen mal.', 'Escribe <!DOCTYPE html> al principio del todo.'],
-};
 /** Todo lo que se mira hoy: para no decir que algo es nuevo cuando lo nuevo es mirarlo. */
 export const MIRADO = Object.keys(VE);
 /** Una web vista por fuera, con lo roto delante y una foto de cada sitio: sale entera de vistazo.json. */

@@ -169,3 +169,18 @@ export function oye(cuenta, { mio = 'testarudo-mio', fiate } = {}) {
     titulares: () => [...new Set(todos().filter((e) => (/^H[1-3]$/.test(e.tagName) || /^(alert|status|heading)$/.test(e.getAttribute('role') ?? '')) && seVe(e) && !e.closest(mio)).map((e) => corta(limpia(e.innerText), 120)).filter(Boolean))].slice(0, 8),
   });
 }
+
+/** Una dirección, sin lo que pueda ser de alguien: su correo, o el código con el que ha entrado. */
+export const sinSuyo = (u) => { const x = new URL(u, location.href); for (const [k, v] of [...x.searchParams]) if (/token|key|pass|auth|sess|code|sig|mail|tel|user|name/i.test(k) || /@/.test(v) || v.length > 40) x.searchParams.delete(k); if (!/^#[!/]?[\w\-/.]{0,60}$/.test(x.hash)) x.hash = ''; x.username = x.password = ''; return x.href; };
+/** Llama a `cuenta` con lo que falla por dentro: { que: 'error', dice, sitio }, { que: 'falla', metodo, donde, da } y, si la página manda algo, { que: 'envia' }. Tiene que ir en el mismo mundo que el código de la página. */
+export function oyeErrores(cuenta, sinSuyo) {
+  const corto = (u) => { const x = new URL(sinSuyo(u)); return x.origin === location.origin ? x.pathname + x.search : x.href; }, falla = (dice, sitio) => cuenta({ que: 'error', dice: String(dice).slice(0, 300), ...(sitio && { sitio }) }), mal = (metodo, donde, da) => cuenta({ que: 'falla', metodo: metodo.toUpperCase(), donde: corto(donde), da });
+  const manda = (metodo, donde) => { if (!/^(GET|HEAD|OPTIONS)$/i.test(metodo) && new URL(donde, location.href).origin !== 'null') cuenta({ que: 'envia' }); };
+  addEventListener('error', (ev) => { const e = ev.target; if (e && e !== window && (e.src || e.href)) return mal('GET', e.src || e.href, 0); if (ev.message && !/ResizeObserver loop|^Script error/.test(ev.message)) falla(ev.message.replace(/^Uncaught /, ''), ev.filename && `${corto(ev.filename)}:${ev.lineno}:${ev.colno}`); }, true);
+  addEventListener('unhandledrejection', (ev) => falla(ev.reason?.message ?? ev.reason, /(?:https?:\/\/[^\s)]+?):(\d+):(\d+)/.exec(ev.reason?.stack ?? '')?.[0].replace(location.origin, '')));
+  const pide = window.fetch, abre = XMLHttpRequest.prototype.open;
+  if (pide) window.fetch = function (q, mas) { const metodo = mas?.method ?? q?.method ?? 'GET', donde = String(q?.url ?? q), r = pide.apply(this, arguments); manda(metodo, donde); r.then((x) => { if (x.status >= 400) mal(metodo, donde, x.status); }, (e) => { if (e?.name !== 'AbortError') mal(metodo, donde, 0); }); return r; };
+  XMLHttpRequest.prototype.open = function (metodo, donde) { this.addEventListener('loadstart', () => manda(metodo, donde)); this.addEventListener('loadend', () => { if (this.status >= 400) mal(metodo, donde, this.status); }); this.addEventListener('error', () => mal(metodo, donde, 0)); return abre.apply(this, arguments); };
+  addEventListener('submit', (ev) => { if (ev.target.method === 'post') setTimeout(() => { if (!ev.defaultPrevented) manda('POST', ev.target.action); }, 0); }, true);
+  return { pide };
+}

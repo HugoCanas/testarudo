@@ -141,12 +141,12 @@ const tipoDe = (b64) => (b64.startsWith('/9j/') ? 'jpeg' : 'png');
 /** Para las que no saben pedir herramientas, se les explica por escrito. */
 const aMano = (herramientas) => `\n\n${di`Para usar una herramienta, contesta solo con esto, y espera al resultado:`}\n<tool_call>\n{"name": "NOMBRE", "arguments": {…}}\n</tool_call>\n\n${di`Las que hay:`}\n${herramientas.map((h) => `- ${h.name}: ${h.description}\n  ${JSON.stringify(h.inputSchema)}`).join('\n')}`;
 /** Un turno: se le manda la conversación y devuelve lo que dice, lo que quiere hacer y lo que ha tardado. Con `forma`, la respuesta es un JSON con ese esquema. */
-export async function turno(ia, mensajes, { herramientas = [], forma, tope = 3000, trae = pide } = {}) {
+export async function turno(ia, mensajes, { herramientas = [], forma, tope = 3000, trae = pide, suelta = 0.2 } = {}) {
   const conManos = herramientas.length && !ia.sinManos, van = mensajes.map((m, i) => ({ ...m, ...(ia.sinOjos && { fotos: undefined }), ...(i === 0 && herramientas.length && ia.sinManos && { content: m.content + aMano(herramientas) }) })).map((m) => (ia.sinManos ? (m.role === 'tool' ? { ...m, role: 'user', content: `${di`Resultado de ${m.name}:`}\n${m.content}`, name: undefined } : { ...m, tool_calls: undefined }) : m));
   const tools = conManos ? herramientas.map((h) => ({ type: 'function', function: { name: h.name, description: h.description, parameters: h.inputSchema } })) : undefined;
   const [ruta, cuerpo] = ia.ollama
-    ? [`${new URL(ia.url).origin}/api/chat`, { model: ia.modelo, stream: false, think: !!ia.piensa, keep_alive: '30m', ...(forma && { format: forma }), tools, options: { num_ctx: ia.memoria, num_predict: tope, temperature: 0.2 }, messages: van.map(({ role, content, fotos, tool_calls: pide, name }) => ({ role, content, ...(fotos?.length && { images: fotos }), ...(pide && { tool_calls: pide.map((x) => ({ function: { name: x.name, arguments: x.arguments } })) }), ...(role === 'tool' && { tool_name: name }) })) }]
-    : [`${ia.url}/chat/completions`, { model: ia.modelo, stream: false, temperature: 0.2, max_tokens: tope, ...(tools && { tools, tool_choice: 'auto' }), ...(forma && { response_format: { type: 'json_schema', json_schema: { name: 'respuesta', strict: true, schema: forma } } }), ...(ia.casa && { chat_template_kwargs: { enable_thinking: !!ia.piensa } }), messages: van.map(({ role, content, fotos, tool_calls: pide, name, id }) => ({ role, content: fotos?.length ? [...fotos.map((f) => ({ type: 'image_url', image_url: { url: `data:image/${tipoDe(f)};base64,${f}` } })), { type: 'text', text: content }] : content, ...(pide && { tool_calls: pide.map((x) => ({ id: x.id, type: 'function', function: { name: x.name, arguments: JSON.stringify(x.arguments) } })) }), ...(role === 'tool' && { tool_call_id: id, name }) })) }];
+    ? [`${new URL(ia.url).origin}/api/chat`, { model: ia.modelo, stream: false, think: !!ia.piensa, keep_alive: '30m', ...(forma && { format: forma }), tools, options: { num_ctx: ia.memoria, num_predict: tope, temperature: suelta }, messages: van.map(({ role, content, fotos, tool_calls: pide, name }) => ({ role, content, ...(fotos?.length && { images: fotos }), ...(pide && { tool_calls: pide.map((x) => ({ function: { name: x.name, arguments: x.arguments } })) }), ...(role === 'tool' && { tool_name: name }) })) }]
+    : [`${ia.url}/chat/completions`, { model: ia.modelo, stream: false, temperature: suelta, max_tokens: tope, ...(tools && { tools, tool_choice: 'auto' }), ...(forma && { response_format: { type: 'json_schema', json_schema: { name: 'respuesta', strict: true, schema: forma } } }), ...(ia.casa && { chat_template_kwargs: { enable_thinking: !!ia.piensa } }), messages: van.map(({ role, content, fotos, tool_calls: pide, name, id }) => ({ role, content: fotos?.length ? [...fotos.map((f) => ({ type: 'image_url', image_url: { url: `data:image/${tipoDe(f)};base64,${f}` } })), { type: 'text', text: content }] : content, ...(pide && { tool_calls: pide.map((x) => ({ id: x.id, type: 'function', function: { name: x.name, arguments: JSON.stringify(x.arguments) } })) }), ...(role === 'tool' && { tool_call_id: id, name }) })) }];
   for (const k of ia.quita ?? []) delete cuerpo[k];
   const r = await trae(ruta, cuerpo, { llave: ia.llave });
   if (r.estado >= 300) { // cada servidor se queja de una cosa: se le quita lo que no entiende y se repite
@@ -165,6 +165,7 @@ export async function turno(ia, mensajes, { herramientas = [], forma, tope = 300
   return { dice, llama, corta: (ia.ollama ? j.done_reason : j.choices[0].finish_reason) === 'length', cuenta };
 }
 
+const igual = (a, b) => JSON.stringify([a.name, a.arguments]) === JSON.stringify([b.name, b.arguments]);
 const largo = (m) => m.content.length + JSON.stringify(m.tool_calls ?? '').length + (m.fotos?.length ?? 0) * 3500;
 /** Encoge lo de hace rato para que quepa: el encargo y lo último se quedan enteros. Se hace de golpe y no en cada turno, porque a lo que no cambia no le hace falta volver a leerse. */
 export function encoge(mensajes, tope, nota = '') {
@@ -184,14 +185,14 @@ const SISTEMA = () => `${di`Usas programas como una persona hasta encontrar lo q
 /** Le da el encargo y la deja hacer hasta que diga FIN, se quede sin turnos o se atasque. `usa` hace lo que pide: { name, arguments } → { texto, foto }. Devuelve lo mismo que hermes(). */
 export async function encarga(ia, texto, turnos, { registro, herramientas, usa, resumen = () => '', avisa = () => {}, trae, tope = 60 * 60000 }) {
   const sale = registro && createWriteStream(registro), anota = (x) => sale?.write(`${JSON.stringify(x)}\n`), empieza = Date.now(), t = { leido: 0, recordado: 0, escrito: 0, leyendo: 0, escribiendo: 0 };
-  const mensajes = [{ role: 'system', content: SISTEMA() }, { role: 'user', content: texto }], hechas = new Map(); let letra = 3, dice = '', corte = '', medias = '', sosas = 0, usadas = 0, usando = 0, atascos = 0;
+  const mensajes = [{ role: 'system', content: SISTEMA() }, { role: 'user', content: texto }], hechas = new Map(); let letra = 3, dice = '', corte = '', medias = '', sosas = 0, usadas = 0, usando = 0, atascos = 0, suelta = 0.2;
   try {
     for (let i = 0; ; i++) {
       if (i >= turnos || Date.now() - empieza > tope) { // sin turnos: lo que le quedara por contar vale para la vuelta siguiente
         const r = await turno(ia, [...mensajes, { role: 'user', content: di`Se han acabado los turnos. Escribe en pocas líneas, sin usar herramientas, qué has visto raro que no esté apuntado y qué te falta por probar.` }], { tope: 600, trae }).catch(() => ({ dice: '' })); medias = r.dice.slice(0, 3000); break;
       }
       encoge(mensajes, (ia.memoria - 3500 - JSON.stringify(herramientas).length / letra) * letra * 0.8, resumen());
-      const r = await turno(ia, mensajes, { herramientas, trae }); for (const k in t) t[k] += r.cuenta[k] ?? 0;
+      const r = await turno(ia, mensajes, { herramientas, trae, suelta }); for (const k in t) t[k] += r.cuenta[k] ?? 0;
       if (r.cuenta.leido > 500) letra = Math.min(4.5, Math.max(2, (mensajes.reduce((s, m) => s + largo(m), 0) + JSON.stringify(herramientas).length) / r.cuenta.leido)); // cuántas letras son un trozo, con esta IA
       dice = r.dice; anota({ type: 'ia', dice, pide: r.llama.map((x) => [x.name, x.arguments]), ...r.cuenta });
       if (!r.llama.length) {
@@ -199,7 +200,9 @@ export async function encarga(ia, texto, turnos, { registro, herramientas, usa, 
         if (++sosas > 3) { if (!usadas) corte = di`la IA no usa las herramientas: prueba con otro modelo`; break; }
         mensajes.push({ role: 'assistant', content: dice || '…' }, { role: 'user', content: r.corta ? di`Se ha cortado: escribe menos y llama ya a una herramienta.` : usadas ? di`Sigue con las herramientas. Si ya no queda nada por probar, responde solo FIN.` : di`Todavía no has usado nada. Empieza llamando a la herramienta «${herramientas[0].name}».` }); continue;
       }
-      sosas = 0; mensajes.push({ role: 'assistant', content: dice, tool_calls: r.llama });
+      sosas = 0; suelta = 0.2;
+      if (r.llama.length === 1 && mensajes.at(-1).role === 'tool' && mensajes.at(-2).tool_calls?.length === 1 && igual(mensajes.at(-2).tool_calls[0], r.llama[0])) { mensajes.splice(-2); suelta = 0.8; } // si repite lo mismo, lo de antes se le quita de la vista: verlo tres veces es lo que la hace repetirlo la cuarta
+      mensajes.push({ role: 'assistant', content: dice, tool_calls: r.llama });
       for (const x of r.llama) {
         const clave = JSON.stringify([x.name, x.arguments]), van = (hechas.get(clave) ?? 0) + 1, desde = Date.now(); hechas.set(clave, van);
         const h = await usa({ name: x.name, arguments: x.arguments, quedan: turnos - i - 1 }); usando += Date.now() - desde; usadas++; if (van > 2) atascos++;

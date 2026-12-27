@@ -74,7 +74,8 @@ export function localiza(en, entradas, accion) {
   const e = hay[(n ?? 1) - 1];
   if (e) return { e };
   const palabras = nombre.toLowerCase().split(/\s+/), parecidos = [...new Set(entradas.filter((x) => TOCABLES.has(x.rol) && x.nombre && (rol ? x.rol === rol : palabras.some((w) => w.length > 2 && x.nombre.toLowerCase().includes(w)))).map(quien))];
-  return { nombre: nombre || en, n: n ?? 1, nada: new Error(`No está «${en}» en la pantalla. ${parecidos.length ? `Parecidos: ${parecidos.slice(0, 8).join(', ')}` : `Lo que se puede tocar: ${[...new Set(entradas.filter((x) => TOCABLES.has(x.rol)).map(quien))].slice(0, 14).join(', ')}`}`) };
+  const valen = [...new Set(entradas.filter((x) => (SIRVE[accion] ?? TOCABLES).has(x.rol)).map(quien))], cajas = SIRVE[accion] && valen.length; // si iba a escribir, solo se le enseñan las cajas, con un ejemplo: hay quien pone en «en» lo que quiere escribir
+  return { nombre: nombre || en, n: n ?? 1, nada: new Error(`No está «${en}» en la pantalla. ${parecidos.length ? `Parecidos: ${parecidos.slice(0, 8).join(', ')}` : `${cajas ? accion === 'elige' ? 'Donde se puede elegir' : 'Donde se puede escribir' : 'Lo que se puede tocar'}: ${(cajas ? valen : [...new Set(entradas.filter((x) => TOCABLES.has(x.rol)).map(quien))]).slice(0, 14).join(', ')}`}${cajas ? `. En «en» va el nombre de la caja y en «texto» lo que se pone en ella: ${JSON.stringify({ accion, en: (parecidos[0] ?? valen[0]).replace(/^\w+ "(.*)"$/s, '$1'), texto: en })}` : ''}`) };
 }
 
 /** Cómo se llama en una frase lo que Hermes ha señalado: button "Guardar" es «Guardar». */

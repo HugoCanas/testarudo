@@ -20,27 +20,6 @@ button.va{background:var(--marca);color:#fff}button.va:hover{background:light-da
 .dichos{list-style:none;counter-reset:p;padding:0;margin:0 0 2rem;display:grid;gap:.6rem;max-width:48rem}
 .dichos li{counter-increment:p;display:grid;grid-template-columns:2rem 1fr;gap:.6rem}.dichos li::before{content:counter(p);color:var(--floja);font-variant-numeric:tabular-nums}
 .mandos{display:flex;flex-wrap:wrap;gap:.75rem}
-/* la guía, para retocarla */
-.titulo{font:700 clamp(2rem,5vw,3.25rem)/1.05 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.025em}
-textarea{font:inherit;color:inherit;background:none;border:1.5px solid transparent;border-radius:8px;padding:.35rem .5rem;margin:-.35rem 0 -.35rem -.5rem;width:calc(100% + .5rem);resize:none;field-sizing:content;overflow-wrap:anywhere}
-textarea:hover{border-color:var(--raya)}textarea:focus{border-color:var(--marca);background:var(--fondo);outline:0}
-.que{font-size:1.1875rem;color:var(--floja);margin-top:.5rem}
-.escena{display:grid;grid-template-columns:minmax(15rem,1fr) minmax(0,2.3fr);gap:1rem 2.25rem;align-items:start;margin-top:clamp(2.25rem,5vw,3.5rem)}
-.pasos{list-style:none;padding:0;margin:0;display:grid;gap:.9rem}
-.pasos li{display:grid;grid-template-columns:2rem minmax(0,1fr) auto;gap:.6rem;align-items:start;font-size:1.125rem;line-height:1.45}
-.num{display:grid;place-items:center;width:2rem;height:2rem;border-radius:50%;background:var(--marca);color:#fff;font:inherit;font-size:1rem;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
-.quita{padding:.35rem .6rem;font-size:.9375rem;font-weight:400;color:var(--floja);background:none}
-.para{grid-column:2/-1;display:flex;gap:.5rem;align-items:start;font-size:.9375rem;font-weight:400;color:var(--floja);line-height:1.4}.para input{margin:.2rem 0 0;width:1rem;height:1rem;accent-color:var(--marca)}
-figure{margin:0}.foto{position:relative;container-type:inline-size;border-radius:9px;outline:1px solid var(--raya);overflow:hidden;cursor:crosshair;touch-action:none;user-select:none}
-.foto img{display:block;width:100%;height:auto;pointer-events:none}
-.marca{position:absolute;box-sizing:content-box;padding:4px;margin:-6.5px 0 0 -6.5px;border:2.5px solid var(--marca);border-radius:8px;box-shadow:0 0 0 2px #fffc;pointer-events:none}
-.marca b{position:absolute;inset:0 0 auto auto;translate:55% -55%;display:grid;place-items:center;width:1.6rem;height:1.6rem;border-radius:50%;background:var(--marca);color:#fff;font:700 .9rem/1 "Segoe UI",system-ui,sans-serif;box-shadow:0 0 0 2px #fff}
-.tapa{position:absolute;background:#bac0cc;border-radius:2px;padding:0;min-width:1.1rem;min-height:1.1rem;color:#1a1d24;font:600 .75rem/1 "Segoe UI",system-ui,sans-serif;overflow:hidden;cursor:pointer}
-.tapa:hover,.tapa:focus-visible{background:#98a1b2}.tapa::after{content:"×";font-size:1rem}
-.ayuda{color:var(--floja);margin:1.25rem 0 0;max-width:65ch}
-.barra{position:fixed;inset:auto 0 0;background:var(--fondo);border-top:1px solid var(--raya);padding:.8rem max(1.25rem,calc(50vw - 38rem));display:flex;flex-wrap:wrap;gap:.6rem .75rem;align-items:center}
-.barra p{margin:0;margin-inline-end:auto;color:var(--floja);max-width:52ch}
-@media (max-width:52rem){.escena{grid-template-columns:minmax(0,1fr)}}
 </style></head><body><main>
 <section id="pregunta">
   <h1>{{Enséñamelo una vez}}</h1>
@@ -62,6 +41,7 @@ figure{margin:0}.foto{position:relative;container-type:inline-size;border-radius
 <section id="edita" hidden></section>
 </main>
 <script type="module">
+import { retoca } from './retoca.mjs';
 /*DI*/
 const $ = (x, r = document) => r.querySelector(x), el = (t, mas = {}, ...dentro) => { const e = Object.assign(document.createElement(t), mas); e.append(...dentro); return e; }, pide = (que, x) => window.testarudoPide(que, x);
 let e, chica, puesta;
@@ -85,49 +65,7 @@ $('form').addEventListener('submit', async (ev) => {
   if (r?.mal) { chica?.close(); chica = undefined; mal.textContent = r.mal; mal.hidden = false; f.donde.focus(); }
 });
 
-// La guía, para retocarla
-let g;
-function numera() { let n = 0; for (const x of document.querySelectorAll('.escena')) { for (const l of x.querySelectorAll('.pasos li')) { l.p.n = ++n; $('.num', l).textContent = n; if (l.p.marca) $('b', l.p.marca).textContent = n; } } }
-const pct = (v) => `${v}%`, sitia = (x, c) => Object.assign(x.style, { left: pct(c[0]), top: pct(c[1]), width: pct(c[2]), height: pct(c[3]) });
-/** La foto, en la que se tapa algo arrastrando el ratón por encima. */
-function foto(s, i) {
-  const f = el('div', { className: 'foto' }, el('img', { src: `foto/${i}`, alt: '', width: s.mide[0], height: s.mide[1] }));
-  const cubre = (c, solo) => { const b = el('button', { type: 'button', className: 'tapa', title: di`Destapar`, ariaLabel: di`Destapar esto` }); sitia(b, c); b.onclick = () => { s.tapa.splice(s.tapa.indexOf(c), 1); b.remove(); }; if (!solo) s.tapa.push(c); f.append(b); };
-  for (const p of s.pasos ?? []) if (p.caja) { p.marca = el('i', { className: 'marca' }, el('b')); sitia(p.marca, p.caja); f.append(p.marca); }
-  for (const c of s.tapa) cubre(c, true);
-  f.addEventListener('pointerdown', (ev) => {
-    if (ev.target.closest('.tapa')) return;
-    const r = f.getBoundingClientRect(), en = (v) => [Math.max(0, Math.min(100, ((v.clientX - r.x) / r.width) * 100)), Math.max(0, Math.min(100, ((v.clientY - r.y) / r.height) * 100))], [x, y] = en(ev), b = el('i', { className: 'tapa' }); let c;
-    f.setPointerCapture(ev.pointerId); f.append(b);
-    f.onpointermove = (v) => { const [a, d] = en(v); c = [Math.min(x, a), Math.min(y, d), Math.abs(a - x), Math.abs(d - y)]; sitia(b, c); };
-    f.onpointerup = f.onpointercancel = () => { f.onpointermove = f.onpointerup = f.onpointercancel = null; b.remove(); if (c && c[2] > 0.6 && c[3] > 0.6) cubre(c); };
-  });
-  return el('figure', {}, f);
-}
-function edita() {
-  g = structuredClone(e.guia);
-  const caja = (v, clase, ve, dice) => el('textarea', { value: v, className: clase, rows: 1, ariaLabel: dice, oninput: (ev) => ve(ev.target.value.replace(/\n/g, ' ')) });
-  const trozos = g.escenas.map((s, i) => {
-    s.i = i;
-    const sec = el('section', { className: 'escena' }), ol = el('ol', { className: 'pasos' }, ...s.pasos.map((p, k) => {
-      p.i = k;
-      const li = el('li', { p }, el('span', { className: 'num' }), caja(p.dicho, '', (v) => { p.dicho = v; }, di`El paso`), el('button', { type: 'button', className: 'quita', textContent: di`Quitar`, onclick: () => { s.pasos.splice(s.pasos.indexOf(p), 1); p.marca?.remove(); li.remove(); if (!s.pasos.length) sec.remove(); numera(); } }));
-      return li;
-    }));
-    sec.append(ol, s.hayFoto ? foto(s, i) : ''); return sec;
-  });
-  const fin = el('section', { className: 'escena' }, caja(g.final.dicho, '', (v) => { g.final.dicho = v; }, di`Cómo acaba`), g.final.hayFoto ? foto(g.final, 'final') : '');
-  $('#edita').replaceChildren(caja(g.titulo, 'titulo', (v) => { g.titulo = v; }, di`El título`), caja(g.que ?? '', 'que', (v) => { g.que = v; }, di`Para qué sirve`), el('p', { className: 'ayuda', textContent: di`Puedes cambiar cualquier texto. Para tapar algo en una foto, arrastra el ratón por encima; para destaparlo, púlsalo.` }), ...trozos, fin,
-    el('div', { className: 'barra' }, el('p', { role: 'status', id: 'dice', textContent: di`Ya está guardada.` }), el('button', { type: 'button', textContent: di`Abrir la carpeta`, onclick: () => pide('abre', 'carpeta') }), el('button', { type: 'button', textContent: di`Ver el PDF`, onclick: () => pide('abre', 'pdf') }), el('button', { type: 'button', textContent: di`Ver la guía`, onclick: () => pide('abre', 'html') }), el('button', { type: 'button', className: 'va', id: 'guarda', textContent: di`Guardar los cambios`, onclick: async (ev) => {
-      const b = ev.target, dice = $('#dice'); b.disabled = true; dice.textContent = di`Guardando…`;
-      const r = await pide('guarda', { titulo: g.titulo, que: g.que, escenas: g.escenas.map(({ i, tapa, pasos }) => ({ i, tapa, pasos: pasos.map(({ i, dicho, para }) => ({ i, dicho, para })) })), final: { dicho: g.final.dicho, tapa: g.final.tapa } });
-      b.disabled = false; dice.textContent = r?.mal ?? di`Guardada.`;
-    } })));
-  $('.que').placeholder = di`Si quieres, explica aquí para qué sirve`;
-  const sucia = (ev) => { if (!ev.target.closest('.barra')) $('#dice').textContent = di`Tienes cambios sin guardar.`; };
-  $('#edita').addEventListener('input', sucia); $('#edita').addEventListener('click', (ev) => { if (ev.target.closest('.quita,.tapa')) sucia(ev); }); $('#edita').addEventListener('pointerup', (ev) => { if (ev.target.closest('.foto')) sucia(ev); });
-  numera();
-}
+const edita = () => retoca($('#edita'), e.guia, { di, src: (i) => `foto/${i}`, guarda: (x) => pide('guarda', x), botones: [[di`Abrir la carpeta`, () => pide('abre', 'carpeta')], [di`Ver el PDF`, () => pide('abre', 'pdf')], [di`Ver la guía`, () => pide('abre', 'html')]] });
 window.pinta = (x) => {
   e = x; document.title = x.titulo ? `${x.titulo} · Testarudo` : di`Enséñaselo una vez`;
   for (const f of ['pregunta', 'graba', 'espera', 'edita']) $(`#${f}`).hidden = x.fase !== f;

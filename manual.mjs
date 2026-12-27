@@ -6,6 +6,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { lanza, pide } from './ajustes.mjs';
 import { nombreDe } from './codigo.mjs';
+import { colorDe } from './hoja.mjs';
 import { seguro } from './informe.mjs';
 import { apaga, esApp } from './manos-android.mjs';
 import { mismo } from './pantalla.mjs';
@@ -177,14 +178,7 @@ const capitulos = async (l, nombre) => (await pregunta(`Este es el manual de usu
 const paraVideo = async (l, nombre) => (await pregunta(`Un vídeo de dos minutos va a enseñar «${nombre}» a gente que no lo conoce. Estas son las cosas que se pueden enseñar:\n${lista(l)}\n\nElige entre cinco y siete: las que mejor cuentan para qué sirve y por qué merece la pena, y que cada una enseñe algo distinto. Mejor hacer algo que solo mirar. Entrar, salir o darse de alta no le interesa a nadie en un vídeo.`, [], { type: 'object', additionalProperties: false, required: ['elegidos'], properties: { elegidos: { type: 'array', minItems: 5, maxItems: 7, items: { enum: l.map((a) => a.titulo) } } } })).elegidos;
 
 /** El color que manda en la foto, oscurecido lo justo para que se lean encima letras blancas. Si todo es gris, casi negro. */
-export function color(foto) {
-  const { data } = foto[0] === 0xff ? jpegjs.decode(foto) : PNG.sync.read(foto), suma = new Map();
-  for (let i = 0; i < data.length; i += 28) { const v = [data[i], data[i + 1], data[i + 2]], vivo = (Math.max(...v) - Math.min(...v)) / 255, k = v.map((x) => x >> 4).join(); if (vivo > 0.25) { const s = suma.get(k) ?? [0, v]; s[0] += vivo ** 2; suma.set(k, s); } }
-  let [, v] = [...suma.values()].sort((a, b) => b[0] - a[0])[0] ?? [0, [32, 36, 46]];
-  const luz = (c) => c.map((x) => ((x / 255) <= 0.04045 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4)).reduce((s, x, i) => s + x * [0.2126, 0.7152, 0.0722][i], 0);
-  while (1.05 / (luz(v) + 0.05) < 5.5) v = v.map((x) => x * 0.94);
-  return `rgb(${v.map(Math.round).join(' ')})`;
-}
+export const color = (foto) => colorDe((foto[0] === 0xff ? jpegjs.decode(foto) : PNG.sync.read(foto)).data);
 
 /** La portada, el índice y las letras: lo que comparten el manual y la memoria. */
 export const TAPA = `:root{color-scheme:light dark;--fondo:light-dark(#fff,#14161b);--tinta:light-dark(#1a1d24,#eceef2);--floja:light-dark(#555b68,#a7adba);--raya:light-dark(#d8dbe2,#30343f)}

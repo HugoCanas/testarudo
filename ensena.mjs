@@ -6,6 +6,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { abreFuera, aparte, guardaEn, hoy, lanza, tira } from './ajustes.mjs';
+import { dondePara, escenario, redacta as deEscenas } from './escenas.mjs';
 import { fraseador } from './frases.mjs';
 import { di, FRASES, LENGUA, traductor } from './idioma.mjs';
 import { guardaGuia } from './guia.mjs';
@@ -15,43 +16,16 @@ import { direccionDe, esDireccion } from './vistazo.mjs';
 
 const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
 export const { TUYO, frasea } = fraseador(di);
-const ESCRIBE = new Set(['escribe', 'elige']), SIN_MAS = /^(typed|address_bar|generated|auto_bookmark|keyword|keyword_generated)$/;
-const COMPRA = /compra|paga|pedido|encarg|reserv|contrat|publica|borr|elimin|buy|pay|order|checkout|book|publish|delete|remove/i, ENVIA = /confirm|acepta|guarda|env[ií]a|suscri|apunt|inscri|reg[ií]str|send|submit|save|subscribe|sign.?up|accept/i;
+export { dondePara };
+const SIN_MAS = /^(typed|address_bar|generated|auto_bookmark|keyword|keyword_generated)$/;
 /**
  * Escucha lo que pasa en todas las pestañas de `ctx` y lo va juntando en escenas: { foto, mide, url, titulo, tapa, pasos: [{ paso, caja, envia }] }.
  * Lo que se escribe y el botón que se pulsa después van en la misma foto. La foto es la de justo antes de pulsar: lo que veía la persona.
  */
 export async function grabadora(ctx, { cambia = () => {}, acaba = () => {}, avisa = () => {}, fiate = false } = {}) {
-  const escenas = [], hojas = new Map(), mios = new Map(), g = { escenas, pausado: false }; let abierta, cola = Promise.resolve(), ultimo = 0, actual;
-  const todos = () => escenas.flatMap((e) => e.pasos), cierra = () => { clearTimeout(abierta?.reloj); abierta = undefined; };
+  const obra = escenario(), { escenas } = obra, hojas = new Map(), mios = new Map(), g = { escenas, pausado: false }; let cola = Promise.resolve(), ultimo = 0, actual;
   /** Lo que ha provocado un paso (abrir una pestaña, mandar algo, bajar un archivo) se sabe cuando ya se ha apuntado: es del último que se dio antes. */
-  const deQuien = (f) => { const t = Date.now(); cola = cola.then(() => { const u = todos().findLast((p) => p.t <= t && t - p.t < 3000); if (u) { f(u); cambia(g); } }); };
-  const nueva = (h, m) => { const e = { h, url: m.url, titulo: m.titulo, pasos: [] }; escenas.push(e); return e; };
-  const pon = (e, m, foto) => { Object.assign(e, { tapa: m.tapa, ...(foto && { foto: foto.data, mide: foto.mide }) }); for (const p of e.pasos) p.caja = m.cajas[p.quien] ?? p.caja; };
-
-  function apunta(h, x, m) {
-    const { accion, en, letrero, texto, dato, quien, sel, a, aSel, archivo, hasta, otra, marco } = x, paso = { accion, en, ...(letrero && { letrero }), ...(texto !== undefined && { texto }), ...(dato && { dato }), ...(a && { a, aSel }), ...(archivo && { archivo }), ...(hasta && { hasta }), ...(marco && { marco }), sel }, uno = { quien, paso, caja: m.caja, t: m.t }, u = todos().at(-1);
-    actual = h; ultimo = Date.now();
-    if (ESCRIBE.has(accion)) { // lo que se va escribiendo es un solo paso
-      if (abierta && (abierta.h !== h || !abierta.pasos.every((p) => m.cajas[p.quien]))) cierra(); // lo de antes ya no se ve entero: otra foto
-      abierta ??= nueva(h, m);
-      const ya = abierta.pasos.find((p) => p.quien === quien && p.paso.accion === accion), e = abierta;
-      if (ya) Object.assign(ya, { paso, t: m.t }); else abierta.pasos.push(uno);
-      pon(e, m, e.foto ? undefined : h.antesDe(m.t));
-      clearTimeout(e.reloj); e.reloj = setTimeout(() => pon(e, m, h.ultima()), 250);
-      return;
-    }
-    if (accion === 'tecla' && texto === 'Enter' && abierta?.h === h && abierta.pasos.at(-1).quien === quien) { Object.assign(abierta.pasos.at(-1), { t: m.t }).paso.intro = true; pon(abierta, m, h.antesDe(m.t)); return cierra(); }
-    if (u?.quien === quien && u.paso.accion === accion && ['pulsa', 'tecla'].includes(accion) && u.paso.texto === texto) { // otra vez lo mismo: el «+» de una cantidad, o un doble clic en algo que no es un botón
-      if (otra && /^"/.test(en)) u.paso.accion = 'doble'; else u.paso.veces = (u.paso.veces ?? 1) + 1;
-      u.t = m.t; return;
-    }
-    if (u?.quien === quien && accion === 'sube' && u.paso.accion === 'pulsa') { u.paso = paso; return; }
-    const cabe = abierta?.h === h && abierta.pasos.every((p) => m.cajas[p.quien]);
-    if (!cabe) cierra();
-    const e = abierta ?? nueva(h, m);
-    e.pasos.push(uno); pon(e, m, h.antesDe(m.t)); cierra();
-  }
+  const deQuien = (f) => { const t = Date.now(); cola = cola.then(() => { const u = obra.deQuien(t); if (u) { f(u); cambia(g); } }); };
 
   /** Lo de un marco de dentro (un pago, un mapa), contado desde la página entera. */
   async function enGrande(p, f, m) {
@@ -70,7 +44,7 @@ export async function grabadora(ctx, { cambia = () => {}, acaba = () => {}, avis
       await pausa(70); let m = x.momento; await hojas.get(page)?.hazla().catch(() => {}); // si no ha llegado ninguna, se hace una
       if (page.frames().length > 1) { const mas = await deOtros(page, frame); if (frame !== page.mainFrame()) m = await enGrande(page, frame, m); m = { ...m, tapa: [...m.tapa, ...mas] }; }
       if (frame !== page.mainFrame()) x = { ...x, marco: frame.url().split(/[?#]/)[0] };
-      apunta(hojas.get(page), x, m); cambia(g);
+      actual = hojas.get(page); ultimo = Date.now(); obra.apunta(actual, x, m); cambia(g);
     }).catch((e) => avisa(e.message));
     return undefined;
   });
@@ -94,7 +68,7 @@ export async function grabadora(ctx, { cambia = () => {}, acaba = () => {}, avis
       const { currentIndex: i, entries } = await cdp.send('Page.getNavigationHistory').catch(() => ({ entries: [] })), e = entries[i]; if (!e || e.id === donde || !/^https?:/.test(e.url)) return;
       const vuelta = visitas.has(e.id), primera = !visitas.size; donde = e.id; visitas.add(e.id);
       if (primera || (!vuelta && !SIN_MAS.test(e.transitionType)) || Date.now() - ultimo < 1500) return;
-      cierra(); escenas.push({ h, url: e.url, titulo: e.title, pasos: [{ paso: vuelta ? { accion: 'atras' } : { accion: 've', texto: e.url }, caja: null }], tapa: [], sinFoto: true }); ultimo = Date.now(); cambia(g);
+      obra.va(h, { url: e.url, titulo: e.title, vuelta }); ultimo = Date.now(); cambia(g);
     });
     p.on('dialog', () => {}); // que lo conteste la persona: si nadie escucha, Playwright dice que no por su cuenta
     p.on('request', (q) => { if (!/^(GET|HEAD|OPTIONS)$/.test(q.method()) && !/ping|beacon/.test(q.resourceType()) && !/"query"\s*:\s*"\s*(query|\{)/.test(q.postData() ?? '')) deQuien((u) => { u.envia = true; }); });
@@ -106,28 +80,18 @@ export async function grabadora(ctx, { cambia = () => {}, acaba = () => {}, avis
 
   return Object.assign(g, {
     engancha,
-    /** Quita el último paso de la guía. En la web, lo hecho, hecho está. */
-    quita() { cierra(); const e = escenas.at(-1); e?.pasos.pop(); if (e && !e.pasos.length) escenas.pop(); cambia(g); },
+    quita() { obra.quita(); cambia(g); },
     /** Cómo ha quedado todo: la última foto, lo que se lee en grande y los pasos. */
     async fin() {
-      await cola; await pausa(300); clearTimeout(abierta?.reloj); if (abierta) pon(abierta, { tapa: abierta.tapa, cajas: {} }, abierta.h.ultima()); cierra();
+      await cola; await pausa(300); const l = obra.acaba();
       const h = actual ?? [...hojas.values()].at(-1), m = await h?.p.evaluate(() => ({ ...window.testarudoOye?.momento(), titulares: window.testarudoOye?.titulares() })).catch(() => undefined), f = h?.ultima();
-      return { escenas: escenas.map(({ h, reloj, ...e }) => ({ ...e, sinFoto: !e.foto })), final: { foto: f?.data, mide: f?.mide, url: h?.p.url(), titulo: m?.titulo ?? '', tapa: m?.tapa ?? [], titulares: m?.titulares ?? [] } };
+      return { escenas: l, final: { foto: f?.data, mide: f?.mide, url: h?.p.url(), titulo: m?.titulo ?? '', tapa: m?.tapa ?? [], titulares: m?.titulares ?? [] } };
     },
   });
 }
 
-/** Hasta dónde puede repetirlo solo el vigilante: antes de lo primero que compre, envíe o borre algo. Entrar con la cuenta o buscar no cuentan. */
-export function dondePara(escenas) {
-  const l = escenas.flatMap((e) => e.pasos), i = l.findIndex(({ paso, envia }, k) => envia && ['pulsa', 'doble'].includes(paso.accion) && (COMPRA.test(paso.en) || (ENVIA.test(paso.en) && !l.slice(Math.max(0, k - 2), k).some((x) => x.paso.dato === 'clave'))));
-  return i < 0 ? undefined : i;
-}
 /** De lo grabado, la guía: con sus textos, lista para retocar. */
-export function redacta({ escenas, final }, { titulo, donde }) {
-  const l = escenas.map(({ foto, mide, url, titulo, tapa, pasos, sinFoto }) => ({ foto, mide, url, titulo, tapa, sinFoto, pasos: pasos.map(({ paso, caja, envia }) => ({ dicho: frasea(paso), paso, caja, ...(envia && { envia }) })) })), n = dondePara(l);
-  l.flatMap((e) => e.pasos).forEach((p, i) => { if (i === n) p.para = true; });
-  return { titulo, donde, hecha: new Date().toISOString(), escenas: l, final: { ...final, dicho: final.titulares?.[0] ? di`Al acabar pone «${final.titulares[0]}».` : di`Al acabar queda así.` } };
-}
+export const redacta = (visto, x) => deEscenas(visto, x, { di, frasea });
 
 /** Dónde se guarda la guía que se llama así. */
 export const carpetaGuia = (titulo, carpetas = guardaEn('guias')) => { const d = join(carpetas, `${titulo.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z\d]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'guia'}-${hoy()}`); for (let i = 0; ; i++) if (!existsSync(i ? `${d}-${i + 1}` : d)) return i ? `${d}-${i + 1}` : d; };
@@ -139,9 +103,10 @@ export async function ensena({ donde = '', titulo = '', carpetas = guardaEn('gui
   const acabado = new Promise((ok, mal) => { listo = ok; falla = mal; });
   try {
     const mando = await nav.newContext({ viewport: sinVentana ? { width: 1280, height: 900 } : null, colorScheme: 'light' }), m = await mando.newPage();
-    const html = (await readFile(join(AQUI, 'ensena.html'), 'utf8')).replace(/\{\{(.+?)\}\}/g, (_, t) => di(t)).replace('/*DI*/', () => `const di = (${traductor})(${JSON.stringify(FRASES).replaceAll('<', '\\u003c')});`);
+    const retoca = await readFile(join(AQUI, 'retoca.mjs'), 'utf8'), html = (await readFile(join(AQUI, 'ensena.html'), 'utf8')).replace(/\{\{(.+?)\}\}/g, (_, t) => di(t)).replace('/*DI*/', () => `const di = (${traductor})(${JSON.stringify(FRASES).replaceAll('<', '\\u003c')});`);
     await m.route(`${HOJA}**`, (r) => {
       const [, i] = /\/foto\/(\w+)/.exec(r.request().url()) ?? [], f = i === 'final' ? guia?.final : guia?.escenas[i];
+      if (r.request().url().endsWith('/retoca.mjs')) return r.fulfill({ contentType: 'text/javascript; charset=utf-8', body: retoca });
       return i ? r.fulfill(f?.foto ? { contentType: 'image/jpeg', body: f.foto } : { status: 404 }) : r.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
     });
     const pinta = () => m.evaluate((e) => window.pinta(e), { fase, titulo, donde, pausado: g?.pausado, dichos: (g?.escenas ?? []).flatMap((e) => e.pasos.map((p) => frasea(p.paso))), ...(guia && { guia: { ...guia, escenas: guia.escenas.map(({ foto, ...e }) => ({ ...e, hayFoto: !!foto })), final: { ...guia.final, foto: undefined, hayFoto: !!guia.final.foto } } }), hecho }).catch(() => {});

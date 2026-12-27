@@ -1,4 +1,9 @@
-// Los pasos, dichos como se los diría una persona a otra. Las dos funciones van sueltas, sin pedir nada de fuera, porque se meten también en el botón «Algo no va» y en la extensión del navegador.
+// Los pasos, dichos como se los diría una persona a otra. Cada función va suelta, sin pedir nada de fuera, porque se meten también en el botón «Algo no va» y en la extensión del navegador.
+
+/** El texto, listo para ponerlo dentro de una página sin que se confunda con ella. */
+export const seguro = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/** Hace un `di` con esas frases: di`Faltan ${3} pasos` busca «Faltan {0} pasos» y pone los huecos donde diga la otra lengua. Si falta la frase, sale como está escrita. También se mete dentro de las páginas. */
+export const traductor = (frases) => (t, ...v) => { const clave = t.raw ? t.reduce((s, x, i) => `${s}{${i - 1}}${x}`) : t; return (frases[clave] ?? clave).replace(/\{(\d)\}/g, (_, i) => v[i] ?? ''); };
 
 /** Da `frasea`, que dice un paso en el idioma de ese `di`, y `TUYO`, lo que se pone en lugar de lo que es de cada uno: no se escribe su contraseña, se dice que ahí va la suya. */
 export function fraseador(di) {
