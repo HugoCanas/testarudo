@@ -9,6 +9,8 @@ corrige un trabajo con su enunciado, escribe el manual y la memoria, prepara la 
 
 En un minuto deja una página con lo que está roto, una foto de cada sitio y cómo se arregla. Es [Vistazo](#vistazo-lo-que-está-roto-en-una-web-en-un-minuto). Lo demás necesita una IA en tu ordenador.
 
+![Tres fallos que ha encontrado Vistazo en una web de ejemplo: una foto que no se ve, un texto que pone «undefined km» y una tabla que no cabe en un móvil](fotos/vistazo.jpg)
+
 **Doble clic en `taller.bat`**: salen todos tus programas en una página, con un botón para cada cosa. Arriba pone siempre si la tarjeta gráfica
 está libre para jugar, y un botón lo para todo. Hace los trabajos de uno en uno, y si encendió él la IA, la apaga al acabar.
 Para dejarlo por la noche, pon varios en la cola y marca «Apagar el PC cuando acabe todo»: al terminar espera dos minutos, por si estás delante, y lo apaga sin cerrar a la fuerza lo
