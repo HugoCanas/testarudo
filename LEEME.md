@@ -3,6 +3,12 @@
 Una IA local que usa tus programas como una persona. Empezó buscando lo que falla; con las mismas manos ahora también lo arregla en una copia,
 corrige un trabajo con su enunciado, escribe el manual y la memoria, prepara la defensa y te pone exámenes. Todo se hace en este PC, sin mandar tu código a ningún sitio.
 
+**Para probarlo ahora, con cualquier web y en cualquier ordenador**, sin IA ni tarjeta gráfica, basta con tener [Node.js](https://nodejs.org) y escribir esto en una terminal:
+
+    npx github:HugoCanas/testarudo mi-web.com
+
+En un minuto deja una página con lo que está roto, una foto de cada sitio y cómo se arregla. Es [Vistazo](#vistazo-lo-que-está-roto-en-una-web-en-un-minuto). Lo demás necesita una IA en tu ordenador.
+
 **Doble clic en `taller.bat`**: salen todos tus programas en una página, con un botón para cada cosa. Arriba pone siempre si la tarjeta gráfica
 está libre para jugar, y un botón lo para todo. Hace los trabajos de uno en uno, y si encendió él la IA, la apaga al acabar.
 Para dejarlo por la noche, pon varios en la cola y marca «Apagar el PC cuando acabe todo»: al terminar espera dos minutos, por si estás delante, y lo apaga sin cerrar a la fuerza lo
@@ -10,6 +16,7 @@ que tengas sin guardar.
 
 | | Para qué | Sin el Taller: arrastra… |
 |---|---|---|
+| **Vistazo** | Abre una web en un PC y en un móvil y dice en un minuto lo que está roto. Sin IA, y vale con su dirección | la carpeta a `vistazo.bat`, o doble clic y escribe la dirección |
 | **Testarudo** | Usa el programa hasta encontrar lo que falla. Un vídeo de cada fallo y los pasos | la carpeta a `testarudo.bat` |
 | **Antes y ahora** | Después de arreglar: repite cada fallo en la versión de entonces y en la de ahora | la carpeta a `repasar.bat` |
 | **Arreglador** | Arregla en una copia los fallos que encontró. Decides tú si te quedas el cambio | la carpeta a `arreglar.bat` |
@@ -24,7 +31,26 @@ que tengas sin guardar.
 | **El Doble** | Hace un servidor de mentira leyendo tu código, para usar y probar una app sin el de verdad | la carpeta de la app a `doble.bat` |
 
 Sirven para webs (Vite, Angular, Ionic o ya compiladas) y para apps de Android, salvo donde se diga otra cosa. Tus proyectos nunca se tocan: se
-trabaja en copias. Todas menos «Antes y ahora» y «Entrega» usan la tarjeta gráfica: no a la vez que un juego.
+trabaja en copias. Todas menos «Vistazo», «Antes y ahora» y «Entrega» usan la tarjeta gráfica: no a la vez que un juego.
+
+## Vistazo: lo que está roto en una web, en un minuto
+
+Doble clic en `vistazo.bat` y escribe la dirección, o arrastra encima la carpeta. En el Taller, pega la dirección en «Añadir otro programa». Desde la terminal,
+`node vistazo.mjs mi-web.com`. La primera vez, haz `npm install` en esta carpeta. Si no tienes Chrome ni Edge, te dice cómo bajar un navegador.
+
+Abre hasta quince páginas en un PC y en un móvil, comprueba los enlaces y deja una página que se entiende sin saber programar: qué está roto, por qué importa, cómo se arregla y una
+foto del sitio exacto. Al final lleva un texto para pegárselo a la IA que te haya hecho la web, con cada fallo y dónde está.
+
+- **Roto:** enlaces y archivos que no existen, fotos que no salen, errores al abrir o al pulsar, páginas en blanco, textos como «undefined» o «NaN», lo que no cabe en un móvil, claves
+  secretas a la vista de cualquiera y webs publicadas que buscan cosas en tu propio ordenador (`localhost`).
+- **Mejorable:** textos que cuesta leer, botones y casillas sin nombre, fotos sin descripción o enormes, y cómo sale la web en Google y al mandarla por WhatsApp.
+
+Solo avisa de lo que se puede comprobar, y lo que falla lo mira dos veces. Lo que no puede saber lo dice al final.
+
+**En una web publicada solo mira.** No envía formularios, no pulsa botones, no entra en lo que su `robots.txt` pide que no se abra y no toca nada que se llame salir o borrar. Si la web es
+tuya, con `--pulsa` prueba también cada botón de la portada, sin dejar que se envíe nada. Con una carpeta trabaja en una copia, y ahí sí los pulsa todos.
+
+Con `--exige` termina en error si hay algo roto: sirve para que un programa que publica la web sola se pare antes. Con `--paginas=30` abre más páginas.
 
 ## Testarudo: encontrar lo que falla
 

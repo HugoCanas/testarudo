@@ -1,11 +1,17 @@
 {
   "name": "testarudo",
+  "version": "0.1.0",
+  "description": "Usa tu web como una persona y te enseña lo que está roto",
   "private": true,
   "type": "module",
   "engines": { "node": ">=22" },
+  "bin": { "testarudo": "vistazo.mjs" },
   "scripts": { "test": "node --test \"*.test.mjs\"" },
+  "dependencies": {
+    "axe-core": "^4.14.1",
+    "playwright": "1.56.1"
+  },
   "devDependencies": {
-    "playwright": "1.56.1",
     "typescript": "^5.9.3",
     "vite": "^7.3.0",
     "vitest": "^3.2.4"

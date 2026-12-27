@@ -8,7 +8,8 @@ import { pide } from './ajustes.mjs';
 const { jpegjs } = pide('playwright-core/lib/utilsBundle');
 export const seguro = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-const fecha = (iso) => new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' }), cuantos = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+const fecha = (iso) => new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' });
+export const cuantos = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 const ESTILO = `:root{color-scheme:light dark;--fondo:light-dark(#fff,#12151b);--tinta:light-dark(#171a21,#eceef2);--floja:light-dark(#565d6b,#a4abb9);--raya:light-dark(#d9dce3,#2d323d);--plano:light-dark(#f1f3f6,#1b1f28);--rojo:light-dark(#c4231a,#ff7d72);--azul:light-dark(#1d4fd8,#8fb0ff);--titulos:Bahnschrift,"DIN Alternate","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
 *{box-sizing:border-box}
 body{margin:0;background:var(--fondo);color:var(--tinta);font:1.0625rem/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
@@ -77,9 +78,13 @@ pre{margin:0;padding:1rem;background:var(--plano);border-radius:8px;overflow:aut
 .llamada p{margin:.35rem 0 .6rem;max-width:none}.llamada code,.choques code{font:.9em "Cascadia Code",Consolas,monospace;overflow-wrap:anywhere}.llamada>:not(h3){margin-inline-start:5rem}.llamada details+details{margin-top:.6rem}.llamada pre{margin-top:.7rem;max-height:26rem}.choques{margin-top:0}
 .cosas{gap:1.75rem;max-width:75ch}.cosas>li>b{font-size:1.1875rem;line-height:1.3;margin-bottom:.2rem}.cosas ul{list-style:none;margin:.5rem 0 0;padding:0}.cosas code{font:.9063rem/1.6 "Cascadia Code",Consolas,monospace;color:var(--floja);overflow-wrap:anywhere}.cosas pre{margin-top:.75rem;white-space:pre-wrap;overflow-wrap:anywhere;max-height:22rem}
 main>section:first-child{margin-top:0}main>section>h2{margin-bottom:1.5rem}.prueba{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:1.5rem 3rem;align-items:start;margin-bottom:2.5rem}.prueba.sola{grid-template-columns:minmax(0,48rem)}.prueba h3{font:600 1.375rem/1.25 var(--titulos);margin:0 0 .75rem}.prueba img{display:block;width:100%;height:auto;border-radius:8px;outline:1px solid var(--raya)}.prueba .estado{margin:0 .5rem 0 0}.prueba .lineas li{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.indices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:1.5rem 3rem;margin-top:2.25rem}.indices h2{font-size:1.25rem}.indices .indice{margin-top:.5rem}.aviso{scroll-margin-top:1rem}
+.vistas{display:grid;grid-template-columns:minmax(0,3.46fr) minmax(0,1fr);gap:1.25rem;align-items:start}.vistas img,.aqui img{display:block;width:100%;height:auto;border-radius:8px;outline:1px solid var(--raya)}
+.aviso{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:1.25rem 3rem;align-items:start;padding-block:2rem;border-top:1px solid var(--raya)}.aviso.sola{grid-template-columns:minmax(0,48rem)}.aviso h3{font:600 1.375rem/1.25 var(--titulos);margin:0 0 .5rem;text-wrap:balance}.aviso p{margin:0 0 .9rem}.aviso b{color:var(--tinta);font-weight:600}.aviso .lineas{margin-top:1.1rem}.aviso .lineas li{grid-template-columns:minmax(0,1fr) minmax(0,11rem)}.aviso .lineas small{display:block;font-size:.9375rem;color:var(--floja)}.aqui{display:grid;gap:.9rem;justify-items:start}.aqui img{width:auto;max-width:100%}
+.tuia pre{flex:1 1 100%;max-height:22rem;white-space:pre-wrap;overflow-wrap:anywhere}
 footer{padding-block:2rem 3rem;color:var(--floja);border-top:1px solid var(--raya)}
-@media (max-width:60rem){.cine,.web,.debajo,.punto,.prueba{grid-template-columns:minmax(0,1fr)}.pasos ol{max-height:none}}
-@media (max-width:40rem){.llamada>:not(h3){margin-inline-start:0}.par:not(.de-pie){grid-template-columns:minmax(0,1fr)}}
+@media (max-width:60rem){.cine,.web,.debajo,.punto,.prueba,.aviso{grid-template-columns:minmax(0,1fr)}.pasos ol{max-height:none}}
+@media (max-width:40rem){.aviso .lineas li{grid-template-columns:minmax(0,1fr)}.llamada>:not(h3){margin-inline-start:0}.par:not(.de-pie){grid-template-columns:minmax(0,1fr)}}
 @media (forced-colors:active){.pasos button[aria-current]{outline:2px solid Highlight}.foto i{background:Highlight;forced-color-adjust:none}}
 `;
 export const pagina = (titulo, cuerpo, clase = '') => `<!DOCTYPE html>
@@ -300,6 +305,68 @@ ${noSe.map((x) => `<p>${seguro(x)}</p>`).join('')}${sinProbar.length ? `<p>Esto 
 ${pesa > 5e6 ? `<section><h2>Lo que más pesa de lo que va</h2><ul class="lineas">${grandes.map((x) => `<li><code>${seguro(x.nombre)}</code><span>${peso(x.ocupa)}</span></li>`).join('')}</ul></section>` : ''}</main>
 <footer><p class="orden"><code>${seguro(ruta)}</code> <button type="button" class="juntos">Copiar la ruta</button></p>Hecho sin IA, en este ordenador. Tu carpeta no se ha tocado.</footer>${COPIA}`, mal.length || !probado ? '' : 'bien'));
   return { pagina: f, titulo };
+}
+
+/** Lo que puede salir en un vistazo, en el orden en que se enseña: si está roto, cómo se llama, por qué importa y cómo se arregla. */
+const VE = {
+  clave: [true, 'Hay una clave secreta a la vista', 'Cualquiera que abra la web puede copiarla y usarla. Si es de pago, la pagas tú.', 'Anúlala en la página donde la creaste y haz otra. La nueva va en tu servidor, nunca en el código que recibe el navegador.'],
+  vacia: [true, 'Se abre en blanco', 'Quien entra no ve nada.', 'Ábrela, pulsa F12 y mira en Consola qué error sale.'],
+  pagina: [true, 'Enlaces a páginas que no existen', 'Quien pulsa se encuentra un error y se va.', 'Corrige la dirección o quita el enlace. Si la página sale al pulsar pero no al recargarla, el problema es el alojamiento: hay que decirle que todas las direcciones abran index.html.'],
+  abrir: [true, 'Sale un error al abrir', 'Cuando salta un error, lo que venía detrás no se hace: puede faltar algo en la página, o que un botón no funcione.', 'Ve a la línea que pone y mira qué se usa ahí antes de que exista.'],
+  pulsar: [true, 'Sale un error al pulsar', 'Quien pulsa espera que pase algo, y se queda a medias.', 'Púlsalo con la consola abierta (F12) y mira en qué línea salta.'],
+  local: [true, 'Busca cosas en tu propio ordenador', 'Pide algo a localhost, que es el ordenador de quien la abre. En el tuyo funciona y en los demás no.', 'Pon la dirección pública de tu servidor en la configuración de la web y vuelve a publicarla.'],
+  servidor: [true, 'El servidor falla', 'La página pide algo a tu servidor y él no contesta bien, así que lo que venía de ahí no sale.', 'Mira si está en marcha y qué error apuntó a esa hora.'],
+  falta: [true, 'Pide un archivo que no está', 'Se queda sin su aspecto, su letra o parte de lo que hace.', 'Comprueba el nombre, con sus mayúsculas, y que el archivo se haya subido.'],
+  imagen: [true, 'Fotos que no se ven', 'Sale un hueco o el dibujo de foto rota.', 'Comprueba el nombre, con sus mayúsculas, y que la foto se haya subido.'],
+  fondo: [true, 'Fotos de fondo que no están', 'Donde tendría que estar la foto sale un hueco o un color liso.', 'Comprueba el nombre, con sus mayúsculas, y que la foto se haya subido.'],
+  relleno: [true, 'Se leen cosas que no tendrían que salir', 'Son restos de programación o textos de relleno. Dan la impresión de que la web no funciona.', 'Mira qué dato falta en ese sitio y pon algo para cuando no lo haya.'],
+  ancho: [true, 'No cabe en un móvil', 'Hay que mover la página de lado para leerla.', 'Quita el ancho fijo a lo que se sale (width en píxeles) y pon max-width: 100%. Si es una tabla, métela en una caja con overflow-x: auto.'],
+  movil: [true, 'No está preparada para móviles', 'En un móvil sale todo diminuto.', 'Pon esto en la cabecera (head): <meta name="viewport" content="width=device-width, initial-scale=1">'],
+  ancla: [true, 'Enlaces que no hacen nada', 'Se pulsan y no pasa nada.', 'Ponles la dirección buena. Si llevan a un sitio de la misma página, comprueba que haya algo con ese id.'],
+  insegura: [true, 'La dirección no es segura', 'El navegador avisa a quien entra de que no se fíe, y lo que escriba se puede leer por el camino.', 'Activa HTTPS en tu alojamiento. Casi todos lo dan gratis.'],
+  tapado: [false, 'Algo tapa un botón', 'No se puede pulsar.', 'Mira qué tiene encima: suele ser una capa invisible o algo con z-index.'],
+  nada: [false, 'Al pulsarlo no se nota nada', 'Puede ser a propósito, por ejemplo si todavía no hay nada que guardar. Si no, falta avisar de lo que ha pasado.', 'Pruébalo tú y decide.'],
+  consola: [false, 'Se queja la consola del navegador', 'No se ve, pero suele avisar de algo que acaba fallando.', 'Pulsa F12 y mira en Consola.'],
+  fuera: [false, 'Enlaces a otras webs que ya no existen', 'Quien pulsa se encuentra un error.', 'Cámbialos o quítalos.'],
+  contraste: [false, 'Textos que cuesta leer', 'El color de la letra se parece demasiado al del fondo. Al sol, o con la vista cansada, no se lee.', 'Oscurece la letra o aclara el fondo hasta llegar al contraste que pone.'],
+  nombre: [false, 'Botones, enlaces o casillas sin nombre', 'Quien no ve usa un lector que lee en alto, y aquí no puede decir para qué sirve.', 'Si es un icono, ponle aria-label. Si es una casilla, ponle su label.'],
+  alt: [false, 'Fotos sin descripción', 'Quien no ve no sabe qué hay, y Google tampoco.', 'Escribe en alt lo que se ve. Si es de adorno, déjalo vacío: alt="".'],
+  zoom: [false, 'No deja ampliar con los dedos', 'Quien ve poco necesita acercarse.', 'Quita user-scalable=no y maximum-scale de la etiqueta viewport.'],
+  accesible: [false, 'Otras cosas que estorban a quien no ve o no usa ratón', 'Los lectores de pantalla y el teclado se lían aquí.', 'Cada una dice lo que le falta.'],
+  lengua: [false, 'No dice en qué idioma está', 'Los lectores la leen con otro acento y el navegador ofrece traducirla.', 'Ponlo al principio: <html lang="es">.'],
+  idioma: [false, 'Dice que está en otro idioma', 'Los lectores la leen con otro acento y el navegador ofrece traducirla.', 'Cambia lang al principio del todo, en la etiqueta html.'],
+  titulo: [false, 'La pestaña no dice qué página es', 'Es lo que se ve en la pestaña, en los favoritos y en Google.', 'Ponle a cada página un title que diga qué hay en ella.'],
+  descripcion: [false, 'No se describe a sí misma', 'Google pone un trozo cualquiera debajo del nombre.', 'Resúmela en una frase, en la cabecera: <meta name="description" content="…">'],
+  compartir: [false, 'Al mandar el enlace sale sin foto', 'En WhatsApp, Discord o LinkedIn se ve solo la dirección.', 'Pon en la cabecera una foto de 1200x630: <meta property="og:image" content="https://…">'],
+  icono: [false, 'No tiene icono propio', 'En la pestaña y en los favoritos no se distingue de otras.', 'Pon el tuyo en la cabecera: <link rel="icon" href="…">'],
+  pesada: [false, 'Fotos mucho más grandes de lo que se ven', 'Tardan en salir y gastan datos en el móvil.', 'Guárdalas con el ancho al que se ven, o el doble como mucho, y en formato WebP.'],
+  noindex: [false, 'Le pide a Google que no la enseñe', 'Si es a propósito, está bien. Si no, nadie la va a encontrar buscando.', 'Quita noindex de la etiqueta robots.'],
+  doctype: [false, 'Le falta la primera línea', 'Sin ella el navegador la pinta como en los años 90, y algunas medidas salen mal.', 'Escribe <!DOCTYPE html> al principio del todo.'],
+};
+/** Una web vista por fuera, con lo roto delante y una foto de cada sitio: sale entera de vistazo.json. */
+export async function pintaVistazo(destino) {
+  const datos = join(destino, 'vistazo.json'), j = JSON.parse(await readFile(datos, 'utf8')), { nombre, donde, paginas, enlaces, noLlegan = [], sinRed, salen, pulsados, copia, conAxe, clave, segundos, acaba } = j, n = paginas.length;
+  // Lo mismo en varias páginas, como un enlace del pie, se cuenta una vez
+  const avisos = Object.entries(VE).flatMap(([tipo, [grave, que, importa, arreglo]]) => { const l = salen.filter((x) => x.tipo === tipo); const junta = (l, de) => Object.values(Object.groupBy(l, de)).map((g) => ({ ...g[0], paginas: [...new Set(g.map((x) => x.pagina))], veces: new Set(g.map((x) => x.sel)).size }));
+    return l.length ? [{ tipo, grave, que, importa, arreglo, sitios: junta(l, (x) => `${x.quien ?? ''}|${x.dice ?? ''}`), todos: junta(l, (x) => `${x.quien ?? ''}|${x.dice ?? ''}|${x.sel ?? ''}`), fotos: l.filter((x) => x.foto) }] : []; });
+  const mal = avisos.filter((x) => x.grave), mira = avisos.filter((x) => !x.grave), titulo = mal.length ? `Hay ${cuantos(mal.length, 'cosa rota', 'cosas rotas')}` : 'No he encontrado nada roto';
+  await writeFile(datos, JSON.stringify({ ...j, titulo, rotas: mal.length }, null, 1)); // lo enseña el Taller
+  const sola = (p) => (p === '/' ? 'la portada' : p), EN = (l) => (n > 2 && l.length >= n ? 'En todas las páginas' : `En ${l.slice(0, 3).map(sola).join(', ')}${l.length > 3 ? ` y ${l.length - 3} más` : ''}`);
+  const mide = (x) => (x.pesa ? `${x.dice}: pesa ${peso(x.pesa)} y tiene ${x.mide} px de ancho, pero se ve a ${x.seVe}` : [x.quien, x.dice].filter(Boolean).join(': ').replace(/^(el|la|un|una) /, (t) => t[0].toUpperCase() + t.slice(1)));
+  const AVISO = (a) => `<article class="aviso${a.fotos.length ? '' : ' sola'}" id="${a.tipo}"><div><h3>${a.que}</h3><p>${a.importa}</p><p><b>Cómo se arregla.</b> ${seguro(a.arreglo)}</p>
+<ul class="lineas">${a.sitios.slice(0, 8).map((x) => `<li><span>${mide(x) ? seguro(mide(x)) + (x.veces > 1 && x.quien && !x.dice ? `, ${x.veces} veces` : '') : seguro(EN(x.paginas))}</span>${mide(x) ? `<small>${seguro(EN(x.paginas))}</small>` : ''}</li>`).join('')}${a.sitios.length > 8 ? `<li><span>Y ${a.sitios.length - 8} más: están en la lista de abajo</span></li>` : ''}</ul></div>
+${a.fotos.length ? `<div class="aqui">${a.fotos.map((x) => `<img src="${x.foto.archivo}" width="${x.foto.ancho}" height="${x.foto.alto}" alt="${seguro(`Dónde está, rodeado en rojo${x.quien ? `: ${x.quien}` : ''}, en ${sola(x.pagina)}`)}" loading="lazy">`).join('')}</div>` : ''}</article>`;
+  const lista = `Arregla esto en ${donde ? `mi web, ${donde}` : 'esta web'}. Lo ha encontrado un programa que la ha abierto en un navegador de verdad, en un PC (1280 px de ancho) y en un móvil (390 px).\nVe de uno en uno, busca la causa antes de cambiar nada, no toques lo que no esté en la lista y al acabar dime qué has cambiado y dónde.\n\n${[...mal, ...mira].map((a, i) => `${i + 1}. ${a.que}${a.grave ? ' (está roto)' : ''}\n${a.todos.slice(0, 25).map((x) => `   - ${[EN(x.paginas), mide(x)].filter(Boolean).join('. ')}${x.sel ? `. Selector: ${x.sel}` : ''}${x.html ? `. Código: ${x.html}` : ''}`).join('\n')}${a.todos.length > 25 ? `\n   - y ${a.todos.length - 25} más como estos` : ''}\n   Cómo: ${a.arreglo}`).join('\n\n')}\n`;
+  if (avisos.length) await writeFile(join(destino, 'para-tu-ia.txt'), lista);
+  const f = join(destino, 'index.html'), sinMirar = [...(conAxe ? [] : ['si la puede usar quien no ve o ve poco, porque falta una librería: escribe npm install en la carpeta de Testarudo']), ...(pulsados ? [] : ['qué hace cada botón']), ...(clave ? ['lo que hay detrás de un usuario y una contraseña'] : []), ...(sinRed ? ['los enlaces a otras webs, porque no hay Internet'] : []), 'lo que pasa al enviar un formulario', 'si lo que cuenta es verdad'];
+  await writeFile(f, pagina(`${seguro(nombre)}: un vistazo`, `<header><div><h1>${titulo}</h1><p>He abierto ${n === 1 ? 'la portada' : `${n} páginas`} de ${donde ? `<a href="${seguro(donde)}">${seguro(nombre)}</a>` : seguro(nombre)} en un PC y en un móvil${pulsados ? ', he pulsado cada botón de la portada' : ''} y he comprobado ${cuantos(enlaces, 'enlace', 'enlaces')}. Ha tardado ${segundos < 90 ? cuantos(segundos, 'segundo', 'segundos') : `${Math.round(segundos / 60)} minutos`}.${mira.length ? ` ${mal.length ? 'Además, hay' : 'Hay'} ${cuantos(mira.length, 'cosa que se puede', 'cosas que se pueden')} mejorar.` : ''}</p>${noLlegan.length ? `<p>Ojo: no ha llegado ${seguro(noLlegan[0])}${noLlegan.length > 1 ? ` ni ${cuantos(noLlegan.length - 1, 'archivo más', 'archivos más')}` : ''}, que la web pide a otro sitio. Puede ser la conexión, y lo que salga mal puede ser por eso.</p>` : ''}
+${avisos.length ? `<div class="indices">${[['Está roto', mal], ['Se puede mejorar', mira]].filter(([, l]) => l.length).map(([que, l]) => `<div><h2>${que}</h2><ol class="indice">${l.map((a) => `<li><a href="#${a.tipo}"><span>${a.sitios.length}</span><span>${a.que}</span></a></li>`).join('')}</ol></div>`).join('')}</div>` : ''}</div></header>
+<main><div class="vistas"><img src="pc.jpg" alt="Cómo se ve en un PC" width="1280" height="800"><img src="movil.jpg" alt="Cómo se ve en un móvil" width="390" height="844"></div>
+${mal.length ? `<section><h2>Está roto</h2>${mal.map(AVISO).join('')}</section>` : ''}${mira.length ? `<section><h2>Se puede mejorar</h2>${mira.map(AVISO).join('')}</section>` : ''}
+${avisos.length ? `<section class="tuia"><h2>Para que lo arregle tu IA</h2><p>Si la web te la ha hecho una IA, copia esto y pégaselo. Lleva cada fallo con su sitio exacto.</p><div class="orden"><pre tabindex="0">${seguro(lista)}</pre><button type="button" class="juntos">Copiar la lista</button></div></section>` : ''}
+<section><h2>Lo que he mirado</h2><ul class="lineas">${paginas.map((p) => `<li><span>${seguro(p.titulo || 'Sin nombre')}</span><span><code>${seguro(p.url)}</code></span></li>`).join('')}</ul><p>No he mirado ${sinMirar.length > 1 ? `${sinMirar.slice(0, -1).join('; ')} ni ${sinMirar.at(-1)}` : sinMirar[0]}.${copia ? '' : ' Solo he mirado: no he enviado ni he cambiado nada en la web.'}</p></section></main>
+<footer>Hecho sin IA el ${fecha(acaba)}. Cada aviso se ha comprobado abriendo la web; si alguno es a propósito, no le hagas caso.</footer>${COPIA}`, mal.length ? '' : 'bien'));
+  return { pagina: f, titulo, rotas: mal.length, avisos: avisos.map((a) => a.tipo) };
 }
 
 /** La API de una app, sacada por el Doble: cada petición con un ejemplo de verdad, y dónde no se entienden la app y su servidor. Sale de doble.json. */
