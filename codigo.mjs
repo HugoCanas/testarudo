@@ -7,6 +7,10 @@ const TEXTO = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.css', '.html', '.
 export const SOBRA = /^(node_modules|dist|build|www|vendor|var|coverage|package-lock\.json|doble\.json|\..*)$/; // lo que baja o genera una herramienta
 export const CLAVE = /\bAIza[\w-]{30,}/g; // las claves de Google no salen en ningún informe
 
+const SECRETAS = [['de una IA', /\bsk-[\w-]{20,}/g, (t) => /\d/.test(t) && /[A-Z]/.test(t) && /[a-z]/.test(t.slice(3))], ['de GitHub', /\b(?:ghp|gho|github_pat)_\w{20,}/g], ['de Amazon', /\bAKIA[0-9A-Z]{16}\b/g], ['de Stripe', /\b[sr]k_live_\w{20,}/g], ['privada', /-----BEGIN [A-Z ]*PRIVATE KEY-----/g], ['de administrador de Supabase', /\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]{10,}/g, (t) => { try { return JSON.parse(Buffer.from(t.split('.')[1], 'base64url')).role === 'service_role'; } catch { return false; } }]];
+/** Las claves que hay en ese texto y no tendría que ver nadie: de qué son y dónde empiezan. Una clase de CSS que se llama sk-algo no cuenta. */
+export const secretos = (t) => SECRETAS.flatMap(([de, r, si = () => true]) => [...t.matchAll(r)].filter((m) => si(m[0])).map((m) => ({ de, clave: m[0], sitio: m.index })));
+
 export const PRUEBA = /\.(test|spec)\.\w+$|(^|\/)(tests?|__tests__|androidTest)\//;
 
 /** Cómo se llama el programa de esa carpeta. Si se llama como su herramienta (ionic, android, backend), lleva delante el de la carpeta de arriba. */

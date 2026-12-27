@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { AJUSTES } from './ajustes.mjs';
-import { nombreDe } from './codigo.mjs';
+import { CLAVE, nombreDe, secretos } from './codigo.mjs';
 import { peso, pintaEntrega } from './informe.mjs';
 import { abre, compila, dobleDe, hecha, NG, pasada, sirve, VITE } from './manos-web.mjs';
 import { corta, llamado } from './pantalla.mjs';
@@ -74,7 +74,6 @@ export async function zip(destino, nombre, archivos) {
 export const descomprime = (f, donde) => (process.platform === 'win32' ? corre(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', f, '-C', donde], { windowsHide: true }) : corre('unzip', ['-q', f, '-d', donde]));
 
 const TEXTO = /\.(m?[jt]sx?|vue|s?css|html?|json|java|kts?|gradle|xml|properties|php|twig|py|cs|sql|ya?ml|sh|bat|ini|toml|env\.\w+)$/i, CODIGO = /\.(m?[jt]sx?|vue|s?css|html?|php)$/i;
-const CLAVES = [['de Google', /\bAIza[\w-]{30,}/], ['de una IA', /\bsk-[\w-]{20,}/], ['de GitHub', /\b(ghp|gho|github_pat)_\w{20,}/], ['de Amazon', /\bAKIA[0-9A-Z]{16}\b/], ['de Stripe', /\bsk_live_\w{20,}/], ['privada', /-----BEGIN [A-Z ]*PRIVATE KEY-----/]];
 const RUTA = /["'`(]((?:[A-Za-z]:(?:\\{1,2}|\/)|\/Users\/\w+\/)[^"'`)\n<>|*?]{2,})/g;
 /** Dónde se pide otro archivo: los módulos, las etiquetas de HTML, los estilos y los include de PHP. */
 const PIDE = [[/(?:from|import|require\()\s*\(?\s*["']([^"'\n]+)["']/g, true], [/\b(?:src|href)\s*=\s*["']([^"'\n{}$<>]+)["']/g], [/url\(\s*["']?([^"')\n{}$<>]+)["']?\s*\)/g], [/\b(?:include|require)(?:_once)?\s*\(?\s*["']([^"'\n$]+\.php)["']/g]];
@@ -91,7 +90,8 @@ export function repasa(van, fuera, raiz) {
   const pon = (grave, que, donde, consejo) => { const ya = salen.find((x) => x.que === que); if (ya) ya.donde.push(donde); else salen.push({ grave, que, donde: [donde], consejo }); };
   const todos = new Set(van.map((a) => a.nombre)), carpetas = new Set(['', ...van.flatMap((a) => padres(a.nombre))]), sinMayus = new Map(van.map((a) => [a.nombre.toLowerCase(), a.nombre])), suelta = (t) => { try { return decodeURI(t); } catch { return t; } };
   for (const [n, t] of textos) {
-    for (const [de, r] of CLAVES) { const m = r.exec(t); if (m) pon(de !== 'de Google', `Hay una clave ${de} a la vista`, `${linea(n, t, m.index)} (${m[0].slice(0, 6)}…)`, 'Quien tenga el ZIP la puede usar, y si es de pago la pagas tú. Sácala a un archivo .env, o ponle un límite en la página donde la creaste.'); }
+    const google = t.match(CLAVE)?.[0], hay = [...secretos(t), ...(google ? [{ de: 'de Google', clave: google, sitio: t.indexOf(google) }] : [])];
+    for (const de of new Set(hay.map((x) => x.de))) { const { clave, sitio } = hay.find((x) => x.de === de); pon(de !== 'de Google', `Hay una clave ${de} a la vista`, `${linea(n, t, sitio)} (${clave.slice(0, 6)}…)`, 'Quien tenga el ZIP la puede usar, y si es de pago la pagas tú. Sácala a un archivo .env, o ponle un límite en la página donde la creaste.'); }
     for (const m of t.matchAll(RUTA)) pon(true, 'Busca algo en una carpeta que solo está en tu ordenador', `${linea(n, t, m.index)} → ${corta(m[1].trim(), 80)}`, 'Usa una ruta desde la carpeta del proyecto, como datos/notas.txt.');
     if (!CODIGO.test(n)) continue;
     const arriba = padres(n), dentro = (d, x) => (d ? `${d}/${x}` : x), proyecto = arriba.find((d) => todos.has(dentro(d, 'package.json')) || todos.has(dentro(d, 'composer.json')));
