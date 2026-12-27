@@ -51,6 +51,20 @@ it('pone el botón «Algo no va» en una web y repite el aviso que llega', async
   } finally { await n.close(); c.cierra(); }
 });
 
+it('una IA de este ordenador usa la web, y si no hay ninguna explica cómo tenerla', async () => {
+  const suyo = await mkdtemp(join(tmpdir(), 'casa-')), falso = join(suyo, 'falso.mjs'); let hay = [];
+  await writeFile(falso, `import { mkdirSync, writeFileSync } from 'node:fs'; const [, , donde, vueltas, modelo = ''] = process.argv, d = ${JSON.stringify(join(suyo, 'sesiones', 'mi-web.com-1'))}; mkdirSync(d + '/copia', { recursive: true }); writeFileSync(d + '/index.html', '<h1>Sesión</h1>'); writeFileSync(d + '/sesion.json', JSON.stringify({ nombre: 'mi-web.com', carpeta: donde, acaba: new Date().toISOString(), pide: [vueltas, modelo], fallos: [{ titulo: 'Suma mal' }, { titulo: 'Era un gusto', descartado: true }] }));`);
+  const c = await casa({ puerto: 0, suyo, ias: async () => hay, trabajos: { ...TRABAJOS, prueba: (x) => [falso, ...TRABAJOS.prueba(x).slice(1)] } }), n = await lanza();
+  try {
+    const p = await n.newPage(), d = p.getByRole('dialog'); await p.goto(c.url); await p.getByLabel('La dirección de la web').fill('mi-web.com'); await p.getByRole('button', { name: 'Que la use una IA' }).click();
+    await d.getByText('ollama pull qwen3.5:4b').waitFor(); assert.equal(await d.getByRole('button', { name: 'Empezar' }).isVisible(), false);
+    hay = [{ nombre: 'Ollama', modelos: [{ id: 'nomic-embed', manos: false }, { id: 'pequeña:4b', manos: true, pesa: 3 }, { id: 'buena:9b', manos: true, pesa: 6 }] }]; await d.getByRole('button', { name: 'Ya la tengo' }).click();
+    assert.deepEqual(await d.getByLabel('Con qué IA').locator('option').allInnerTexts(), ['pequeña:4b (Ollama)', 'buena:9b (Ollama)']); assert.equal(await d.getByLabel('Con qué IA').inputValue(), 'buena:9b'); assert.equal(await d.getByLabel('Qué web').inputValue(), 'mi-web.com');
+    await d.getByLabel('Cuánto rato').selectOption('1'); await d.getByRole('button', { name: 'Empezar' }).click(); await p.locator('#hechos li').getByText('1 fallo demostrado').waitFor({ timeout: 8000 });
+    assert.deepEqual(JSON.parse(await readFile(join(suyo, 'sesiones', 'mi-web.com-1', 'sesion.json'), 'utf8')).pide, ['1', '--modelo=buena:9b']); assert.equal(await p.getByRole('button', { name: '¿Están ya arreglados?' }).count(), 1);
+  } finally { await n.close(); c.cierra(); }
+});
+
 it('una sola orden para todo, y cuando no la entiende explica las que hay', async () => {
   const [ayuda, mal, version, falta] = [orden('ayuda'), orden('patata'), orden('--version'), orden('mira')];
   assert.match(ayuda.stdout, /testarudo enseña/); assert.equal(ayuda.status, 0); assert.match(mal.stdout, /No sé qué es «patata»[^]*testarudo mira/); assert.equal(mal.status, 1); assert.match(version.stdout, /^\d+\.\d+\.\d+\n$/); assert.match(falta.stdout, /Escribe detrás la dirección/); assert.equal(falta.status, 1, 'el resultado de la herramienta llega entero');

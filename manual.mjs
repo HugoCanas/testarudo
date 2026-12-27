@@ -304,7 +304,7 @@ export async function manual({ carpeta, destino, avisa = console.log }) {
       if (!h.medias && !h.corte) break; // ha dicho FIN
       avisa(`   Vuelta ${vez}: ${h.corte || 'se queda sin turnos'}. Van ${l.apartados.length} apartados`);
     }
-    if (!l.apartados.length) throw new Error(h.corte || 'Hermes no ha escrito ningún apartado');
+    if (!l.apartados.length) throw new Error(h.corte || 'La IA no ha escrito ningún apartado');
     let nitida;
     const { foto } = await manos.pasada(donde, [], { async mira(p, momento) { if (momento === 'fin') nitida = (await manos.enfoca(p, [])).foto; } });
     if (manos.apaga) await manos.apaga(); // sin el emulador, Qwen4 tiene más memoria para repasarlo

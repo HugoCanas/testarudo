@@ -1,25 +1,27 @@
 // Repite los fallos que Testarudo ya encontró, en la versión de entonces y en la de ahora, y dice cuáles siguen saliendo. No necesita la IA; si Qwen4 está encendido, mira él los que un programa no puede decidir.
-// node repaso.mjs [CARPETA...] [--abre]
-import { spawn } from 'node:child_process';
+// node repaso.mjs [CARPETA o DIRECCIÓN...] [--abre]
+import { existsSync } from 'node:fs';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { abreFuera, guardaEn } from './ajustes.mjs';
+import { direccionDe, esDireccion } from './direcciones.mjs';
 import { pinta, pintaRepaso, portada } from './informe.mjs';
 import { apaga } from './manos-android.mjs';
 import { cambios, corta as recorta, distinta } from './pantalla.mjs';
 import { cuenta, despierto, manosDe, pregunta } from './testarudo.mjs';
 
-/** Hace los mismos pasos en las dos versiones y dice en qué se diferencian. `suyos` son esos pasos con los nombres que tienen ahora las cosas, si alguno ha cambiado. */
+/** Hace los mismos pasos en las dos versiones y dice en qué se diferencian. De una web por su dirección no hay copia de la de entonces: `antes` es lo que se apuntó aquel día. `suyos` son esos pasos con los nombres que tienen ahora las cosas, si alguno ha cambiado. */
 export async function compara(manos, antes, ahora, pasos, suyos = pasos) {
   const r = await enfrenta(manos, antes, ahora, pasos, suyos);
-  if (!manos.COSA.anima || !['sigue', 'mira'].includes(r.estado)) return r;
+  if (!manos.COSA.anima || antes.hechos || !['sigue', 'mira'].includes(r.estado)) return r;
   // Las manos usan la web sin animaciones. Si así no está claro, puede que lo arreglado sea justo una animación.
   const con = await enfrenta(manos, antes, ahora, pasos, suyos, { movimiento: true });
   return con.estado === 'ya no' || (r.estado === 'sigue' && con.estado !== 'sigue') ? { ...con, movimiento: true } : r;
 }
 
 async function enfrenta(manos, antes, ahora, pasos, suyos, mas) {
-  const [a, primera] = await Promise.all([manos.pasada(antes, pasos, mas), manos.pasada(ahora, suyos, mas)]);
+  const [a, primera] = await Promise.all([antes.hechos ? antes : manos.pasada(antes, pasos, mas), manos.pasada(ahora, suyos, mas)]);
   let b = primera;
   // Donde había un «Funciones» ahora puede haber dos, porque se ha añadido otro más abajo.
   // shortcut: vale el primero. Si el nuevo está delante, saldrá que los pasos ya no se pueden dar o que pasa otra cosa.
@@ -29,7 +31,7 @@ async function enfrenta(manos, antes, ahora, pasos, suyos, mas) {
   const cambian = pasos.flatMap((_, i) => {
     const [x, y] = [a, b].map((r) => r.hechos[i]);
     if (!x || !y) return [];
-    const [dx, dy] = [cuenta(x, a.vaiven), cuenta(y, b.vaiven)];
+    const [dx, dy] = [x.dicho ?? cuenta(x, a.vaiven), cuenta(y, b.vaiven)];
     return sin(dx) !== sin(dy) || (!viva && Math.abs((x.imagen ?? 0) - (y.imagen ?? 0)) > 0.02) ? [{ paso: i, antes: dx, ahora: dy }] : [];
   });
   const foto = distinta(a.foto, b.foto), corta = a.hechos.length < pasos.length || (!!b.hechos.at(-1)?.error && !a.hechos.at(-1)?.error); // si ni la de entonces llega al final, los pasos ya no valen y que salga igual no dice nada
@@ -59,17 +61,17 @@ La primera foto es el final en la versión de antes. La segunda, en la de ahora.
 
 /** Repasa los fallos de todas las sesiones, o solo los de esas carpetas, y lo deja escrito en cada sesion.json. `juez` decide lo que un programa no puede: por defecto Qwen4, si está encendido. */
 export async function repasa(sesiones, carpetas = [], avisa = console.log, juez = async (...a) => ((await despierto()) ? juzga(...a) : null)) {
-  const quiere = carpetas.map((c) => resolve(c));
+  const quiere = carpetas.map((c) => (existsSync(c) ? resolve(c) : direccionDe(c) ?? resolve(c)));
   for (const d of await readdir(sesiones)) {
-    const destino = join(sesiones, d), s = JSON.parse(await readFile(join(destino, 'sesion.json'), 'utf8').catch(() => '{}')), fallos = s.fallos?.filter((f) => !f.descartado) ?? [];
-    if (!fallos.length || /[\\/]examen[\\/]/.test(s.carpeta) || (quiere.length && !quiere.includes(s.carpeta))) continue;
+    const destino = join(sesiones, d), s = JSON.parse(await readFile(join(destino, 'sesion.json'), 'utf8').catch(() => '{}')), suelta = !!s.carpeta && esDireccion(s.carpeta), fallos = s.fallos?.filter((f) => !f.descartado && (!suelta || f.como)) ?? [];
+    if (!fallos.length || (!suelta && !existsSync(join(destino, 'copia'))) || /[\\/]examen[\\/]/.test(s.carpeta) || (quiere.length && !quiere.includes(s.carpeta))) continue;
     avisa(`\n${s.nombre}`);
     const manos = manosDe(s.carpeta), abiertas = [];
     try {
-      const antes = await manos.abre(join(destino, 'copia')); abiertas.push(antes);
+      const antes = !suelta && (await manos.abre(join(destino, 'copia'))); if (antes) abiertas.push(antes);
       const ahora = await manos.prepara(s.carpeta, join(destino, 'ahora')); abiertas.push(ahora);
       const uno = async (f) => {
-        const r = await compara(manos, antes.donde, ahora.donde, f.pasos), { b, pasos, cambian, foto, movimiento } = r, ia = r.estado === 'sigue' ? null : await juez(manos, f, r).catch(() => null);
+        const r = await compara(manos, antes ? antes.donde : { ...f.como, foto: await readFile(join(destino, `${f.archivo}.png`)) }, ahora.donde, f.pasos), { b, pasos, cambian, foto, movimiento } = r, ia = r.estado === 'sigue' ? null : await juez(manos, f, r).catch(() => null);
         // Al juez solo se le cree cuando dice que está arreglado: ahí no falló ninguna de las 50 veces que se le examinó. Cuando dice que sigue, a veces es que en la foto no se ve.
         const estado = !ia ? r.estado : ia.veredicto === 'arreglado' ? 'ya no' : 'mira', archivo = f.archivo.replace('fallo', 'ahora');
         await writeFile(join(destino, `${archivo}.png`), b.foto);
@@ -88,7 +90,7 @@ export async function repasa(sesiones, carpetas = [], avisa = console.log, juez 
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const pagina = await repasa(join(dirname(fileURLToPath(import.meta.url)), 'sesiones'), process.argv.slice(2).filter((x) => !x.startsWith('--')));
+  const pagina = await repasa(guardaEn('sesiones'), process.argv.slice(2).filter((x) => !x.startsWith('--')));
   console.log(`\n${pagina}`);
-  if (process.argv.includes('--abre')) spawn('explorer.exe', [pagina]);
+  if (process.argv.includes('--abre')) abreFuera(pagina);
 }

@@ -1,27 +1,32 @@
-// Testarudo: Hermes usa una web o una app de Android como una persona hasta encontrar lo que falla. node testarudo.mjs CARPETA... [vueltas] [--sigue]
+// Testarudo: una IA usa una web o una app de Android como una persona hasta encontrar lo que falla. node testarudo.mjs WEB o CARPETA... [vueltas] [--sigue] [--ia=…] [--modelo=…]
+// La IA es la que haya en el ordenador (Ollama, LM Studio… lo mira ia.mjs) o Hermes con Qwen4, si está instalado.
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, renameSync, writeFileSync } from 'node:fs';
 import { appendFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { freemem } from 'node:os';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deserialize, serialize } from 'node:v8';
-import { AJUSTES, mata } from './ajustes.mjs';
-import { nombreDe } from './codigo.mjs';
+import { abreFuera, AJUSTES, guardaEn, hoy, mata, SUYO } from './ajustes.mjs';
+import { claveDe, deCasa, direccionDe, esDireccion } from './direcciones.mjs';
 import { graba } from './graba-web.mjs';
+import { buscaIA, elegida, encarga as conLaIA, flojo, NO_HAY, turno } from './ia.mjs';
 import { informe, leidas, portada } from './informe.mjs';
 import * as android from './manos-android.mjs';
 import * as manosWeb from './manos-web.mjs';
+import { conQue, ENVIA } from './formularios.mjs';
 import { cambios, corta, huella, localiza, mismo, resumen } from './pantalla.mjs';
 import { suma } from './usado.mjs';
 
-const AQUI = dirname(fileURLToPath(import.meta.url)), SESIONES = join(AQUI, 'sesiones');
 const ENTORNO = { ...process.env, HERMES_HOME: AJUSTES.datosHermes };
 const PUERTO = 5320; // el mismo que en el perfil de Hermes: D:\IA\hermes\datos\profiles\testarudo\config.yaml
 
 export const web = { ...manosWeb, graba };
-export const manosDe = (carpeta) => (android.esApp(carpeta) ? android : web);
+/** En una web publicada no se envía nada: podría haber gente de verdad al otro lado. */
+const callada = { ...web, pasada: (u, pasos, mas) => web.pasada(u, pasos, { ...mas, callada: true }), async prepara(u) { return { donde: u, promesas: '', nota: 'Está publicada y la usa gente: no se envía nada. Si algo sale como BLOQUEADO por Testarudo, es por eso y no es un fallo.', cierra() {} }; } };
+const suelta = { ...web, prepara: async (u) => ({ donde: u, promesas: '', cierra() {} }) };
+export const manosDe = (carpeta) => (esDireccion(carpeta) ? (deCasa(carpeta) ? suelta : callada) : android.esApp(carpeta) ? android : web);
 
 /** Solo letras y números, para comparar una frase aunque cambien las comillas, las tildes o los espacios. */
 export const llano = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -78,9 +83,12 @@ export function cuaderno(donde, manos = web, promesas = '', previo = {}) {
         const previos = movil && !directo ? [{ accion: 'ventana', texto: '390x800' }] : [], suyas = directo ? { ...mas, movil } : mas, r = await pasada(donde, previos, { ...suyas, solos }), van = {}, cola = [];
         if (!solos) ({ solos, vaiven } = r);
         for (const e of r.pantalla) if (['button', 'link', 'tab', 'menuitem', 'switch', 'checkbox', 'radio'].includes(e.rol) && !salta(e)) { const q = `${e.rol} "${e.nombre}"`; van[q] = (van[q] ?? 0) + 1; if (!/selected|checked|pressed|disabled/.test(e.estado)) cola.push([q, van[q]]); }
+        const escribe = r.pantalla.filter((e) => ['textbox', 'spinbutton'].includes(e.rol) && !e.valor && !/disabled/.test(e.estado)).slice(0, 8), manda = r.pantalla.find((e) => e.rol === 'button' && ENVIA.test(e.nombre) && !salta(e)), usada = escribe.length && manda ? [...escribe.map((e) => ({ accion: 'escribe', en: `${e.rol} "${e.nombre}"`, texto: conQue({ nombre: e.nombre, tipo: e.rol === 'spinbutton' ? 'number' : 'text' }) })), { accion: 'pulsa', en: `button "${manda.nombre}"` }] : [];
         await Promise.all([1, 2, 3].map(async () => {
           for (let x; Date.now() < hasta && (x = cola.shift());) {
             const en = van[x[0]] > 1 ? x.join(' #') : x[0], p = raros.has(en) ? null : await pasada(donde, [...previos, { accion: 'pulsa', en }], { ...suyas, solos }).catch(() => null), t = p ? cuenta(p.hechos.at(-1), vaiven).trim() : '';
+            // «Vaciar la lista» no hace nada si la lista está vacía: antes de sospechar, otra vez con la página ya usada
+            if (/^NO CAMBIA NADA/.test(t) && usada.length && !(await pasada(donde, [...previos, ...usada, { accion: 'pulsa', en }], { ...suyas, solos, sabidos: previos.length + usada.length }).then((r) => (r.hechos.at(-1).error ? 'NO' : cuenta(r.hechos.at(-1), vaiven).trim()), () => 'NO')).startsWith('NO')) continue;
             if (/^NO CAMBIA NADA|la imagen sí \(un 0,|^Fuera de ese control|ERROR de la página|Error en la consola|no lleva a ningún sitio|lo tapa/m.test(t)) { raros.set(en, `${en}${movil ? ', en un móvil' : ''} → ${t.replace(/\s+/g, ' ')}`); cada?.({ en, movil, hecho: p.hechos.at(-1), dice: t }); }
           }
         }));
@@ -141,6 +149,8 @@ export function cuaderno(donde, manos = web, promesas = '', previo = {}) {
       }
       return raros;
     },
+    /** Lo que se vio de ese fallo, para comparar otro día cuando no se guarda una copia de la web. */
+    como: (f) => ({ hechos: f.hechos.map((h) => ({ paso: h.paso, dicho: cuenta(h, vaiven), viva: h.viva, imagen: h.imagen, error: h.error })), texto: f.texto, pantalla: f.pantalla, vaiven }),
     /** Una pasada suelta, sin apuntarla en el cuaderno. */
     repite: async (pasos) => ({ ...(await pasada(donde, pasos, { solos })), vaiven }),
     async usar({ pasos = [], desde, foto, pantalla }) {
@@ -202,19 +212,23 @@ const herramientas = ({ ACCIONES, COSA }) => [
 ];
 
 const gasta = { usando: 0, preguntando: 0 }; // milisegundos: usando el programa, y en preguntas sueltas a Qwen4 mientras tanto, que no son usarlo
-/** Le da a Hermes las herramientas de `c` (protocolo MCP por HTTP, solo en este PC). Cada una es una función suya con el mismo nombre. */
-export function ofrece(c, avisa = () => {}, puerto = PUERTO) {
-  let cola = Promise.resolve(), fin = 0;
-  const atiende = async ({ name, arguments: a = {} }) => {
-    if (!c.herramientas.some((h) => h.name === name)) return { content: [{ type: 'text', text: `No existe ${name}` }], isError: true };
-    if (Date.now() - fin > 300) c.quedan--; // lo que pide a la vez es un solo turno y llega seguido; del siguiente lo separan siempre más de 700 ms
+/** Hace lo que pide la IA con las herramientas de `c`: cada una es una función suya con el mismo nombre. `quedan` son los turnos que le quedan, si se saben; si no, se cuentan aquí. */
+function manosPara(c, avisa = () => {}) {
+  let fin = 0;
+  return async ({ name, arguments: a = {}, quedan }) => {
+    if (!c.herramientas.some((h) => h.name === name)) return { texto: `No existe ${name}`, mal: true };
+    if (quedan !== undefined) c.quedan = quedan; else if (Date.now() - fin > 300) c.quedan--; // lo que pide a la vez es un solo turno y llega seguido; del siguiente lo separan siempre más de 700 ms
     const desde = Date.now(), preguntaba = gasta.preguntando, { texto, foto } = await c[name](a).catch((e) => ({ texto: `Error: ${e.message}` }));
     gasta.usando += Date.now() - desde - (gasta.preguntando - preguntaba);
     avisa(name, a, texto);
-    const aviso = c.quedan < 7 ? `\n\nTe quedan ${Math.max(0, c.quedan)} turnos. ${c.prisa}` : '';
     fin = Date.now();
-    return { content: [{ type: 'text', text: texto + aviso }, ...(foto ? [{ type: 'image', data: foto.toString('base64'), mimeType: 'image/png' }] : [])] };
+    return { texto: texto + (c.quedan < 7 ? `\n\nTe quedan ${Math.max(0, c.quedan)} turnos. ${c.prisa}` : ''), foto };
   };
+}
+/** Le da a Hermes las herramientas de `c` (protocolo MCP por HTTP, solo en este PC). */
+export function ofrece(c, avisa = () => {}, puerto = PUERTO) {
+  let cola = Promise.resolve();
+  const usa = manosPara(c, avisa), atiende = async (x) => { const { texto, foto, mal } = await usa({ name: x.name, arguments: x.arguments }); return { content: [{ type: 'text', text: texto }, ...(foto ? [{ type: 'image', data: foto.toString('base64'), mimeType: 'image/png' }] : [])], ...(mal && { isError: true }) }; };
   const s = createServer(async (q, r) => {
     if (q.method !== 'POST' || q.headers.origin) return r.writeHead(405).end(); // con Origin es una página web, no Hermes
     let cuerpo = '';
@@ -231,11 +245,19 @@ export function ofrece(c, avisa = () => {}, puerto = PUERTO) {
 }
 
 const QWEN = 'http://127.0.0.1:8080/v1';
-/** Si Qwen4 está encendido y contesta. */
-export const despierto = () => fetch(`${QWEN}/models`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
+let lleva;
+/** Quién hace las pruebas: Hermes con Qwen4, si está en este ordenador y no se ha elegido otra, o la IA que haya en marcha ({ ia }). Se averigua una vez. */
+export const quienLleva = () => (lleva ??= (async () => {
+  const pedida = process.env.TESTARUDO_IA || process.argv.some((x) => /^--(ia|modelo)=/.test(x)), DE_HERMES = { quien: 'Hermes y Qwen4', hermes: true };
+  if (!pedida && (process.env.NODE_TEST_CONTEXT || (existsSync(AJUSTES.hermes) && !elegida().url))) return DE_HERMES;
+  const ia = await buscaIA(); if (!ia) throw new Error(NO_HAY());
+  return { quien: `${ia.modelo}, con ${ia.nombre}`, ia };
+})().catch((e) => { lleva = undefined; throw e; }));
+/** Si hay una IA que conteste. */
+export const despierto = async () => ((await quienLleva().catch(() => undefined))?.ia ? true : fetch(`${QWEN}/models`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false));
 /** Enciende Qwen4 si no lo está. Con `ligero`, en el modo que gasta menos memoria, para que quepa el emulador. Va en su propia ventana: sigue encendido al acabar y se apaga cerrándola. */
 export async function enciende(ligero) {
-  if (await despierto()) return;
+  if ((await quienLleva()).ia || (await despierto())) return;
   console.log('Enciendo Qwen4…');
   spawn('explorer.exe', [join(AJUSTES.basalt, `qwen4-basalt${ligero ? '-menos-ram' : ''}.bat`)]);
   for (let i = 0; i < 60; i++) { await new Promise((ok) => setTimeout(ok, 3000)); if (await despierto()) return; }
@@ -251,6 +273,12 @@ export function enClaro(f) {
 const CHINO = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/; // a veces se le escapa una palabra en su idioma
 /** Le hace una pregunta a Qwen4, con fotos si hace falta, y devuelve su respuesta con la forma que se le pide (un esquema JSON). Con `modelo` se le pregunta a otro de los que tenga Basalt, con sus propios ajustes. Sin forma, el texto tal cual, y con `piensa` se lo piensa antes: tarda más y acierta más. */
 export async function pregunta(texto, fotos, forma, { tope = 6000, piensa = false, repetida = false, modelo = 'qwen4' } = {}) {
+  const { ia } = modelo === 'qwen4' ? await quienLleva() : {};
+  if (ia) {
+    const desde = Date.now(), r = await turno({ ...ia, piensa: !forma && piensa }, [{ role: 'user', content: forma ? `${texto}\n\nContesta solo con un JSON así, con lo que explica cada ‹…› en su sitio:\n${enClaro(forma)}` : texto, fotos: ia.ojos === false ? undefined : fotos.map((f) => f.toString('base64')) }], { forma, tope }); gasta.preguntando += Date.now() - desde;
+    if (r.corta) throw new Error(`${ia.modelo} no ha acabado de contestar: le falta sitio`);
+    return forma ? flojo(r.dice.replace(/^[^[{]*|[^\]}]*$/g, '')) : r.dice;
+  }
   const desde = Date.now(), r = await fetch(`${QWEN}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: modelo, ...(modelo === 'qwen4' ? { temperature: 0 } : { seed: 1 }), max_tokens: tope,
     messages: [{ role: 'user', content: [...fotos.map((f) => ({ type: 'image_url', image_url: { url: `data:image/png;base64,${f.toString('base64')}` } })), { type: 'text', text: forma ? `${texto}\n\nContesta solo con un JSON así, con lo que explica cada ‹…› en su sitio:\n${enClaro(forma)}` : texto }] }],
     ...(!forma && { chat_template_kwargs: { enable_thinking: piensa } }), ...(forma && { response_format: { type: 'json_schema', json_schema: { name: 'respuesta', strict: true, schema: forma } } }) }) }), j = await r.json();
@@ -277,7 +305,7 @@ export async function cronometro(motor = new URL(QWEN).origin) {
 const enMinutos = (ms) => (ms / 60000).toLocaleString('es', { maximumFractionDigits: 1 }), porSegundo = (tokens, ms) => (ms ? Math.round(tokens / (ms / 1000)) : 0);
 /** Eso mismo, en una línea. */
 export const enQue = (t) => `${enMinutos(t.total)} min: ${enMinutos(t.usando)} usando el programa, ${t.leyendo === undefined ? `${enMinutos(t.total - t.usando)} pensando` : `${enMinutos(t.leyendo)} leyendo, ${enMinutos(t.escribiendo)} escribiendo (${porSegundo(t.escrito, t.escribiendo)} tokens por segundo) y ${enMinutos(Math.max(0, t.total - t.usando - t.leyendo - t.escribiendo))} en lo demás`}`;
-const TIEMPOS = join(AQUI, 'tiempos.csv');
+const TIEMPOS = join(SUYO, 'tiempos.csv');
 /** Una línea por encargo en tiempos.csv, que se abre con Excel. */
 export async function anota(trabajo, t, archivo = TIEMPOS) {
   const nuevo = !existsSync(archivo), n = (x) => (x === undefined ? '' : x.toLocaleString('es', { maximumFractionDigits: 2, useGrouping: false })), m = (ms) => n(ms === undefined ? undefined : ms / 60000);
@@ -308,12 +336,20 @@ export async function hermes(destino, nombre, texto, turnos) {
   const para = await cronometro(), salida = await corre(['-p', 'testarudo', 'chat', '-Q', '--query-file', `encargo-${nombre}.md`, '-t', 'mcp-testarudo', '--max-turns', String(turnos), '--format', 'stream-json'], registro, destino);
   const tiempo = await para();
   console.log(`   ${enQue(tiempo)}`);
-  await anota(`${relative(AQUI, destino)} ${nombre}`, tiempo).catch((e) => console.log(`   No se ha podido escribir tiempos.csv: ${e.message}`)); // si está abierto en Excel, no deja
+  await alCSV(destino, nombre, tiempo);
   return { salida, registro, tiempo, ...acaba(await readFile(registro, 'utf8').catch(() => '')) };
 }
+const alCSV = (destino, nombre, tiempo) => anota(`${relative(SUYO, destino)} ${nombre}`, tiempo).catch((e) => console.log(`   No se ha podido escribir tiempos.csv: ${e.message}`)); // si está abierto en Excel, no deja
+/** Lo mismo que hermes(), con la IA que haya: se le habla directamente y ella pide las herramientas. */
+const conOtra = (ia, c, avisa) => async (destino, nombre, texto, turnos) => {
+  const suyo = texto.replaceAll('mcp__testarudo__', ''); await writeFile(join(destino, `encargo-${nombre}.md`), suyo);
+  const r = await conLaIA(ia, suyo, turnos, { registro: join(destino, `ia-${nombre}.jsonl`), herramientas: c.herramientas, usa: manosPara(c, avisa), resumen: () => (c.lista ? `Llevas ${c.pasadas?.length ?? 0} pasadas. Apuntados hasta ahora:\n${c.lista()}${c.sinTocar?.().length ? `\nSin tocar todavía: ${c.sinTocar().slice(0, 20).join(', ')}` : ''}` : '') });
+  console.log(`   ${enQue(r.tiempo)}`); await alCSV(destino, nombre, r.tiempo); return r;
+};
 
-/** Le da a Hermes esas herramientas para un solo encargo, y se las quita cuando acaba. */
+/** Le da a la IA esas herramientas para un solo encargo, y se las quita cuando acaba. */
 export async function manda(c, destino, nombre, texto, turnos, avisa) {
+  const { ia } = await quienLleva(); if (ia) return conOtra(ia, Object.assign(c, { quedan: turnos }), avisa)(destino, nombre, texto, turnos);
   const mcp = await ofrece(Object.assign(c, { quedan: turnos }), avisa);
   await paraHermes();
   return hermes(destino, nombre, texto, turnos).finally(async () => { await paraHermes(); mcp.close(); mcp.closeAllConnections(); });
@@ -339,21 +375,22 @@ ${c.lista()}
 ${medias ? `\nLa vuelta anterior se quedó sin turnos y dejó esto escrito. Si cuenta algún fallo que no esté apuntado, empieza por comprobarlo y apuntarlo:\n<<<\n${medias}\n>>>\n` : ''}${raros.length ? `\n${c.manos.COSA.raros}\n${raros.slice(0, 30).map((x) => `- ${x}`).join('\n')}\n` : ''}${c.vistos.size ? `\nSin tocar todavía: ${c.sinTocar().slice(0, 25).join(', ') || 'nada'}\n` : ''}${nadie.length ? `\nDe su código, esto no se ha ejecutado todavía ninguna vez. No son fallos: es una pista de lo que falta por usar. Piensa cómo se llega a cada cosa desde la pantalla y pruébalo; si no se llega de ninguna manera, déjalo:\n${nadie.slice(0, 15).map((x) => `- ${x.archivo}${x.entero ? ', entero: puede ser una pantalla en la que no has entrado' : `, línea ${x.linea}: ${x.codigo}`}`).join('\n')}\n` : ''}
 Cuando no se te ocurra nada más que probar en esta vuelta, responde solo FIN.`;
 
+const cual = (x) => (esDireccion(x) ? x : resolve(x));
 const CUADERNO = 'cuaderno.bin', MEDIAS = 'a-medias.json'; // el cuaderno entero, y lo que se dice de él en el Taller
 /** La última sesión de esa carpeta, si se quedó a medias: dónde está, cuántas vueltas acabó y cuántos fallos llevaba. */
-export async function aMedias(carpeta, sesiones = SESIONES) {
-  const d = (await readdir(sesiones).catch(() => [])).filter((x) => x.slice(0, -17) === nombreDe(carpeta)).sort().at(-1), j = d && (await readFile(join(sesiones, d, MEDIAS), 'utf8').then(JSON.parse, () => undefined)); // NOMBRE-2026-12-24-03-15
-  return j?.carpeta === resolve(carpeta) && existsSync(join(sesiones, d, CUADERNO)) ? { destino: join(sesiones, d), ...j } : undefined;
+export async function aMedias(carpeta, sesiones = guardaEn('sesiones')) {
+  const d = (await readdir(sesiones).catch(() => [])).filter((x) => x.slice(0, -17) === claveDe(carpeta)).sort().at(-1), j = d && (await readFile(join(sesiones, d, MEDIAS), 'utf8').then(JSON.parse, () => undefined)); // NOMBRE-2026-12-24-03-15
+  return j?.carpeta === cual(carpeta) && existsSync(join(sesiones, d, CUADERNO)) ? { destino: join(sesiones, d), ...j } : undefined;
 }
 /** Cuando una sesión acaba entera ya no hay nada que seguir. */
 export const olvida = (destino) => Promise.all([MEDIAS, CUADERNO].map((f) => rm(join(destino, f), { force: true })));
 
 /** Prueba esa carpeta. Con `sigue`, si la última vez se quedó a medias continúa por donde iba: la misma copia, los fallos que llevaba y las vueltas que faltan. */
-export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = false, pistas = false, sesiones = SESIONES, encarga = hermes, puerto = PUERTO, espera = ESPERA } = {}) {
-  carpeta = resolve(carpeta);
+export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = false, pistas = false, sesiones = guardaEn('sesiones'), encarga, quien, puerto = PUERTO, espera = ESPERA } = {}) {
+  carpeta = cual(carpeta); quien ??= encarga ? { quien: 'Hermes y Qwen4', hermes: true } : await quienLleva();
   const manos = manosDe(carpeta), previa = sigue ? await aMedias(carpeta, sesiones) : undefined, era = previa ? deserialize(await readFile(join(previa.destino, CUADERNO))) : {};
-  const nombre = nombreDe(carpeta), dia = new Date().toLocaleString('sv-SE').replace(/[ :]/g, '-').slice(0, 16), destino = previa?.destino ?? join(sesiones, `${nombre}-${dia}`), copia = join(destino, 'copia');
-  const { donde, promesas = era.promesas, nota, codigo, cierra } = await (previa ? manos.abre(copia) : manos.prepara(carpeta, copia)), focos = manos.FOCOS.slice(0, era.vueltas ?? vueltas);
+  const nombre = claveDe(carpeta), destino = previa?.destino ?? join(sesiones, `${nombre}-${hoy()}`), copia = join(destino, 'copia');
+  const { donde, promesas = era.promesas, nota, codigo, cierra } = await (previa && !esDireccion(carpeta) ? manos.abre(copia) : manos.prepara(carpeta, copia)), focos = manos.FOCOS.slice(0, era.vueltas ?? vueltas);
   await mkdir(destino, { recursive: true });
   const c = cuaderno(donde, manos, promesas, era.c), empieza = Date.now() - (era.minutos ?? 0) * 60000;
   let { medias = '', hechas = 0, cola = [...focos.keys()], raros, tiempos = [] } = era, corte = '', repetida = false, rotas = []; // `cola` son las vueltas que faltan, y `rotas`, las que se han cortado dos veces
@@ -369,21 +406,21 @@ export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = fa
   };
   const nadie = () => { try { return c.cuentas.size ? codigo?.(c.cuentas) : undefined; } catch { return undefined; } }; // lo que no ha ejecutado nadie de su código. Es un extra: si no se puede saber, se sigue igual
   if (previa) avisa(`Sigo por donde iba: ${hechas} de ${focos.length} vueltas hechas y ${c.fallos.length} fallos apuntados`);
-  const libre = (n) => (existsSync(join(destino, `hermes-${n}.jsonl`)) ? libre(`${n}b`) : `${n}`); // el registro de antes no se pisa
+  const libre = (n) => (['hermes', 'ia'].some((x) => existsSync(join(destino, `${x}-${n}.jsonl`))) ? libre(`${n}b`) : `${n}`); // el registro de antes no se pisa
+  const cuentaLo = (que, a, t) => { guarda(); avisa(que === 'apuntar' ? `   ${/^Se repite/.test(t) ? '✖ fallo' : '– descartado'}: ${a.titulo}` : `   ${a.pasos?.map(manos.dicho).join(' · ').slice(0, 150) || 'mira la pantalla'}`); };
   let mcp;
   try {
-    mcp = await ofrece(c, (que, a, t) => { guarda(); avisa(que === 'apuntar' ? `   ${/^Se repite/.test(t) ? '✖ fallo' : '– descartado'}: ${a.titulo}` : `   ${a.pasos?.map(manos.dicho).join(' · ').slice(0, 150) || 'mira la pantalla'}`); }, puerto);
-    await paraHermes();
+    if (quien.hermes) { mcp = await ofrece(c, cuentaLo, puerto); await paraHermes(); }
     if (!raros) {
-      raros = manos === web ? await c.barre() : []; // en el móvil cada toque son veinte segundos, y casi todo está detrás de un login
+      raros = manos !== android ? await c.barre(undefined, esDireccion(carpeta) ? { hasta: Date.now() + 120000 } : {}) : []; // en el móvil cada toque son veinte segundos, y casi todo está detrás de un login
       if (raros.length) avisa(`Al tocarlo todo una vez, no responden ${raros.length}: ${raros.map((x) => x.split(' → ')[0]).join(', ')}`);
     }
     while (cola.length) {
       const [i] = cola;
       avisa(`Vuelta ${i + 1} de ${focos.length}: ${focos[i].split(/[:.]/)[0]}`);
       c.quedan = TURNOS;
-      const antes = c.pasadas.length, a = await encarga(destino, libre(i + 1), encargo(c, focos[i], promesas, nota, medias, raros, pistas ? nadie()?.faltan : []), TURNOS), usada = c.pasadas.length > antes;
-      const pena = (c.pasadas.length - antes < TURNOS / 2 && a.corte) || (usada ? '' : `Hermes no usó ${manos.COSA.la}`), van = c.fallos.length; // cortada con media vuelta hecha, vale: repetirla entera cuesta otros 25 minutos
+      const antes = c.pasadas.length, a = await (quien.ia ? conOtra(quien.ia, c, cuentaLo) : encarga ?? hermes)(destino, libre(i + 1), encargo(c, focos[i], promesas, nota, medias, raros, pistas ? nadie()?.faltan : []), TURNOS), usada = c.pasadas.length > antes;
+      const pena = (c.pasadas.length - antes < TURNOS / 2 && a.corte) || (usada ? '' : `${quien.ia ? 'La IA' : 'Hermes'} no usó ${manos.COSA.la}`), van = c.fallos.length; // cortada con media vuelta hecha, vale: repetirla entera cuesta otros 25 minutos
       medias = a.medias; if (a.tiempo) tiempos.push({ vuelta: i + 1, ...a.tiempo });
       raros = manos === android && i === 1 && !pena ? await c.tuerce().catch(() => []) : pena ? raros : [];
       if (manos === android && i === 1 && !pena) avisa(`Al repetirlo girando el móvil salen distintas ${raros.length} cosas${c.fallos.slice(van).map((f) => `\n   ✖ fallo: ${f.titulo}`).join('')}`);
@@ -397,32 +434,38 @@ export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = fa
       if (!usada) { avisa(`   Se ha vuelto a cortar: ${pena}. Lo dejo aquí, con lo que ya había`); break; }
     }
   } catch (e) { cierra(); throw e; } // con la web todavía servida, el programa no acabaría nunca
-  finally { await paraHermes(); mcp?.close(); mcp?.closeAllConnections(); }
-  return { c, destino, nombre, carpeta, donde, cierra, vueltas: focos.length, hechas, corte, tiempos, codigo: nadie(), minutos: (Date.now() - empieza) / 60000 };
+  finally { if (quien.hermes) await paraHermes(); mcp?.close(); mcp?.closeAllConnections(); }
+  return { c, quien: quien.quien, destino, nombre, carpeta, donde, cierra, vueltas: focos.length, hechas, corte, tiempos, codigo: nadie(), minutos: (Date.now() - empieza) / 60000 };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [abre, arregla, sigue, pistas] = ['--abre', '--arregla', '--sigue', '--pistas'].map((x) => process.argv.includes(x)), carpetas = process.argv.slice(2).filter((x) => !x.startsWith('--')), vueltas = /^\d+$/.test(carpetas.at(-1)) ? Number(carpetas.pop()) : undefined;
-  const sesiones = SESIONES;
+  const sesiones = guardaEn('sesiones');
+  if (!carpetas.length) { console.log('Escribe detrás la dirección de una web (mi-web.com, localhost:5173) o la carpeta de un proyecto.'); process.exit(1); }
+  const quien = await quienLleva().catch((e) => { console.log(e.message); process.exit(1); });
+  if (quien.ia) console.log(`Lo prueba ${quien.quien}.${quien.ia.casa ? '' : ` Ojo: esa IA no está en tu ordenador, así que lo que se vea en la pantalla se le manda a ${new URL(quien.ia.url).host}.`}`);
   let hecho;
-  for (const carpeta of carpetas) {
-    console.log(`\n=== ${carpeta}`);
+  for (const pedida of carpetas) {
+    const carpeta = existsSync(pedida) ? pedida : direccionDe(pedida);
+    console.log(`\n=== ${pedida}`);
+    if (!carpeta) { console.log('No la encuentro. Pon la dirección de una web (mi-web.com) o la carpeta de un proyecto.'); process.exitCode = 1; continue; }
+    const app = !esDireccion(carpeta) && android.esApp(resolve(carpeta));
     try {
-      await enciende(android.esApp(resolve(carpeta))); // cada vez, por si se ha caído a mitad de la noche
+      await enciende(app); // cada vez, por si se ha caído a mitad de la noche
       const libre = freemem() / 2 ** 30; // el emulador llega a gastar 4,6 GB, Hermes medio, y Qwen4 se para si quedan menos de 2
-      if (android.esApp(resolve(carpeta)) && libre < 7.5) throw new Error(`quedan ${libre.toLocaleString('es', { maximumFractionDigits: 1 })} GB de memoria libre y hacen falta 7,5. Cierra lo que tengas abierto; si Qwen4 ya lo estaba, también su ventana, y lo enciendo yo con menos memoria`);
-      const medias = !sigue && (await aMedias(carpeta)); if (medias) console.log(`La última vez se quedó a medias (${medias.hechas} de ${medias.vueltas} vueltas, ${medias.fallos} fallos) y esta empieza de cero. Para seguir aquella: node testarudo.mjs CARPETA --sigue`);
+      if (app && libre < 7.5) throw new Error(`quedan ${libre.toLocaleString('es', { maximumFractionDigits: 1 })} GB de memoria libre y hacen falta 7,5. Cierra lo que tengas abierto; si Qwen4 ya lo estaba, también su ventana, y lo enciendo yo con menos memoria`);
+      const medias = !sigue && (await aMedias(carpeta)); if (medias) console.log(`La última vez se quedó a medias (${medias.hechas} de ${medias.vueltas} vueltas, ${medias.fallos} fallos) y esta empieza de cero. Para seguir aquella, repite lo mismo con --sigue`);
       const s = await sesion(carpeta, vueltas, console.log, { sigue, pistas }), { c, destino, minutos } = s;
       console.log('Grabo los vídeos');
       await informe(s).finally(s.cierra);
       if (!s.corte) await olvida(destino); // si le falta alguna vuelta, se puede seguir
       console.log(`\n${c.fallos.length} fallos en ${minutos.toFixed(1)} min, con ${c.pasadas.length} pasadas${s.corte ? `. INCOMPLETA, ${s.hechas} de ${s.vueltas} vueltas: ${s.corte}` : ''}\n${c.lista()}\n${join(destino, 'index.html')}`);
-      if (arregla && !android.esApp(s.carpeta)) await (await import('./arregla.mjs')).arreglaSesion(sesiones, (await leidas(sesiones)).find((x) => x.d === basename(destino))).catch((e) => console.error(`No lo he podido arreglar: ${e.message}`));
+      if (arregla && !app && !esDireccion(carpeta)) await (await import('./arregla.mjs')).arreglaSesion(sesiones, (await leidas(sesiones)).find((x) => x.d === basename(destino))).catch((e) => console.error(`No lo he podido arreglar: ${e.message}`));
       hecho = hecho === undefined ? join(destino, 'index.html') : null; // con varias webs se abre la lista
     } catch (e) { console.error(`No se ha podido: ${e.message}`); process.exitCode = 1; } // una web que falla no para las demás
     await portada(sesiones);
   }
   await android.apaga();
   console.log(`\nTodas: ${join(sesiones, 'index.html')}`);
-  if (abre && hecho !== undefined) spawn('explorer.exe', [hecho ?? join(sesiones, 'index.html')]);
+  if (abre && hecho !== undefined) abreFuera(hecho ?? join(sesiones, 'index.html'));
 }

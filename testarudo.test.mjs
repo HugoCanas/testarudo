@@ -76,6 +76,14 @@ describe('Testarudo', { concurrency: 8 }, () => {
     } finally { s.close(); s.closeAllConnections(); }
   });
 
+  it('cuenta lo que dice el navegador cuando no deja enviar un formulario, que no sale en la página ni en las fotos', async () => {
+    const d = await mkdtemp(join(tmpdir(), 'testarudo-')); await writeFile(join(d, 'index.html'), '<!doctype html><meta charset="utf-8"><h1>Alta</h1><form onsubmit="event.preventDefault(); o.textContent = \'Enviado\'"><label>Nombre <input required></label><label>Correo <input type="email"></label><label>Edad <input type="number" min="18"></label><button>Enviar</button></form><output id="o"></output>');
+    const s = await sirve(d); try {
+      const { texto } = await cuaderno(`http://127.0.0.1:${s.address().port}/`).usar({ pasos: [P('Enviar'), { accion: 'escribe', en: 'Nombre', texto: 'Ana' }, { accion: 'escribe', en: 'Correo', texto: 'ana' }, P('Enviar'), { accion: 'escribe', en: 'Correo', texto: 'ana@example.com' }, { accion: 'escribe', en: 'Edad', texto: '7' }, P('Enviar'), { accion: 'escribe', en: 'Edad', texto: '18' }, P('Enviar')] });
+      assert.match(texto, /1\. [^\n]*El navegador no deja enviarlo[^\n]*«Nombre» está sin rellenar[^]*4\. [^\n]*«Correo» no es un correo[^]*7\. [^\n]*«Edad» es menos de 18[^]*9\. [^]*Enviado/); assert.doesNotMatch(texto, /NO CAMBIA NADA/);
+    } finally { s.close(); s.closeAllConnections(); }
+  });
+
   it('dice cuándo un campo queda marcado como no válido, que en la pantalla no sale', async () => {
     const edad = (texto) => ({ accion: 'escribe', en: 'Edad', texto }), { texto } = await cuaderno(url).usar({ pasos: [edad('2,5'), { accion: 'lee', en: 'Edad' }, edad('25')] });
     assert.match(texto, /1\. [^]*«Edad» queda marcado como no válido[^]*2\. [^]*\[marcado como no válido\][^]*3\. [^]*«Edad» ya no está marcado como no válido/);
@@ -305,6 +313,15 @@ await sesion(${JSON.stringify(carpeta)}, 1, () => {}, { sesiones: ${JSON.stringi
     assert.match(revisado, /No ha encontrado nada que falle[^]*Descartado al revisarlo[^]*Es a propósito\./);
     assert.match(sin, /Nada que falle[^]*Sin fallos/);
     for (const pagina of [html, con, sin, revisado]) assert.doesNotMatch(pagina, /<img src=x|undefined|NaN/);
+  });
+
+  it('repite los fallos de una web que está en marcha, sin copia de la de entonces', async () => {
+    const raiz = await mkdtemp(join(tmpdir(), 'testarudo-')), web = join(raiz, 'web'), sesiones = join(raiz, 'sesiones'), pon = (a, b) => writeFile(join(web, 'index.html'), `<!doctype html><meta charset="utf-8"><title>x</title><h1>Notas</h1><button onclick="${a}">Guardar</button><button onclick="${b}">Sumar</button><p id="p"></p>`), SUMA = "p.textContent = 'Van 3'"; await mkdir(web); await pon('', SUMA);
+    const s = await sirve(web), donde = `http://localhost:${s.address().port}/`, destino = join(sesiones, 'localhost-1'); try {
+      const c = cuaderno(donde); for (const [i, x] of ['Guardar', 'Sumar'].entries()) { await c.usar({ pasos: [P(x)] }); for (let v = 0; v < 2 && c.fallos.length === i; v++) await c.apuntar({ titulo: `${x} mal`, pasada: i + 1, paso: 1, promesa: x, esperado: 'Otra cosa', obtenido: 'Esto' }); } assert.equal(c.fallos.length, 2);
+      await informe({ c, destino, nombre: 'localhost', carpeta: donde, donde, minutos: 1, vueltas: 1, hechas: 1 }); await pon("p.textContent = 'Guardado'", SUMA);
+      await repasa(sesiones, [donde.slice(7)], () => {}, async () => null); assert.deepEqual(JSON.parse(await readFile(join(destino, 'sesion.json'), 'utf8')).fallos.map((f) => f.ahora?.estado), ['ya no', 'sigue']); assert.match(await readFile(join(sesiones, 'repaso.html'), 'utf8'), /ya no sale/i);
+    } finally { s.close(); s.closeAllConnections(); }
   });
 
   it('repite un fallo ya apuntado en la versión de entonces y en la de ahora, y dice si sigue saliendo', async () => {

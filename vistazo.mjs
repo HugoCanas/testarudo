@@ -7,11 +7,15 @@ import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { abreFuera, aparte, guardaEn, hoy, lanza, pide, tira } from './ajustes.mjs';
-import { nombreDe, secretos } from './codigo.mjs';
+import { secretos } from './codigo.mjs';
+import { claveDe, deCasa, direccionDe, esDireccion } from './direcciones.mjs';
+import { DICHO, ENVIA, envia, losQueHay, probables } from './formularios.mjs';
 import { cuantos, MIRADO, pintaVistazo, seguro } from './informe.mjs';
 import { prepara } from './manos-web.mjs';
 import { corta, sinCifras } from './pantalla.mjs';
 import { cuaderno } from './testarudo.mjs';
+
+export { claveDe, deCasa, direccionDe, esDireccion };
 
 const TOPE = 15, MOVIL = 390, FOTOS = 3; // páginas que se abren, ancho del móvil y fotos de cada clase de fallo
 const NO_TOCAR = /log.?out|sign.?out|salir|cerrar.?sesi|delete|remove|borrar|eliminar|unsubscribe|de.baja/i; // ni se abren ni se pulsan, por si hacen algo
@@ -21,16 +25,8 @@ const AVISADOS = [['Google Analytics', /(google-analytics|analytics\.google)\.co
 /** A qué empresa avisa esa petición, si avisa a alguna. */
 export const aQuien = (u) => AVISADOS.find(([, r]) => r.test(u))?.[0];
 const NO_ESTA = /\b404\b|not found|no encontrad|no existe/i, NO_ENTRA = /just a moment|attention required|access denied|un momento…|verify you are human|captcha/i;
-export const esDireccion = (x) => /^https?:\/\//i.test(x);
-/** «mi-web.com» o «localhost:5173» como dirección entera; si no lo parece, nada. */
-export const direccionDe = (x = '') => (esDireccion(x) ? URL.canParse(x) && new URL(x).href : /^(localhost|\d+(\.\d+){3}|[\w-]+(\.[\w-]+)*\.[a-z]{2,})(:\d+)?([/?#]\S*)?$/i.test(x) && URL.canParse(`https://${x}`) && new URL(`${/^(localhost|\d+\.)/i.test(x) ? 'http' : 'https'}://${x}`).href) || undefined;
-/** Cómo se llama lo que se mira: el sitio de una web, o el nombre de su carpeta. */
-export const claveDe = (x) => (esDireccion(x) ? corta(`${new URL(x).host}${new URL(x).pathname}`.replace(/[^\p{L}\p{N}.]+/gu, '-').replace(/^www\.|-+$/g, ''), 60).replace('…', '') : nombreDe(resolve(x)));
 const sinAlmohadilla = (u) => { const x = new URL(u); if (!x.hash.startsWith('#/')) x.hash = ''; return x.href; }, sinIndice = (u) => sinAlmohadilla(u).replace(/\/index\.html?$/i, '/');
 const DE_ROL = { button: ['el botón', 'un botón sin texto'], link: ['el enlace', 'un enlace sin texto'], tab: ['la pestaña', 'una pestaña sin texto'], switch: ['el interruptor', 'un interruptor sin nombre'], checkbox: ['la casilla', 'una casilla sin nombre'] };
-/** Si esa dirección es de este mismo ordenador. */
-export const deCasa = (u) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(u).hostname);
-
 /** Si en esa carpeta hay una web de varias páginas, y no una app que las pinta todas desde la misma. */
 export const sonVarias = (raiz) => readdirSync(raiz, { recursive: true }).filter((f) => /\.html?$/i.test(f) && !/(^|[\\/])(404|200|offline)\.html?$/i.test(f)).length > 1;
 
@@ -139,7 +135,7 @@ export function compara(antes, { salen, paginas, pulsados, conAxe }) {
 
 /** Mira la web de `donde` y deja en `destino` una página que lo cuenta. Con `pulsa` toca también cada botón. Si no es una `copia` hecha para esto, no envía nada ni sigue los enlaces al pulsarlos: podría haber datos de verdad detrás. `varias` dice que es una carpeta con varias páginas, y no una app que las pinta todas desde la misma. Con `publica` hace como si no estuviera en este ordenador. `antes` es lo que dejó guardado la otra vez, para decir qué ha cambiado. */
 export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, publica, antes, carpeta, avisado = aQuien, avisa = console.log, tope = TOPE, plazo = 45000 }) {
-  const t0 = Date.now(), salen = [], paginas = [], enlaces = new Map(), pesos = new Map(), codigos = new Map(), fotos = {}, retratos = new Set(), fallan = new Map(), noLlegan = new Set();
+  const t0 = Date.now(), salen = [], paginas = [], enlaces = new Map(), pesos = new Map(), codigos = new Map(), fotos = {}, retratos = new Set(), fallan = new Map(), noLlegan = new Set(), formularios = new Map(); // los del pie salen en todas las páginas: basta con probarlos una vez
   let inicio = new URL(donde).href, casa, casera;
   const corto = (u) => { const x = new URL(u, inicio); if (x.origin !== casa) return corta(x.href, 90); try { return decodeURIComponent(x.pathname + x.search + (x.hash.startsWith('#/') ? x.hash : '')); } catch { return x.pathname; } }, sale = (tipo, x) => { salen.push({ tipo, ...x }); return salen.at(-1); }, noVa = (texto) => Object.assign(new Error(texto), { portada: true });
   await mkdir(destino, { recursive: true });
@@ -253,6 +249,7 @@ export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, pu
             await retrata(p, sale(tipo, { pagina, quien: /^html/.test(sel) ? undefined : e[0] || undefined, dice: c ? `se lee a ${String(c.contrastRatio).replace('.', ',')} y hace falta ${String(c.expectedContrastRatio).replace(':1', '').replace('.', ',')}` : tipo === 'accesible' ? v.help : undefined, html: e[1], sel }), sel);
           }
         }
+        for (const x of probables(await p.evaluate(losQueHay, ENVIA.source).catch(() => []), { suya: casera })) { const k = JSON.stringify([x.va, x.boton.dice, x.campos.map((c) => c.nombre)]); if (!NO_TOCAR.test(x.boton.dice) && !formularios.has(k)) formularios.set(k, { url, pagina, x }); }
         if (url === inicio) await deLaPortada(p, { pagina, avisados, todos, suyos: salen.filter((x) => x.tipo === 'contraste').map((x) => x.sel) });
         for (const x of suyos) { if (!/^https?:/.test(x.href)) continue; if (!casera && deCasa(x.href) && !x.href.startsWith(casa)) { sale('local', { pagina, quien: x.nombre, dice: corta(x.href, 90), sel: x.sel }); continue; } const k = sinAlmohadilla(x.href); if (!enlaces.has(k)) enlaces.set(k, []); if (enlaces.get(k).length < 4) enlaces.get(k).push({ pagina, nombre: x.nombre, sel: x.sel }); }
         // Enlaces a un sitio de la misma página que no existe. Se pulsan, por si los lleva un programa, y mientras tanto no sale nada de aquí: si uno pide algo, es que hace algo
@@ -331,6 +328,15 @@ export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, pu
     if (/\/vite\.svg$/.test(portada?.icono)) sale('icono', { pagina: hola, dice: 'Es el que trae Vite' }); else if (portada && !portada.icono && (await pregunta(`${casa}/favicon.ico`))) sale('icono', { pagina: hola });
     if (!casera && inicio.startsWith('http:')) sale('insegura', { pagina: hola });
 
+    // Los formularios se rellenan y se envían, pero de aquí no sale nada: solo se mira a dónde iban
+    const porProbar = [...formularios.values()].slice(0, 6), probados = []; if (porProbar.length) avisa(`Rellenar ${cuantos(porProbar.length, 'formulario', 'formularios')}, sin que salga nada de este ordenador…`);
+    await Promise.all([1, 2, 3].map(async () => { for (let y; (y = porProbar.shift()); ) {
+      const { url, pagina, x } = y; let r = await envia(pc, url, x, { cuenta: avisado, estatica: varias || /\.github\.io$/.test(new URL(casa).hostname) }).catch(() => ({ que: 'no se ha podido' }));
+      if (r.que === 'sale' && r.va && /\.(php|aspx?|cgi|pl|jsp)$/i.test(new URL(r.a).pathname) && (await pregunta(r.a))) r = { ...r, que: 'noexiste' };
+      const quien = x.titulo ? `el formulario «${x.titulo}»` : `el formulario del botón «${x.boton.dice}»`; if (!/^(no se ha podido|el botón sigue)/.test(r.que)) probados.push(quien);
+      if (r.que === 'error') sale('pulsar', { pagina, quien: `${quien}, al enviarlo relleno`, dice: r.dice, sel: x.sel }); else if (DICHO[r.que]) sale('formulario', { pagina, quien, dice: DICHO[r.que](r, x.boton.dice), sel: x.sel });
+    } }));
+
     let pulsados;
     if (pulsa) {
       avisa(`Pulsar cada botón de la portada, en el PC y en el móvil${copia ? '' : ', sin enviar nada'}…`);
@@ -347,7 +353,7 @@ export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, pu
     }
 
     // Los enlaces rotos y los botones que fallan se enseñan en su sitio: se vuelve a abrir la página en la que están. Y se comprueba otra vez
-    const faltan = salen.filter((x) => !x.foto && (x.en || (x.sel && ['pagina', 'fuera'].includes(x.tipo)))), noCuentan = new Set();
+    const faltan = salen.filter((x) => !x.foto && (x.en || (x.sel && ['pagina', 'fuera', 'formulario', 'pulsar'].includes(x.tipo)))), noCuentan = new Set();
     await Promise.all(Object.values(Object.groupBy(faltan, (x) => `${x.pagina}|${!!x.enMovil}`)).slice(0, 4).map(async (l) => {
       const p = await (l[0].enMovil ? movil : pc).newPage();
       try {
@@ -359,7 +365,7 @@ export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, pu
       } catch { /* sin foto también se entiende */ } finally { await p.close(); }
     }));
     const quedan = salen.filter((x) => !noCuentan.has(x)), otra = antes?.tipos && compara(antes, { salen: quedan, paginas, pulsados, conAxe: !!AXE });
-    await writeFile(join(destino, 'vistazo.json'), JSON.stringify({ nombre: nombre ?? claveDe(inicio), donde: nombre ? undefined : inicio, carpeta, tipos: MIRADO, antes: otra, paginas: paginas.map(({ url, pagina, titulo }) => ({ url: nombre ? pagina : url, pagina, titulo })), enlaces: enlaces.size, noLlegan: [...noLlegan], sinRed, salen: quedan.map(({ en, enMovil, ...x }) => ({ ...x, ...(x.html && { html: secretos(x.html).reduce((t, s) => t.replaceAll(s.clave, `${s.clave.slice(0, 6)}…`), x.html) }) })), pulsados, copia, conAxe: !!AXE, clave: paginas.some((x) => x.clave), segundos: Math.round((Date.now() - t0) / 1000), acaba: new Date().toISOString() }, null, 1));
+    await writeFile(join(destino, 'vistazo.json'), JSON.stringify({ nombre: nombre ?? claveDe(inicio), donde: nombre ? undefined : inicio, carpeta, tipos: MIRADO, antes: otra, paginas: paginas.map(({ url, pagina, titulo }) => ({ url: nombre ? pagina : url, pagina, titulo })), enlaces: enlaces.size, noLlegan: [...noLlegan], sinRed, formularios: probados.length, salen: quedan.map(({ en, enMovil, ...x }) => ({ ...x, ...(x.html && { html: secretos(x.html).reduce((t, s) => t.replaceAll(s.clave, `${s.clave.slice(0, 6)}…`), x.html) }) })), pulsados, copia, conAxe: !!AXE, clave: paginas.some((x) => x.clave), segundos: Math.round((Date.now() - t0) / 1000), acaba: new Date().toISOString() }, null, 1));
   } finally { await nav.close(); }
   return pintaVistazo(destino);
 }

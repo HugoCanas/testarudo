@@ -8,5 +8,7 @@ export const ORDENES = [
   { nombres: ['boton', 'button'], archivo: 'boton.mjs', como: `${di`boton`} ${di`CARPETA`}`, dice: di`Pone en tu web el botón «Algo no va»: quien la usa te cuenta el fallo con los pasos que ha dado` },
   { nombres: ['fallo', 'bug'], archivo: 'fallo.mjs', como: `${di`fallo`} ${di`AVISO`}`, dice: di`Repite lo que le ha pasado a esa persona, dice si es verdad y dónde se rompe` },
   { nombres: ['mcp'], archivo: 'mcp.mjs', como: `mcp [${di`WEB`}]`, dice: di`Le da manos a tu IA (Claude Code, Cursor…) para que pruebe webs y haga guías` },
+  { nombres: ['prueba', 'test'], archivo: 'testarudo.mjs', como: `${di`prueba`} ${di`WEB`}`, dice: di`La IA de tu ordenador (Ollama, LM Studio…) usa la web como una persona hasta encontrar lo que falla, con un vídeo de cada fallo`, ia: true },
+  { nombres: ['ia', 'ai'], archivo: 'ia.mjs', como: `${di`ia`} [${di`MODELO`}]`, dice: di`Mira qué IA hay en tu ordenador, le hace un examen corto y elige cuál se usa`, ia: true },
   { nombres: ['taller', 'workshop'], archivo: 'taller.mjs', como: di`taller`, dice: di`El Taller, con todas las herramientas para tus propios programas`, ia: true, callada: true },
 ];
