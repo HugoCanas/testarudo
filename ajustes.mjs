@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const suyos = fileURLToPath(new URL('ajustes.json', import.meta.url)), CASA = process.env.LOCALAPPDATA ?? join(homedir(), '.cache');
+const suyos = fileURLToPath(new URL('ajustes.json', import.meta.url)), CASA = process.env.LOCALAPPDATA ?? join(homedir(), ...(process.platform === 'darwin' ? ['Library', 'Caches'] : ['.cache']));
 export const AJUSTES = {
   navegador: 'D:/IA/agentes/navegador/package.json', // el Playwright de los agentes, para no instalar otro
   hermes: 'D:/IA/hermes/hermes-agent/.hermes/bin/hermes.exe', datosHermes: 'D:\\IA\\hermes\\datos',
@@ -22,9 +22,23 @@ if (!existsSync(AJUSTES.modulos)) AJUSTES.modulos = AQUI; // donde no están los
 /** Para pedir Playwright y lo que trae dentro. */
 export const pide = createRequire(existsSync(AJUSTES.navegador) ? AJUSTES.navegador : import.meta.url);
 
+const PASO = process.env.HTTPS_PROXY || process.env.https_proxy; // en algunas empresas se sale a Internet por ahí
+const NAVEGADORES = [undefined, 'chrome', 'msedge']; // el de Playwright y, si no está, el Chrome o el Edge que ya tenga el ordenador
+let vale;
+/** Abre un navegador sin ventana. Así se puede usar en un ordenador en el que no se ha bajado nada más. */
+export async function lanza(opciones = {}) {
+  const { chromium } = pide('playwright');
+  for (const channel of vale ?? NAVEGADORES) {
+    try { const n = await chromium.launch({ ...(PASO && { proxy: { server: PASO, bypass: 'localhost,127.0.0.1,[::1]' } }), ...opciones, channel }); vale = [channel]; return n; }
+    catch (e) { if (!/Executable doesn't exist|is not found at|not supported on/.test(e.message)) throw e; }
+  }
+  throw new Error('No encuentro ningún navegador. Con esto se baja uno (150 MB): npx playwright install chromium');
+}
+
 /** El ffmpeg que trae Playwright, que se llama distinto en cada sistema. */
 export function ffmpeg() {
-  const d = process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(CASA, 'ms-playwright'), suyo = join(d, readdirSync(d).find((x) => x.startsWith('ffmpeg-')));
+  const d = process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(CASA, 'ms-playwright'), n = existsSync(d) && readdirSync(d).find((x) => x.startsWith('ffmpeg-')), suyo = n && join(d, n);
+  if (!suyo) throw new Error('Falta lo que hace los vídeos. Con esto se baja: npx playwright install ffmpeg');
   return join(suyo, readdirSync(suyo).find((x) => /^ffmpeg-(win|linux|mac)/.test(x)));
 }
 

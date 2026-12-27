@@ -6,13 +6,13 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { pide } from './ajustes.mjs';
+import { lanza } from './ajustes.mjs';
 import { codigo, nombreDe } from './codigo.mjs';
 import { enteroDe, frase, junta, objeto } from './doble.mjs';
 import { leidas, seguro } from './informe.mjs';
 import { enciende, pregunta } from './testarudo.mjs';
 
-const AQUI = dirname(fileURLToPath(import.meta.url)), { chromium } = pide('playwright');
+const AQUI = dirname(fileURLToPath(import.meta.url));
 const json = (f) => (existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : undefined);
 /** La última carpeta que dejó una herramienta para ese proyecto. */
 export const ultima = (donde, nombre, hoja) => { const d = join(AQUI, donde); return existsSync(d) ? readdirSync(d).sort().map((x) => join(d, x)).findLast((x) => x.slice(0, -17) === join(d, nombre) && existsSync(join(x, hoja))) : undefined; };
@@ -183,7 +183,7 @@ const reloj = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 export async function pintaDefensa(destino) {
   const m = json(join(destino, 'defensa.json')), nombre = m.nombre.replace(/[\\/:*?"<>|\s]+/g, ' ').trim(), dias = join(destino, 'diapositivas.html'), html = join(destino, 'index.html'), pptx = join(destino, `Defensa de ${nombre}.pptx`), pdf = join(destino, `Defensa de ${nombre}.pdf`), guion = join(destino, `Guion de ${nombre}.pdf`);
   await writeFile(dias, `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Defensa de ${t(m.nombre)}</title><style>@page{size:1280px 720px;margin:0}@media print{.dia{break-after:page}}${DIAS}</style></head><body style="--marca:${m.marca}"${m.movil ? ' class="movil"' : ''}>${m.dias.map((d, i) => `<section class="dia ${d.tipo}${LLENAS.has(d.tipo) ? ' llena' : ''}" lang="es">${(DIA[d.tipo] ?? LISTA)(d)}${LLENAS.has(d.tipo) ? '' : `<p class="num" ${T}>${i + 1}</p>`}</section>`).join('\n')}</body></html>`);
-  const nav = await chromium.launch();
+  const nav = await lanza();
   let mal;
   try {
     const p = await nav.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5 });

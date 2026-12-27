@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { appendFile, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { pide } from './ajustes.mjs';
+import { lanza } from './ajustes.mjs';
 import { taller } from './arregla.mjs';
 import { CLAVE, codigo, nombreDe, PRUEBA } from './codigo.mjs';
 import { enteroDe, frase, junta, objeto } from './doble.mjs';
@@ -17,7 +17,7 @@ import { color, imprime, TAPA } from './manual.mjs';
 import { dibuja, PLANOS, rutas, tablas, tecnologias } from './planos.mjs';
 import { enciende, manosDe, pregunta } from './testarudo.mjs';
 
-const AQUI = dirname(fileURLToPath(import.meta.url)), { chromium } = pide('playwright');
+const AQUI = dirname(fileURLToPath(import.meta.url));
 const json = (f) => (existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : undefined), cuantos = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 /** Sin direcciones de internet ni claves: ni las lee la IA ni salen en el documento. */
 const sinSecretos = (t) => t.replace(CLAVE, '…').replace(/\bhttps?:\/\/[^\s'"`<>)\\]+/g, 'https://…').replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, '…');
@@ -248,7 +248,7 @@ ${p.areas.map((a) => { const l = p.tablas.filter((t) => a.tablas.includes(t.nomb
 ${l.map(([id, t, dentro], i) => `<section id="${id}"><h2><span>${i + 1}</span> ${t}</h2>${dentro}</section>`).join('\n')}
 <section class="falta"><h2>Lo que solo puedes escribir tú</h2><p>Esto no está en el código, así que aquí no sale. Añádelo en el archivo .md antes de entregarla:</p><ul><li>Los objetivos y lo que os pedían</li><li>Quién ha hecho cada parte</li><li>Los problemas que han salido y por qué lo habéis resuelto así</li><li>Las conclusiones y lo que mejoraríais</li></ul></section>
 <footer>Escrita por una IA a partir del código, el ${dia}. Repásala antes de entregarla.</footer></main></body></html>`);
-  const nav = await chromium.launch();
+  const nav = await lanza();
   try {
     const p = await nav.newPage({ colorScheme: 'light', deviceScaleFactor: 2, viewport: { width: 1800, height: 1000 } });
     await p.goto(pathToFileURL(html).href);

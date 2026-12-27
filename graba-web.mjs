@@ -6,8 +6,6 @@ import { ffmpeg } from './ajustes.mjs';
 import { dicho, pasada } from './manos-web.mjs';
 import { mismo } from './pantalla.mjs';
 
-const FFMPEG = ffmpeg();
-
 // Va dentro de la página que se graba: un cursor, el aro del clic y el rótulo. No se puede tocar ni la oye quien describe la pantalla.
 const CAPA = ({ rotulo, tecla, x, y, clic, fin }) => {
   let h = document.querySelector('testarudo-capa');
@@ -42,7 +40,7 @@ async function filma(p) {
   });
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, maxWidth: w, maxHeight: h });
   return async (archivo, acaba) => {
-    const ff = spawn(FFMPEG, [...`-loglevel error -f image2pipe -c:v mjpeg -i pipe:0 -y -an -r 25 -c:v vp8 -qmin 0 -qmax 50 -crf 8 -deadline realtime -speed 8 -b:v 1M -vf pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:0x14181f`.split(' '), archivo], { windowsHide: true, stdio: ['pipe', 'ignore', 'inherit'] });
+    const ff = spawn(ffmpeg(), [...`-loglevel error -f image2pipe -c:v mjpeg -i pipe:0 -y -an -r 25 -c:v vp8 -qmin 0 -qmax 50 -crf 8 -deadline realtime -speed 8 -b:v 1M -vf pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:0x14181f`.split(' '), archivo], { windowsHide: true, stdio: ['pipe', 'ignore', 'inherit'] });
     for (let t = fotos[0].t, i = 0; t < acaba; t += 40) { while (fotos[i + 1]?.t <= t) i++; if (!ff.stdin.write(Buffer.from(fotos[i].data, 'base64'))) await once(ff.stdin, 'drain'); }
     ff.stdin.end();
     const [salida] = await once(ff, 'close');

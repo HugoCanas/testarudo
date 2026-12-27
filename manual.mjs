@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { pide } from './ajustes.mjs';
+import { lanza, pide } from './ajustes.mjs';
 import { nombreDe } from './codigo.mjs';
 import { seguro } from './informe.mjs';
 import { apaga, esApp } from './manos-android.mjs';
@@ -12,7 +12,7 @@ import { mismo } from './pantalla.mjs';
 import { presenta } from './presenta.mjs';
 import { cuaderno, cuenta, enciende, manda, manosDe, pregunta } from './testarudo.mjs';
 
-const { chromium } = pide('playwright'), { PNG, jpegjs } = pide('playwright-core/lib/utilsBundle');
+const { PNG, jpegjs } = pide('playwright-core/lib/utilsBundle');
 
 const sinTildes = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 /** El paso, dicho para una persona. Con `oculto` si lo que se toca no lleva escrito ese nombre, como un icono: habrá que decirlo de otra manera. */
@@ -275,7 +275,7 @@ ${a.escenas.map((e) => { const van = e.pasos.map((p) => ({ ...p, n: ++n })); ret
 <body style="--marca:${marca}"${movil ? ' class="movil"' : ''}><header class="tapa"><div><h1>${seguro(nombre)}</h1><p>Manual de usuario</p>${img(portada, `${nombre} al abrirlo`)}</div></header>
 <main><p class="que">${seguro(que)}</p>${video ? `<video src="${encodeURIComponent(basename(video))}" controls preload="metadata" width="1920" height="1080" aria-label="${seguro(nombre)}, paso a paso, en vídeo y sin sonido. Todo lo que sale está en los apartados de abajo"></video>` : ''}<nav aria-label="Índice"><ol class="indice">${apartados.map((a, i) => `${EMPIEZA(a, i) ? `${i ? '</ol></li>' : ''}<li><b>${seguro(a.capitulo)}</b><ol>` : ''}<li><a href="#a${i + 1}"><span>${i + 1}</span><span>${seguro(a.titulo)}</span></a></li>`).join('')}${apartados[0].capitulo ? '</ol></li>' : ''}</ol></nav>
 ${apartados.map(SECCION).join('\n')}</main></body></html>`);
-  const nav = await chromium.launch();
+  const nav = await lanza();
   try { const p = await nav.newPage({ colorScheme: 'light' }); await p.goto(pathToFileURL(html).href); await imprime(p, pdf); } finally { await nav.close(); }
   return { html, pdf, video };
 }
