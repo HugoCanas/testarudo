@@ -8,13 +8,13 @@ import { createServer } from 'node:http';
 import { basename, extname, join, parse, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { pide } from './ajustes.mjs';
+import { lanza, pide } from './ajustes.mjs';
 import { nombreDe } from './codigo.mjs';
 import { motor } from './motor.mjs';
 import { cambiada, cambios, control, corta, distancia, distinta, firma, frase, fueraDe, hacia, llamado, localiza, LUGARES, molde, salto, sinCifras, TOCABLES, zona } from './pantalla.mjs';
 import { saltarina, sinUsar, vigila } from './usado.mjs';
 
-const { chromium } = pide('playwright'), moviles = new Map(), saltarinas = new Set(), cabeceras = new WeakMap(); // dónde hay una app de móvil hecha como web, y la carpeta con sus archivos; dónde hay una web de varias páginas; y lo que manda cada navegador en sus peticiones
+const moviles = new Map(), saltarinas = new Set(), cabeceras = new WeakMap(); // dónde hay una app de móvil hecha como web, y la carpeta con sus archivos; dónde hay una web de varias páginas; y lo que manda cada navegador en sus peticiones
 const PERMISOS = ['clipboard-read', 'clipboard-write'], DE_MOVIL = (u) => moviles.has(u.origin);
 const { PNG } = pide('playwright-core/lib/utilsBundle');
 
@@ -240,19 +240,20 @@ async function invisibles(p, entera) {
  * Abre `url` en un navegador nuevo, sin nada guardado, y hace los pasos. Los primeros `sabidos` ya se vieron: se hacen deprisa y sin contarlos.
  * `mira(p, momento, datos)` deja asomarse a quien graba el vídeo. `solos` es lo que se sabe que cambia solo; si no se da, se averigua al abrir.
  * Con `repasa` busca al acabar textos que no se ven: en lo que haya en pantalla o, si no hay pasos, en la página entera.
+ * Con `sinEnviar` tampoco se manda nada a su propio servidor ni se pasa a otra página: es para mirar una web que está en marcha de verdad. Con `movil` se abre ya con el tamaño de un móvil, que no es lo mismo que encoger la ventana.
  */
-export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, movimiento, codigo } = {}) {
+export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, movimiento, codigo, sinEnviar, movil } = {}) {
   // Sin eso suaviza las letras de dos maneras, según el momento, y parece que cambia la imagen.
-  const nav = await chromium.launch({ args: ['--disable-lcd-text'] }), sucesos = [], esperando = [], casa = new URL(url).origin, suya = { 'x-pasada': randomUUID() };
+  const nav = await lanza({ args: ['--disable-lcd-text'] }), sucesos = [], esperando = [], casa = new URL(url).origin, suya = { 'x-pasada': randomUUID() }; let dentro = false;
   try {
     // Sin animaciones: un contador que sube despacio, o que espera a que bajes hasta él, se leería a medias y nunca saldría igual dos veces.
     // shortcut: lo que solo falla con las animaciones puestas no se ve. Al repasar un fallo sí se prueba con ellas (`movimiento`).
-    const ctx = await nav.newContext({ viewport: moviles.has(casa) ? { width: 390, height: 844 } : { width: 1280, height: 800 }, locale: 'es-ES', reducedMotion: movimiento ? 'no-preference' : 'reduce', serviceWorkers: 'block', extraHTTPHeaders: suya, permissions: PERMISOS });
+    const ctx = await nav.newContext({ viewport: movil || moviles.has(casa) ? { width: 390, height: 844 } : { width: 1280, height: 800 }, locale: 'es-ES', reducedMotion: movimiento ? 'no-preference' : 'reduce', serviceWorkers: 'block', extraHTTPHeaders: suya, permissions: PERMISOS });
     cabeceras.set(ctx, suya);
     // De casa no sale nada: ni páginas de fuera ni envíos a otros servidores (un formulario de contacto mandaría mensajes de verdad).
-    await ctx.route((u) => u.origin !== casa && /^https?:$/.test(u.protocol), (r) => {
+    await ctx.route((u) => (sinEnviar || u.origin !== casa) && /^https?:$/.test(u.protocol), (r) => {
       const q = r.request();
-      if (q.method() === 'GET' && !q.isNavigationRequest()) return r.continue();
+      if (/^(GET|HEAD|OPTIONS)$/.test(q.method()) && (!q.isNavigationRequest() || (new URL(q.url()).origin === casa && (!dentro || q.frame().parentFrame())))) return r.continue();
       sucesos.push(`BLOQUEADO por Testarudo: la página quería ${q.isNavigationRequest() ? 'ir' : 'enviar datos'} a ${corta(q.url(), 90)}`);
       return r.abort();
     });
@@ -265,7 +266,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
     p.on('download', (d) => esperando.push(d.path().then((r) => readFile(r, 'utf8')).then((t) => sucesos.push(`DESCARGA «${d.suggestedFilename()}» con: ${corta(JSON.stringify(t), 400)}`), () => sucesos.push(`La descarga «${d.suggestedFilename()}» ha fallado`))));
     ctx.on('page', (o) => { if (o !== p) { sucesos.push(`Se abre otra pestaña: ${corta(o.url(), 90)}`); esperando.push(o.close().catch(() => {})); } });
     const toma = codigo ? await vigila(p, saltarinas.has(casa)).catch(() => undefined) : undefined;
-    await p.goto(url, { waitUntil: 'load', timeout: 15000 });
+    await p.goto(url, { waitUntil: 'load', timeout: 15000 }); dentro = true;
 
     let vaiven = 0;
     await quieta(p);
