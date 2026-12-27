@@ -110,7 +110,7 @@ describe('Testarudo', { concurrency: 8 }, () => {
   it('no deja que la web mande nada fuera de este PC', async () => {
     const { texto } = await cuaderno(url).usar({ pasos: [P('Escribir'), P('Enviar')] }), otra = await cuaderno(url).usar({ pasos: [P('Salir')] });
     assert.match(texto, /Abriría otro programa: mailto:a@example\.com/);
-    assert.match(texto, /BLOQUEADO por Testarudo: la página quería ir a https:\/\/example\.com/);
+    assert.match(texto, /BLOQUEADO por Testarudo: la página quería enviar datos a https:\/\/example\.com/);
     assert.match(otra.texto, /BLOQUEADO/);
   });
 

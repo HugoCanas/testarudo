@@ -10,14 +10,18 @@ concurrency: # si se sube algo más, lo de antes ya no hace falta
   cancel-in-progress: true
 jobs:
   pruebas:
-    name: ${{ matrix.en }}, parte ${{ matrix.parte }} de 4
+    name: ${{ matrix.en }}, parte ${{ matrix.parte }} de ${{ matrix.de }}
     runs-on: ${{ matrix.en }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        en: [windows-latest, ubuntu-24.04, macos-latest] # el navegador de Playwright no va todavía en Ubuntu 26
+        en: [windows-latest, ubuntu-24.04] # el navegador de Playwright no va todavía en Ubuntu 26
         parte: [1, 2, 3, 4]
+        de: [4]
+        include: # de los Mac hay pocos, y hacen esperar: menos partes, aunque sean más largas
+          - { en: macos-latest, parte: 1, de: 2 }
+          - { en: macos-latest, parte: 2, de: 2 }
     env:
       TESTARUDO_IDIOMA: es
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/navegadores
@@ -37,7 +41,7 @@ jobs:
         shell: bash
         continue-on-error: ${{ !startsWith(matrix.en, 'windows') }}
       # De uno en uno, porque graban vídeos. Si el ordenador va cargado, alguna no llega a tiempo: lo que falle se repite una vez, y si vuelve a fallar, es de verdad
-      - run: node --test --test-concurrency=1 --test-shard=${{ matrix.parte }}/4 --test-rerun-failures=fallos.json "*.test.mjs" || node --test --test-concurrency=1 --test-shard=${{ matrix.parte }}/4 --test-rerun-failures=fallos.json "*.test.mjs"
+      - run: node --test --test-concurrency=1 --test-shard=${{ matrix.parte }}/${{ matrix.de }} --test-rerun-failures=fallos.json "*.test.mjs" || node --test --test-concurrency=1 --test-shard=${{ matrix.parte }}/${{ matrix.de }} --test-rerun-failures=fallos.json "*.test.mjs"
         shell: bash
         env: # la carpeta temporal de allí tiene el nombre recortado (RUNNER~1), y Vite se lía con eso
           TEMP: ${{ runner.temp }}
