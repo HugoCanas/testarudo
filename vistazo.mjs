@@ -168,8 +168,9 @@ export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, pu
         if (r.ok() && tipo === 'script' && new URL(u).origin === casa && !codigos.has(u)) { codigos.set(u, ''); pendientes.push(r.text().then((t) => codigos.set(u, t), () => {})); }
       });
       try {
-        const r = await p.goto(url, { waitUntil: 'load', timeout: 20000 }).catch((e) => ({ mal: /Timeout/.test(e.message) ? 'tarda más de 20 segundos' : /NAME_NOT_RESOLVED/.test(e.message) ? 'esa dirección no existe' : /CONNECTION_REFUSED/.test(e.message) ? 'no hay nada en marcha en esa dirección' : corta(e.message.split('\n')[0].replace(/^page\.goto: /, ''), 140) }));
+        const r = await p.goto(url, { waitUntil: 'load', timeout: 20000 }).catch((e) => ({ mal: /Timeout/.test(e.message) ? 'tarda más de 20 segundos' : /NAME_NOT_RESOLVED/.test(e.message) ? 'esa dirección no existe' : /CONNECTION_REFUSED/.test(e.message) ? 'no hay nada en marcha en esa dirección' : /HTTP_RESPONSE_CODE/.test(e.message) ? 'contesta con un error, sin nada que enseñar' : corta(e.message.split('\n')[0].replace(/^page\.goto: /, ''), 140) }));
         if (!r || /Download is starting/.test(r.mal)) return; // era una descarga
+        if (/^contesta con un error/.test(r.mal) && url !== inicio) { falla(url, 'pagina', pagina, ''); return; } // según la versión del navegador, un 404 vacío no se abre: se cuenta como los demás, por su enlace
         if (r.mal) { if (url === inicio) throw noVa(`No se puede abrir ${donde}: ${r.mal}.`); sale('pagina', { pagina, dice: r.mal }); return; }
         const estado = r.status(); await tranquila(p);
         if (url === inicio && estado >= 400 && (NO_ENTRA.test(await p.title()) || [401, 403, 429].includes(estado))) throw noVa(`${new URL(url).host} no deja entrar a los programas automáticos (contesta ${estado}). Si es tuya, ábrela desde su carpeta o en localhost.`);
