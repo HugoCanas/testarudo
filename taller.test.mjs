@@ -66,6 +66,7 @@ it('junta lo que se sabe de cada programa, hace los trabajos de uno en uno y lo 
     assert.equal(e.hechos[0].bien, false); assert.match(e.hechos[0].dice, /no se puede/);
     assert.equal((await ve('programas')).find((x) => x.nombre === 'dos').enunciado, 'dos.txt');
     // Parar todo
+    await espera(async () => apagada === 2); // la gráfica se deja libre un momento después de acabar
     encendida = true;
     for (const x of [una, dos]) await manda('manda', { que: 'prueba', carpeta: x.carpeta });
     await espera(async () => (await ve('estado')).cola[0].dice === 'empiezo');

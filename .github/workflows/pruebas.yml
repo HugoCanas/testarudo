@@ -11,12 +11,12 @@ concurrency: # si se sube algo más, lo de antes ya no hace falta
 jobs:
   pruebas:
     name: ${{ matrix.en }}, parte ${{ matrix.parte }} de 4
-    runs-on: ${{ matrix.en }}-latest
+    runs-on: ${{ matrix.en }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        en: [windows, ubuntu, macos]
+        en: [windows-latest, ubuntu-24.04, macos-latest] # el navegador de Playwright no va todavía en Ubuntu 26
         parte: [1, 2, 3, 4]
     env:
       TESTARUDO_IDIOMA: es
@@ -32,9 +32,9 @@ jobs:
         with:
           path: navegadores
           key: navegadores-${{ matrix.en }}-${{ hashFiles('package-lock.json') }}
-      - run: npx playwright install chromium ${{ matrix.en == 'ubuntu' && '--with-deps' || '' }}
-      - run: python3 -m pip install python-pptx==1.0.2 ${{ matrix.en == 'macos' && '--break-system-packages' || '' }} # con lo que Defensa escribe el PowerPoint
-        continue-on-error: ${{ matrix.en != 'windows' }}
+      - run: npx playwright install chromium ${{ startsWith(matrix.en, 'ubuntu') && '--with-deps' || '' }}
+      - run: python3 -m pip install python-pptx==1.0.2 ${{ startsWith(matrix.en, 'macos') && '--break-system-packages' || '' }} # con lo que Defensa escribe el PowerPoint
+        continue-on-error: ${{ !startsWith(matrix.en, 'windows') }}
       # De uno en uno, porque graban vídeos. Si el ordenador va cargado, alguna no llega a tiempo: lo que falle se repite una vez, y si vuelve a fallar, es de verdad
       - run: node --test --test-concurrency=1 --test-shard=${{ matrix.parte }}/4 --test-rerun-failures=fallos.json "*.test.mjs" || node --test --test-concurrency=1 --test-shard=${{ matrix.parte }}/4 --test-rerun-failures=fallos.json "*.test.mjs"
         shell: bash
