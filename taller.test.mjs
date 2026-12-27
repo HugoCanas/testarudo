@@ -28,7 +28,7 @@ it('junta lo que se sabe de cada programa, hace los trabajos de uno en uno y lo 
   await pon(join(d, 'abre.mjs'), 'console.log("Preparo la app"); setTimeout(() => console.log("http://127.0.0.1:5350"), 50); setInterval(() => {}, 1000);');
   await pon(join(d, 'tarda.mjs'), 'console.log("empiezo"); setInterval(() => {}, 1000);'); await pon(join(d, 'rapido.mjs'), 'console.log("hecho", process.argv[2]);'); await pon(join(d, 'mal.mjs'), 'throw new Error("no se puede");');
   let apagada = 0, encendida = false; const vistas = [];
-  const t = await taller({ puerto: 0, aqui, casas: [casa], ensena: (f) => vistas.push(f), qwen: { despierto: async () => encendida, apaga: () => { apagada++; encendida = false; } }, ordenes: { usa: () => [join(d, 'abre.mjs')], prueba: () => [join(d, 'tarda.mjs')], sigue: () => [join(d, 'rapido.mjs')], manual: (p) => [join(d, 'rapido.mjs'), p.carpeta], examina: () => [join(d, 'mal.mjs')], corrige: () => [join(d, 'mal.mjs')], resuelve: () => [join(d, 'mal.mjs')] } });
+  const t = await taller({ puerto: 0, aqui, casas: [casa], ensena: (f) => vistas.push(f), qwen: { despierto: async () => encendida, apaga: () => { apagada++; encendida = false; } }, ordenes: { usa: () => [join(d, 'abre.mjs')], prueba: () => [join(d, 'tarda.mjs')], sigue: () => [join(d, 'rapido.mjs')], manual: (p) => [join(d, 'rapido.mjs'), p.carpeta], vistazo: (p) => [join(d, 'rapido.mjs'), p.carpeta], examina: () => [join(d, 'mal.mjs')], corrige: () => [join(d, 'mal.mjs')], resuelve: () => [join(d, 'mal.mjs')] } });
   const ve = async (ruta) => (await fetch(t.url + ruta)).json(), manda = async (ruta, x, cabeceras) => { const r = await fetch(t.url + ruta, { method: 'POST', headers: cabeceras, body: typeof x === 'string' ? x : JSON.stringify(x) }); return [r.status, await r.json().catch(() => ({}))]; };
   try {
     const [una, dos, ...mas] = await ve('programas');
@@ -79,6 +79,11 @@ it('junta lo que se sabe de cada programa, hace los trabajos de uno en uno y lo 
     for (const f of ['ionic/package.json', 'ionic/angular.json', 'ionic/src/index.html', 'android/app/src/main/AndroidManifest.xml', 'backend/composer.json']) await pon(join(d, 'grupo', f), {});
     assert.equal((await manda('trae', { ruta: join(d, 'grupo') }))[0], 200); // la carpeta de un trabajo en grupo: valen las partes que se pueden abrir
     assert.deepEqual((await ve('programas')).filter((x) => /grupo/.test(x.carpeta)).map((x) => [x.nombre, x.app, x.doble]).sort(), [['grupo-android', true, {}], ['grupo-ionic', false, {}]], 'tienen al lado su servidor: se les puede hacer un doble');
+    // Una web de la que solo se sabe la dirección: solo se le puede echar un vistazo
+    const visto = join(aqui, 'vistazos', 'mi-web.com-tienda-2026-12-26-10-00'); await pon(join(visto, 'index.html'), ''); await pon(join(visto, 'pc.jpg'), 'FOTO'); await pon(join(visto, 'vistazo.json'), { titulo: 'Hay 2 cosas rotas', rotas: 2, acaba: '2026-12-26T10:00:00Z' });
+    assert.equal((await manda('trae', { ruta: 'www.mi-web.com/tienda' }))[1].carpeta, 'https://www.mi-web.com/tienda'); const web = (await ve('programas')).find((x) => x.web);
+    assert.deepEqual([web.nombre, web.foto, web.vistazo.titulo, web.vistazo.pagina], ['mi-web.com-tienda', true, 'Hay 2 cosas rotas', join(visto, 'index.html')]);
+    assert.match((await manda('manda', { que: 'prueba', carpeta: web.carpeta }))[1].fallo, /hace falta la carpeta/); await manda('manda', { que: 'vistazo', carpeta: web.carpeta }); await espera(async () => (e = await ve('estado')).hechos[0].que === 'vistazo'); assert.equal(e.hechos[0].dice, `hecho ${web.carpeta}`);
     // Ni programas de fuera de la lista, ni páginas de otro sitio, ni otras webs
     assert.equal((await manda('manda', { que: 'prueba', carpeta: d }))[0], 400);
     assert.equal((await manda('manda', { que: 'toString', carpeta: una.carpeta }))[0], 400);
