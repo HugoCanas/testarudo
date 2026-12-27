@@ -60,8 +60,8 @@ export async function zip(destino, nombre, archivos) {
       const datos = await readFile(a.ruta), junto = deflateRawSync(datos), mejor = junto.length < datos.length, n = Buffer.from(`${nombre}/${a.nombre}`), t = a.cuando, c = Buffer.alloc(26), resto = Buffer.alloc(14);
       c.writeUInt16LE(20, 0); c.writeUInt16LE(0x0800, 2); c.writeUInt16LE(mejor ? 8 : 0, 4); // 0x0800: los nombres van en UTF-8, que si no se estropean las eñes
       c.writeUInt16LE((t.getHours() << 11) | (t.getMinutes() << 5) | (t.getSeconds() >> 1), 6); c.writeUInt16LE((Math.max(0, t.getFullYear() - 1980) << 9) | ((t.getMonth() + 1) << 5) | t.getDate(), 8);
-      c.writeUInt32LE(crc32(datos), 10); c.writeUInt32LE(mejor ? junto.length : datos.length, 14); c.writeUInt32LE(datos.length, 18); c.writeUInt16LE(n.length, 22); resto.writeUInt32LE(sitio, 10);
-      indice.push(firma(0x02014b50), Buffer.from([20, 0]), c, resto, n);
+      c.writeUInt32LE(crc32(datos), 10); c.writeUInt32LE(mejor ? junto.length : datos.length, 14); c.writeUInt32LE(datos.length, 18); c.writeUInt16LE(n.length, 22); resto.writeUInt32LE(((/(^|\/)(gradlew|mvnw)$|\.sh$/.test(a.nombre) ? 0o100755 : 0o100644) << 16) >>> 0, 6); resto.writeUInt32LE(sitio, 10);
+      indice.push(firma(0x02014b50), Buffer.from([20, 3]), c, resto, n); // el 3 dice que viene de Unix: con el 0, el unzip de Ubuntu cree que los nombres son de MS-DOS y estropea las eñes. Así, además, gradlew se puede ejecutar
       await pon(firma(0x04034b50), c, n, mejor ? junto : datos);
     }
     const empieza = sitio, fin = Buffer.alloc(18); await pon(...indice);

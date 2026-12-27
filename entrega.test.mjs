@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { it } from 'node:test';
@@ -14,13 +14,14 @@ const avisos = async (archivos) => { const d = await carpeta(archivos), { van, f
 const BINARIO = Buffer.from(Array.from({ length: 5000 }, (_, i) => (i * 7919) % 251)), WEB = { 'README.md': 'Abre index.html', 'package.json': '{}', 'vite.config.js': '', 'index.html': '<script src="/src/main.js"></script>', 'src/main.js': '' };
 
 it('hace un ZIP sin lo que sobra, con sus eñes, que abre el programa del sistema', async () => {
-  const van = { ...WEB, 'src/año.txt': 'mañana', 'src/vacio.txt': '', 'src/foto.png': BINARIO, '.gitignore': 'dist', '.env.example': 'VITE_X=pon la tuya' };
+  const van = { ...WEB, 'src/año.txt': 'mañana', 'arranca.sh': 'echo hola', 'src/vacio.txt': '', 'src/foto.png': BINARIO, '.gitignore': 'dist', '.env.example': 'VITE_X=pon la tuya' };
   const sobra = { 'node_modules/a/index.js': 'x', 'dist/index.html': 'x', '.git/config': 'x', '.vscode/a.json': '{}', '.env': 'VITE_X=secretisimo', 'src/Thumbs.db': 'x', 'src/~$notas.docx': 'x' };
   const d = await carpeta({ ...van, ...sobra }), r = await reune(d), f = `${d}.zip`, limpio = await mkdtemp(join(tmpdir(), 'testarudo-'));
   assert.deepEqual(r.van.map((a) => a.nombre).sort(), Object.keys(van).sort());
   assert.deepEqual(Object.fromEntries(r.fuera.map((x) => [x.nombre, x.motivo])), { 'node_modules/': 'se vuelve a generar', 'dist/': 'se vuelve a generar', '.git/': 'es de tus herramientas', '.vscode/': 'es de tus herramientas', '.env': 'tiene datos secretos', 'src/Thumbs.db': 'sobra', 'src/~$notas.docx': 'sobra' });
   assert.equal(await zip(f, 'trabajo', r.van), (await readFile(f)).length); await descomprime(f, limpio);
   for (const [n, t] of Object.entries(van)) assert.deepEqual(await readFile(join(limpio, 'trabajo', n)), Buffer.from(t), n);
+  if (process.platform !== 'win32') assert.deepEqual(await Promise.all(['arranca.sh', 'index.html'].map(async (n) => ((await stat(join(limpio, 'trabajo', n))).mode & 0o111) !== 0)), [true, false], 'lo que se ejecuta se puede ejecutar');
   // Cada herramienta deja lo suyo en un sitio. Una carpeta que se llame igual en otra parte es tuya
   const nombres = async (x) => (await reune(await carpeta(Object.fromEntries(x.map((n) => [n, 'x']))))).van.map((a) => a.nombre).sort();
   assert.deepEqual(await nombres(['app/build.gradle.kts', 'app/build/x.apk', 'app/src/build/Casa.kt', 'local.properties', 'settings.gradle.kts']), ['app/build.gradle.kts', 'app/src/build/Casa.kt', 'settings.gradle.kts']);
