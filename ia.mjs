@@ -18,11 +18,11 @@ const llaveDe = (url, e = process.env) => e.TESTARUDO_LLAVE ?? e[LLAVES.find(([r
 const NO_HABLA = /embed|\bbge\b|nomic|rerank|whisper|\btts\b|speech|diffusion|flux|ocr|guard/i; // los que no son para conversar
 
 /** Pide algo a la IA. En un ordenador sin tarjeta gráfica una respuesta puede tardar muchos minutos, y fetch se rinde a los cinco: por eso, con las de casa, no se usa. */
-function pide(url, cuerpo, { llave, tope = 20 * 60000 } = {}) {
+function pide(url, cuerpo, { llave, tope = 20 * 60000, senal } = {}) {
   const cabeceras = { 'content-type': 'application/json', ...(llave && { authorization: `Bearer ${llave}` }) }, texto = cuerpo && JSON.stringify(cuerpo);
-  if (!url.startsWith('http:')) return fetch(url, { method: cuerpo ? 'POST' : 'GET', headers: cabeceras, body: texto, signal: AbortSignal.timeout(Math.min(tope, 280000)) }).then(async (r) => ({ estado: r.status, texto: await r.text() }));
+  if (!url.startsWith('http:')) return fetch(url, { method: cuerpo ? 'POST' : 'GET', headers: cabeceras, body: texto, signal: AbortSignal.any([AbortSignal.timeout(Math.min(tope, 280000)), ...(senal ? [senal] : [])]) }).then(async (r) => ({ estado: r.status, texto: await r.text() }));
   return new Promise((ok, mal) => {
-    const q = request(url, { method: cuerpo ? 'POST' : 'GET', headers: { ...cabeceras, ...(texto && { 'content-length': Buffer.byteLength(texto) }) }, agent: false }, async (r) => { try { let t = ''; r.setEncoding('utf8'); for await (const x of r) t += x; ok({ estado: r.statusCode, texto: t }); } catch (e) { mal(e); } finally { clearTimeout(fin); } });
+    const q = request(url, { method: cuerpo ? 'POST' : 'GET', headers: { ...cabeceras, ...(texto && { 'content-length': Buffer.byteLength(texto) }) }, agent: false, signal: senal }, async (r) => { try { let t = ''; r.setEncoding('utf8'); for await (const x of r) t += x; ok({ estado: r.statusCode, texto: t }); } catch (e) { mal(e); } finally { clearTimeout(fin); } });
     const fin = setTimeout(() => q.destroy(new Error(di`La IA lleva ${Math.round(tope / 60000)} minutos sin contestar`)), tope);
     q.on('error', (e) => { clearTimeout(fin); mal(e); }); q.end(texto);
   });
@@ -53,6 +53,8 @@ export const elige = (l, tope = totalmem() * 0.6) => { const cabe = (m) => (m.pe
 const SUYA = join(homedir(), '.testarudo.json'), leeSuya = (f = SUYA) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return {}; } };
 /** La que eligió la persona con «testarudo ia MODELO». */
 export const elegida = () => leeSuya();
+/** Deja dicho cuál se usa a partir de ahora. */
+export const prefiere = (modelo, url, f = SUYA) => { if (modelo && url) writeFileSync(f, JSON.stringify({ ...leeSuya(f), url, modelo }, null, 1)); };
 const bandera = (n) => process.argv.find((x) => x.startsWith(`--${n}=`))?.slice(n.length + 3);
 /** Todas las que hay en marcha en este ordenador, con sus modelos. */
 export const lasQueHay = async (conocidas = CONOCIDAS) => (await Promise.all(conocidas.map(async (x) => { const m = await modelosDe(x); return m?.modelos.length ? { ...x, ...m } : undefined; }))).filter(Boolean);
@@ -143,16 +145,16 @@ const tipoDe = (b64) => (b64.startsWith('/9j/') ? 'jpeg' : 'png');
 /** Para las que no saben pedir herramientas, se les explica por escrito. */
 const aMano = (herramientas) => `\n\n${di`Para usar una herramienta, contesta solo con esto, y espera al resultado:`}\n<tool_call>\n{"name": "NOMBRE", "arguments": {…}}\n</tool_call>\n\n${di`Las que hay:`}\n${herramientas.map((h) => `- ${h.name}: ${h.description}\n  ${JSON.stringify(h.inputSchema)}`).join('\n')}`;
 /** Un turno: se le manda la conversación y devuelve lo que dice, lo que quiere hacer y lo que ha tardado. Con `forma`, la respuesta es un JSON con ese esquema. */
-export async function turno(ia, mensajes, { herramientas = [], forma, tope = 3000, trae = pide, suelta = 0.2 } = {}) {
+export async function turno(ia, mensajes, { herramientas = [], forma, tope = 3000, trae = ia.trae ?? pide, suelta = 0.2, senal } = {}) {
   const conManos = herramientas.length && !ia.sinManos, van = mensajes.map((m, i) => ({ ...m, ...(ia.sinOjos && { fotos: undefined }), ...(i === 0 && herramientas.length && ia.sinManos && { content: m.content + aMano(herramientas) }) })).map((m) => (ia.sinManos ? (m.role === 'tool' ? { ...m, role: 'user', content: `${di`Resultado de ${m.name}:`}\n${m.content}`, name: undefined } : { ...m, tool_calls: undefined }) : m));
   const tools = conManos ? herramientas.map((h) => ({ type: 'function', function: { name: h.name, description: h.description, parameters: h.inputSchema } })) : undefined;
   const [ruta, cuerpo] = ia.ollama
     ? [`${new URL(ia.url).origin}/api/chat`, { model: ia.modelo, stream: false, think: !!ia.piensa, keep_alive: '30m', ...(forma && { format: forma }), tools, options: { num_ctx: ia.memoria, num_predict: tope, temperature: suelta }, messages: van.map(({ role, content, fotos, tool_calls: pide, name }) => ({ role, content, ...(fotos?.length && { images: fotos }), ...(pide && { tool_calls: pide.map((x) => ({ function: { name: x.name, arguments: x.arguments } })) }), ...(role === 'tool' && { tool_name: name }) })) }]
     : [`${ia.url}/chat/completions`, { model: ia.modelo, stream: false, temperature: suelta, max_tokens: tope, ...(tools && { tools, tool_choice: 'auto' }), ...(forma && { response_format: { type: 'json_schema', json_schema: { name: 'respuesta', strict: true, schema: forma } } }), ...(ia.casa && { chat_template_kwargs: { enable_thinking: !!ia.piensa } }), messages: van.map(({ role, content, fotos, tool_calls: pide, name, id }) => ({ role, content: fotos?.length ? [...fotos.map((f) => ({ type: 'image_url', image_url: { url: `data:image/${tipoDe(f)};base64,${f}` } })), { type: 'text', text: content }] : content, ...(pide && { tool_calls: pide.map((x) => ({ id: x.id, type: 'function', function: { name: x.name, arguments: JSON.stringify(x.arguments) } })) }), ...(role === 'tool' && { tool_call_id: id, name }) })) }];
   for (const k of ia.quita ?? []) delete cuerpo[k];
-  const r = await trae(ruta, cuerpo, { llave: ia.llave });
+  const r = await trae(ruta, cuerpo, { llave: ia.llave, senal });
   if (r.estado >= 300) { // cada servidor se queja de una cosa: se le quita lo que no entiende y se repite
-    const t = r.texto, otra = () => turno(ia, mensajes, { herramientas, forma, tope, trae });
+    const t = r.texto, otra = () => turno(ia, mensajes, { herramientas, forma, tope, trae, suelta, senal });
     if (!ia.sinManos && tools && /tool|function/i.test(t) && /support|unknown|enable|require|jinja/i.test(t)) { ia.sinManos = true; return otra(); }
     if (!ia.sinOjos && van.some((m) => m.fotos?.length) && /image|vision|multimodal|mmproj/i.test(t)) { ia.sinOjos = true; return otra(); }
     const k = ['chat_template_kwargs', 'temperature', 'max_tokens', 'tool_choice', 'think', 'response_format'].find((x) => cuerpo[x] !== undefined && t.includes(x.split('_kwargs')[0])); if (k) { (ia.quita ??= []).push(k); return otra(); }
@@ -233,7 +235,7 @@ if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[
     const hay = await lasQueHay(); for (const x of hay) console.log(`${x.nombre} (${x.url})\n${x.modelos.map((m) => `  ${m.id}${m.pesa ? `, ${(m.pesa / 1e9).toLocaleString(IDIOMA, { maximumFractionDigits: 1 })} GB` : ''}${m.encendido ? di`, encendido` : ''}${m.manos === false ? di`, no sabe usar herramientas` : ''}${m.ojos ? di`, ve fotos` : ''}`).join('\n')}\n`);
     if (/^hermes$/i.test(quiere)) { writeFileSync(SUYA, '{}'); console.log(di`A partir de ahora se usa Hermes, si está en este ordenador.`); process.exit(); }
     const ia = await buscaIA({ ...(quiere && { modelo: quiere }) }); if (!ia) { console.log(NO_HAY()); process.exit(1); }
-    if (quiere) { writeFileSync(SUYA, JSON.stringify({ ...leeSuya(), url: ia.url, modelo: ia.modelo }, null, 1)); console.log(di`A partir de ahora se usa ${ia.modelo}.`); }
+    if (quiere) { prefiere(ia.modelo, ia.url); console.log(di`A partir de ahora se usa ${ia.modelo}.`); }
     console.log(di`Probando ${ia.modelo} (${ia.nombre})…`);
     const { lanza } = await import('./ajustes.mjs'), n = await lanza(); let foto; try { const p = await n.newPage({ viewport: { width: 640, height: 360 } }); await p.setContent('<body style="margin:0;display:grid;place-items:center;height:360px;font:700 60px sans-serif">472</body>'); foto = await p.screenshot(); } finally { await n.close(); }
     const e = await examina(ia, { foto });

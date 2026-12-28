@@ -19,7 +19,7 @@ import { OYE } from './oye.mjs';
 import { sinCifras } from './pantalla.mjs';
 import { anda, guiasDe, halla, misGuias, pausa, sitioDe } from './repite.mjs';
 
-const DE_ELLA = new Set(['clave', 'codigo', 'tarjeta']); // esto lo escribe siempre la persona, en la propia web: ni se guarda ni se le pide a una IA
+export const DE_ELLA = new Set(['clave', 'codigo', 'tarjeta']); // esto lo escribe siempre la persona, en la propia web: ni se guarda ni se le pide a una IA
 const BUSCAR = /busca|search|find|consult|filtr/i, OTRA_VEZ = /repi|confirm|again|otra vez|verif/i, DE_AVISO = /cookie|acept|rechaz|consent|de acuerdo|entendid|agree|accept|reject|deny|decline|got it|allow|permit|cerrar|close|m[aá]s tarde|ahora no|not now|later|necesarias|necessary/i, FECHA = /^\d{4}-\d\d-\d\d$/;
 const liso = (t) => String(t ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\d]+/gu, ' ').trim(), corta = (t, n = 80) => (t.length > n ? `${t.slice(0, n).trimEnd()}…` : t);
 const llamado = (en = '') => (/^(?:[a-z]+ )?"(.*)"(?: #\d+)?$/s.exec(en.split(' › ').at(-1))?.[1] ?? '').replace(/\s*[:*]+\s*$/, '').trim();
@@ -102,6 +102,14 @@ const GRANDE = () => [...document.querySelectorAll('h1,h2,h3,[role=alert],[role=
 const TAPA = (datos) => `(async () => { const o = (${OYE})(() => {}, {}), antes = scrollY, c = document.createElement('testarudo-tapa'); o.sabe(${JSON.stringify(datos)}); c.style.cssText = 'all:initial;position:absolute;inset:0 auto auto 0;z-index:2147483646';
   for (let y = 0; y < Math.min(document.documentElement.scrollHeight, 2400); y += innerHeight) { scrollTo({ top: y, behavior: 'instant' }); for (const [a, b, w, h] of o.momento().tapa) { const d = document.createElement('div'); d.style.cssText = 'position:absolute;background:#babfcc;border-radius:4px;left:' + (scrollX + a * innerWidth / 100 - 2) + 'px;top:' + (scrollY + b * innerHeight / 100 - 1) + 'px;width:' + (w * innerWidth / 100 + 4) + 'px;height:' + (h * innerHeight / 100 + 2) + 'px'; c.append(d); } }
   scrollTo({ top: antes, behavior: 'instant' }); o.calla(); document.documentElement.append(c); })()`;
+/** Tapa en un texto lo que es de la persona. `suyos` es [[lo que pone, qué es]]; el DNI, la cuenta y la tarjeta se reconocen por su forma. */
+export const tapador = (suyos) => (t = '') => { for (const [v, d] of suyos) if (v.length > 1) t = t.split(v).join(`[${TUYO[d]}]`); return t.replace(/\b(\d{8}|[XYZ]\d{7})[A-HJ-NP-TV-Z]\b/g, `[${TUYO.dni}]`).replace(/\b[A-Z]{2}\d{2}(?: ?\d{4}){4,5}\b/g, `[${TUYO.iban}]`).replace(/(?<!\d)(?:\d{4}[ -]?){3}\d{4}(?!\d)/g, `[${TUYO.tarjeta}]`); };
+/** Dos fotos de la página: `foto`, para la persona, con un recuadro en `aqui`; y `fotoSin`, para una IA, con lo que es de ella tapado. */
+export async function retrata(p, suyos, aqui) {
+  const alto = await p.evaluate(() => document.documentElement.scrollHeight).catch(() => 0), una = () => p.screenshot({ type: 'jpeg', quality: 85, fullPage: alto > 800 && alto < 2400, timeout: 15000, style: '[data-testarudo-aqui]{outline:4px solid #1f4fd1!important;outline-offset:4px!important}' }).catch(() => undefined);
+  await aqui?.evaluate((e) => e.setAttribute('data-testarudo-aqui', '')).catch(() => {}); const foto = await una(), tapado = await p.evaluate(TAPA(suyos)).then(() => true, () => false), fotoSin = tapado ? await una() : undefined; // si no se ha podido tapar, la IA se queda sin foto
+  await p.evaluate(() => { for (const e of document.querySelectorAll('testarudo-tapa')) e.remove(); document.querySelector('[data-testarudo-aqui]')?.removeAttribute('data-testarudo-aqui'); }).catch(() => {}); return { foto, fotoSin };
+}
 /** El letrero que se ve mientras le toca a la persona. */
 const LETRERO = ({ texto, sigue, recuerda: rec }) => {
   if (window !== top) return;
@@ -116,7 +124,7 @@ const LETRERO = ({ texto, sigue, recuerda: rec }) => {
   if (document.body) pon(); else addEventListener('DOMContentLoaded', pon);
 };
 
-const HAY_PANTALLA = process.platform !== 'linux' || !!(process.env.DISPLAY || process.env.WAYLAND_DISPLAY), PIDE_PERSONA = 'iframe[src*="recaptcha/api2/bframe"],iframe[src*="hcaptcha.com"][src*="challenge"],iframe[src*="challenges.cloudflare.com"],.g-recaptcha,.h-captcha,.cf-turnstile';
+export const HAY_PANTALLA = process.platform !== 'linux' || !!(process.env.DISPLAY || process.env.WAYLAND_DISPLAY), PIDE_PERSONA = 'iframe[src*="recaptcha/api2/bframe"],iframe[src*="hcaptcha.com"][src*="challenge"],iframe[src*="challenges.cloudflare.com"],.g-recaptcha,.h-captcha,.cf-turnstile';
 /** Si dos letreros dicen casi lo mismo: «Cita del martes 12» y «Cita del jueves 14». */
 const parecido = (a, b) => { const [x, y] = [a, b].map((t) => new Set(liso(sinCifras(t)).split(' '))), n = [...x].filter((w) => y.has(w)).length; return n / Math.max(x.size, y.size) >= 0.6; };
 
@@ -213,12 +221,7 @@ export async function haz(carpeta, valores = {}, mas = {}) {
     }
 
     const suyos = pide.filter((x) => x.dato && !dado(x)).map((x) => [valor(x), x.dato]); // lo que ha puesto Testarudo de lo guardado: quien lo ha pedido no tiene por qué verlo
-    const tapa = (t) => { for (const [v, d] of suyos) if (v.length > 1) t = t.split(v).join(`[${TUYO[d]}]`); return t.replace(/\b(\d{8}|[XYZ]\d{7})[A-HJ-NP-TV-Z]\b/g, `[${TUYO.dni}]`).replace(/\b[A-Z]{2}\d{2}(?: ?\d{4}){4,5}\b/g, `[${TUYO.iban}]`).replace(/(?<!\d)(?:\d{4}[ -]?){3}\d{4}(?!\d)/g, `[${TUYO.tarjeta}]`); };
-    async function fotos(aqui) {
-      const alto = await p.evaluate(() => document.documentElement.scrollHeight).catch(() => 0), una = () => p.screenshot({ type: 'jpeg', quality: 85, fullPage: alto > 800 && alto < 2400, timeout: 15000, style: '[data-testarudo-aqui]{outline:4px solid #1f4fd1!important;outline-offset:4px!important}' }).catch(() => undefined);
-      await aqui?.evaluate((e) => e.setAttribute('data-testarudo-aqui', '')).catch(() => {}); const foto = await una(), tapado = await p.evaluate(TAPA([...suyos, ...ps.filter((x) => x.dato && valor(x)).map((x) => [valor(x), x.dato])])).then(() => true, () => false), fotoSin = tapado ? await una() : undefined; // si no se ha podido tapar, la IA se queda sin foto
-      await p.evaluate(() => { for (const e of document.querySelectorAll('testarudo-tapa')) e.remove(); document.querySelector('[data-testarudo-aqui]')?.removeAttribute('data-testarudo-aqui'); }).catch(() => {}); return { foto, fotoSin };
-    }
+    const tapa = tapador(suyos), fotos = (aqui) => retrata(p, [...suyos, ...ps.filter((x) => x.dato && valor(x)).map((x) => [valor(x), x.dato])], aqui);
     /** En qué ha quedado, con su foto. Se apunta, para poder mirarlo otro día. */
     async function queda(estado, suyo, aqui) {
       const { foto, fotoSin } = await fotos(aqui), texto = await p.evaluate(() => document.querySelector('main,[role=main]')?.innerText.trim() || document.body.innerText).then((t) => t.replace(/[^\S\n]+/g, ' ').replace(/ ?\n\s*/g, '\n').trim().slice(0, 6000)).catch(() => ''), ruta = foto && join(destino, estado === 'hecho' ? 'foto.jpg' : `${estado}-${actual + 1}.jpg`);

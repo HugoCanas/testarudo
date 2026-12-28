@@ -8,8 +8,9 @@ h1{font:650 1.25rem/1.25 var(--letra);letter-spacing:-.01em;margin:0;text-wrap:b
 button,select,input{font:inherit;color:inherit}button{font-weight:600;line-height:1.25;background:var(--plano);border:0;border-radius:9px;padding:.6rem 1rem;cursor:pointer}button:hover{filter:brightness(.96)}button:disabled{opacity:.5;cursor:default}.si{background:var(--marca);color:#fff}.si:hover{filter:brightness(1.1)}
 :focus-visible{outline:3px solid var(--marca);outline-offset:2px}
 .botones{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin-top:1rem}
+.dos.va{grid-template-columns:minmax(0,13rem) minmax(0,1fr)}.va h1{font-size:1rem}.dados{margin:.5rem 0 0}.dados li{border:0;padding:.1rem 0;overflow-wrap:anywhere}
 .dos{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:1rem 1.5rem;align-items:start}
-.foto{position:relative;display:block;width:100%;padding:0;border:1px solid var(--raya);border-radius:10px;overflow:hidden;background:var(--plano);cursor:zoom-in;min-height:4rem}.foto:hover{filter:none}.foto img{display:block;width:100%;height:auto}.dos .foto img{max-height:26rem;object-fit:contain;object-position:top}
+.foto{position:relative;display:block;width:100%;padding:0;border:1px solid var(--raya);border-radius:10px;overflow:hidden;background:var(--plano);cursor:zoom-in;min-height:4rem}.foto:hover{filter:none}.foto img{display:block;width:100%;height:auto}.dos .foto img{max-height:26rem;object-fit:contain;object-position:top}.dos.va .foto img{max-height:9rem;object-fit:cover}
 .marca{position:absolute;box-sizing:content-box;padding:4px;margin:-6.5px 0 0 -6.5px;border:2.5px solid var(--marca);border-radius:8px;box-shadow:0 0 0 2px #fffc;pointer-events:none}
 dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.25rem 1rem;margin:.9rem 0 0}dt{color:var(--floja)}dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 label{display:block;font-weight:600;margin-top:.9rem}label.marcada{display:flex;gap:.55rem;font-weight:400;align-items:start}label.marcada input{width:1.1rem;height:1.1rem;margin:.2rem 0 0;flex:none;accent-color:var(--marca)}
@@ -22,14 +23,14 @@ details>div{padding:0 0 1.1rem 1.6rem}details ol{margin:.6rem 0 0;padding-inline
 code{font:.875em var(--font-mono,ui-monospace,Consolas,monospace);background:var(--plano);border-radius:5px;padding:.1em .35em;overflow-wrap:anywhere}
 .espera::before{content:"";display:inline-block;width:.9rem;height:.9rem;margin-inline-end:.55rem;vertical-align:-.1rem;border:2.5px solid var(--raya);border-top-color:var(--marca);border-radius:50%;animation:gira .8s linear infinite}@keyframes gira{to{rotate:1turn}}@media (prefers-reduced-motion:reduce){.espera::before{animation-duration:4s}}
 dialog{border:0;background:#0b0d12;color:#fff;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:.75rem;place-items:center;cursor:zoom-out}dialog[open]{display:grid}dialog img{max-width:100%;max-height:calc(100dvh - 1.5rem);object-fit:contain}
-@media (max-width:34rem){.dos,.paso{grid-template-columns:minmax(0,1fr)}.paso nav{justify-content:space-between}}
+@media (max-width:34rem){.dos,.dos.va,.paso{grid-template-columns:minmax(0,1fr)}.paso nav{justify-content:space-between}}
 </style></head>
 <body><main aria-live="polite"><p class="espera floja">{{Un momento…}}</p></main><dialog aria-label="{{La foto en grande}}"><img alt=""></dialog>
 <script>
 /*DI*/
 // Habla con el programa de la IA por mensajes, como dice MCP Apps: le pide datos a Testarudo a través de él, y no se conecta a ningún otro sitio.
 const el = (t, x = {}, ...hijos) => { const e = Object.assign(document.createElement(t), x); e.append(...hijos.filter((h) => h !== undefined && h !== '')); return e; }, main = document.querySelector('main'), grande = document.querySelector('dialog');
-let n = 0, puede = {}, turno = 0; const esperan = new Map(), manda = (x) => parent.postMessage({ jsonrpc: '2.0', ...x }, '*');
+let n = 0, puede = {}, turno = 0, casa; const esperan = new Map(), manda = (x) => parent.postMessage({ jsonrpc: '2.0', ...x }, '*');
 const pide = (method, params = {}) => new Promise((ok, no) => { const id = ++n; esperan.set(id, { ok, no }); manda({ id, method, params }); });
 /** Usa una herramienta de Testarudo. Si tarda, él lo dice y se le vuelve a preguntar. */
 async function usa(name, args) { for (;;) { const r = await pide('tools/call', { name, arguments: args }); if (r.structuredContent?.vista !== 'espera') return r; await new Promise((ok) => setTimeout(ok, 400)); } }
@@ -50,9 +51,10 @@ const VISTAS = {
     const mio = ++turno, sola = puede.serverTools, enseña = x.foto ? FOTO(x.id, x.foto, di`Así está la página ahora`) : undefined, dl = el('dl'), dentro = el('div'), pinta = (l) => dl.replaceChildren(...(l ?? []).flatMap((d) => [el('dt', { textContent: d.nombre }), el('dd', { textContent: d.valor })])); pinta(x.pide);
     // Sus datos, enteros, los ve ella y no la IA. Y si se vuelve a abrir una conversación de ayer, esto ya no espera a nadie
     if (sola && !['hecho', 'dejado'].includes(x.estado)) usa('ve', { id: x.id }).then((r) => { if (turno !== mio) return; if (r.isError) dentro.querySelector('form,.botones')?.replaceWith(el('p', { className: 'floja', textContent: di`Esto ya se contestó, o se cerró solo sin hacer nada.` })), dentro.querySelector('label')?.remove(); else pinta(r.structuredContent?.pide ?? x.pide); }).catch(() => {});
-    const contesta = async (args) => { for (const b of main.querySelectorAll('button')) b.disabled = true; const dice = args.si === false ? di`Dejándolo sin hacer…` : di`Haciéndolo…`; dentro.append(el('p', { className: 'espera floja', textContent: dice })); try { const r = await usa('contesta', { id: x.id, ...args }); pide('ui/update-model-context', { content: r.content.filter((c) => c.type === 'text') }).catch(() => {}); llega(r); } catch (e) { pon(el('p', { className: 'mal', textContent: e.message })); } };
+    const contesta = async (args) => { for (const b of main.querySelectorAll('button')) b.disabled = true; const dice = args.si === false ? di`Dejándolo sin hacer…` : di`Haciéndolo…`; dentro.append(el('p', { className: 'espera floja', textContent: dice })); try { const r = await usa('contesta', { id: x.id, ...args }); await pide('ui/update-model-context', { content: r.content.filter((c) => c.type === 'text') }).catch(() => {}); llega(r); if (r.structuredContent?.sigue && r.structuredContent.id !== x.id && puede.message && !casa) dile(args.si === false ? di`No lo hagas. ¿Y ahora qué?` : di`Ya está. Sigue con lo que te he pedido.`).catch(() => {}); } catch (e) { pon(el('p', { className: 'mal', textContent: e.message })); } };
     const botones = (...b) => el('div', { className: 'botones' }, ...b), elige = (l, letrero) => { const s = el('select', {}, ...l.map(([v, t]) => el('option', { value: v, textContent: t }))); return [el('label', {}, letrero, s), s]; };
-    dentro.append(el('h1', { textContent: x.titulo }), el('p', { className: { hecho: x.seguro ? 'bien' : 'mal', elige: 'mal', mal: 'mal' }[x.estado] ?? 'floja', textContent: `${x.dice}.` }), ...(x.avisos ?? []).map((t) => el('p', { textContent: t })), dl);
+    if (x.estado === 'va') { dentro.append(el('h1', { textContent: x.titulo }), el('p', { className: 'floja', textContent: x.sitio }), el('ul', { className: 'dados' }, ...(x.pasos ?? []).map((t) => el('li', { textContent: t, className: t.startsWith('✘') ? 'mal' : '' })))); return pon(enseña ? el('div', { className: 'dos va' }, enseña, dentro) : dentro); } // en una web, a medio hacer
+    dentro.append(el('h1', { textContent: x.titulo }), ...(x.sitio ? [el('p', { className: 'floja', textContent: x.sitio })] : []), el('p', { className: { hecho: x.seguro ? 'bien' : 'mal', elige: 'mal', mal: 'mal' }[x.estado] ?? 'floja', textContent: `${x.dice}.` }), ...(x.avisos ?? []).map((t) => el('p', { textContent: t })), dl);
     if (x.estado !== 'hecho' && x.estado !== 'dejado' && !sola) dentro.append(el('p', { className: 'floja', textContent: di`Contéstale en el chat.` }));
     else if (x.estado === 'pregunta') dentro.append(botones(boton(di`Sí, hazlo`, () => contesta({ si: true }), 'si'), boton(di`No lo hagas`, () => contesta({ si: false }))));
     else if (x.estado === 'elige' && x.hay.length) { const [l, s] = elige(x.hay.map((h) => [h, h]), di`¿Cuál quieres?`); dentro.append(l, botones(boton(di`Seguir con este`, () => contesta({ valor: s.value }), 'si'), boton(di`Dejarlo`, () => contesta({ si: false })))); }
@@ -62,7 +64,7 @@ const VISTAS = {
       const f = el('form', { onsubmit: (e) => e.preventDefault(), onkeydown(e) { if (e.key === 'Enter' && e.target.type !== 'checkbox') { e.preventDefault(); va(); } } }, ...x.falta.map((c) => el('label', {}, c.nombre, el('input', { name: c.clave, required: true, autocomplete: 'on', type: c.dato === 'correo' ? 'email' : c.dato === 'telefono' ? 'tel' : 'text' }))));
       if (x.falta.some((c) => c.dato)) f.append(el('label', { className: 'marcada' }, el('input', { type: 'checkbox', name: 'recuerda', checked: true }), di`Guardarlo en este ordenador, para no escribirlo la próxima vez`), el('p', { className: 'floja', textContent: di`Va directo a Testarudo: la IA no lo ve.` })); f.append(botones(boton(di`Seguir`, va, 'si'))); dentro.append(f);
     } else if (x.archivos?.length && puede.downloadFile) dentro.append(botones(...x.archivos.map((a) => boton(a.length > 34 ? `${a.slice(0, 32)}…` : a, () => baja(x.id, a)))));
-    pon(enseña ? el('div', { className: 'dos' }, enseña, dentro) : dentro);
+    return pon(enseña ? el('div', { className: 'dos' }, enseña, dentro) : dentro);
   },
   /** La guía, paso a paso, con lo que hay que tocar señalado en la foto. */
   guia(x) {
@@ -76,7 +78,7 @@ const VISTAS = {
   informe(x) {
     const uno = (c, i) => el('li', {}, el('details', { open: !i }, el('summary', { textContent: c.que, className: c.roto ? 'mal' : '' }), el('div', {}, ...(c.porque ? [el('p', { textContent: c.porque })] : []), ...(c.pasos?.length ? [el('ol', {}, ...c.pasos.map((p) => el('li', { textContent: p })))] : []),
       ...(c.sitios ?? []).slice(0, 6).map((s) => el('p', { className: 'floja' }, `${s.dice} `, ...(s.pagina ? [el('code', { textContent: s.pagina })] : []))), ...(c.fotos?.length ? [el('div', { className: 'fotos' }, ...c.fotos.slice(0, 3).map((f) => FOTO(x.id, f, c.que)))] : []),
-      ...(puede.message ? [el('div', { className: 'botones' }, boton(di`Arréglalo`, (e) => { e.target.disabled = true; dile(`${di`Arregla esto en mi web, y comprueba después que ya no pasa`}: ${c.que}.${(c.sitios ?? []).slice(0, 8).map((s) => `\n- ${s.dice}${s.pagina ? ` (${s.pagina})` : ''}`).join('')}${c.arreglo ? `\n${c.arreglo}` : ''}`).catch(() => { e.target.disabled = false; }); }))] : []))));
+      ...(puede.message && casa?.arregla !== false ? [el('div', { className: 'botones' }, boton(di`Arréglalo`, (e) => { e.target.disabled = true; dile(`${di`Arregla esto en mi web, y comprueba después que ya no pasa`}: ${c.que}.${(c.sitios ?? []).slice(0, 8).map((s) => `\n- ${s.dice}${s.pagina ? ` (${s.pagina})` : ''}`).join('')}${c.arreglo ? `\n${c.arreglo}` : ''}`).catch(() => { e.target.disabled = false; }); }))] : []))));
     pon(el('h1', { textContent: x.titulo }), x.sitio && el('p', { className: 'floja', textContent: x.sitio }), x.cosas.length ? el('ul', {}, ...x.cosas.map(uno)) : undefined);
   },
 };
@@ -84,7 +86,7 @@ const VISTAS = {
 async function baja(id, cual) { const r = await usa('ve', { id, foto: cual }), contents = r.content?.filter((c) => c.type === 'resource') ?? []; if (contents.length) await pide('ui/download-file', { contents }); }
 /** Lo que ha contestado una herramienta. Sin nada que pintar, se enseña su texto. */
 function llega(r) { const x = r?.structuredContent; if (x && Object.hasOwn(VISTAS, x.vista)) VISTAS[x.vista](x); else if (x?.vista !== 'espera') pon(...(r?.content ?? []).filter((c) => c.type === 'text').map((c) => el('p', { textContent: c.text.slice(0, 1500), className: r.isError ? 'mal' : '' }))); }
-function entorno(c = {}) { if (c.theme) document.documentElement.style.colorScheme = c.theme; for (const [k, v] of Object.entries(c.styles?.variables ?? {})) if (v && /^--[\w-]+$/.test(k)) document.documentElement.style.setProperty(k, v); if (c.toolInfo?.tool?.title && main.querySelector('.espera') && !turno) espera(`${c.toolInfo.tool.title}…`); }
+function entorno(c = {}) { casa = c.testarudo ?? casa; if (c.theme) document.documentElement.style.colorScheme = c.theme; for (const [k, v] of Object.entries(c.styles?.variables ?? {})) if (v && /^--[\w-]+$/.test(k)) document.documentElement.style.setProperty(k, v); if (c.toolInfo?.tool?.title && main.querySelector('.espera') && !turno) espera(`${c.toolInfo.tool.title}…`); }
 const AVISOS = { 'ui/notifications/tool-result': llega, 'ui/notifications/host-context-changed': entorno, 'ui/notifications/tool-cancelled': () => pon(el('p', { className: 'floja', textContent: di`Se ha cancelado.` })) };
 addEventListener('message', ({ source, data: x }) => {
   if (source !== parent || x?.jsonrpc !== '2.0') return;
