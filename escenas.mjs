@@ -14,7 +14,7 @@ export function escenario() {
     escenas,
     /** Un paso recién oído, con cómo estaba la pantalla justo antes. */
     apunta(h, x, m) {
-      const { accion, en, letrero, texto, dato, quien, sel, a, aSel, archivo, hasta, otra, marco } = x, paso = { accion, en, ...(letrero && { letrero }), ...(texto !== undefined && { texto }), ...(dato && { dato }), ...(a && { a, aSel }), ...(archivo && { archivo }), ...(hasta && { hasta }), ...(marco && { marco }), sel }, uno = { quien, paso, caja: m.caja, t: m.t }, u = todos().at(-1);
+      const { accion, en, letrero, texto, dato, quien, sel, a, aSel, archivo, hasta, otra, marco, mudo } = x, paso = { accion, en, ...(letrero && { letrero }), ...(texto !== undefined && { texto }), ...(dato && { dato }), ...(a && { a, aSel }), ...(archivo && { archivo }), ...(hasta && { hasta }), ...(marco && { marco }), ...(mudo && { mudo }), sel }, uno = { quien, paso, caja: m.caja, t: m.t, ...(m.punto && { punto: m.punto }) }, u = todos().at(-1);
       if (ESCRIBE.has(accion)) { // lo que se va escribiendo es un solo paso
         if (abierta && (abierta.h !== h || !abierta.pasos.every((p) => m.cajas[p.quien]))) cierra(); // lo de antes ya no se ve entero: otra foto
         abierta ??= nueva(h, m);
@@ -41,6 +41,8 @@ export function escenario() {
     va(h, { url, titulo, vuelta }) { cierra(); escenas.push({ h, url, titulo, pasos: [{ paso: vuelta ? { accion: 'atras' } : { accion: 've', texto: url }, caja: null }], tapa: [], sinFoto: true }); },
     /** El último paso que se dio como mucho tres segundos antes de `t`: es el que ha provocado lo que acaba de pasar. */
     deQuien: (t) => todos().findLast((p) => p.t <= t && t - p.t < 3000),
+    /** El último paso, que se hizo en `quien`, era en realidad otra cosa: un doble clic, o llevarlo a otro sitio. Dice si lo ha encontrado. */
+    corrige(quien, mas) { const u = todos().at(-1); if (u?.quien !== quien) return false; Object.assign(u.paso, mas); if (u.paso.veces > 1) u.paso.veces--; else delete u.paso.veces; return true; },
     /** Quita el último paso. En la web, lo hecho, hecho está. */
     quita() { cierra(); const e = escenas.at(-1); e?.pasos.pop(); if (e && !e.pasos.length) escenas.pop(); },
     /** Se acabó: lo que se estuviera escribiendo se queda con la última foto. */

@@ -1,6 +1,6 @@
-// Enséñaselo una vez: haces algo en una web como siempre, en una ventana de verdad, y sale la guía hecha: los pasos escritos, con una foto de cada uno, en una página y en PDF.
+// Enséñaselo una vez: haces algo en una web como siempre, en una ventana de verdad, y sale la guía hecha: los pasos escritos, con una foto de cada uno, en una página y en PDF. En Windows vale también para cualquier programa.
 // Sin IA. Las fotos se hacen mientras lo haces, así que vale también para webs en las que hay que entrar con tu cuenta.
-// node ensena.mjs [mi-web.com o CARPETA] [--titulo="Pedir cita"]
+// node ensena.mjs [mi-web.com o CARPETA] [--titulo="Pedir cita"] [--programa: en un programa de Windows]
 import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -12,6 +12,7 @@ import { di, FRASES, LENGUA, traductor } from './idioma.mjs';
 import { guardaGuia } from './guia.mjs';
 import { prepara } from './manos-web.mjs';
 import { OYE } from './oye.mjs';
+import { ES_WINDOWS, grabaVentanas } from './ventanas.mjs';
 import { direccionDe, esDireccion } from './vistazo.mjs';
 
 const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
@@ -97,8 +98,8 @@ export const redacta = (visto, x) => deEscenas(visto, x, { di, frasea });
 export const carpetaGuia = (titulo, carpetas = guardaEn('guias')) => { const d = join(carpetas, `${titulo.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z\d]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'guia'}-${hoy()}`); for (let i = 0; ; i++) if (!existsSync(i ? `${d}-${i + 1}` : d)) return i ? `${d}-${i + 1}` : d; };
 
 const HOJA = 'https://testarudo.local/', AQUI = fileURLToPath(new URL('.', import.meta.url));
-/** Las ventanas: la de Testarudo, con la pregunta y luego la guía para retocarla, y la de la web. `alGrabar` deja a las pruebas hacer de persona. */
-export async function ensena({ donde = '', titulo = '', carpetas = guardaEn('guias'), avisa = console.log, sinVentana, alGrabar, alEditar } = {}) {
+/** Las ventanas: la de Testarudo, con la pregunta y luego la guía para retocarla, y la de la web. En un programa de Windows, la de la web no hace falta. `alGrabar` deja a las pruebas hacer de persona, y `conVentanas`, de Windows. */
+export async function ensena({ donde = '', titulo = '', programa = false, carpetas = guardaEn('guias'), avisa = console.log, sinVentana, alGrabar, alEditar, conVentanas } = {}) {
   const nav = await lanza({ headless: !!sinVentana, args: ['--window-size=1180,860'] }); let g, suya, casa, copia, carpeta, guia, destino, hecho, fase = 'pregunta', listo, falla;
   const acabado = new Promise((ok, mal) => { listo = ok; falla = mal; });
   try {
@@ -109,18 +110,27 @@ export async function ensena({ donde = '', titulo = '', carpetas = guardaEn('gui
       if (r.request().url().endsWith('/retoca.mjs')) return r.fulfill({ contentType: 'text/javascript; charset=utf-8', body: retoca });
       return i ? r.fulfill(f?.foto ? { contentType: 'image/jpeg', body: f.foto } : { status: 404 }) : r.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
     });
-    const pinta = () => m.evaluate((e) => window.pinta(e), { fase, titulo, donde, pausado: g?.pausado, dichos: (g?.escenas ?? []).flatMap((e) => e.pasos.map((p) => frasea(p.paso))), ...(guia && { guia: { ...guia, escenas: guia.escenas.map(({ foto, ...e }) => ({ ...e, hayFoto: !!foto })), final: { ...guia.final, foto: undefined, hayFoto: !!guia.final.foto } } }), hecho }).catch(() => {});
+    const pinta = () => m.evaluate((e) => window.pinta(e), { fase, titulo, donde, programa, deWindows: ES_WINDOWS || !!conVentanas, pausado: g?.pausado, dichos: (g?.escenas ?? []).flatMap((e) => e.pasos.map((p) => frasea(p.paso))), ...(guia && { guia: { ...guia, escenas: guia.escenas.map(({ foto, ...e }) => ({ ...e, hayFoto: !!foto })), final: { ...guia.final, foto: undefined, hayFoto: !!guia.final.foto } } }), hecho }).catch(() => {});
+    const mide = async (p, bounds) => { const cdp = await p.context().newCDPSession(p), { windowId } = await cdp.send('Browser.getWindowForTarget'); await cdp.send('Browser.setWindowBounds', { windowId, bounds }); await cdp.detach(); };
+    /** Lo que se haga en los programas de este ordenador. Esta ventana se aparta, y no sale en la guía aunque se vuelva a ella. */
+    async function enPrograma() {
+      const cdp = await nav.newBrowserCDPSession(), { processInfo } = await cdp.send('SystemInfo.getProcessInfo').catch(() => ({ processInfo: [] })); copia = aparte('ensena'); await mkdir(copia, { recursive: true });
+      g = await grabaVentanas({ ...conVentanas, carpeta: copia, ajenos: processInfo.filter((x) => x.type === 'browser').map((x) => x.id), frasea, cambia: pinta, acaba: () => hace.acaba(), avisa });
+      fase = 'graba'; await pinta(); if (!sinVentana) await mide(m, { windowState: 'minimized' }).catch(() => {});
+      avisa(di`Haz en el programa lo que quieras enseñar. Cuando acabes, pulsa «Terminar».`); alGrabar?.(g, m, hace).catch(falla);
+    }
     const guarda = async () => { hecho = await guardaGuia(destino, guia); return hecho; };
     const hace = {
       async empieza(x) {
-        titulo = x.titulo.trim() || di`Cómo se hace`; const pedido = x.donde.trim(), suyo = existsSync(pedido) ? resolve(pedido) : direccionDe(pedido);
+        titulo = x.titulo.trim() || di`Cómo se hace`; programa = x.en === 'programa'; if (programa) { await enPrograma(); return {}; }
+        const pedido = x.donde.trim(), suyo = existsSync(pedido) ? resolve(pedido) : direccionDe(pedido);
         if (!suyo) return { mal: di`Eso no parece la dirección de una web. Tiene que ser algo como mi-web.com` };
         if (!esDireccion(suyo)) { copia = aparte('ensena'); casa = await prepara(suyo, copia); }
         donde = casa?.donde ?? suyo; carpeta = casa && suyo;
         suya = await nav.newContext({ viewport: sinVentana ? { width: 1280, height: 800 } : null, locale: LENGUA });
         g = await grabadora(suya, { cambia: pinta, acaba: () => hace.acaba(), avisa });
         const p = await suya.newPage();
-        if (!sinVentana && x.pantalla) { const cdp = await suya.newCDPSession(p), { windowId } = await cdp.send('Browser.getWindowForTarget'); await cdp.send('Browser.setWindowBounds', { windowId, bounds: { left: 0, top: 0, width: Math.min(1320, x.pantalla[0]), height: Math.min(900, x.pantalla[1]) } }).catch(() => {}); }
+        if (!sinVentana && x.pantalla) await mide(p, { left: 0, top: 0, width: Math.min(1320, x.pantalla[0]), height: Math.min(900, x.pantalla[1]) }).catch(() => {});
         try { await p.goto(donde, { timeout: 30000, waitUntil: 'domcontentloaded' }); }
         catch (e) { g = undefined; await suya.close(); return { mal: di`No se puede abrir ${donde}: ${/ERR_[A-Z_]+/.exec(e.message)?.[0] ?? e.message.split('\n')[0]}` }; }
         fase = 'graba'; await p.bringToFront(); await pinta();
@@ -128,13 +138,13 @@ export async function ensena({ donde = '', titulo = '', carpetas = guardaEn('gui
         alGrabar?.(p, suya, hace).catch(falla);
         return {};
       },
-      quita: () => g?.quita(), async pausa() { if (g) g.pausado = !g.pausado; await pinta(); return g?.pausado; },
+      quita: () => g?.quita(), async pausa() { if (g?.pausa) g.pausa(); else if (g) g.pausado = !g.pausado; await pinta(); return g?.pausado; },
       async acaba() {
         if (fase !== 'graba') return;
         fase = 'espera'; await pinta();
-        const visto = await g.fin(); await suya.close().catch(() => {});
+        const visto = await g.fin(); await suya?.close().catch(() => {}); if (programa && !sinVentana) await mide(m, { windowState: 'normal' }).catch(() => {});
         if (!visto.escenas.length) { fase = 'pregunta'; g = undefined; return void (await pinta()); }
-        guia = { ...redacta(visto, { titulo, donde: casa ? undefined : donde }), ...(carpeta && { carpeta }) }; // la carpeta solo sirve para repetirla en este ordenador
+        guia = { ...redacta(visto, { titulo, donde: casa || programa ? undefined : donde }), ...(programa && { programas: visto.programas }), ...(carpeta && { carpeta }) }; // la carpeta solo sirve para repetirla en este ordenador
         destino = carpetaGuia(titulo, carpetas);
         await mkdir(destino, { recursive: true }); await guarda(); // ya está guardada: si cierra la ventana sin tocar nada, no se pierde
         fase = 'edita'; await m.bringToFront(); await pinta(); avisa(di`Guía hecha: ${hecho.html}`); alEditar?.(m, hace).catch(falla);
@@ -149,15 +159,15 @@ export async function ensena({ donde = '', titulo = '', carpetas = guardaEn('gui
     await m.exposeFunction('testarudoPide', async (que, x) => { try { return await hace[que]?.(x); } catch (e) { return { mal: e.message.split('\n')[0] }; } });
     m.on('close', () => { if (fase === 'graba') hace.acaba().finally(listo); else listo(); }); nav.on('disconnected', listo);
     await m.goto(HOJA); await pinta();
-    if (alGrabar) await m.click('#va');
+    if (alGrabar) { if (programa) await m.check('[name=en][value=programa]'); await m.click('#va'); }
     await acabado;
     return hecho && { ...hecho, destino };
-  } finally { await nav.close().catch(() => {}); casa?.cierra(); await tira(copia); }
+  } finally { await nav.close().catch(() => {}); casa?.cierra(); g?.cierra?.(); await tira(copia); }
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [que = ''] = process.argv.slice(2).filter((x) => !x.startsWith('--')), titulo = process.argv.find((x) => x.startsWith('--titulo='))?.slice(9);
-  const r = await ensena({ donde: que, titulo }).catch((e) => { console.log(e.message); process.exitCode = 1; });
+  const r = await ensena({ donde: que, titulo, programa: process.argv.includes('--programa') }).catch((e) => { console.log(e.message); process.exitCode = 1; });
   if (r) console.log(`\n${r.html}\n${r.pdf}`);
   process.exit();
 }

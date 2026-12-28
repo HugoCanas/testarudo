@@ -40,14 +40,14 @@ export async function pintaGuia(destino) {
   const donde = g.donde && sitio(g.donde), que = g.que?.trim() || di`Son ${g.escenas.flatMap((e) => e.pasos).length} pasos.`, html = join(destino, 'index.html'), pdf = join(destino, `${g.titulo.replace(/[\\/:*?"<>|\s]+/g, ' ').trim().slice(0, 80) || 'guia'}.pdf`), md = join(destino, 'guia.md');
   await writeFile(html, paginaGuia(g, { ...h, marca, foto: (e) => van.get(e) }));
   const suyos = g.escenas.flatMap((e) => e.pasos), k = suyos.findIndex((p) => p.para); // la misma guía, como prueba de Playwright, para quien programa
-  if (suyos.every((p) => p.paso)) await writeFile(join(destino, 'prueba.spec.js'), enPlaywright({ titulo: g.titulo, casa: g.donde ?? 'http://localhost:5173/', pasos: suyos.map((p) => p.paso), frases: suyos.map((p) => p.dicho), para: k < 0 ? undefined : k, pone: k < 0 ? g.final.titulares ?? [] : [] }));
+  if (!g.programas && suyos.every((p) => p.paso)) await writeFile(join(destino, 'prueba.spec.js'), enPlaywright({ titulo: g.titulo, casa: g.donde ?? 'http://localhost:5173/', pasos: suyos.map((p) => p.paso), frases: suyos.map((p) => p.dicho), para: k < 0 ? undefined : k, pone: k < 0 ? g.final.titulares ?? [] : [] }));
   const nav = await lanza();
   try {
     const p = await nav.newPage({ colorScheme: 'light' }); await p.goto(pathToFileURL(html).href);
     const fotos = await p.evaluate(() => window.conMarcas()); let i = 0, n = 0;
     await mkdir(join(destino, 'fotos-con-marcas'), { recursive: true });
     const saca = async (e) => { if (!e.foto) return ''; const f = `fotos-con-marcas/${i + 1}.jpg`; await writeFile(join(destino, f), Buffer.from(fotos[i++].split(',')[1], 'base64')); return `\n![](${f})\n`; };
-    let t = `# ${g.titulo}\n\n${donde ? `${di`Empieza en ${`[${donde}](${g.donde})`}.`} ` : ''}${que}\n`;
+    let t = `# ${g.titulo}\n\n${donde ? `${di`Empieza en ${`[${donde}](${g.donde})`}.`} ` : g.programas?.length ? `${di`Se hace con ${new Intl.ListFormat(h.LENGUA).format(g.programas)}.`} ` : ''}${que}\n`;
     for (const e of g.escenas) t += `\n${e.pasos.map((x) => `${++n}. ${x.dicho}`).join('\n')}\n${await saca(e)}`;
     await writeFile(md, `${t}\n${g.final.dicho}\n${await saca(g.final)}`);
     await imprime(p, pdf);

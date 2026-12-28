@@ -20,13 +20,16 @@ button.va{background:var(--marca);color:#fff}button.va:hover{background:light-da
 .dichos{list-style:none;counter-reset:p;padding:0;margin:0 0 2rem;display:grid;gap:.6rem;max-width:48rem}
 .dichos li{counter-increment:p;display:grid;grid-template-columns:2rem 1fr;gap:.6rem}.dichos li::before{content:counter(p);color:var(--floja);font-variant-numeric:tabular-nums}
 .mandos{display:flex;flex-wrap:wrap;gap:.75rem}
+fieldset{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:.5rem}legend{font-weight:600;padding:0;margin-bottom:.4rem}
+fieldset label{display:flex;align-items:center;gap:.55rem;font-weight:400;font-size:1.0625rem;border:1.5px solid var(--raya);border-radius:9px;padding:.7rem 1rem;cursor:pointer}fieldset label:hover{border-color:var(--floja)}fieldset label:has(:checked){border-color:var(--marca);background:light-dark(#eef3ff,#1c2540)}fieldset input{accent-color:var(--marca);width:1.1rem;height:1.1rem;margin:0}
 </style></head><body><main>
 <section id="pregunta">
   <h1>{{Enséñamelo una vez}}</h1>
   <p class="entrada">{{Haz algo en una web como lo haces siempre. Yo apunto cada paso y te dejo la guía hecha, con sus fotos.}}</p>
   <form>
     <label>{{¿Qué vas a enseñar?}}<input type="text" name="titulo" placeholder="{{Pedir cita en la peluquería}}" autocomplete="off"></label>
-    <label>{{¿En qué web empieza?}}<input type="text" name="donde" placeholder="mi-web.com" autocomplete="off" spellcheck="false" required></label>
+    <fieldset hidden><legend>{{¿Dónde lo haces?}}</legend><label><input type="radio" name="en" value="web" checked>{{En una web}}</label><label><input type="radio" name="en" value="programa">{{En un programa de este ordenador}}</label></fieldset>
+    <label class="en-web">{{¿En qué web empieza?}}<input type="text" name="donde" placeholder="mi-web.com" autocomplete="off" spellcheck="false" required></label>
     <p class="mal" role="alert" hidden></p>
     <div class="mandos"><button class="va" id="va">{{Empezar}}</button></div>
     <small>{{Tus contraseñas no se guardan. Tu correo, tu nombre o tu tarjeta tampoco: en la guía pone «tu correo», y en las fotos salen tapados.}}</small>
@@ -34,7 +37,8 @@ button.va{background:var(--marca);color:#fff}button.va:hover{background:light-da
 </section>
 <section id="graba" hidden>
   <h1>{{Grabando}}</h1>
-  <p class="entrada">{{Haz en la otra ventana lo que quieras enseñar. Cuando acabes, vuelve aquí y pulsa Terminar.}}</p>
+  <p class="entrada" data-en="web">{{Haz en la otra ventana lo que quieras enseñar. Cuando acabes, vuelve aquí y pulsa Terminar.}}</p>
+  <p class="entrada" data-en="programa">{{Haz en el programa lo que quieras enseñar, como siempre. Cuando acabes, pulsa Terminar.}}</p>
   <div class="mesa"></div>
 </section>
 <section id="espera" hidden><h1>{{Haciendo la guía…}}</h1></section>
@@ -56,20 +60,23 @@ function pon() {
   chica.document.body.replaceChildren(el('h1', { textContent: e.pausado ? di`En pausa` : di`Grabando`, className: e.pausado ? 'quieto' : '' }), lista(), mandos());
   const l = $('ol', chica.document); if (l) l.scrollTop = l.scrollHeight;
 }
+const programa = () => $('form').en.value === 'programa';
+$('fieldset').addEventListener('change', () => { $('.en-web').hidden = programa(); $('form').donde.required = !programa(); $('.mal').hidden = true; });
 $('form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const f = ev.target, mal = $('.mal'); mal.hidden = true; $('#va').disabled = true;
-  try { chica = await documentPictureInPicture.requestWindow({ width: 340, height: 430 }); chica.document.title = 'Testarudo'; chica.document.head.append(el('style', { textContent: MESA })); chica.document.body.replaceChildren(el('p', { className: 'nada', textContent: di`Abriendo la web…` })); } catch { /* los mandos salen en esta página */ }
-  const r = await pide('empieza', { titulo: f.titulo.value, donde: f.donde.value, pantalla: [screen.availWidth, screen.availHeight] });
+  if (!programa()) try { chica = await documentPictureInPicture.requestWindow({ width: 340, height: 430 }); chica.document.title = 'Testarudo'; chica.document.head.append(el('style', { textContent: MESA })); chica.document.body.replaceChildren(el('p', { className: 'nada', textContent: di`Abriendo la web…` })); } catch { /* los mandos salen en esta página */ }
+  const r = await pide('empieza', { titulo: f.titulo.value, donde: f.donde.value, en: f.en.value, pantalla: [screen.availWidth, screen.availHeight] });
   $('#va').disabled = false;
-  if (r?.mal) { chica?.close(); chica = undefined; mal.textContent = r.mal; mal.hidden = false; f.donde.focus(); }
+  if (r?.mal) { chica?.close(); chica = undefined; mal.textContent = r.mal; mal.hidden = false; (programa() ? $('#va') : f.donde).focus(); }
 });
 
 const edita = () => retoca($('#edita'), e.guia, { di, src: (i) => `foto/${i}`, guarda: (x) => pide('guarda', x), botones: [[di`Abrir la carpeta`, () => pide('abre', 'carpeta')], [di`Ver el PDF`, () => pide('abre', 'pdf')], [di`Ver la guía`, () => pide('abre', 'html')]] });
 window.pinta = (x) => {
   e = x; document.title = x.titulo ? `${x.titulo} · Testarudo` : di`Enséñaselo una vez`;
   for (const f of ['pregunta', 'graba', 'espera', 'edita']) $(`#${f}`).hidden = x.fase !== f;
-  if (x.fase === 'pregunta') { const f = $('form'); f.titulo.value ||= x.titulo; f.donde.value ||= x.donde; (f.titulo.value ? f.donde.value ? $('#va') : f.donde : f.titulo).focus(); }
+  for (const p of document.querySelectorAll('[data-en]')) p.hidden = p.dataset.en !== (x.programa ? 'programa' : 'web');
+  if (x.fase === 'pregunta') { const f = $('form'); if (x.deWindows && $('fieldset').hidden) { $('fieldset').hidden = false; $('#pregunta .entrada').textContent = di`Haz algo en una web o en un programa como lo haces siempre. Yo apunto cada paso y te dejo la guía hecha, con sus fotos.`; if (x.programa) { f.en.value = 'programa'; $('.en-web').hidden = true; f.donde.required = false; } } f.titulo.value ||= x.titulo; f.donde.value ||= x.donde; (f.titulo.value ? f.donde.value || programa() ? $('#va') : f.donde : f.titulo).focus(); }
   if (x.fase === 'graba') pon(); else { chica?.close(); chica = undefined; }
   if (x.fase === 'edita' && puesta !== x.guia.hecha) { puesta = x.guia.hecha; edita(); scrollTo(0, 0); }
 };
