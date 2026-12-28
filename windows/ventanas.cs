@@ -55,6 +55,7 @@ namespace Testarudo {
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cual);
     [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int tecla);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern short VkKeyScan(char letra);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint como);
     public delegate bool Cada(IntPtr h, IntPtr l);
     [DllImport("user32.dll")] public static extern bool EnumWindows(Cada f, IntPtr l);
@@ -160,7 +161,8 @@ namespace Testarudo {
     readonly BlockingCollection<Action> cola = new BlockingCollection<Action>(); // de una en una, en el orden en que pasan
     readonly Dictionary<string, AutomationElement> vistos = new Dictionary<string, AutomationElement>(); IntPtr suya; // lo que se ha usado ya en esta ventana
     long ultimoClic; Point donde, desde; string ultimoQuien = ""; bool arrastra; Cosa cogida;
-    AutomationElement caja; string cajaQuien = "", antes, visto, puesto; readonly System.Threading.Timer para, ojea, reposa; volatile bool escribiendo, ojeando; long cada = 40; readonly AutomationFocusChangedEventHandler alFoco;
+    AutomationElement caja; string cajaQuien = "", antes, visto, puesto, leido; readonly System.Threading.Timer para, ojea, reposa; volatile bool escribiendo, ojeando; long cada = 40; readonly AutomationFocusChangedEventHandler alFoco;
+    bool deEl, otraCosa, winBaja, winSola; long tabulado; // si la casilla la ha elegido la persona, y si después ha pulsado otra cosa que pueda cambiarla
 
     public Grabadora(Action<object> cuenta, string carpeta, IEnumerable<int> ajenos) {
       this.cuenta = cuenta; this.carpeta = carpeta; this.ajenos = new HashSet<int>(ajenos) { Process.GetCurrentProcess().Id };
@@ -169,7 +171,7 @@ namespace Testarudo {
       if (!Win.RegisterRawInputDevices(l, 2, (uint)Marshal.SizeOf(typeof(Win.Aparato)))) throw new Exception("raw " + Marshal.GetLastWin32Error());
       var t = new Thread(() => { Win.SetThreadDpiAwarenessContext(new IntPtr(-4)); foreach (var f in cola.GetConsumingEnumerable()) try { f(); } catch (Exception e) { cuenta(new { que = "aviso", dice = e.Message }); } }) { IsBackground = true }; t.SetApartmentState(ApartmentState.MTA); t.Start();
       para = Reloj(Lee); ojea = Reloj(Repasa); reposa = Reloj(() => { if (!escribiendo && caja != null && Largo(antes)) antes = Suyo(caja); });
-      alFoco = (s, e) => { if (Pausado) return; var x = s as AutomationElement; if (x != null) cola.Add(() => { if (TOMA.Contains(Mira.Rol(x)) && !ajenos_(x)) { var q = Mira.Quien(x); if (q != cajaQuien) { Suelta(); Coge(x, q); } } }); };
+      alFoco = (s, e) => { if (Pausado) return; var x = s as AutomationElement; if (x != null) cola.Add(() => { if (TOMA.Contains(Mira.Rol(x)) && !ajenos_(x)) { var q = Mira.Quien(x); if (q != cajaQuien) { Suelta(); Coge(x, q); } if (Foto.Ahora() - tabulado < 1500) deEl = true; } }); };
       cola.Add(() => { Win.Punto p; Win.GetCursorPos(out p); Mira.En(p.X, p.Y); Automation.AddAutomationFocusChangedEventHandler(alFoco); }); // la primera vez tarda: que no le toque al primer clic
     }
     bool ajenos_(AutomationElement e) { try { return ajenos.Contains(e.Current.ProcessId); } catch { return true; } }
@@ -186,7 +188,7 @@ namespace Testarudo {
         if (Win.GetRawInputData(h, 0x10000003, sitio, ref mide, cab) != mide) return;
         var c = (Win.Cabeza)Marshal.PtrToStructure(sitio, typeof(Win.Cabeza)); var dentro = IntPtr.Add(sitio, (int)cab);
         if (c.Tipo == 0) { var r = (Win.Raton)Marshal.PtrToStructure(dentro, typeof(Win.Raton)); if (r.Botones != 0) Pulsa(r.Botones); }
-        else if (c.Tipo == 1) { var t = (Win.Teclado)Marshal.PtrToStructure(dentro, typeof(Win.Teclado)); if ((t.Banderas & 1) == 0) Tecla(t.Tecla); }
+        else if (c.Tipo == 1) { var t = (Win.Teclado)Marshal.PtrToStructure(dentro, typeof(Win.Teclado)); if ((t.Banderas & 1) == 0) Tecla(t.Tecla); else if (t.Tecla == 91 || t.Tecla == 92) { winBaja = false; if (winSola && !Pausado) Atajo("Win", Win.GetForegroundWindow(), false); winSola = false; } }
       } finally { Marshal.FreeHGlobal(sitio); }
     }
     Ojeada Ojea(Func<Cosa> que) {
@@ -244,20 +246,25 @@ namespace Testarudo {
       }
       var quien = c.Quien != "" ? c.Quien : p.X / 30 + "," + p.Y / 30; if (doble && quien == ultimoQuien && !DOS_VECES.Contains(c.Rol)) accion = "doble"; ultimoQuien = quien;
       cuenta(new { que = "paso", accion, en = En(c), quien, sel = c.Id, clave = c.Clave, momento = Momento(f, r, h, c, v.Cajas, p, t) });
-      if (TOMA.Contains(c.Rol)) Coge(c.E, c.Quien);
+      if (TOMA.Contains(c.Rol)) { if (otraCosa && c.Quien == cajaQuien) antes = Suyo(c.E); Coge(c.E, c.Quien); deEl = true; otraCosa = false; } else otraCosa = true;
     }
 
     // Lo que se escribe
     static bool Largo(string t) { return t != null && (t.Length > 60 || t.IndexOf('\n') >= 0 || t.IndexOf('\r') >= 0); }
     static string Suyo(AutomationElement e) { try { return e.Current.IsPassword ? "" : Mira.Valor(e); } catch { return null; } }
-    void Coge(AutomationElement e, string quien) { if (e == null || quien == cajaQuien) return; caja = e; cajaQuien = quien; antes = Suyo(e); visto = puesto = null; }
+    void Coge(AutomationElement e, string quien) { if (e == null || quien == cajaQuien) return; caja = e; cajaQuien = quien; antes = Suyo(e); visto = puesto = null; deEl = otraCosa = false; }
     /// <summary>Mientras se escribe, cómo va quedando: hay programas que vacían la casilla en cuanto se da a Intro.</summary>
     void Repasa() { ojeando = false; if (!escribiendo || caja == null) return; var r = Stopwatch.StartNew(); visto = Suyo(caja); cada = Math.Max(40, Math.Min(2000, r.ElapsedMilliseconds * 10)); }
-    void Suelta() { if (!escribiendo) return; para.Change(Timeout.Infinite, Timeout.Infinite); Lee(); if (Largo(antes) || Largo(visto)) { antes = Suyo(caja) ?? antes; reposa.Change(600, 1500); } puesto = null; }
+    void Suelta() {
+      if (!escribiendo) { // el teclado táctil, el dictado o pegar con el ratón no tocan ninguna tecla: se nota en que ha cambiado lo que pone
+        if (caja == null || !deEl || otraCosa) return; var a = Suyo(caja); if (a == null || a == (antes ?? "")) return; escribiendo = true;
+      }
+      para.Change(Timeout.Infinite, Timeout.Infinite); Lee(); if (Largo(antes) || Largo(visto)) { antes = Suyo(caja) ?? antes; reposa.Change(600, 1500); } else antes = leido ?? antes; puesto = null;
+    }
     void Lee() {
       if (!escribiendo) return; escribiendo = false; var e = caja; var quien = cajaQuien; if (e == null) return;
       Cosa c; try { c = Mira.Dice(e); } catch { c = new Cosa(); }
-      var ahora = Suyo(e); if (string.IsNullOrEmpty(ahora) && !string.IsNullOrEmpty(visto)) ahora = visto; // se ha vaciado sola al mandarlo
+      var ahora = Suyo(e); if (string.IsNullOrEmpty(ahora) && !string.IsNullOrEmpty(visto)) ahora = visto; leido = ahora; // se ha vaciado sola al mandarlo
       var texto = c.Clave ? "" : ahora == null ? null : Largo(antes) || Largo(ahora) ? Nuevo(antes ?? "", ahora) : ahora; if (texto != null && texto == puesto && !c.Clave) return; puesto = texto;
       var raiz = Win.GetForegroundWindow(); if (ajenos.Contains(Win.De(raiz))) return; var k = c.Caja.IsEmpty ? Win.Marco(raiz) : c.Caja; var p = new Point(k.X + k.Width / 2, k.Y + k.Height / 2); IntPtr h; var v = Ojea(() => c); v.Lista.Wait(2000);
       using (var f = Foto.En(p)) { var r = Recorte(raiz, raiz, f.Donde, p, out h); cuenta(new { que = "paso", accion = "escribe", en = En(c), quien, sel = c.Id, clave = c.Clave, texto, momento = Momento(f, r, h, c, v.Cajas, null, Foto.Ahora()) }); } ultimoQuien = quien;
@@ -265,15 +272,25 @@ namespace Testarudo {
     /// <summary>Lo que se ha añadido a un texto largo.</summary>
     static string Nuevo(string a, string b) { int i = 0, j = 0, m = Math.Min(a.Length, b.Length); while (i < m && a[i] == b[i]) i++; while (j < m - i && a[a.Length - 1 - j] == b[b.Length - 1 - j]) j++; return b.Substring(i, b.Length - i - j).Trim(); }
     void Tecla(int k) {
-      if (Pausado || k == 255 || (k >= 16 && k <= 18) || (k >= 160 && k <= 165) || k == 91 || k == 92 || k == 20 || k == 144) return; var h = Win.GetForegroundWindow(); if (ajenos.Contains(Win.De(h))) return;
+      if (k == 91 || k == 92) { if (!winBaja) winBaja = winSola = true; return; } winSola = false;
+      if (Pausado || k == 255 || (k >= 16 && k <= 18) || (k >= 160 && k <= 165) || k == 20 || k == 144) return; var h = Win.GetForegroundWindow(); if (ajenos.Contains(Win.De(h))) return;
       bool ctrl = Win.Baja(17), alt = Win.Baja(18), win = Win.Baja(91) || Win.Baja(92), junto = win || (ctrl != alt); // Ctrl y Alt a la vez es la tecla Alt Gr, que sirve para escribir @ o €
       if (junto && k == 9) return; // cambiar de ventana no es un paso: se ve en la foto siguiente
-      if (junto || k == 13 || k == 27 || (k >= 112 && k <= 135)) {
-        var n = Teclas.Nombre(k); if (n == null) return; var t = Foto.Ahora(); var texto = (junto ? (ctrl ? "Control+" : "") + (alt ? "Alt+" : "") + (win ? "Win+" : "") + (Win.Baja(16) ? "Shift+" : "") : "") + n;
-        var v = Ojea(() => Mira.Dice(AutomationElement.FocusedElement)); var p = Centro(h); var f = Foto.En(p);
-        cola.Add(() => { using (f) { Suelta(); v.Lista.Wait(3000); IntPtr q; var r = Recorte(h, h, f.Donde, p, out q); var c = v.Cosa; cuenta(new { que = "paso", accion = "tecla", texto, en = En(c), quien = c == null ? "" : c.Quien, momento = Momento(f, r, q, c, v.Cajas, null, t) }); } }); return;
+      var mueve = k == 9 || (k >= 33 && k <= 40); if ((junto && !mueve && k != 8 && k != 46) || k == 13 || k == 27 || (k >= 112 && k <= 135)) {
+        var n = Teclas.Nombre(k); if (n != null) Atajo((junto ? (ctrl ? "Control+" : "") + (alt ? "Alt+" : "") + (win ? "Win+" : "") + (Win.Baja(16) ? "Shift+" : "") : "") + n, h, junto && !alt && !win && "VXZY".IndexOf((char)k) >= 0); return;
       }
-      if (k == 9 || (k >= 33 && k <= 40)) { if (escribiendo) cola.Add(Suelta); return; }
+      if (mueve) { if (k == 9) tabulado = Foto.Ahora(); cola.Add(Suelta); return; }
+      Escribe();
+    }
+    /// <summary>Una tecla que hace algo por sí sola: Intro, F5, Ctrl+S. Las de pegar, cortar y deshacer, dentro de una casilla, son otra manera de escribir.</summary>
+    void Atajo(string texto, IntPtr h, bool cambia) {
+      if (ajenos.Contains(Win.De(h))) return; var t = Foto.Ahora(); var v = Ojea(() => Mira.Dice(AutomationElement.FocusedElement)); var p = Centro(h); var f = Foto.En(p);
+      cola.Add(() => { using (f) {
+        v.Lista.Wait(3000); var c = v.Cosa; if (cambia && c != null && TOMA.Contains(c.Rol)) { Escribe(); return; }
+        Suelta(); IntPtr q; var r = Recorte(h, h, f.Donde, p, out q); cuenta(new { que = "paso", accion = "tecla", texto, en = En(c), quien = c == null ? "" : c.Quien, momento = Momento(f, r, q, c, v.Cajas, null, t) }); otraCosa = true;
+      } });
+    }
+    void Escribe() {
       if (!escribiendo) { escribiendo = true; reposa.Change(Timeout.Infinite, Timeout.Infinite); cola.Add(() => { try { var e = AutomationElement.FocusedElement; if (e != null) Coge(e, Mira.Quien(e)); } catch { } }); }
       para.Change(700, Timeout.Infinite); if (!ojeando) { ojeando = true; ojea.Change(cada, Timeout.Infinite); }
     }
@@ -301,6 +318,10 @@ namespace Testarudo {
       Manda(v.Select(k => Una((ushort)k, 0, DE_FUERA.Contains(k) ? 1u : 0u)).Concat(v.Reverse().Select(k => Una((ushort)k, 0, 2u | (DE_FUERA.Contains(k) ? 1u : 0u)))).ToArray());
     }
     public static void Escribe(string t, int cada) { foreach (var c in t.Replace("\r\n", "\n")) { if (c == '\n') Pulsa("Enter"); else if (c == '\t') Pulsa("Tab"); else Manda(Una(0, c, 4), Una(0, c, 6)); if (cada > 0) Thread.Sleep(cada); } }
+    /// <summary>Lo mismo, tecla a tecla, como en un teclado de verdad.</summary>
+    public static void Teclea(string t, int cada) {
+      foreach (var c in t) { var v = Win.VkKeyScan(c); if (v == -1) Escribe(c.ToString(), 0); else { var l = new List<ushort>(); if ((v & 0x100) != 0) l.Add(16); if ((v & 0x200) != 0) l.Add(17); if ((v & 0x400) != 0) l.Add(18); l.Add((ushort)(v & 255)); Manda(l.Select(k => Una(k, 0, 0)).Concat(Enumerable.Reverse(l).Select(k => Una(k, 0, 2))).ToArray()); } if (cada > 0) Thread.Sleep(cada); }
+    }
     static Win.Mete Boton(uint como) { var m = new Win.Mete { Tipo = 0 }; m.Lo.Raton = new Win.MeteRaton { Banderas = como }; return m; }
     public static void Baja() { Manda(Boton(2)); }
     public static void Suelta() { Manda(Boton(4)); }
@@ -388,7 +409,7 @@ namespace Testarudo {
         case "clic": var p = Donde(d); Teclas.Clic(p, Programa.Da(d, "derecho", false), Programa.Da(d, "veces", 1)); sale = new[] { p.X, p.Y }; break;
         case "arrastra": var de = Donde(d); var a = Donde((Dictionary<string, object>)d["a"]); Win.SetCursorPos(de.X, de.Y); Thread.Sleep(60); Teclas.Baja(); for (var i = 1; i <= 12; i++) { Win.SetCursorPos(de.X + (a.X - de.X) * i / 12, de.Y + (a.Y - de.Y) * i / 12); Thread.Sleep(20); } Thread.Sleep(80); Teclas.Suelta(); break;
         case "teclas": Teclas.Pulsa((string)d["texto"]); break;
-        case "letras": Teclas.Escribe((string)d["texto"], Programa.Da(d, "cada", 0)); break;
+        case "letras": if (Programa.Da(d, "teclado", false)) Teclas.Teclea((string)d["texto"], Programa.Da(d, "cada", 0)); else Teclas.Escribe((string)d["texto"], Programa.Da(d, "cada", 0)); break;
         case "valor": sale = Mira.Valor(Cual(d)); break;
         case "foto": h = De(d); var r = Win.Marco(h); using (var b = new Bitmap(r.Width, r.Height, PixelFormat.Format24bppRgb)) { // aunque tenga otra ventana delante
             Win.Caja todaella; Win.GetWindowRect(h, out todaella); using (var g = Graphics.FromImage(b)) { using (var grande = new Bitmap(todaella.R - todaella.L, todaella.B - todaella.T, PixelFormat.Format24bppRgb)) { using (var g2 = Graphics.FromImage(grande)) { var dc = g2.GetHdc(); Win.PrintWindow(h, dc, 2); g2.ReleaseHdc(dc); } g.DrawImageUnscaled(grande, todaella.L - r.X, todaella.T - r.Y); } } b.Save((string)d["a"], ImageFormat.Png); } sale = Cuatro(r); break;

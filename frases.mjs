@@ -8,9 +8,9 @@ export const traductor = (frases) => (t, ...v) => { const clave = t.raw ? t.redu
 /** Da `frasea`, que dice un paso en el idioma de ese `di`, y `TUYO`, lo que se pone en lugar de lo que es de cada uno: no se escribe su contraseña, se dice que ahí va la suya. */
 export function fraseador(di) {
   const TUYO = { clave: di`tu contraseña`, codigo: di`el código que te llegue`, tarjeta: di`los datos de tu tarjeta`, iban: di`tu número de cuenta`, dni: di`tu DNI`, correo: di`tu correo`, telefono: di`tu teléfono`, cp: di`tu código postal`, direccion: di`tu dirección`, nacimiento: di`tu fecha de nacimiento`, apellidos: di`tus apellidos`, usuario: di`tu usuario`, nombre: di`tu nombre` };
-  const TECLA = { Enter: di`Intro`, Escape: 'Esc', ArrowDown: di`Flecha abajo`, ArrowUp: di`Flecha arriba` }, corta = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
+  const TECLA = { Enter: di`Intro`, Escape: 'Esc', Win: 'Windows', ArrowDown: di`Flecha abajo`, ArrowUp: di`Flecha arriba` }, corta = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
   const sinIconos = (t) => t.replace(/[\p{Co}\p{So}\u{FE0F}\u{200D}]/gu, '').replace(/\s+/g, ' ').replace(/« /g, '«').replace(/ »/g, '»').trim();
-  const llamado = (en) => { const t = en.split(' › ').at(-1).replace(/ #\d+$/, '').replace(/^[a-z]+\s+(?=")/, '').replace(/^"(.*)"/s, '$1').trim(); return t && !/^#\d+$/.test(t) ? `«${t}»` : ''; };
+  const llamado = (en) => { const t = en.split(' › ').at(-1).replace(/ #\d+$/, '').replace(/^[a-z]+\s+(?=")/, '').replace(/^"(.*)"/s, '$1').replace(/\s*:\s*$/, '').trim(); return t && !/^#\d+$/.test(t) ? `«${t}»` : ''; };
   function frasea({ accion, en = '', letrero, texto = '', dato, a = '', veces = 1, intro, hasta, pestana, baja, mudo }) {
     const solo = sinIconos(letrero ? `«${letrero}»` : llamado(en)), sinNombre = !/«.*[\p{L}\d].*»/u.test(solo), q = corta(solo, 90), rol = /^\w+/.exec(en)?.[0];
     const pon = dato ? TUYO[dato] : `«${corta(texto.replace(/\s+/g, ' ').trim(), 120)}»`, bis = veces === 2 ? ` ${di`dos veces`}` : veces > 2 ? ` ${di`${veces} veces`}` : '';

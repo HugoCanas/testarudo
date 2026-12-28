@@ -13,10 +13,10 @@ if (-not $lector) { $hay = [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLan
 [Console]::Out.WriteLine($(if ($lector) { "listo $($lector.RecognizerLanguage.LanguageTag)" } else { 'no hay' })); if (-not $lector) { exit }
 while ($null -ne ($ruta = $entra.ReadLine())) {
   try {
-    $archivo = Espera ([Windows.Storage.StorageFile]::GetFileFromPathAsync($ruta)) ([Windows.Storage.StorageFile]); $abierto = Espera ($archivo.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+    $archivo = Espera ([Windows.Storage.StorageFile]::GetFileFromPathAsync([IO.Path]::GetFullPath($ruta))) ([Windows.Storage.StorageFile]); $abierto = Espera ($archivo.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
     $foto = Espera ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($abierto)) ([Windows.Graphics.Imaging.BitmapDecoder]); $mapa = Espera ($foto.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
     $leido = Espera ($lector.RecognizeAsync($mapa)) ([Windows.Media.Ocr.OcrResult]); $abierto.Dispose()
     $sale = @($leido.Lines | ForEach-Object { , @($_.Words | ForEach-Object { @{ t = $_.Text; c = @([int]$_.BoundingRect.X, [int]$_.BoundingRect.Y, [int]$_.BoundingRect.Width, [int]$_.BoundingRect.Height) } }) })
     [Console]::Out.WriteLine((ConvertTo-Json -InputObject $sale -Compress -Depth 6))
-  } catch { [Console]::Out.WriteLine('[]') }
+  } catch { [Console]::Error.WriteLine("$ruta $($_.Exception.Message)"); [Console]::Out.WriteLine('[]') }
 }
