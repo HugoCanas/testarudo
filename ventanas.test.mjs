@@ -55,7 +55,7 @@ $b.Add_Click({ [void]$lista.Items.Add("$($quien.Text) · $($correo.Text)"); $qui
 `;
 test('en un Windows de verdad: se hace algo en un programa y sale la guía, con sus fotos', { skip: !ES_WINDOWS && 'hace falta Windows', timeout: 240000 }, async (t) => {
   const d = aparte('ventanas'), fotos = join(d, 'fotos'); await mkdir(fotos, { recursive: true }); await writeFile(join(d, 'agenda.ps1'), `\ufeff${AGENDA}`);
-  const app = spawn('powershell.exe', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', join(d, 'agenda.ps1')], { windowsHide: true, stdio: 'ignore' }); let manos, g;
+  const app = spawn('powershell.exe', ['-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', join(d, 'agenda.ps1')], { stdio: 'ignore' }); let manos, g;
   try {
     const t0 = Date.now(); manos = await ventanas(); t.diagnostic(`arranca en ${Date.now() - t0} ms`); let w;
     for (let i = 0; !w && i < 60; i++) { w = (await manos.pide('ventanas')).find((x) => x.titulo === 'Agenda'); if (!w) await pausa(500); } assert.ok(w, 'se abre la agenda');

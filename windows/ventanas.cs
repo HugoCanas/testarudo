@@ -342,7 +342,7 @@ namespace Testarudo {
           if (s.Trim() == "") continue; Dictionary<string, object> d; try { d = json.Deserialize<Dictionary<string, object>>(s); } catch (Exception e) { Cuenta(new { que = "aviso", dice = e.Message }); continue; }
           var que = Da(d, "que", "");
           try {
-            if (que == "graba") ancla.BeginInvoke((Action)(() => { try { mando = new Mando(Cuenta, Textos(d)); mando.Show(); g = new Grabadora(Cuenta, Da(d, "carpeta", Path.GetTempPath()), Da(d, "ajenos", new System.Collections.ArrayList()).Cast<object>().Select(Convert.ToInt32)); Cuenta(new { que = "listo" }); } catch (Exception e) { Cuenta(new { que = "roto", dice = e.Message }); } }));
+            if (que == "graba") ancla.BeginInvoke((Action)(() => { try { mando = new Mando(Cuenta, Textos(d)); mando.Show(); Win.ShowWindow(mando.Handle, 4); /* la primera ventana de un programa que se abre escondido sale escondida: la segunda vez ya no */ g = new Grabadora(Cuenta, Da(d, "carpeta", Path.GetTempPath()), Da(d, "ajenos", new System.Collections.ArrayList()).Cast<object>().Select(Convert.ToInt32)); Cuenta(new { que = "listo" }); } catch (Exception e) { Cuenta(new { que = "roto", dice = e.Message }); } }));
             else if (que == "dichos") ancla.BeginInvoke((Action)(() => { if (mando != null) mando.Pinta(Da(d, "lista", new System.Collections.ArrayList()).ToArray(), Da(d, "pausado", false)); if (g != null) g.Pausado = Da(d, "pausado", false); }));
             else if (que == "acaba") ancla.BeginInvoke((Action)(() => { if (mando != null) mando.Hide(); if (g == null) Cuenta(new { que = "fin" }); else g.Fin(m => Cuenta(new { que = "fin", momento = m })); }));
             else Manos.Haz(que, d, Cuenta);
