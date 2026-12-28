@@ -14,6 +14,7 @@ import { notifica } from './avisame.mjs';
 import { haz } from './haz.mjs';
 import { buscaIA } from './ia.mjs';
 import { di, LENGUA } from './idioma.mjs';
+import { conversa, decide, encargosDeAntes } from './movil.mjs';
 import { puesto } from './reloj.mjs';
 
 const corta = (t, n) => (t.length > n ? `${t.slice(0, n).trimEnd()}…` : t), liso = (t) => String(t ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(), dos = (n) => String(n).padStart(2, '0');
@@ -63,22 +64,31 @@ const palabras = (t) => liso(t).match(/[\p{L}\d]+/gu) ?? [], cifras = (t) => (t.
 /** Lo que pone en la página, sin menús ni botones sueltos: las frases que se comparan de una vez para otra. */
 const frasesDe = (t) => [...new Set(t.split('\n').slice(1).map((l) => { const [, a, b] = /^\s*[a-z]+(?: "(.+)"(?: \[[^\]]*\])*)?(?:: (.+))?$/.exec(l) ?? []; return (b ?? a ?? '').trim().slice(0, 300); }).filter((l) => palabras(l).length > 2))].slice(0, 400);
 /** Una IA pequeña no compara bien dos textos: lo que ha cambiado desde la última vez se le da hecho. */
-export function loNuevo(texto, antes) { const hay = frasesDe(texto), van = antes && hay.filter((l) => !antes.some((a) => parecidas(l, a))); return { hay, dice: !antes ? '' : van.length ? `${di`Nuevo desde la última vez que se lo contaste`}:\n${van.slice(0, 40).map((l) => `- ${l}`).join('\n')}` : di`En esta página no hay nada nuevo desde la última vez que se lo contaste.` }; }
+export function loNuevo(texto, antes) { const hay = frasesDe(texto), van = antes && hay.filter((l) => !antes.some((a) => parecidas(l, a))), titulares = [...texto.matchAll(/^\s*heading "(.+?)"/gm)].map(([, t]) => t); return { hay, titulares: van && titulares.filter((t) => van.includes(t)), dice: !antes ? '' : van.length ? `${di`Esto es nuevo, no estaba la última vez. Cuéntaselo lo primero, y dile que es nuevo`}:\n${van.slice(0, 40).map((l) => `- ${l}`).join('\n')}` : di`En esta página no hay nada nuevo desde la última vez: empieza por decírselo.` }; }
 
 /** La hace una vez, sin nadie delante. Devuelve { estado, dice, foto }: `espera` es que ha llegado a algo que solo puede confirmar la persona. */
 export async function hazla(x, { ia = buscaIA, avisa = () => {}, senal } = {}) {
   const dame = () => (typeof ia === 'function' ? ia() : ia);
-  if (x.guia) { const r = await haz(x.guia, x.valores ?? {}, { sinVentana: true, avisa, ia: dame, senal }); if (r.estado === 'hecho') return { estado: 'hecho', dice: `${r.tapa(r.dice)}${r.archivos.length ? `\n${r.archivos.join('\n')}` : ''}`, foto: r.fotoSin ?? r.foto }; await r.deja?.(); return r.estado === 'pregunta' ? { estado: 'espera', dice: r.tapa(r.dice), foto: r.fotoSin ?? r.foto } : { estado: 'mal', dice: r.tapa?.(r.dice) ?? r.dice, foto: r.fotoSin ?? r.foto }; }
-  const suya = await dame(); if (!suya) return { estado: 'sin ia', dice: di`No había ninguna IA en marcha en el ordenador` }; const [{ charla }, { maletin }] = await Promise.all([import('./pide.mjs'), import('./mcp.mjs')]), m = maletin({ quien: () => 'Testarudo', conVista: () => true, ia: dame, enCasa: true }), dichos = [], deAntes = await readFile(join(DONDE(), x.id, 'leido.json'), 'utf8').then(JSON.parse, () => ({})), leido = {}; let vista, mal;
+  if (x.guia) { const r = await decide(await haz(x.guia, x.valores ?? {}, { sinVentana: true, avisa, ia: dame, senal }), { senal }); if (r.estado === 'hecho') return { estado: 'hecho', dice: `${r.tapa(r.dice)}${r.archivos.length ? `\n${r.archivos.join('\n')}` : ''}`, foto: r.fotoSin ?? r.foto }; if (r.estado === 'dejado') return { estado: 'dejado', dice: r.dice }; await r.deja?.(); return r.estado === 'pregunta' ? { estado: 'espera', dice: r.tapa(r.dice), foto: r.fotoSin ?? r.foto } : { estado: 'mal', dice: r.tapa?.(r.dice) ?? r.dice, foto: r.fotoSin ?? r.foto }; }
+  const suya = await dame(); if (!suya) return { estado: 'sin ia', dice: di`No había ninguna IA en marcha en el ordenador` }; const [{ charla }, { maletin }] = await Promise.all([import('./pide.mjs'), import('./mcp.mjs')]), m = maletin({ quien: () => 'Testarudo', conVista: () => true, ia: dame, enCasa: true }), dichos = [], deAntes = await readFile(join(DONDE(), x.id, 'leido.json'), 'utf8').then(JSON.parse, () => ({})), leido = {}, nuevos = []; let vista, mal, compara;
   // Lo que lee en cada página se compara con lo de la última vez
-  const conMemoria = (t) => ({ ...t, async haz(...a) { const r = await t.haz(...a), u = r?.texto && !r.mal && /^\S.*?(https?:\/\/\S+)/.exec(r.texto)?.[1]; if (!u) return r; const { hay, dice } = loNuevo(r.texto, leido[u] ? undefined : deAntes[u]); leido[u] = [...new Set([...(leido[u] ?? []), ...hay])].slice(0, 400); return dice ? { ...r, texto: `${r.texto}\n\n${dice}` } : r; } });
+  const conMemoria = (t) => ({ ...t, async haz(...a) { const r = await t.haz(...a), u = r?.texto && !r.mal && /^\S.*?(https?:\/\/\S+)/.exec(r.texto)?.[1]; if (!u) return r; const { hay, dice, titulares } = loNuevo(r.texto, leido[u] ? undefined : deAntes[u]); if (titulares) { compara = true; nuevos.push(...titulares); } leido[u] = [...new Set([...(leido[u] ?? []), ...hay])].slice(0, 400); return dice ? { ...r, texto: `${r.texto}\n\n${dice}` } : r; } });
   const c = charla({ m: { get tools() { return m.tools.filter((t) => !['ensena', 'avisa', 'rutina', 'prueba', 'boton'].includes(t.name)).map((t) => (t.name === 'navega' ? conMemoria(t) : t)); }, cierra: m.cierra }, buscaIa: async () => suya, sale(y) { if (y.hace) avisa(y.hace); if (y.dice) dichos.push(y.dice); if (y.mal) mal = y.mal; if (y.vista) vista = y.vista; } });
   try {
     await c.pide([x.que, di`Esto te lo pide cada cierto tiempo y ahora no está delante: no le preguntes nada, hazlo y cuéntale el resultado.`, x.ultima?.estado === 'hecho' ? di`La última vez le contaste esto: «${corta(x.ultima.dice, 1000)}». Al abrir cada página verás qué hay nuevo desde entonces: empieza por eso.` : ''].filter(Boolean).join('\n\n'), senal);
-    const foto = c.espera && vista?.id ? await m.tools.find((t) => t.name === 've').haz({ id: vista.id }).then((r) => r.foto, () => undefined) : undefined; if (c.espera) return { estado: 'espera', dice: vista?.dice ?? '', foto }; if (dichos.length && Object.keys(leido).length) await writeFile(join(DONDE(), x.id, 'leido.json'), JSON.stringify(Object.fromEntries(Object.entries(leido).slice(0, 20)))); return dichos.length ? { estado: 'hecho', dice: dichos.at(-1) } : { estado: 'mal', dice: mal ?? di`No ha contado nada` };
+    const foto = c.espera && vista?.id ? await m.tools.find((t) => t.name === 've').haz({ id: vista.id }).then((r) => r.foto, () => undefined) : undefined; if (c.espera) return { estado: 'espera', dice: vista?.dice ?? '', foto }; if (dichos.length && Object.keys(leido).length) await writeFile(join(DONDE(), x.id, 'leido.json'), JSON.stringify(Object.fromEntries(Object.entries(leido).slice(0, 20)))); const novedad = compara && /resum|noticia|nuev|noved|anunci|summar|news?\b|latest/i.test(x.que) ? (nuevos.length ? `**${di`Nuevo desde la última vez`}:** ${nuevos.slice(0, 3).join(' · ')}${nuevos.length > 3 ? '…' : ''}\n\n` : `${di`Nada nuevo desde la última vez.`}\n\n`) : ''; // que quede claro aunque la IA no lo diga
+    return dichos.length ? { estado: 'hecho', dice: `${novedad}${dichos.at(-1)}` } : { estado: 'mal', dice: mal ?? di`No ha contado nada` };
   } finally { await c.cierra(); }
 }
 
+/** Lo que la persona ha pedido desde el móvil con Testarudo cerrado: se hace ahora y se le contesta allí. */
+export async function delMovil({ ia = buscaIA, avisa = () => {}, senal } = {}) {
+  const l = await encargosDeAntes(); if (!l.length) return 0; const [{ charla, sinIa }, { maletin }] = await Promise.all([import('./pide.mjs'), import('./mcp.mjs')]), m = maletin({ quien: () => 'Testarudo', conVista: () => true, ia, enCasa: true }), salen = [];
+  const c = charla({ m, buscaIa: async () => (typeof ia === 'function' ? ia() : ia), sale(x) { if (x.hace) avisa(x.hace); else salen.push(x.falta ? { dice: sinIa(x.duda, m.tools) } : x); } }), saca = () => salen.splice(0);
+  try { for (const t of l) { avisa(`«${t}»`); await conversa(t, { senal, sigueViva: (id) => c.espera === id, dime: async (x) => { await c.pide(x, senal); return saca(); }, contesta: async (a) => { const { r, sigue } = await c.contesta(a, senal); await sigue?.(); return [...(r.vista ? [{ vista: r.vista }] : r.texto ? [{ mal: r.texto }] : []), ...saca()]; } }); } } finally { await c.cierra(); } return l.length;
+}
+/** Lo último que ha contado una. */
+export async function apunta(id, { estado, dice = '', foto }) { const x = rutinas().find((y) => y.id === id); if (!x) return; if (foto) await writeFile(join(DONDE(), id, 'foto.jpg'), foto); await guarda({ ...x, ultima: { estado, dice: corta(dice, 8000), cuando: new Date().toISOString(), foto: !!foto } }); }
 /** Hace las que tocan, o solo `cual`, y avisa de cada una. `haga` es cómo se hace una: en la portada, las guías van a la cola, donde la persona puede contestar. */
 export async function tanda({ cual, ahora = Date.now(), ia = buscaIA, avisale = notifica, avisa = () => {}, senal, enlace, haga = hazla } = {}) {
   const l = rutinas().filter((x) => (cual ? x.id === cual : x.activa && x.proxima <= ahora)), salen = [];
@@ -86,8 +96,8 @@ export async function tanda({ cual, ahora = Date.now(), ia = buscaIA, avisale = 
     if (!cual) { x.proxima = siguiente(x, Math.max(ahora, Date.now())); if (!x.proxima) x.activa = false; await guarda(x); } // antes de empezar: si se corta a medias, no se repite sin parar
     const r = await haga(x, { ia, avisa, senal }).catch((e) => ({ estado: 'mal', dice: e.message })), sinIa = r.estado === 'sin ia' && !cual && (x.intentos ?? 0) < 3; if (!rutinas().some((y) => y.id === x.id)) continue; // la ha quitado mientras tanto
     if (sinIa) { x.intentos = (x.intentos ?? 0) + 1; x.proxima = Math.min(x.proxima ?? Infinity, Date.now() + 10 * 60000); x.activa = true; await guarda(x); continue; } // el ordenador se acaba de encender y la IA todavía no: se vuelve a probar en un rato
-    delete x.intentos; x.ultima = { estado: r.estado, dice: corta(r.dice ?? '', 8000), cuando: new Date().toISOString(), foto: !!r.foto }; if (r.foto) await writeFile(join(DONDE(), x.id, 'foto.jpg'), r.foto); await guarda(x); salen.push({ x, ...r });
-    const nombre = corta(x.titulo ?? x.que, 60); await avisale({ titulo: r.estado === 'hecho' ? di`Ya está: ${nombre}` : r.estado === 'espera' ? di`Falta que digas que sí: ${nombre}` : di`No ha podido ser: ${nombre}`, texto: r.dice ?? '', donde: enlace?.(x) });
+    delete x.intentos; await guarda(x); await apunta(x.id, r); salen.push({ x, ...r });
+    const nombre = corta(x.titulo ?? x.que, 60); await avisale({ titulo: r.estado === 'hecho' ? di`Ya está: ${nombre}` : r.estado === 'espera' ? di`Falta que digas que sí: ${nombre}` : r.estado === 'dejado' ? di`Lo he dejado sin hacer: ${nombre}` : di`No ha podido ser: ${nombre}`, texto: r.dice ?? '', donde: enlace?.(x) }, { x, estado: r.estado });
   }
   return salen;
 }

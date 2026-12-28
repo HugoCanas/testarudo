@@ -1,0 +1,28 @@
+// El código cuadrado que lee la cámara del móvil, dibujado aquí mismo: ni una librería ni una web por medio.
+// Por dentro es un tablero: tres cuadrados grandes para que la cámara se oriente, las letras en ceros y unos, y letras de repuesto por si una parte no se ve.
+const EXP = [], LOG = []; for (let i = 0, x = 1; i < 255; i++) { EXP[i] = x; LOG[x] = i; x = (x << 1) ^ (x > 127 ? 0x11d : 0); } // las cuentas de las letras de repuesto se hacen con números de 0 a 255
+const por = (a, b) => (a && b ? EXP[(LOG[a] + LOG[b]) % 255] : 0), CABEN = [16, 28, 44, 64, 86, 108], REPUESTO = [10, 16, 26, 18, 24, 16], TROZOS = [1, 1, 1, 2, 2, 4]; // de cada tamaño, del 1 al 6
+/** Las letras de repuesto de un trozo (Reed-Solomon): con ellas se lee aunque falte un 15 %. */
+const repuesto = (d, n) => { let g = [1]; for (let i = 0; i < n; i++) { const h = [...g, 0]; g.forEach((c, j) => { h[j + 1] ^= por(c, EXP[i]); }); g = h; } const r = [...d, ...Array(n).fill(0)]; for (let i = 0; i < d.length; i++) { const c = r[i]; if (c) g.forEach((y, j) => { r[i + j] ^= por(y, c); }); } return r.slice(d.length); };
+const MASCARAS = [(x, y) => (x + y) % 2, (x, y) => y % 2, (x) => x % 3, (x, y) => (x + y) % 3, (x, y) => (Math.floor(y / 2) + Math.floor(x / 3)) % 2, (x, y) => ((x * y) % 2) + ((x * y) % 3), (x, y) => (((x * y) % 2) + ((x * y) % 3)) % 2, (x, y) => (((x + y) % 2) + ((x * y) % 3)) % 2];
+
+/** El tablero: filas de true (negro) y false. Hasta 106 letras. */
+export function tablero(texto) {
+  const datos = [...Buffer.from(texto)], v = CABEN.findIndex((n) => datos.length + 2 <= n); if (v < 0) throw new Error('Demasiado largo para un código'); const lado = 21 + v * 4, n = CABEN[v];
+  let bits = '0100' + datos.length.toString(2).padStart(8, '0') + datos.map((x) => x.toString(2).padStart(8, '0')).join(''); bits += '0'.repeat(Math.min(4, n * 8 - bits.length)); bits += '0'.repeat((8 - (bits.length % 8)) % 8);
+  const d = bits.match(/.{8}/g).map((x) => Number.parseInt(x, 2)); for (let i = 0; d.length < n; i++) d.push(i % 2 ? 0x11 : 0xec); const t = TROZOS[v], cada = n / t, tr = Array.from({ length: t }, (_, i) => d.slice(i * cada, (i + 1) * cada)), re = tr.map((x) => repuesto(x, REPUESTO[v])), van = [];
+  for (let i = 0; i < cada; i++) for (const x of tr) van.push(x[i]); for (let i = 0; i < REPUESTO[v]; i++) for (const x of re) van.push(x[i]); const hilo = van.map((x) => x.toString(2).padStart(8, '0')).join('');
+  const m = Array.from({ length: lado }, () => Array(lado).fill(undefined)), fijo = (x, y, c) => { if (m[y]?.[x] !== undefined || x < 0 || y < 0 || x >= lado || y >= lado) return; m[y][x] = !!c; };
+  for (const [ox, oy] of [[0, 0], [lado - 7, 0], [0, lado - 7]]) for (let y = -1; y < 8; y++) for (let x = -1; x < 8; x++) fijo(ox + x, oy + y, x >= 0 && x < 7 && y >= 0 && y < 7 && (x % 6 === 0 || y % 6 === 0 || (x > 1 && x < 5 && y > 1 && y < 5)));
+  if (v) for (let y = -2; y < 3; y++) for (let x = -2; x < 3; x++) fijo(lado - 7 + x, lado - 7 + y, Math.max(Math.abs(x), Math.abs(y)) !== 1); for (let i = 8; i < lado - 8; i++) { fijo(i, 6, i % 2 === 0); fijo(6, i, i % 2 === 0); }
+  const pone = (k, marca) => { let f = k << 10; for (let i = 14; i >= 10; i--) if ((f >> i) & 1) f ^= 0x537 << (i - 10); f = ((k << 10) | f) ^ 0x5412; for (let i = 0; i < 15; i++) { const c = marca ? false : (f >> i) & 1, a = i < 6 ? [8, i] : i < 8 ? [8, i + 1] : i === 8 ? [7, 8] : [14 - i, 8], b = i < 8 ? [lado - 1 - i, 8] : [8, lado - 15 + i]; for (const [x, y] of [a, b]) m[y][x] = !!c; } m[lado - 8][8] = true; };
+  pone(0, true); const huecos = []; for (let x = lado - 1, sube = true; x > 0; x -= 2, sube = !sube) { if (x === 6) x--; for (let i = 0; i < lado; i++) for (const c of [x, x - 1]) { const y = sube ? lado - 1 - i : i; if (m[y][c] === undefined) huecos.push([c, y]); } }
+  // De los ocho disfraces posibles se queda con el que la cámara lee mejor: sin manchas grandes ni filas que parezcan una esquina
+  const pena = () => { let p = 0; for (const f of [(a, b) => m[a][b], (a, b) => m[b][a]]) for (let a = 0; a < lado; a++) { let s = ''; for (let b = 0; b < lado; b++) s += f(a, b) ? 1 : 0; for (const [x] of s.matchAll(/0{5,}|1{5,}/g)) p += x.length - 2; p += 40 * ((s.match(/(?=10111010000)/g)?.length ?? 0) + (s.match(/(?=00001011101)/g)?.length ?? 0)); } let negros = 0; for (let y = 0; y < lado; y++) for (let x = 0; x < lado; x++) { negros += m[y][x]; if (x && y && m[y][x] === m[y - 1][x] && m[y][x] === m[y][x - 1] && m[y][x] === m[y - 1][x - 1]) p += 3; } return p + 10 * Math.floor(Math.abs((negros * 20) / (lado * lado) - 10)); };
+  const disfraza = (k) => { huecos.forEach(([x, y], i) => { m[y][x] = (hilo[i] === '1') !== !MASCARAS[k](x, y); }); pone(k); };
+  let mejor = [Infinity]; for (let k = 0; k < 8; k++) { disfraza(k); const p = pena(); if (p < mejor[0]) mejor = [p, k]; } disfraza(mejor[1]); return m;
+}
+/** Para una página: el dibujo de un <path>, con el tamaño que ocupa. */
+export const trazo = (texto) => { const m = tablero(texto); return { lado: m.length + 8, d: m.flatMap((f, y) => [...f.map((c) => (c ? 1 : 0)).join('').matchAll(/1+/g)].map((x) => `M${x.index + 4} ${y + 4}h${x[0].length}v1h-${x[0].length}z`)).join('') }; };
+/** Para la terminal: dos filas del tablero en cada línea. */
+export const enLetras = (texto) => { const m = tablero(texto), b = Array(m.length + 4).fill(false), t = [b, b, ...m.map((f) => [false, false, ...f, false, false]), b, b, ...(m.length % 2 ? [b] : [])]; let s = ''; for (let y = 0; y < t.length; y += 2) s += `${t[y].map((c, x) => (c ? (t[y + 1]?.[x] ? ' ' : '▄') : t[y + 1]?.[x] ? '▀' : '█')).join('')}\n`; return s; };

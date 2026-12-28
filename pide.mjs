@@ -146,7 +146,7 @@ export function charla({ m, mas = [], buscaIa = buscaIA, sale = () => {}, pregun
         const k = JSON.stringify([x.name, x.arguments]), van2 = (hechas.get(k) ?? 0) + 1; hechas.set(k, van2); if (van2 > 2) { repes++; suelta = 0.8; }
         const h = van2 > 2 ? { mal: true, texto: di`Esto ya lo has hecho dos veces y sale lo mismo. Prueba otra cosa, o cuéntale a la persona lo que hay.` } : await usa(x, senal, true); usadas++;
         mensajes.push({ role: 'tool', id: x.id, name: x.name, content: corta(h.texto ?? '', Math.max(2500, ia.memoria * 0.9)) }); if (h.foto && !ia.sinOjos && ia.ojos) mensajes.push({ role: 'user', content: di`Esta es la foto.`, fotos: [Buffer.from(h.foto).toString('base64')] });
-        if (h.vista) sale({ vista: h.vista, name: x.name }); if (espera) return undefined; // le toca a la persona
+        if (h.vista) sale({ vista: h.vista, name: x.name, texto: h.texto }); if (espera) return undefined; // le toca a la persona
       }
       if (repes > 3) break; herramientas = van();
     }
@@ -160,7 +160,7 @@ export function charla({ m, mas = [], buscaIa = buscaIA, sale = () => {}, pregun
       const t = texto.trim(); if (!t) return;
       if (espera && (SI.test(t) || NO.test(t))) { sale({ yo: t }); await yo.contesta({ id: espera, si: SI.test(t) }, senal, true); return; } // contesta escribiendo
       dichas += `\n${t}`; hizo = []; pasado.push({ yo: t, hizo: [], dice: '' }); conIa = false; const x = entiende(t, todas());
-      if (x?.name) { const r = await usa({ name: x.name, arguments: x.args }, senal); if (r.vista) sale({ vista: r.vista, name: x.name }); else sale(r.mal ? { mal: r.texto } : { dice: r.texto }); cierra(''); return; }
+      if (x?.name) { const r = await usa({ name: x.name, arguments: x.args }, senal); if (r.vista) sale({ vista: r.vista, name: x.name, texto: r.texto }); else sale(r.mal ? { mal: r.texto } : { dice: r.texto }); cierra(''); return; }
       ia = await buscaIa(); corte(senal); if (!ia) { sale({ falta: true, duda: x?.duda }); cierra(''); return; }
       conIa = true; const de = pasado.slice(0, -1).length ? `${di`Lo que habéis hablado antes`}:\n${antes()}\n\n${di`Lo que te pide ahora`}: ` : ''; mensajes = [{ role: 'system', content: SISTEMA() }, { role: 'user', content: `${de}${t}` }];
       cierra(await piensa(t, senal));

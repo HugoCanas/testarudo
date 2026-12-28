@@ -98,7 +98,7 @@ const LISTA = ({ de, cada, dentro, elige }) => {
   return l.map((x) => ({ dice: linea(x), no: suyo(x).matches(':disabled,[aria-disabled=true]') }));
 };
 const RADIOS = (l) => l.map((e) => ({ dice: ([...(e.labels ?? [])].map((x) => x.innerText).join(' ') || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim(), no: e.disabled }));
-const OPCIONES = (e) => [...e.options].map((o) => ({ dice: o.label.replace(/\s+/g, ' ').trim(), no: o.disabled }));
+const OPCIONES = (e) => [...e.options].map((o, i) => ({ dice: o.label.replace(/\s+/g, ' ').trim(), no: o.disabled || (!i && (!o.value || /^\W*(el[ií][gj][ea]|selec(ciona|cione|t)|escoge|choose|pick|please)\b/i.test(o.label))) })); // «Elige una opción» no es una opción
 const GRANDE = () => [...document.querySelectorAll('h1,h2,h3,[role=alert],[role=status],[role=heading]')].filter((e) => e.checkVisibility()).map((e) => e.innerText.replace(/\s+/g, ' ').trim()).filter(Boolean);
 /** Pone encima de lo que es de la persona unos rectángulos, mientras se hace la foto que va a una IA. */
 const TAPA = (datos) => `(async () => { const o = (${OYE})(() => {}, {}), antes = scrollY, c = document.createElement('testarudo-tapa'); o.sabe(${JSON.stringify(datos)}); c.style.cssText = 'all:initial;position:absolute;inset:0 auto auto 0;z-index:2147483646';

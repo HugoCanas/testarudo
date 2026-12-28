@@ -18,6 +18,7 @@ import { haz, HAY_PANTALLA, PIDE_PERSONA } from './haz.mjs';
 import { buscaIA, flojo, turno } from './ia.mjs';
 import { di, LENGUA } from './idioma.mjs';
 import { vetos } from './juzga.mjs';
+import { alMovil } from './movil.mjs';
 import { sinCifras } from './pantalla.mjs';
 import { pon as ponReloj, puesto, quita as quitaReloj } from './reloj.mjs';
 
@@ -197,11 +198,11 @@ export async function pasada({ cual, ahora = Date.now(), ia = buscaIA, avisale =
     for (const a of l) {
       if (senal?.aborted) break; avisa(di`Miro «${a.titulo}»…`); if (!a.guia) nav ??= await lanza();
       const v = await visita(a, { nav, ia: a.guia ? una : a.regla.tipo === 'ia' ? await una() : undefined, conFoto: true, senal, avisa }).catch((e) => ({ mal: e.message })); a.miro = new Date().toISOString(); if (v.paso && v.paso < (a.paso ?? 0)) v.mal = v.vio; // se queda antes que el día que se apuntó: no es que no haya, es que la web ha cambiado
-      if (v.no) Object.assign(a, { activa: false, mal: v.no }); else if (v.mal) { a.fallos++; a.mal = v.mal; if (a.fallos === 5) await avisale({ titulo: di`No consigo mirar «${a.titulo}»`, texto: v.mal, donde: enlace?.(a) ?? a.donde }); } else {
+      if (v.no) Object.assign(a, { activa: false, mal: v.no }); else if (v.mal) { a.fallos++; a.mal = v.mal; if (a.fallos === 5) await avisale({ titulo: di`No consigo mirar «${a.titulo}»`, texto: v.mal, donde: enlace?.(a) ?? a.donde }, { a }); } else {
         Object.assign(a, { fallos: 0, vio: v.vio }); delete a.mal; if (a.regla?.tipo === 'ia' && v.hoja) a.base = v.hoja.lineas; // la IA ya lo ha leído: hasta que cambie, no se le vuelve a preguntar
         a.veces = [...a.veces, { t: Date.now(), ...(v.valor !== undefined && { v: v.valor }) }].slice(-400);
         if (v.foto) await writeFile(join(DONDE(), a.id, 'foto.jpg'), v.foto);
-        if (v.pasa) { a.avisado = a.miro; if (v.sirve) a.sirve = v.sirve; if (a.regla?.tipo === 'cambia') a.base = v.hoja.lineas; else a.activa = false; await avisale({ titulo: a.regla?.tipo === 'cambia' ? di`Ha cambiado «${a.titulo}»` : a.guia ? di`Ya se puede: ${a.titulo}` : di`Ya está: ${a.titulo}`, texto: v.vio, donde: enlace?.(a) ?? a.donde }); }
+        if (v.pasa) { a.avisado = a.miro; if (v.sirve) a.sirve = v.sirve; if (a.regla?.tipo === 'cambia') a.base = v.hoja.lineas; else a.activa = false; await avisale({ titulo: a.regla?.tipo === 'cambia' ? di`Ha cambiado «${a.titulo}»` : a.guia ? di`Ya se puede: ${a.titulo}` : di`Ya está: ${a.titulo}`, texto: v.vio, donde: enlace?.(a) ?? a.donde }, { a, sirve: v.sirve }); }
       }
       a.proxima = luego(a, Date.now()); if (pendientes().some((x) => x.id === a.id)) await guarda(a); salen.push({ a, ...v, hoja: undefined }); // si mientras tanto lo ha quitado, no se vuelve a poner
     }
@@ -211,7 +212,7 @@ export async function pasada({ cual, ahora = Date.now(), ia = buscaIA, avisale =
 const entre = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export const EL_AVISA = 'Testarudo.Avisos';
 /** El aviso del propio sistema, abajo a la derecha. Al pulsarlo se abre la web. */
-export function notifica({ titulo, texto = '', donde }) {
+function enPantalla({ titulo, texto = '', donde }) {
   const lanzaAviso = (que, args, entrada) => new Promise((ok) => { const h = spawn(que, args, { stdio: [entrada ? 'pipe' : 'ignore', 'ignore', 'ignore'], windowsHide: true, timeout: 20000 }); h.on('error', () => ok(false)); h.on('close', (c) => ok(c === 0)); h.stdin?.end(entrada); });
   if (process.platform === 'win32') { // el aviso de Windows, con PowerShell: no hay que instalar nada. Para que salga con su nombre y no con el de PowerShell, Testarudo se apunta como un programa más de la persona
     const web = /^https?:/.test(donde ?? ''), xml = `<toast${web ? ` activationType="protocol" launch="${entre(donde)}"` : ''} scenario="reminder"><visual><binding template="ToastGeneric"><text>${entre(titulo)}</text><text>${entre(corta(texto, 200))}</text></binding></visual><actions>${web ? `<action content="${entre(di`Abrir`)}" activationType="protocol" arguments="${entre(donde)}"/>` : ''}<action content="${entre(di`Vale`)}" activationType="system" arguments="dismiss"/></actions></toast>`;
@@ -220,6 +221,8 @@ export function notifica({ titulo, texto = '', donde }) {
   if (process.platform === 'darwin') return lanzaAviso('osascript', ['-e', 'on run a', '-e', 'display notification (item 2 of a) with title (item 1 of a) sound name "Glass"', '-e', 'end run', titulo, corta(texto, 200)]);
   return HAY_PANTALLA ? lanzaAviso('notify-send', ['-a', 'Testarudo', titulo, `${corta(texto, 200)}${donde ? `\n${donde}` : ''}`]) : Promise.resolve(false);
 }
+/** El aviso sale en el ordenador y, si la persona lo ha conectado, también en su móvil. */
+export async function notifica({ sinMovil, ...x }) { const [aqui] = await Promise.all([enPantalla(x), sinMovil ? undefined : alMovil(x)?.catch((e) => console.error(e.message))]); return aqui; }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const args = process.argv.slice(2), dicho = args.filter((x) => !x.startsWith('--')), op = (n) => { const x = args.find((y) => y === `--${n}` || y.startsWith(`--${n}=`)); return x && (x.slice(n.length + 3) || true); }, l = pendientes(), cual = (n) => l[Number(n) - 1], cuenta = (a, i) => `${String(i + 1).padStart(3)}. ${a.titulo}: ${a.cuando || di`cuando se pueda`}\n     ${a.activa ? (a.mal ? di`No he podido mirarlo: ${a.mal}` : di`Lo último que vi: ${a.vio}`) : a.avisado ? di`Ya te avisé: ${a.vio}` : di`Parado: ${a.mal}`}\n     ${a.donde ?? basename(a.guia)}`;
@@ -227,7 +230,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     if (op('siempre')) { await ponReloj(); console.log(di`Hecho: miro lo pendiente y hago las rutinas a su hora, aunque Testarudo esté cerrado. Para quitarlo: testarudo avisa --solo-abierto`); }
     else if (op('solo-abierto')) { await quitaReloj(); console.log(di`Quitado: ahora solo miro mientras Testarudo está abierto.`); }
     else if (op('quita')) { const a = cual(op('quita')); if (!a) throw new Error(di`No hay ninguno con ese número. Con «testarudo avisa» salen todos.`); await olvidalo(a.id); console.log(di`Ya no lo miro: ${a.titulo}`); }
-    else if (op('mira')) { const n = op('mira'), a = n === true ? undefined : cual(n); for (const x of await pasada({ cual: a?.id, avisa: (t) => console.log(`   ${t}`) })) console.log(`${x.pasa ? '✔' : x.mal ?? x.no ? '✘' : '·'} ${x.a.titulo}: ${x.mal ?? x.no ?? x.vio}`); if (!a) await (await import('./rutinas.mjs')).tanda({ avisa: (t) => console.log(`   ${t}`) }); }
+    else if (op('mira')) { const n = op('mira'), a = n === true ? undefined : cual(n); for (const x of await pasada({ cual: a?.id, avisa: (t) => console.log(`   ${t}`) })) console.log(`${x.pasa ? '✔' : x.mal ?? x.no ? '✘' : '·'} ${x.a.titulo}: ${x.mal ?? x.no ?? x.vio}`); if (!a) { const { delMovil, tanda } = await import('./rutinas.mjs'), avisa = (t) => console.log(`   ${t}`); await delMovil({ avisa }).catch((e) => console.log(e.message)); await tanda({ avisa }); } }
     else if (!dicho.length) console.log(l.length ? `${l.map(cuenta).join('\n')}\n\n${(await puesto()) ? di`Lo miro aunque Testarudo esté cerrado.` : di`Solo miro mientras Testarudo está abierto. Para que mire siempre: testarudo avisa --siempre`}` : `${di`No estoy pendiente de nada. Por ejemplo:`}\n  testarudo avisa "${di`cuando estas zapatillas bajen de 50 €`}" tienda.com/zapatillas`);
     else { const { sitiosDe } = await import('./pide.mjs'), { webs, resto } = sitiosDe(dicho.join(' ')), r = await pendiente({ cuando: resto.replace(/\s+(de|en|on|in|at|from)\s*(?=\s|$)(?=\s*(baj|cuest|pon|cambi|valg|haya|est|$))/i, ' '), donde: webs[0], cada: op('cada') }, { avisa: (t) => console.log(`   ${t}`) }); console.log(`\n${r.dice}`); if (r.a && !(await puesto())) console.log(di`Solo miro mientras Testarudo está abierto. Para que mire siempre: testarudo avisa --siempre`); }
   } catch (e) { console.log(`\n${e.message}`); process.exitCode = 1; }
