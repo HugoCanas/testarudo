@@ -1,0 +1,73 @@
+// node --test ventanas.test.mjs — lo que se hace en un programa de Windows sale explicado paso a paso
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { aparte, pide, tira } from './ajustes.mjs';
+import { frasea } from './ensena.mjs';
+import { datoDe, deAlguien, ES_WINDOWS, grabaVentanas, lee, loQuePone, ventanas } from './ventanas.mjs';
+
+const { jpegjs } = pide('playwright-core/lib/utilsBundle'), pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+const dichos = (l) => l.flatMap((e) => e.pasos.map((p) => frasea(p.paso))), palabras = (t, y = 100, h = 20, hueco = 8) => { let x = 40; return t.split(' ').map((w) => { const c = [x, y, w.length * 10, h]; x += w.length * 10 + hueco; return { t: w, c }; }); };
+
+test('sabe qué es de la persona y qué no, por la casilla y por lo que pone', () => {
+  assert.equal(datoDe('Correo electrónico', 'ana@ejemplo.es'), 'correo'); assert.equal(datoDe('Contacto', 'ana@ejemplo.es'), 'correo'); assert.equal(datoDe('Nombre'), 'nombre');
+  assert.equal(datoDe('Nombre del producto', 'Tornillo'), undefined); assert.equal(datoDe('Nombre:', 'informe.docx', '1001'), undefined, 'al guardar un archivo'); assert.equal(datoDe('Notas', 'Llamar mañana al 612345678 por lo del coche'), undefined, 'un texto largo que lleva un teléfono no es un teléfono');
+  const r = [palabras('Cliente: ana@ejemplo.es 612 34 56 78'), palabras('Gracias, Ana Ruiz', 200), palabras('Total: 1.234.567,89')], t = deAlguien(r, [1000, 500], [['Ana Ruiz', 'nombre']]);
+  assert.deepEqual(t.map((x) => x[4]), ['correo', 'telefono', 'nombre']); assert.ok(t[0][0] > 12 && t[0][0] < 14 && t[0][2] > 14 && t[0][1] < 20 && t[0][1] + t[0][3] > 24, JSON.stringify(t[0]));
+});
+test('si un programa no dice cómo se llama lo que se pulsa, lo lee de la foto', () => {
+  const barra = [{ t: 'Archivo', c: [10, 10, 60, 16] }, { t: 'Guardar', c: [100, 10, 60, 16] }, { t: 'como', c: [166, 11, 40, 16] }, { t: 'Ver', c: [260, 10, 30, 16] }];
+  assert.equal(loQuePone([barra], [400, 200], [35, 9]).nombre, 'Guardar como'); assert.equal(loQuePone([barra], [400, 200], [70, 9]).nombre, 'Ver'); assert.equal(loQuePone([barra], [400, 200], [50, 70]), undefined);
+});
+
+/** Un Windows de mentira: cuenta lo que se le diga como si lo hubiera hecho una persona. */
+async function deMentira(d, pasos) {
+  const foto = join(d, 'f.jpg'), im = { width: 400, height: 300, data: Buffer.alloc(400 * 300 * 4, 230) }; for (let i = 0; i < 4 * 400 * 280; i += 44) im.data[i] = 20; await writeFile(foto, jpegjs.encode(im, 90).data);
+  let di, dichas = []; const cajas = {}, g = await grabaVentanas({ carpeta: d, frasea, avisa: (t) => assert.fail(t), abre: async ({ oye }) => { di = oye; return { manda: (q, x) => { if (q === 'dichos') dichas = x.lista; if (q === 'acaba') oye({ que: 'fin', momento: { t: Date.now(), ventana: 1, titulo: 'Agenda', programa: 'Agenda', foto, mide: [400, 300], cajas: {}, caja: null } }); }, cierra() {} }; }, lee: async (l) => l.map(() => [palabras('Archivo Editar Ver', 10, 14, 20)]) });
+  let t = Date.now(); for (const { quien, ...x } of pasos) { t += 1000; const caja = [10, (quien.charCodeAt(0) % 20) * 4, 20, 5]; if (x.que === 'corrige') di({ ...x, quien, t }); else { di({ que: 'paso', quien, sel: '', clave: false, ...x, momento: { t, ventana: 1, titulo: 'Agenda', programa: 'Agenda', foto, mide: [400, 300], cajas: { ...cajas }, caja, punto: x.punto ?? [50, 50], ...x.momento } }); cajas[quien] = caja; } await pausa(5); }
+  return { ...(await g.fin()), dichas };
+}
+test('junta lo que se hace en un programa como en una web: lo escrito y el botón van en la misma foto, y lo de cada uno no sale', async () => {
+  const d = aparte('ventanas'); await mkdir(d, { recursive: true });
+  try {
+    const { escenas, programas, dichas } = await deMentira(d, [
+      { accion: 'pulsa', en: 'menuitem "Archivo"', quien: 'a' }, { accion: 'pulsa', en: 'textbox "Nombre"', quien: 'n' }, { accion: 'escribe', en: 'textbox "Nombre"', quien: 'n', texto: 'Ana Ruiz' }, { accion: 'pulsa', en: 'textbox "Notas"', quien: 'o' }, { accion: 'escribe', en: 'textbox "Notas"', quien: 'o', texto: 'Del gimnasio' },
+      { accion: 'escribe', en: 'textbox "Clave"', quien: 'c', texto: '', clave: true }, { accion: 'pulsa', en: 'button "Guardar"', quien: 'g' }, { accion: 'pulsa', en: 'combobox "Grupo"', quien: 'z' }, { accion: 'pulsa', en: 'option "Trabajo"', quien: 't' }, { accion: 'pulsa', en: 'option "Ana"', quien: 'l' }, { accion: 'doble', en: 'option "Ana"', quien: 'l' },
+      { accion: 'pulsa', en: 'textbox "Hoja"', quien: 'h' }, { que: 'corrige', accion: 'selecciona', quien: 'h', texto: 'Mi título' }, { accion: 'pulsa', en: '""', quien: 'x', punto: [39, 6] }, { accion: 'pulsa', en: 'option "Foto.png"', quien: 'f' }, { que: 'corrige', accion: 'arrastra', quien: 'f', a: 'treeitem "Viaje"' }, { accion: 'escribe', en: '""', quien: 'j', texto: null }, { accion: 'tecla', en: '""', quien: 'j', texto: 'Control+S' }]);
+    assert.deepEqual(dichos(escenas), ['Pulsa «Archivo»', 'En «Nombre» escribe tu nombre', 'En «Notas» escribe «Del gimnasio»', 'En «Clave» escribe tu contraseña', 'Pulsa «Guardar»', 'Pulsa «Grupo»', 'Elige «Trabajo»', 'Haz doble clic en «Ana»', 'Selecciona «Mi título»', 'Pulsa «Editar»', 'Arrastra «Foto.png» hasta «Viaje»', 'Escribe aquí', 'Pulsa la tecla Ctrl+S']);
+    assert.equal(escenas[1].pasos.length, 4, 'las tres casillas y el botón, en la misma foto'); assert.deepEqual(programas, ['Agenda']); assert.equal(dichas.length, 13); assert.ok(!JSON.stringify(escenas.map(({ foto, ...e }) => e)).includes('Ana Ruiz'));
+  } finally { await tira(d); }
+});
+
+// Con un programa de verdad, y el ratón y el teclado de verdad. Hace falta Windows
+const AGENDA = `
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$f = New-Object Windows.Forms.Form -Property @{ Text = 'Agenda'; ClientSize = '460,380'; StartPosition = 'Manual'; Location = '80,60'; Font = (New-Object Drawing.Font 'Segoe UI', 10) }
+$menu = New-Object Windows.Forms.MenuStrip; $archivo = $menu.Items.Add('&Archivo'); $limpia = $archivo.DropDownItems.Add('&Vaciar la lista'); $f.Controls.Add($menu); $f.MainMenuStrip = $menu
+$y = 40; function Pon($letrero, $c) { $l = New-Object Windows.Forms.Label -Property @{ Text = $letrero; AutoSize = $true; Location = "16,$($script:y + 4)" }; $c.Location = "140,$script:y"; $c.Width = 280; $f.Controls.Add($l); $f.Controls.Add($c); $script:y += 38; $c }
+$quien = Pon 'Contacto:' (New-Object Windows.Forms.TextBox); $correo = Pon 'Correo:' (New-Object Windows.Forms.TextBox); $clave = Pon 'Contraseña:' (New-Object Windows.Forms.TextBox -Property @{ UseSystemPasswordChar = $true })
+$grupo = Pon 'Grupo:' (New-Object Windows.Forms.ComboBox -Property @{ DropDownStyle = 'DropDownList' }); [void]$grupo.Items.AddRange(@('Amigos', 'Trabajo', 'Familia'))
+$b = New-Object Windows.Forms.Button -Property @{ Text = '&Guardar'; Location = "140,$y"; Size = '110,32' }; $f.Controls.Add($b); $lista = New-Object Windows.Forms.ListBox -Property @{ Location = "16,$($y + 44)"; Size = '404,100' }; $f.Controls.Add($lista)
+$b.Add_Click({ [void]$lista.Items.Add("$($quien.Text) · $($correo.Text)"); $quien.Text = ''; $correo.Text = ''; $clave.Text = '' }); $limpia.Add_Click({ $lista.Items.Clear() })
+[void]$f.ShowDialog()
+`;
+test('en un Windows de verdad: se hace algo en un programa y sale la guía, con sus fotos', { skip: !ES_WINDOWS && 'hace falta Windows', timeout: 240000 }, async (t) => {
+  const d = aparte('ventanas'), fotos = join(d, 'fotos'); await mkdir(fotos, { recursive: true }); await writeFile(join(d, 'agenda.ps1'), `\ufeff${AGENDA}`);
+  const app = spawn('powershell.exe', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', join(d, 'agenda.ps1')], { windowsHide: true, stdio: 'ignore' }); let manos, g;
+  try {
+    const t0 = Date.now(); manos = await ventanas(); t.diagnostic(`arranca en ${Date.now() - t0} ms`); let w;
+    for (let i = 0; !w && i < 60; i++) { w = (await manos.pide('ventanas')).find((x) => x.titulo === 'Agenda'); if (!w) await pausa(500); } assert.ok(w, 'se abre la agenda');
+    const ve = async () => (await manos.pide('arbol', { ventana: w.ventana })).flatMap((x) => x.nodos), busca = async (rol, nombre) => { for (let i = 0; i < 10; i++) { const n = (await ve()).find((x) => x.rol === rol && x.nombre === nombre && x.caja); if (n) return n; await pausa(200); } throw new Error(`no veo ${rol} "${nombre}": ${JSON.stringify((await ve()).map((x) => `${x.rol} "${x.nombre}"`))}`); };
+    const toca = async (rol, nombre, mas) => { await manos.pide('clic', { i: (await busca(rol, nombre)).i, ...mas }); await pausa(400); }, escribe = async (texto) => { await manos.pide('letras', { texto, cada: 30 }); await pausa(150); };
+    await manos.pide('delante', { ventana: w.ventana }); const avisos = [];
+    g = await grabaVentanas({ carpeta: fotos, ajenos: [manos.pid], frasea, avisa: (x) => { avisos.push(x); t.diagnostic(`aviso: ${x}`); } }); await pausa(3000);
+    await toca('textbox', 'Contacto:'); await escribe('El del seguro'); await toca('textbox', 'Correo:'); await escribe('ana@ejemplo.es'); await manos.pide('teclas', { texto: 'Tab' }); await pausa(300); await escribe('secreto1');
+    await toca('combobox', 'Grupo:'); await pausa(500); await toca('option', 'Trabajo'); await toca('button', 'Guardar'); await pausa(600); await toca('menuitem', 'Archivo'); await pausa(400); await toca('menuitem', 'Vaciar la lista'); await pausa(1200);
+    const { escenas, final, programas } = await g.fin(), l = dichos(escenas); t.diagnostic(l.join(' | ')); t.diagnostic(JSON.stringify(programas)); t.diagnostic(JSON.stringify(escenas.map((e) => ({ mide: e.mide, tapa: e.tapa, cajas: e.pasos.map((p) => p.caja) }))));
+    if (process.env.TESTARUDO_FOTOS) { await mkdir(process.env.TESTARUDO_FOTOS, { recursive: true }); for (const [i, e] of [...escenas, final].entries()) if (e.foto) await writeFile(join(process.env.TESTARUDO_FOTOS, `${i}.jpg`), e.foto); }
+    assert.deepEqual(l, ['En «Contacto:» escribe «El del seguro»', 'En «Correo:» escribe tu correo', 'En «Contraseña:» escribe tu contraseña', 'Pulsa «Grupo:»', 'Elige «Trabajo»', 'Pulsa «Guardar»', 'Pulsa «Archivo»', 'Pulsa «Vaciar la lista»']);
+    assert.ok(escenas.every((e) => e.foto?.length > 3000 && e.pasos.every((p) => p.caja)), 'cada paso con su foto y su sitio'); assert.ok(!JSON.stringify(escenas.map(({ foto, ...e }) => e)).match(/ana@|secreto1/), 'lo de cada uno no sale'); assert.ok(final.foto);
+  } finally { g?.cierra(); manos?.cierra(); app.kill(); await pausa(300); await tira(d); }
+});

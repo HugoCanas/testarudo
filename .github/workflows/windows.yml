@@ -1,0 +1,38 @@
+name: Windows
+on: { push: { branches: [prueba-windows] } }
+permissions: { contents: read }
+concurrency: { group: windows, cancel-in-progress: true }
+jobs:
+  prueba:
+    runs-on: ${{ matrix.en }}
+    timeout-minutes: 15
+    strategy: { fail-fast: false, matrix: { en: [windows-2025, windows-2022] } }
+    env: { TESTARUDO_IDIOMA: es, TESTARUDO_CUENTA: 1, TESTARUDO_FOTOS: "${{ github.workspace }}/sale", TEMP: "${{ github.workspace }}/temporal", TMP: "${{ github.workspace }}/temporal" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --ignore-scripts; mkdir sale, temporal
+        shell: pwsh
+      - name: Qué hay
+        shell: powershell
+        run: |
+          $PSVersionTable | Out-String; [Environment]::UserInteractive; query session 2>&1 | Out-String
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing; [Windows.Forms.Screen]::PrimaryScreen.Bounds | Out-String
+          $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $s.Width, $s.Height; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$env:TESTARUDO_FOTOS\pantalla.png")
+          Get-WindowsCapability -Online -Name 'Language.OCR*' | Where-Object State -eq Installed | Select-Object -ExpandProperty Name
+      - name: Letras
+        shell: powershell
+        continue-on-error: true
+        run: |
+          "$env:TESTARUDO_FOTOS\pantalla.png" | powershell -NoProfile -ExecutionPolicy Bypass -File windows\letras.ps1
+      - name: El antivirus, por si le parece raro
+        shell: powershell
+        continue-on-error: true
+        run: |
+          $m = Get-ChildItem 'C:\ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe', 'C:\Program Files\Windows Defender\MpCmdRun.exe' -ErrorAction SilentlyContinue | Select-Object -Last 1; "$m"
+          & $m -Scan -ScanType 3 -File "$PWD\windows" -DisableRemediation; "sale $LASTEXITCODE"
+      - run: node --test --test-reporter=spec ventanas.test.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "fotos-${{ matrix.en }}", path: sale, if-no-files-found: ignore }

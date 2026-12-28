@@ -11,13 +11,14 @@ export function fraseador(di) {
   const TECLA = { Enter: di`Intro`, Escape: 'Esc', ArrowDown: di`Flecha abajo`, ArrowUp: di`Flecha arriba` }, corta = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
   const sinIconos = (t) => t.replace(/[\p{Co}\p{So}\u{FE0F}\u{200D}]/gu, '').replace(/\s+/g, ' ').replace(/« /g, '«').replace(/ »/g, '»').trim();
   const llamado = (en) => { const t = en.split(' › ').at(-1).replace(/ #\d+$/, '').replace(/^[a-z]+\s+(?=")/, '').replace(/^"(.*)"/s, '$1').trim(); return t && !/^#\d+$/.test(t) ? `«${t}»` : ''; };
-  function frasea({ accion, en = '', letrero, texto = '', dato, a = '', veces = 1, intro, hasta, pestana, baja }) {
+  function frasea({ accion, en = '', letrero, texto = '', dato, a = '', veces = 1, intro, hasta, pestana, baja, mudo }) {
     const solo = sinIconos(letrero ? `«${letrero}»` : llamado(en)), sinNombre = !/«.*[\p{L}\d].*»/u.test(solo), q = corta(solo, 90), rol = /^\w+/.exec(en)?.[0];
     const pon = dato ? TUYO[dato] : `«${corta(texto.replace(/\s+/g, ' ').trim(), 120)}»`, bis = veces === 2 ? ` ${di`dos veces`}` : veces > 2 ? ` ${di`${veces} veces`}` : '';
     const dicho = {
       pulsa: () => (sinNombre ? di`Pulsa aquí` : rol === 'checkbox' || rol === 'switch' ? di`Marca o desmarca ${q}` : rol === 'radio' || rol === 'option' ? di`Elige ${q}` : di`Pulsa ${q}`) + bis,
       doble: () => (sinNombre ? di`Haz doble clic aquí` : di`Haz doble clic en ${q}`), menu: () => (sinNombre ? di`Haz clic derecho aquí` : di`Haz clic derecho en ${q}`),
-      escribe: () => (hasta ? (sinNombre ? di`Muévelo hasta ${pon}` : di`Mueve ${q} hasta ${pon}`) : !dato && !texto ? (sinNombre ? di`Borra lo que pone aquí` : di`Borra lo que pone en ${q}`) : sinNombre ? di`Escribe aquí ${pon}` : di`En ${q} escribe ${pon}`),
+      selecciona: () => di`Selecciona ${pon}`,
+      escribe: () => (mudo ? (sinNombre ? di`Escribe aquí` : di`Escribe en ${q}`) : hasta ? (sinNombre ? di`Muévelo hasta ${pon}` : di`Mueve ${q} hasta ${pon}`) : !dato && !texto ? (sinNombre ? di`Borra lo que pone aquí` : di`Borra lo que pone en ${q}`) : sinNombre ? di`Escribe aquí ${pon}` : di`En ${q} escribe ${pon}`),
       elige: () => (sinNombre ? di`Elige aquí ${pon}` : di`En ${q} elige ${pon}`), tecla: () => di`Pulsa la tecla ${TECLA[texto] ?? texto.replace('Control', 'Ctrl')}` + bis,
       sube: () => (sinNombre ? di`Pulsa aquí y elige tu archivo` : di`Pulsa ${q} y elige tu archivo`), arrastra: () => di`Arrastra ${q} hasta ${corta(sinIconos(llamado(a)), 90)}`,
       ve: () => di`Entra en ${texto.replace(/^https?:\/\/(www\.)?|\/$/g, '')}`, atras: () => di`Vuelve atrás`, recarga: () => di`Recarga la página`,
