@@ -76,7 +76,7 @@ export async function anda(ctx, casa, pasos, { datos = process.env, tope, oido, 
   catch (e) { return { p, noAbre: di`No se puede abrir ${casa}: ${/ERR_[A-Z_]+/.exec(e.message)?.[0] ?? e.message.split('\n')[0]}` }; }
   for (let i = desde; i < pasos.length; i++) try {
     const otro = await mira(p, i); if (otro?.salta !== undefined) { i = otro.salta - 1; p = hojas.at(-1) ?? p; continue; } const paso = otro?.paso ?? pasos[i];
-    const { l, ahora } = ['ve', 'atras', 'recarga', 'tecla'].includes(paso.accion) ? {} : await halla(p, paso, tope), antes = frasea(paso), luego = ahora && frasea({ ...paso, en: ahora, letrero: undefined }); if (ahora && antes !== luego) cambia({ paso: i + 1, antes, ahora: luego });
+    const { l, ahora } = ['ve', 'atras', 'recarga', 'tecla'].includes(paso.accion) ? {} : await halla(p, paso, otro?.tope ?? tope), antes = frasea(paso), luego = ahora && frasea({ ...paso, en: ahora, letrero: undefined }); if (ahora && antes !== luego) cambia({ paso: i + 1, antes, ahora: luego });
     await cada(p, i, l);
     if (para(i)) { if (l && !(await l.isEnabled())) throw new Error(di`está desactivado`); if (oido && l) { await l.evaluate((e) => window.testarudoOye.toca(e)); await pausa(400); } return { p, parado: i }; }
     const habia = hojas.length; await haz(p, l, paso, datos);

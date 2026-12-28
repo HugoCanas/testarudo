@@ -141,7 +141,7 @@ const parecido = (a, b) => { const [x, y] = [a, b].map((t) => new Set(liso(sinCi
  * `foto` es para la persona, y `fotoSin`, para una IA: lleva tapado lo que es suyo, y `tapa` hace lo mismo con un texto. Si hay que entrar con la cuenta se abre una ventana y lo hace ella; la contraseña no pasa por aquí.
  */
 export async function haz(carpeta, valores = {}, mas = {}) {
-  const { ventana = false, sinVentana = !HAY_PANTALLA, datos = {}, avisa = () => {}, tope = 8000, donde, espera = 600000, destinos = guardaEn('encargos'), persona, senal, ia } = mas;
+  const { ventana = false, sinVentana = !HAY_PANTALLA, datos = {}, avisa = () => {}, tope = 8000, donde, espera = 600000, destinos = guardaEn('encargos'), persona, senal, ia, alQuedar } = mas; // `alQuedar` mira la página en la que se queda, antes de que se cierre
   const g = JSON.parse(await readFile(join(carpeta, 'guia.json'), 'utf8')), { l, paran, entrar } = pasosDe(g), ps = parametros(g), mios = { ...misDatos() }, t0 = Date.now(), DE_FUERA = {};
   for (const d of Object.keys(TUYO)) { const v = datos[`TESTARUDO_${d.toUpperCase()}`]; if (v) (DE_ELLA.has(d) ? DE_FUERA : mios)[DE_ELLA.has(d) ? `TESTARUDO_${d.toUpperCase()}` : d] = v; }
   const pide = ps.filter((x) => !x.entra), raro = Object.keys(valores).find((k) => !ps.some((x) => x.clave === k)); if (raro) throw new Error(pide.length ? di`«${raro}» no es un dato de esta guía. Los que hay: ${pide.map((x) => x.clave).join(', ')}` : di`Esta guía no tiene ningún dato que cambiar, así que «${raro}» sobra`);
@@ -151,7 +151,7 @@ export async function haz(carpeta, valores = {}, mas = {}) {
   const paradas = [], dichos = new Map(), elegido = new Map(), diceSe = (i, paso) => { dichos.set(i, frasea(paso)); }; // cómo se dice cada paso esta vez, y qué se ha elegido de verdad cuando se pide «jueves»
   const deQue = new Map(ps.flatMap((x) => [...x.pasos.map((i) => [i, { x }]), ...(x.elige ?? []).map((i) => [i, { x, sale: true }])]));
 
-  const sitio = await sitioDe(g, donde); let nav, p, reloj, cerrado, actual = 0, entrado, sesion, sinEntrar, habia = [];
+  const sitio = await sitioDe(g, donde); let nav, p, reloj, cerrado, actual = 0, entrado, sesion, sinEntrar, tarde, habia = [];
   const cambiados = [], saltados = [], avisos = [], preguntas = [], archivos = [], bajando = [], dados = new Set(), porQue = new Map(), arreglos = new Map(), curados = [], probados = [], destino = join(destinos, `${basename(carpeta).replace(/(-\d+){5,6}$/, '')}-${hoy()}-${String(t0 % 60000).padStart(5, '0')}`);
   const cierra = async () => { if (cerrado) return; cerrado = true; clearTimeout(reloj); await nav?.close().catch(() => {}); await sitio.cierra(); };
   senal?.addEventListener('abort', () => { cierra(); });
@@ -178,7 +178,7 @@ export async function haz(carpeta, valores = {}, mas = {}) {
         if (deAviso && i + 1 < l.length && (await esta(i + 1))) return i + 1;
         if (deDentro && luego < l.length && !probado && lleva > 3000 && /^https?:/.test(l[luego].url ?? '') && new URL(l[luego].url).origin === new URL(p.url()).origin && l[luego].url !== p.url()) { probado = true; await p.goto(l[luego].url, { waitUntil: 'domcontentloaded' }).catch(() => {}); } // ya se está dentro, pero en otra página
       }
-      return i; // que diga el propio paso qué le pasa
+      tarde = true; return i; // que diga el propio paso qué le pasa, ya sin esperar otra vez
     }
     /** Le toca a la persona: entrar con su cuenta, o escribir su tarjeta. Se le deja la ventana y se sigue cuando se ve lo de después. */
     async function leToca(i) {
@@ -201,7 +201,7 @@ export async function haz(carpeta, valores = {}, mas = {}) {
       if (paso.accion === 'sube') return { ...paso, ruta: resolve(v) };
       if (typeof q.x.vale === 'number') { const veces = Math.min(Math.max(Math.round(Number(v)) || 0, 0), 99); diceSe(i, { ...paso, veces }); return { ...paso, veces }; }
       const elige = paso.accion === 'elige', radio = !paso.entre?.de && /^radio /.test(paso.en); let hay = [], k = -1, antes = '', desde = 0; if (!elige && !radio && !paso.entre?.de) return igual ? undefined : otroNombre();
-      for (const t1 = Date.now(); k < 0 && Date.now() - t1 < tope;) { // puede tardar en salir: las ciudades de una provincia, los días libres. Si lleva un rato igual, ya no va a salir
+      for (const t1 = Date.now(), hasta = tarde ? 1 : tope; k < 0 && Date.now() - t1 < hasta;) { // puede tardar en salir: las ciudades de una provincia, los días libres. Si lleva un rato igual, ya no va a salir
         hay = (await (elige ? halla(p, paso, 300).then((x) => x.l.evaluate(OPCIONES)) : radio ? marco(paso).getByRole('radio').evaluateAll(RADIOS) : marco(paso).evaluate(LISTA, paso.entre)).catch(() => [])).filter((x) => x.dice);
         const libres = hay.map((x) => (x.no ? '' : x.dice)); if (elige && v.includes(', ') && !libres.includes(v) && v.split(', ').every((t) => libres.includes(t))) return { ...paso, texto: v }; // varias a la vez
         k = cual(libres, v, q.sale); if (libres.join('|') !== antes) { antes = libres.join('|'); desde = Date.now(); } else if (k < 0 && hay.length && Date.now() - desde > 2500) break; if (k < 0) await pausa(300);
@@ -213,13 +213,13 @@ export async function haz(carpeta, valores = {}, mas = {}) {
       const { nombres, ...entre } = paso.entre, n = (await marco(paso).evaluate(LISTA, { ...entre })).findIndex((x) => x.dice === es); await marco(paso).evaluate(LISTA, { ...entre, elige: n }); return { ...paso, en: '', letrero: undefined, sel: '[data-testarudo-elige]' };
     }
     async function antes(pagina, i) {
-      p = pagina; actual = i;
+      p = pagina; actual = i; tarde = false;
       try {
         if (!dados.has(i)) { // si ya se había parado aquí, lo de antes está hecho
           const j = await adelante(i); if (j !== i) { for (let k = i; k < j; k++) saltados.push(l[k].dicho); return { salta: j }; }
           const { dato } = l[i].paso, q = deQue.get(i); if ((DE_ELLA.has(dato) && !DE_FUERA[`TESTARUDO_${dato.toUpperCase()}`]) || (q?.x.entra && !valor(q.x))) return { salta: await leToca(i) };
         }
-        const paso = await conLoPedido(i); if (paso?.veces === 0) return { salta: i + 1 }; return paso && { paso };
+        const paso = await conLoPedido(i); if (paso?.veces === 0) return { salta: i + 1 }; return { paso, tope: tarde ? 700 : undefined };
       } catch (e) { porQue.set(i, e); throw e; }
     }
 
@@ -228,7 +228,7 @@ export async function haz(carpeta, valores = {}, mas = {}) {
     /** En qué ha quedado, con su foto. Se apunta, para poder mirarlo otro día. */
     async function queda(estado, suyo, aqui) {
       const { foto, fotoSin } = await fotos(aqui), texto = await p.evaluate(() => document.querySelector('main,[role=main]')?.innerText.trim() || document.body.innerText).then((t) => t.replace(/[^\S\n]+/g, ' ').replace(/ ?\n\s*/g, '\n').trim().slice(0, 6000)).catch(() => ''), ruta = foto && join(destino, estado === 'hecho' ? 'foto.jpg' : `${estado}-${actual + 1}.jpg`);
-      const x = { estado, titulo: g.titulo, ...suyo, foto, fotoSin, ruta, texto, tapa, url: p.url(), avisos: avisos.splice(0), cambiados: [...cambiados], saltados: [...saltados], archivos: [...archivos], destino, segundos: Math.round((Date.now() - t0) / 100) / 10, pide: pide.map((q) => ({ clave: q.clave, nombre: q.nombre, valor: elegido.get(q.clave) ?? valor(q), ...(q.dato && !dado(q) && { tapado: TUYO[q.dato] }) })), cierra };
+      const x = { estado, titulo: g.titulo, ...suyo, visto: await alQuedar?.(p), foto, fotoSin, ruta, texto, tapa, url: p.url(), avisos: avisos.splice(0), cambiados: [...cambiados], saltados: [...saltados], archivos: [...archivos], destino, segundos: Math.round((Date.now() - t0) / 100) / 10, pide: pide.map((q) => ({ clave: q.clave, nombre: q.nombre, valor: elegido.get(q.clave) ?? valor(q), ...(q.dato && !dado(q) && { tapado: TUYO[q.dato] }) })), cierra };
       await mkdir(destino, { recursive: true }); if (foto) await writeFile(ruta, foto); if (foto && estado !== 'hecho') paradas.push(ruta);
       await writeFile(join(destino, 'encargo.json'), JSON.stringify({ titulo: g.titulo, guia: resolve(carpeta), estado, seguro: x.seguro, dice: tapa(x.dice), cuando: new Date().toISOString(), url: x.url, valores: Object.fromEntries(pide.filter((q) => !q.dato).map((q) => [q.clave, elegido.get(q.clave) ?? valor(q)])), archivos: archivos.map((f) => basename(f)), foto: ruta && basename(ruta), texto: tapa(texto).slice(0, 3000) }, null, 1));
       clearTimeout(reloj); if (estado === 'hecho') { for (const f of paradas) await unlink(f).catch(() => {}); if (ventana && !sinVentana) await pausa(2500); await cierra(); } else { reloj = setTimeout(cierra, espera); reloj.unref?.(); } return x;

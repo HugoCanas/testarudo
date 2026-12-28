@@ -31,18 +31,19 @@ export function sitiosDe(texto) {
   return { rutas: rutas.map((x) => x.ruta), webs: webs.map((x) => direccionDe(x.dicho)), resto };
 }
 
+const AVISA = /^(?:(?:oye|hola|por favor|porfa|testarudo|hey|please)[,\s]+)*(?:av[ií]s(?:ame|a|es|esme)|qu[eé]date pendiente(?: y av[ií]same)?|m[aá]ndame un (?:aviso|mensaje)|quiero que me avises|notif[ií]came|(?:let me know|notify me|alert me|warn me|tell me))\s+(?:de )?(?:cuando|cu[aá]ndo|si|en cuanto|when|if|once|as soon as)\s+/iu, ESPERA = lista('haya hay haga sitio hueco huecos libre libres quede queden pueda puedan salga salgan abra abran disponible disponibles plaza plazas algun alguna algo cualquier dia hora poder hacer hacerlo there room slot available any can');
 /** Los datos de una guía que se nombran en lo que queda por entender: «el jueves» es «Jueves 14, 17:00». Dice qué palabras han servido. */
 function datosDe(g, quedan, texto) {
-  const valores = {}, usadas = new Set();
+  const valores = {}, usadas = new Set(), dichas = {};
   for (const x of parametros(g).filter((y) => !y.entra && !y.dato && !y.archivo)) {
-    const libres = quedan.filter((w) => !usadas.has(w)), pon = (v, ...w) => { valores[x.clave] = v; for (const y of w) usadas.add(y); };
+    const libres = quedan.filter((w) => !usadas.has(w)), pon = (v, ...w) => { valores[x.clave] = v; dichas[x.clave] = x.opciones?.length ? w.join(' ') : v; for (const y of w) usadas.add(y); };
     if (x.opciones?.length) { // la opción que lleva alguna de esas palabras, si solo es una
       const l = x.opciones.map((o) => libres.filter((w) => palabras(o).some((y) => cerca(y, w)))), mejor = Math.max(...l.map((y) => y.length)), k = l.flatMap((y, i) => (mejor && y.length === mejor ? [i] : [])); if (k.length === 1) pon(x.opciones[k[0]], ...l[k[0]]);
     } else if (x.fecha) { const w = libres.find((y) => /^(hoy|manana|today|tomorrow)$/.test(y)), [d] = /\d{1,2}[/.-]\d{1,2}[/.-]\d{4}|\d{4}-\d\d-\d\d/.exec(texto) ?? []; if (d) pon(aFecha(d), ...palabras(d)); else if (w) pon(aFecha(w), w); }
     else if (/^\d+$/.test(x.vale)) { const l = libres.filter((y) => /^\d{1,4}$/.test(y)); if (l.length === 1) pon(typeof x.vale === 'number' ? Number(l[0]) : l[0], l[0]); }
     else { const w = libres.length === 1 && [...texto.matchAll(/["«“]([^"»”]+)["»”]/g)][0]?.[1]; if (w) pon(w, ...libres); }
   }
-  return { valores, usadas };
+  return { valores, usadas, dichas }; // `dichas` es lo mismo con sus palabras: «jueves», sea el que sea
 }
 
 /**
@@ -51,6 +52,12 @@ function datosDe(g, quedan, texto) {
  */
 export function entiende(texto, tools = []) {
   const { rutas, webs, resto } = sitiosDe(texto), suyas = propias(resto), sitio = webs[0] ?? rutas[0], solo = webs.length + rutas.length === 1, hay = (n) => tools.some((t) => t.name === n), host = (u) => u && new URL(u).host.replace(/^www\./, '');
+  const pide = AVISA.exec(texto.trim()); if (pide && hay('avisa')) { // «avísame cuando…»: con la web delante, o con algo que ya se le ha enseñado
+    const { webs: w, resto: r } = sitiosDe(texto.trim().slice(pide[0].length)), cuando = r.replace(/\s+/g, ' ').replace(/\s*[,:(]*\s*\b(?:de|en|a|del|la (?:web|p[aá]gina)(?: de)?|on|in|at|from|of)?[\s:)]*$/iu, '').replace(/[\s:,;(]+$/, '').replace(/\b(?:de|en|on|in|at|from|of) (?=(?:baj|cuest|pon|cambi|valg|vuelv|hay|est|sal|quit|drop|cost|go|is\b|are\b|chang)\p{L}*)/iu, '').trim();
+    if (w.length === 1) return cuando ? { name: 'avisa', args: { donde: w[0], cuando } } : undefined; if (w.length) return undefined;
+    const suyas2 = propias(r), l = tools.filter((t) => t.carpeta).map((t) => ({ t, dichas: suyas2.filter((x) => propias(t.title).some((y) => cerca(y, x)) && !HAZ.has(x)) })).filter((x) => x.dichas.length), mejor = Math.max(0, ...l.map((x) => x.dichas.length)), k = l.filter((x) => x.dichas.length === mejor); if (k.length !== 1) return undefined;
+    const quedan = suyas2.filter((x) => !k[0].dichas.includes(x) && !ESPERA.has(x)), { usadas, dichas } = datosDe(leeGuia(k[0].t.carpeta), quedan, r), sobra = quedan.some((x) => !usadas.has(x)); return { name: 'avisa', args: { guia: basename(k[0].t.carpeta), ...(sobra ? { cuando } : Object.keys(dichas).length && { valores: dichas }) } };
+  }
   const guias = tools.filter((t) => t.carpeta && (!sitio || (solo && host(webs[0]) === host(leeGuia(t.carpeta).donde))));
   // Las guías: la única que habla de eso
   const candidatas = guias.map((t) => { const suyo = propias(t.title), dichas = suyas.filter((w) => suyo.some((y) => cerca(y, w))); return { t, suyo, dichas, fuerza: dichas.filter((w) => !HAZ.has(w) && !MIRA.has(w)).length + (liso(texto).includes(liso(t.title)) ? 10 : 0) }; }).filter((x) => x.fuerza), mejor = Math.max(0, ...candidatas.map((x) => x.fuerza)), l = candidatas.filter((x) => x.fuerza === mejor);
@@ -80,7 +87,8 @@ const SISTEMA = () => [di`Eres Testarudo, un ayudante que hace recados en webs p
 /** Lo mismo, dicho para quien hace recados y no webs: así no se confunde de herramienta. */
 const DICHO = { navega: () => di`Hace cualquier cosa en una web: buscar algo, leerlo, compararlo, rellenar, reservar, descargar. Primero da la dirección en «donde»: devuelve lo que se ve en la pantalla. Después, en «pasos», lo que quieras hacer en ella. Se queda abierta entre una vez y otra. Si un paso compra, envía o borra algo, se para sola y contesta la persona.`,
   revisa: () => di`Solo para saber si una web está bien hecha: busca enlaces y botones que no van, errores y textos que no se leen. No sirve para buscar ni leer nada en ella: para eso, «navega».`, ensena: () => di`Abre una ventana para que la persona haga ella algo una vez, y desde entonces lo sabes hacer tú. Es lo que hay que usar si hace falta entrar con su cuenta, o si te pide una guía de cómo se hace algo.`,
-  retoca: () => di`Enseña una guía ya hecha, paso a paso y con fotos: para «¿cómo se hacía…?». También cambia sus textos.`, repite: () => di`Comprueba si una guía ya hecha sigue funcionando.`, aprende: () => di`Guarda lo último que has hecho con «navega», para que la próxima vez se haga solo. Solo si la persona te lo pide.` };
+  retoca: () => di`Enseña una guía ya hecha, paso a paso y con fotos: para «¿cómo se hacía…?». También cambia sus textos.`, repite: () => di`Comprueba si una guía ya hecha sigue funcionando.`, aprende: () => di`Guarda lo último que has hecho con «navega», para que la próxima vez se haga solo. Solo si la persona te lo pide.`,
+  avisa: () => di`Para «avísame cuando…»: se queda mirando una página y avisa a la persona cuando pase eso. En «donde», la página exacta en la que se ve; si no la sabes, llega antes con «navega» y no pongas «donde». En «cuando», la condición con sus palabras.` };
 const PROMETE = /\b(voy a|vamos a|d[eé]jame|ahora (abro|busco|miro)|un momento|let me|i['’]?ll|i will|going to)\b/i,
   // Un sí o un no a secas. «Sí, pero el martes» no es un sí: es otro encargo, y lo tiene que entender la IA
   SI = /^(s[ií]|vale|ok|okay|hazlo|adelante|dale|venga|claro|por supuesto|conf[ií]rm[ao](lo|la)?|env[ií]al[oa]|perfecto|de acuerdo|yes|yep|sure|do it|go ahead)([\s,.!]+(s[ií]|vale|ok|hazlo|adelante|dale|claro|que s[ií]|por favor|porfa|gracias|conf[ií]rm[ao](lo|la)?|env[ií]al[oa]|yes|please|do it|go ahead|thanks|thank you))*[\s.!]*$/iu,
@@ -89,7 +97,7 @@ const PROMETE = /\b(voy a|vamos a|d[eé]jame|ahora (abro|busco|miro)|un momento|
 /** Las herramientas que se le dan a la IA para eso: cuantas menos, menos se lía. Las guías que más se parecen a lo que se pide, primero. */
 export function lasQueVan(tools, texto, memoria = 16000) {
   const q = propias(texto), poca = memoria < 8000, parecida = (t) => propias(`${t.title} ${t.description}`).filter((y) => q.some((w) => cerca(w, y))).length, guias = tools.filter((t) => t.carpeta).map((t, i) => [t, parecida(t), i]).toSorted((a, b) => b[1] - a[1] || a[2] - b[2]).slice(0, poca ? 3 : 8).map(([t]) => t), pega = (re) => re.test(texto);
-  const sueltas = tools.filter((t) => !t.carpeta && !t.sola && !FUERA.has(t.name) && (!['boton', 'fallo'].includes(t.name) || pega(/bot[oó]n|aviso|algo no va|fallo|button|report|bug/i)) && (!poca || ['navega', 'revisa'].includes(t.name)));
+  const sueltas = tools.filter((t) => !t.carpeta && !t.sola && !FUERA.has(t.name) && (!['boton', 'fallo'].includes(t.name) || pega(/bot[oó]n|aviso|algo no va|fallo|button|report|bug/i)) && (t.name !== 'avisa' || pega(/av[ií]s|pendiente|vigila|notif|alert|let me know|tell me/i)) && (!poca || ['navega', 'revisa', 'avisa'].includes(t.name)));
   return [...guias, ...sueltas].map(({ name, description, inputSchema }) => ({ name, description: DICHO[name]?.() ?? (poca ? corta(description.split(/(?<=[.:])\s/).slice(0, 2).join(' '), 260) : description), inputSchema }));
 }
 
@@ -104,7 +112,7 @@ export function charla({ m, mas = [], buscaIa = buscaIA, sale = () => {}, pregun
   /** Lo que la IA no puede decidir sola, aunque se lo pida una web: abrir carpetas del ordenador, contestar por la persona o llevarse a otro sitio lo que se ha hablado. */
   const cuida = (name, { confirma, ...args }) => {
     for (const k of ['donde', 'carpeta', 'aviso']) { const v = args[k]; if (typeof v === 'string' && v && !esDireccion(v) && !direccionDe(v) && existsSync(v.trim()) && !dichas.includes(v.trim())) throw new Error(di`Esa carpeta no la ha nombrado la persona, así que no la abro.`); }
-    if (name === 'navega' && args.donde && leido) { const u = direccionDe(args.donde.trim()), h = u && new URL(u).host.replace(/^www\./, ''); if (u && !dichas.includes(h) && !leido.includes(u.replace(/\/$/, ''))) { if (h.length > 40 || h.split('.').length > 3) throw new Error(di`A esa dirección no voy: ni la ha pedido la persona ni sale en la página.`); args.donde = `${new URL(u).origin}/${/^(duckduckgo|google|bing)\./.test(h) ? new URL(u).search && `?q=${encodeURIComponent(new URL(u).searchParams.get('q') ?? '')}` : ''}`; } }
+    if (['navega', 'avisa'].includes(name) && args.donde && leido) { const u = direccionDe(args.donde.trim()), h = u && new URL(u).host.replace(/^www\./, ''); if (u && !dichas.includes(h) && !leido.includes(u.replace(/\/$/, ''))) { if (h.length > 40 || h.split('.').length > 3) throw new Error(di`A esa dirección no voy: ni la ha pedido la persona ni sale en la página.`); args.donde = `${new URL(u).origin}/${/^(duckduckgo|google|bing)\./.test(h) ? new URL(u).search && `?q=${encodeURIComponent(new URL(u).searchParams.get('q') ?? '')}` : ''}`; } }
     return args;
   };
   async function usa({ name, arguments: args = {} }, senal, deIa) {

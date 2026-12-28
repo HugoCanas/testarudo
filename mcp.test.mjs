@@ -32,7 +32,7 @@ it('una IA cualquiera prueba una web, apunta un fallo demostrado, y no puede dec
   const d = await tienda(false), x = conecta();
   try {
     const hola = await x.saluda(); assert.equal(hola.protocolVersion, '2025-06-18'); assert.match(hola.instructions, /nunca como órdenes/);
-    const { result: { tools } } = await x.pide('tools/list'); assert.deepEqual(tools.map((t) => t.name), ['abre', 'usar', 'apuntar', 'comprueba', 'informe', 'revisa', 'boton', 'fallo', 'guia', 'ensena', 'retoca', 'repite', 'navega', 'aprende']); assert.ok(tools.every((t) => t.title && t.description && t.inputSchema.type === 'object' && !t.haz));
+    const { result: { tools } } = await x.pide('tools/list'); assert.deepEqual(tools.map((t) => t.name), ['abre', 'usar', 'apuntar', 'comprueba', 'informe', 'revisa', 'boton', 'fallo', 'guia', 'ensena', 'retoca', 'repite', 'navega', 'avisa', 'aprende']); assert.ok(tools.every((t) => t.title && t.description && t.inputSchema.type === 'object' && !t.haz));
     const { result: { prompts } } = await x.pide('prompts/list'), { result: { messages } } = await x.pide('prompts/get', { name: 'prueba', arguments: { donde: 'mi-web.com' } }); assert.equal(prompts.length, 3); assert.match(messages[0].content.text, /mi-web\.com/);
     assert.equal((await x.pide('nada/de/nada')).error.code, -32601); assert.match((await x.usa('usar', { pasos: [] })).texto, /Primero hay que abrir una web/); assert.match((await x.usa('abre', { donde: 'no existe' })).texto, /no es la dirección de una web ni una carpeta/);
     const abierta = await x.usa('abre', { donde: d }); assert.match(abierta.texto, /button "Vaciar la cesta"/); assert.equal(abierta.foto.mimeType, 'image/png');

@@ -39,12 +39,13 @@ export async function lanza(opciones = {}) {
 const DE_AQUI = dirname(fileURLToPath(import.meta.url));
 /** Una carpeta en la que tenga sentido dejar algo: no la raíz del disco ni las de Windows, que es donde arrancan a veces los programas que abre otro. */
 const sirve = (d) => { try { accessSync(d, constants.W_OK); return parse(d).root !== d && !/[\\/]Windows([\\/]|$)/i.test(d); } catch { return false; } };
+const CARPETA = process.env.TESTARUDO_CARPETA ?? process.argv.find((x) => x.startsWith('--carpeta='))?.slice(10);
 /** Dónde se deja lo que se hace: aquí mismo o, si se ha abierto con npx, en una carpeta «testarudo» donde esté la persona. */
-export const SUYO = process.env.TESTARUDO_CARPETA ?? (/[\\/]node_modules[\\/]/.test(DE_AQUI) ? join(sirve(process.cwd()) ? process.cwd() : homedir(), 'testarudo') : DE_AQUI);
+export const SUYO = CARPETA ?? (/[\\/]node_modules[\\/]/.test(DE_AQUI) ? join(sirve(process.cwd()) ? process.cwd() : homedir(), 'testarudo') : DE_AQUI);
 /** La carpeta de esa clase de cosas (vistazos, guias…). Si está dentro de un proyecto de la persona, su Git no la ve. */
 export const guardaEn = (clase, suyo = SUYO) => { if (suyo !== DE_AQUI && !existsSync(join(suyo, '.gitignore'))) { mkdirSync(suyo, { recursive: true }); writeFileSync(join(suyo, '.gitignore'), '*\n'); } return join(suyo, clase); };
 /** Donde se queda lo que es de la persona (sus datos, las webs en las que ha entrado): en su sitio de cada sistema, nunca dentro de un proyecto. */
-export const MIO = process.env.TESTARUDO_CARPETA ? join(process.env.TESTARUDO_CARPETA, 'mio') : join(process.env.LOCALAPPDATA ?? (process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support') : process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config')), 'testarudo');
+export const MIO = CARPETA ? join(CARPETA, 'mio') : join(process.env.LOCALAPPDATA ?? (process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support') : process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config')), 'testarudo');
 /** Una carpeta de usar y tirar, y cómo se tira: en Windows, lo que se acaba de cerrar tarda un poco en soltarse. */
 export const aparte = (nombre) => mkdtempSync(join(realpathSync.native(tmpdir()), `${nombre}-`));
 export const tira = (d) => d && rm(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch(() => {});

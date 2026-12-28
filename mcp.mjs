@@ -8,6 +8,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { aparte, guardaEn, hoy, lanza, tira } from './ajustes.mjs';
+import { olvidalo, pasada, pendiente, pendientes } from './avisame.mjs';
 import { poneBoton } from './boton.mjs';
 import { DATOS, guardaDatos, misDatos } from './cuentas.mjs';
 import { carpetaGuia, ensena, grabadora, redacta } from './ensena.mjs';
@@ -18,6 +19,7 @@ import { di, LENGUA } from './idioma.mjs';
 import { informe } from './informe.mjs';
 import { ACCIONES, aria, busca, dicho, prepara } from './manos-web.mjs';
 import { mismo } from './pantalla.mjs';
+import { puesto } from './reloj.mjs';
 import { misGuias, repite } from './repite.mjs';
 import { cuaderno, cuenta, web } from './testarudo.mjs';
 import { enseña, idDe, leeDe, MIME, vista, VISTA, vistaGuia, vistaSesion, vistaVistazo } from './vistas.mjs';
@@ -50,8 +52,8 @@ async function guiaDe(donde, pasos, { titulo, que = '', textos = [], final, hast
   } finally { await nav.close(); }
 }
 
-/** Lo que se le ofrece a la IA, y lo que hay abierto mientras hablan. `quien` dice cómo se llama esa IA, y `conVista`, si su programa enseña pantallas dentro del chat. */
-export function maletin({ de = '', quien = () => di`tu IA`, conVista = () => false, hazlo = ensena, revision = revisa, encarga = hazEncargo, ia, deFuera = (u) => !deCasa(u) } = {}) {
+/** Lo que se le ofrece a la IA, y lo que hay abierto mientras hablan. `quien` dice cómo se llama esa IA; `conVista`, si su programa enseña pantallas dentro del chat, y `enCasa`, si es la propia página de Testarudo. */
+export function maletin({ de = '', quien = () => di`tu IA`, conVista = () => false, hazlo = ensena, revision = revisa, encarga = hazEncargo, ia, deFuera = (u) => !deCasa(u), enCasa = false } = {}) {
   let casa, c, empieza, abriendo, suWeb;
   const cierra = async () => { const x = casa; casa = c = undefined; x?.cierra?.(); await tira(x?.copia); };
   /** Una dirección o una carpeta, como la escribiría cualquiera. */
@@ -150,6 +152,13 @@ export function maletin({ de = '', quien = () => di`tu IA`, conVista = () => fal
         }
         for (let f; pregunta && !conVista() && (f = formulario(x));) { const a = await pregunta(f.q); if (!a) break; x.r = await sigue(x, a.action === 'accept' ? f.lee(a.content ?? {}) : { si: false }); }
         const h = queda(x); return foto || x.r.estado !== 'va' ? h : { ...h, foto: undefined };
+      } },
+    { name: 'avisa', title: di`Avisar cuando pase algo`, description: di`Se queda pendiente de una página y avisa a la persona en su ordenador cuando pase lo que ha dicho: que algo baje de precio, que vuelva a haber, que salga una nota o una fecha, que quede cita, que cambie. Úsala cuando te pida que la avises de algo. En «donde», la página exacta en la que se ve; si no sabes cuál es, llega antes con «navega». En «cuando», la condición, con sus palabras. Si es algo que ya sabes hacer, en vez de la web da su «guia»: avisa en cuanto se pueda, sin confirmarlo. Sin nada, dice de qué está pendiente.`,
+      inputSchema: forma({ donde: texto(di`La dirección de la página. Si ya está abierta con «navega», no hace falta`), cuando: texto(di`Lo que tiene que pasar: baje de 50 €, salga la nota de Redes, cambie`), guia: texto(di`El nombre de la guía, si es algo que ya se sabe hacer`), valores: { type: 'object', description: di`Lo que se quiere en esa guía: { "cuando": "jueves" }` }, cada: { type: 'integer', description: di`Cada cuántos minutos se mira. Si no se dice, cada hora` }, quita: texto(di`El nombre de lo que hay que dejar de mirar`) }),
+      async haz({ donde, cuando, guia: cu, valores, cada, quita: fuera }, dice, pregunta, senal) {
+        const l = pendientes(); if (fuera) { const x = l.find((a) => a.id === fuera) ?? l[parecida(l.map((a) => a.titulo), String(fuera))]; if (!x) throw new Error(di`No estoy pendiente de nada que se llame así.`); await olvidalo(x.id); return di`Ya no lo miro: ${x.titulo}`; }
+        if (!cuando && !cu && !donde) return l.length ? l.map((a) => `- ${a.titulo}${a.cuando ? `: ${a.cuando}` : ''}. ${a.activa ? `${di`Lo último que vi`}: ${a.mal ?? a.vio}` : a.avisado ? `${di`Ya avisé`}: ${a.vio}` : a.mal}`).join('\n') : di`No estoy pendiente de nada.`;
+        const u = donde ? cual(donde) : suWeb?.url; if (!cu && (!u || !esDireccion(u))) throw new Error(di`Falta decir en qué página lo miro, en «donde».`); const r = await pendiente({ cuando, valores, cada, ...(cu ? { guia: guia(cu) } : { donde: u }) }, { ...(ia && { ia }), avisa: dice, senal }); return { texto: `${r.dice}${!r.a || enCasa || (await puesto()) ? '' : `\n${di`Solo miro mientras Testarudo o este programa están abiertos. Para que mire siempre, la persona puede escribir en su terminal: testarudo avisa --siempre`}`}`, foto: r.foto };
       } },
     { name: 'aprende', ui: true, title: di`Guardarlo para repetirlo`, description: di`Guarda lo último que se ha hecho con «navega» como una guía con fotos. Desde entonces se repite solo, en segundos, con otros datos y sin que lo tengas que pensar otra vez. Ofrécelo cuando haya salido bien y sea algo que la persona vaya a querer más veces.`, inputSchema: forma({ titulo: texto(di`Qué hace, como lo diría una persona: Pedir cita con el médico`) }, 'titulo'),
       async haz({ titulo }, dice) {
@@ -312,5 +321,5 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
   const s = atiende(process.stdin, process.stdout, { de, version }), adios = () => s.cierra().finally(() => process.exit());
   if (process.stdin.isTTY) console.error(`${di`Esto lo arranca tu IA, no hace falta que lo abras tú. Para conectarla:`}\n\n  claude mcp add testarudo -- npx -y ${JSON.parse(readFileSync(new URL('package.json', import.meta.url), 'utf8')).desde} mcp\n`);
   for (const x of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(x, adios);
-  s.fin.then(adios);
+  s.fin.then(adios); setInterval(() => { pasada().catch((e) => console.error(e.message)); }, 60000).unref(); // mientras la IA esté abierta, también se mira lo que ha quedado pendiente
 }

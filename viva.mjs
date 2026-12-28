@@ -75,7 +75,7 @@ export function viva({ sinVentana = !HAY_PANTALLA, ventana = false, avisa = () =
   async function apunta(x) { if (!x.foto) return x; const d = await carpeta(); x.destino = d; x.ruta = join(d, 'foto.jpg'); await writeFile(x.ruta, x.foto); await writeFile(join(d, 'encargo.json'), JSON.stringify({ titulo: x.titulo, estado: 'hecho', seguro: true, dice: tapa(x.dice), cuando: new Date().toISOString(), url: x.url, valores: Object.fromEntries(x.pide.filter((q) => !q.tapado).map((q) => [q.nombre, q.valor])), archivos: archivos.map((f) => basename(f)), foto: 'foto.jpg' }, null, 1)); return x; }
 
   const yo = {
-    get abierta() { return !!p; }, get inicio() { return inicio; }, get dados() { return dados.map(({ paso, dato, pregunto, cookies }) => ({ paso, dato, pregunto, cookies })); }, cierra,
+    get abierta() { return !!p; }, get url() { return p?.url(); }, get inicio() { return inicio; }, get dados() { return dados.map(({ paso, dato, pregunto, cookies }) => ({ paso, dato, pregunto, cookies })); }, cierra,
     async abre(u, { conFoto } = {}) {
       if (!p) await empieza(); descansa(); avisa(di`Abro ${u}`);
       if (!deCasa(u)) { const r = await ctx.request.get(new URL('/robots.txt', u).href, { timeout: 8000 }).catch(() => undefined); if (r?.ok() && /text\/plain/.test(r.headers()['content-type'] ?? '') && vetos(await r.text())('/')) throw new Error(di`${new URL(u).host} pide que no entren programas, así que ahí no entro.`); }
