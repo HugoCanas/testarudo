@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 // Lo que enseñaste una vez, hecho por ti todas las que quieras y con otros datos: la cita de otro día, el pedido de siempre, la factura de este mes.
 // Vale desde la terminal, desde la página de Testarudo y desde cualquier IA, que ve cada guía como una herramienta más. Antes de comprar, enviar o borrar se para y pregunta.
-// node haz.mjs ["Pedir cita"] [--cuando="Jueves 14"] [--si: no preguntes] [--ventana: para verlo] [--habilidad=CARPETA: para llevártelo a otra IA]
+// node haz.mjs ["Pedir cita"] [--cuando="Jueves 14"] [--con=correo.txt: los datos que salgan de ese texto] [--si: no preguntes] [--ventana: para verlo] [--habilidad=CARPETA: para llevártelo a otra IA]
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { guardaEn, hoy, lanza, tira } from './ajustes.mjs';
-import { misDatos, recuerda, sesionDe } from './cuentas.mjs';
+import { encargo, fechasEn, reparte } from './apuntes.mjs';
+import { DATOS, misDatos, recuerda, sesionDe } from './cuentas.mjs';
 import { deCasa } from './direcciones.mjs';
 import { frasea, TUYO } from './ensena.mjs';
 import { pesan, suenaA } from './escenas.mjs';
-import { buscaIA } from './ia.mjs';
+import { buscaIA, turno } from './ia.mjs';
 import { di, IDIOMA, LENGUA } from './idioma.mjs';
 import { OYE } from './oye.mjs';
 import { llamado as entrecomilla, sinCifras } from './pantalla.mjs';
@@ -52,7 +53,7 @@ export function pasosDe(g) {
  * Lo que es de la persona no tiene valor: hay que darlo, o sale de sus datos guardados. Lo de entrar con la cuenta lleva `entra`, y no se pide.
  */
 export function parametros(g) {
-  const { l, entrar } = pasosDe(g), salen = [], usadas = new Set(['confirma', 'ventana', 'ahora', 'si', 'habilidad']);
+  const { l, entrar } = pasosDe(g), salen = [], usadas = new Set(['confirma', 'ventana', 'ahora', 'si', 'con', 'habilidad']);
   const pon = (i, nombre, { si, ...mas }) => { const base = apodo(nombre) || apodo(si) || 'dato'; let c = base; for (let k = 2; usadas.has(c); k++) c = `${base}_${k}`; usadas.add(c); salen.push({ clave: c, nombre: nombre || si, pasos: [i], ...mas, ...(i >= entrar.desde && i <= entrar.hasta && { entra: true }) }); };
   for (const [i, { paso }] of l.entries()) {
     const { accion, en = '', texto = '', dato, entre, veces, mudo } = paso, nombre = corta(llamado(en)), es = accion === 'elige' ? texto : entre?.es ?? paso.letrero ?? llamado(en);
@@ -81,12 +82,22 @@ export function cual(l, quiere, laPrimera) {
   for (const vale of [(t) => q.split(' ').every((x) => ` ${t} `.includes(` ${x} `)), (t) => q.length > 2 && t.startsWith(q)]) { const k = n.flatMap((t, j) => (t && q && vale(t) ? [j] : [])); if (k.length === 1 || (laPrimera && k.length)) return k[0]; }
   return /^((la|el|lo) )?(primer[ao]?|first)( |$)/.test(q) ? n.findIndex(Boolean) : -1;
 }
-/** Una fecha como la diría cualquiera: 15/3/2027, hoy, mañana o hoy+7. */
+/**
+ * Los datos de una guía que salen de un correo o una nota: { clave: { vale, mira } }, con `mira` si no lo pone tal cual. `piensa(mensajes, forma)` le pregunta a una IA lo que no se ve sin pensar; sin ella también vale.
+ */
+export async function conTexto(g, texto, piensa, hoyEs = new Date()) {
+  const l = parametros(g).filter((x) => !x.entra && !x.archivo), ingles = IDIOMA === 'en', campos = l.map((x) => ({ nombre: x.nombre || DATOS[x.dato] || '', auto: x.dato === 'cp' ? 'postal-code' : x.dato ?? '', tipo: x.fecha || x.dato === 'nacimiento' ? 'date' : x.opciones?.length ? 'select' : typeof x.vale === 'number' ? 'number' : 'text', ...(x.opciones?.length && { opciones: x.opciones, rotulos: x.opciones }) })), salen = reparte(texto, campos, hoyEs, ingles);
+  const fechas = fechasEn(texto, hoyEs, ingles), dia = (t) => /(?<!\p{L})(lunes|martes|miercoles|jueves|viernes|sabado|domingo|monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?!\p{L})/u.exec(liso(t))?.[1];
+  l.forEach((x, i) => { // las opciones de un calendario cambian cada día: se busca el mismo día de la semana, aunque el número sea otro
+    const suyo = fechas.length === 1 && dia(fechas[0].de), van = suyo && x.opciones?.some(dia) && !salen.some((y) => y.i === i) ? x.opciones.filter((o) => dia(o) === suyo) : undefined; if (van) salen.push({ i, valor: van.length === 1 ? van[0] : suyo, mira: true });
+  });
+  const e = piensa && encargo(texto, campos, salen, hoyEs, IDIOMA); if (e) salen.push(...e.lee(await Promise.resolve(piensa(e.mensajes, e.forma)).catch(() => '')));
+  return Object.fromEntries(salen.map((x) => [l[x.i].clave, { vale: l[x.i].opciones?.length || typeof x.valor === 'string' ? x.valor : x.dice, ...(x.mira && { mira: true }) }]));
+}
+/** Una fecha como la diría cualquiera: 15/3/2027, 15 de marzo, el jueves, mañana o hoy+7. */
 export function aFecha(t, hoyEs = new Date()) {
-  const q = liso(t), dia = /^\s*(hoy|today)\s*(?:\+\s*(\d+))?\s*$/i.exec(t), mas = dia ? Number(dia[2] ?? 0) : /^(manana|tomorrow)$/.test(q) ? 1 : undefined;
-  if (mas !== undefined) { const d = new Date(hoyEs.getFullYear(), hoyEs.getMonth(), hoyEs.getDate() + mas); return hoy(d).slice(0, 10); }
-  const m = /^\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\s*$/.exec(t); if (!m) return t;
-  const [d, me] = IDIOMA === 'en' && Number(m[1]) <= 12 ? [m[2], m[1]] : [m[1], m[2]]; return `${m[3]}-${me.padStart(2, '0')}-${d.padStart(2, '0')}`;
+  const [, , mas] = /^\s*(hoy|today)\s*\+\s*(\d+)\s*$/i.exec(t) ?? []; if (mas) return hoy(new Date(hoyEs.getFullYear(), hoyEs.getMonth(), hoyEs.getDate() + Number(mas))).slice(0, 10);
+  const [x] = fechasEn(t, hoyEs, IDIOMA === 'en'), sin = (y) => liso(y).replace(/^(el|para el|on|the) /, ''); return x && sin(x.de) === sin(t) ? x.valor : t;
 }
 
 // Lo que se mira dentro de la página
@@ -327,7 +338,7 @@ ${entrar.hasta >= 0 ? `\n${di`Entra con la cuenta de la persona: la primera vez 
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
-  const args = process.argv.slice(2), ops = Object.fromEntries(args.filter((x) => x.startsWith('--')).map((x) => { const [, k, v] = /^--([^=]+)(?:=(.*))?$/s.exec(x) ?? [, x, true]; return [k.replace(/-/g, '_'), v ?? true]; })), quiere = args.filter((x) => !x.startsWith('--')).join(' '), { si, ventana, habilidad: aHabilidad, donde, idioma, json, ...valores } = ops;
+  const args = process.argv.slice(2), ops = Object.fromEntries(args.filter((x) => x.startsWith('--')).map((x) => { const [, k, v] = /^--([^=]+)(?:=(.*))?$/s.exec(x) ?? [, x, true]; return [k.replace(/-/g, '_'), v ?? true]; })), quiere = args.filter((x) => !x.startsWith('--')).join(' '), { si, ventana, habilidad: aHabilidad, donde, idioma, json, con, ...valores } = ops;
   const consola = json ? undefined : process.stdin.isTTY && process.stdout.isTTY ? createInterface({ input: process.stdin, output: process.stdout }) : undefined, dice = json ? () => {} : console.log, tapado = (x) => (consola || !x.tapado ? x.valor : `[${x.tapado}]`), tapa = (t = '') => (consola ? t : r.tapa?.(t) ?? t); let r; // sin nadie delante, quien lo lee es otro programa o una IA: lo guardado de la persona no se le enseña
   try {
     const l = sabe();
@@ -339,6 +350,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     }
     const { carpeta, g } = laQueSeLlama(quiere, l);
     if (aHabilidad) { const d = await habilidad(carpeta, aHabilidad === true ? undefined : resolve(aHabilidad)); dice(`${di`Hecha: ${d}`}\n${di`Para usarla en Claude Code, copia esa carpeta en .claude/skills. En las demás: npx skills add "${d}"`}\n${di`Antes de pasársela a alguien, ábrela: lleva los textos que escribiste al enseñarla.`}`); process.exit(); }
+    if (typeof con === 'string') { const salen = await conTexto(g, existsSync(con) ? readFileSync(con, 'utf8') : con, async (m, forma) => { const ia = await buscaIA(); return ia ? (await turno(ia, m, { forma, tope: 600 })).dice : ''; }); for (const [k, x] of Object.entries(salen)) if (!(k in valores)) { valores[k] = x.vale; dice(`   ${k}: ${x.vale}${x.mira ? `   (${di`es lo que he entendido: compruébalo`})` : ''}`); } }
     if (consola) for (const x of parametros(g).filter((q) => !q.entra && q.vale === undefined && !(q.clave in valores) && !(q.dato && misDatos()[q.dato]))) valores[x.clave] = (await consola.question(`${x.dice}: `)).trim();
     r = await haz(carpeta, valores, { ventana: !!ventana, donde: donde || undefined, datos: process.env, ia: buscaIA, avisa: (x) => dice(`   ${x}`) });
     for (;;) {

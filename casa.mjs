@@ -13,8 +13,8 @@ import { notifica, olvidalo, pasada, pendientes } from './avisame.mjs';
 import { DATOS, guardaDatos, misDatos, olvida, recordadas } from './cuentas.mjs';
 import { deCasa, direccionDe } from './direcciones.mjs';
 import { lee as leeAviso } from './fallo.mjs';
-import { haz, parametros, pasosDe, queHaria } from './haz.mjs';
-import { buscaIA, elegida, elige, lasQueHay, prefiere } from './ia.mjs';
+import { conTexto, haz, parametros, pasosDe, queHaria } from './haz.mjs';
+import { buscaIA, elegida, elige, lasQueHay, prefiere, turno } from './ia.mjs';
 import { di, FRASES, IDIOMA, LENGUA, traductor } from './idioma.mjs';
 import { arma, maletin } from './mcp.mjs';
 import { charla, sinIa, sitiosDe } from './pide.mjs';
@@ -149,6 +149,9 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
       if (!hecho && !donde && !(a.que === 'ensena' && !escrito)) return mal(escrito ? di`No encuentro «${escrito}». Escribe la dirección de una web, como mi-web.com, o la carpeta de un proyecto tuyo.` : di`Escribe primero qué web quieres.`);
       if (cola.some((t) => !t.acaba && t.que === a.que && t.nombre === (hecho?.nombre ?? donde))) return mal(di`Ya está en ello.`);
       empieza(a.que, { donde: donde ?? '', titulo: a.titulo, correo: a.correo, hecho, vueltas: [1, 2, 5].includes(Number(a.vueltas)) ? Number(a.vueltas) : 2, modelo: /^[\w.:/@+ -]{1,150}$/.test(a.modelo ?? '') ? a.modelo : '' }, hecho?.nombre ?? donde ?? '');
+    } else if (ruta === '/reparte') { // de un correo o una nota, a las casillas de una guía
+      if (!hecho?.haz) return mal(di`Eso ya no está.`); const ia = (await buscaIa().catch(() => undefined)) ?? (delNavegador ? DEL_NAVEGADOR(alNavegador) : undefined);
+      return da({ valores: await conTexto(await json(join(hecho.carpeta, 'guia.json')), String(a.texto ?? '').slice(0, 20000), ia && (async (m, forma) => (await turno(ia, m, { forma, tope: 600 })).dice)) });
     } else if (ruta === '/hazlo') {
       if (!hecho?.haz) return mal(di`Eso ya no está.`); if (cola.some((t) => !t.acaba && t.que === 'hazlo' && t.nombre === hecho.nombre)) return mal(di`Ya está en ello.`);
       const campos = parametros(await json(join(hecho.carpeta, 'guia.json'))).filter((x) => !x.entra), valores = {}, nuevos = {}; let sobra;

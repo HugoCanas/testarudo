@@ -10,7 +10,7 @@ import { after, before, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 process.env.TESTARUDO_CARPETA = await mkdtemp(join(tmpdir(), 'haz-suyo-')); // lo que se guarde aquí no se mezcla con lo de verdad
-const [{ aFecha, cual, habilidad, haz: deVerdad, herramientaDe, laQueSeLlama, parametros, pasosDe, sabe }, { ensena }, { guardaDatos, misDatos, olvida, recordadas, recuerda }, { pide }] = await Promise.all([import('./haz.mjs'), import('./ensena.mjs'), import('./cuentas.mjs'), import('./ajustes.mjs')]);
+const [{ aFecha, conTexto, cual, habilidad, haz: deVerdad, herramientaDe, laQueSeLlama, parametros, pasosDe, sabe }, { ensena }, { guardaDatos, misDatos, olvida, recordadas, recuerda }, { pide }] = await Promise.all([import('./haz.mjs'), import('./ensena.mjs'), import('./cuentas.mjs'), import('./ajustes.mjs')]);
 const { jpegjs } = pide('playwright-core/lib/utilsBundle');
 
 /** Un club de verdad, en pequeño: aviso de cookies, hay que entrar con la cuenta, el buscador de pueblos propone, pregunta «¿Seguro?» y al final se descarga un justificante. */
@@ -109,7 +109,13 @@ it('se le pide con su nombre desde la terminal, y se lleva a otra IA como habili
   const d = await habilidad(carpeta, await mkdtemp(join(tmpdir(), 'habil-'))), md = await readFile(join(d, 'SKILL.md'), 'utf8'); assert.equal(basename(d), 'reservar-una-pista'); assert.match(md, /^---\nname: reservar-una-pista\ndescription: "Hace «Reservar una pista»[^\n]*"\n---\n[^]*haz \. --pueblo="bilbao" --dia="Martes 5" --nota="Con luz"[^]*Se para antes de pulsar «(?:Reservar pista|Confirmar)»[^]*\| `--dia` \|[^\n]*Lunes 4 · Martes 5 · Jueves 7/); assert.equal(laQueSeLlama(d).g.titulo, 'Reservar una pista'); assert.deepEqual((await readdir(d)).sort(), ['SKILL.md', 'guia.json']);
 });
 
+it('saca de un correo los datos de una guía, y si el día ha cambiado de número lo busca por su nombre', async () => {
+  const paso = (accion, en, mas) => ({ dicho: '', paso: { accion, en, ...mas } }), g = { titulo: 'Pedir cita', donde: 'https://salud.example', escenas: [{ url: 'https://salud.example/', pasos: [paso('elige', 'combobox "Con quién"', { texto: 'Medicina de familia', entre: { es: 'Medicina de familia', nombres: ['Medicina de familia', 'Enfermería'] } }), paso('elige', 'combobox "Cuándo"', { texto: 'Martes 12, 12:40', entre: { es: 'Martes 12, 12:40', nombres: ['Lunes 11, 9:20', 'Martes 12, 12:40', 'Jueves 14, 17:00'] } }), paso('escribe', 'textbox "Teléfono"', { dato: 'telefono' }), paso('escribe', 'textbox "Qué te pasa"', { texto: 'Me duele la espalda' })] }], final: { titulares: [] } };
+  const texto = 'Hola, soy Ana García. Quiero cita con la enfermera el jueves. Mi teléfono es 612 34 56 78. Es para una vacuna.', d = new Date(2026, 11, 28); assert.deepEqual(await conTexto(g, texto, undefined, d), { con_quien: { vale: 'Enfermería', mira: true }, cuando: { vale: 'Jueves 14, 17:00', mira: true }, telefono: { vale: '612 34 56 78' } });
+  let visto; const r = await conTexto(g, texto, async (m, forma) => { visto = [m, forma]; return '{"c1":"una vacuna"}'; }, d); assert.deepEqual(r.que_te_pasa, { vale: 'una vacuna' }); assert.match(visto[0][1].content, /c1\. Qué te pasa/); assert.deepEqual(Object.keys(visto[1].properties), ['c1']); assert.equal((await conTexto(g, texto, async () => { throw new Error('no está'); }, d)).que_te_pasa, undefined, 'si la IA falla, lo demás se queda');
+});
+
 it('entiende las fechas y las opciones como las diría cualquiera', () => {
-  const d = new Date(2026, 11, 31); assert.deepEqual(['15/3/2027', 'mañana', 'hoy', 'hoy+7', '2027-01-02', 'pronto'].map((t) => aFecha(t, d)), ['2027-03-15', '2027-01-01', '2026-12-31', '2027-01-07', '2027-01-02', 'pronto']);
+  const d = new Date(2026, 11, 31); assert.deepEqual(['15/3/2027', 'mañana', 'hoy', 'hoy+7', '2027-01-02', 'pronto', 'el 15 de marzo', 'el lunes', 'avísame mañana'].map((t) => aFecha(t, d)), ['2027-03-15', '2027-01-01', '2026-12-31', '2027-01-07', '2027-01-02', 'pronto', '2027-03-15', '2027-01-04', 'avísame mañana']);
   const l = ['Lunes 11, 9:20', 'Martes 12, 12:40', 'Martes 19, 9:20']; assert.deepEqual(['martes 12 12:40', 'martes', 'martes 19', 'LUNES', 'la primera', 'viernes', ''].map((t) => cual(l, t)), [1, -1, 2, 0, 0, -1, -1]); assert.equal(cual(l, 'martes', true), 1); assert.equal(cual(['', 'Jueves 14'], 'la primera'), 1, 'la primera que se pueda');
 });
