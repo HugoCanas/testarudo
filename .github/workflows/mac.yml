@@ -1,0 +1,26 @@
+# Lo mismo que pruebas.yml, en un Mac. Va aparte porque GitHub presta pocos: a veces no hay ninguno libre en un cuarto de hora y lo deja sin empezar, y eso no es un fallo de Testarudo.
+name: Pruebas en Mac
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  pruebas:
+    name: Mac, parte ${{ matrix.parte }} de 2
+    runs-on: macos-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2] # menos partes, aunque sean más largas
+    env:
+      TESTARUDO_IDIOMA: es
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/navegadores
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/prueba
+        with: { parte: '${{ matrix.parte }}', de: 2 }

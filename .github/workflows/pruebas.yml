@@ -1,4 +1,4 @@
-# Pasa las pruebas solo, en ordenadores de GitHub, cada vez que se sube algo: en Windows, en Linux y en Mac. Lo de Android y Angular se salta: allí no están.
+# Pasa las pruebas solo, en ordenadores de GitHub, cada vez que se sube algo: en Windows y en Linux. En Mac, en mac.yml. Lo de Android y Angular se salta: allí no están.
 name: Pruebas
 on:
   push:
@@ -30,30 +30,10 @@ jobs:
         en: [windows-latest, ubuntu-24.04] # el navegador de Playwright no va todavía en Ubuntu 26
         parte: [1, 2, 3, 4]
         de: [4]
-        include: # de los Mac hay pocos, y hacen esperar: menos partes, aunque sean más largas
-          - { en: macos-latest, parte: 1, de: 2 }
-          - { en: macos-latest, parte: 2, de: 2 }
     env:
       TESTARUDO_IDIOMA: es
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/navegadores
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - uses: actions/cache@v4
-        with:
-          path: navegadores
-          key: navegadores-${{ matrix.en }}-${{ hashFiles('package-lock.json') }}
-      - run: npx playwright install chromium ${{ startsWith(matrix.en, 'ubuntu') && '--with-deps' || '' }}
-      - run: python -m pip install python-pptx==1.0.2 || python -m pip install --break-system-packages python-pptx==1.0.2 # con lo que Defensa escribe el PowerPoint
-        shell: bash
-        continue-on-error: ${{ !startsWith(matrix.en, 'windows') }}
-      # De uno en uno, porque graban vídeos. Si el ordenador va cargado, alguna no llega a tiempo: lo que falle se repite una vez, y si vuelve a fallar, es de verdad
-      - run: node --test --test-concurrency=1 --test-shard=${{ matrix.parte }}/${{ matrix.de }} --test-rerun-failures=fallos.json "*.test.mjs" || node --test --test-concurrency=1 --test-shard=${{ matrix.parte }}/${{ matrix.de }} --test-rerun-failures=fallos.json "*.test.mjs"
-        shell: bash
-        env: # la carpeta temporal de allí tiene el nombre recortado (RUNNER~1), y Vite se lía con eso
-          TEMP: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
+      - uses: ./.github/actions/prueba
+        with: { parte: '${{ matrix.parte }}', de: '${{ matrix.de }}' }
