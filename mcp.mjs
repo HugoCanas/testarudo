@@ -51,7 +51,7 @@ async function guiaDe(donde, pasos, { titulo, que = '', textos = [], final, hast
 }
 
 /** Lo que se le ofrece a la IA, y lo que hay abierto mientras hablan. `quien` dice cómo se llama esa IA, y `conVista`, si su programa enseña pantallas dentro del chat. */
-export function maletin({ de = '', quien = () => di`tu IA`, conVista = () => false, hazlo = ensena, revision = revisa, encarga = hazEncargo, deFuera = (u) => !deCasa(u) } = {}) {
+export function maletin({ de = '', quien = () => di`tu IA`, conVista = () => false, hazlo = ensena, revision = revisa, encarga = hazEncargo, ia, deFuera = (u) => !deCasa(u) } = {}) {
   let casa, c, empieza, abriendo, suWeb;
   const cierra = async () => { const x = casa; casa = c = undefined; x?.cierra?.(); await tira(x?.copia); };
   /** Una dirección o una carpeta, como la escribiría cualquiera. */
@@ -133,11 +133,11 @@ export function maletin({ de = '', quien = () => di`tu IA`, conVista = () => fal
         if (copia) { const otra = carpetaGuia(g.titulo); cpSync(d, otra, { recursive: true, filter: (f) => !f.endsWith('.pdf') }); d = otra; }
         await writeFile(join(d, 'guia.json'), JSON.stringify(g, null, 1)); const r = await pintaGuia(d); return { vista: laVista({ html: join(d, 'index.html') }), texto: `${di`Guía hecha.`}\n${r.html}\n${r.pdf}` };
       } },
-    { name: 'repite', title: di`Ver si una guía sigue valiendo`, description: di`Repite sola una guía ya hecha y dice si sigue funcionando o en qué paso se queda. Se para antes de comprar, enviar o borrar nada. Con «al_dia» vuelve a hacer las fotos. Sin «guia», dice cuáles hay.`,
+    { name: 'repite', title: di`Ver si una guía sigue valiendo`, description: di`Repite sola una guía ya hecha y dice si sigue funcionando o en qué paso se queda. Si un botón ha cambiado busca el que hace ahora lo mismo, y arregla la guía. Se para antes de comprar, enviar o borrar nada. Con «al_dia» vuelve a hacer las fotos. Sin «guia», dice cuáles hay.`,
       inputSchema: forma({ guia: texto(di`El nombre de la guía o su carpeta`), al_dia: si(di`Volver a hacer las fotos`) }),
       async haz({ guia: cu, al_dia: alDia }, dice) {
         if (!cu) { const l = misGuias().toReversed(); return l.length ? l.map((g) => basename(g)).join('\n') : di`Todavía no hay ninguna.`; }
-        const r = await repite(guia(cu), { alDia, avisa: dice }); return { texto: `${r.titulo}: ${r.dice}.${r.cambiados.map((x) => `\n${di`Paso ${x.paso}`}: ${x.antes} → ${x.ahora}`).join('')}${r.errores.map((e) => `\n${di`La web ha dado este error`}: ${e}`).join('')}`, foto: r.bien ? undefined : r.foto };
+        const r = await repite(guia(cu), { alDia, cura: true, toca: true, ...(ia && { ia }), avisa: dice }); return { texto: `${r.titulo}: ${r.dice}.${[...r.cambiados, ...(r.curados ?? [])].map((x) => `\n${di`Paso ${x.paso}`}: ${x.antes} → ${x.ahora}`).join('')}${r.errores.map((e) => `\n${di`La web ha dado este error`}: ${e}`).join('')}`, foto: r.bien ? undefined : r.foto };
       } },
     { name: 'navega', ui: true, title: di`Hacer algo en una web`, description: di`Hace por la persona algo en una web de verdad: buscar, leer, comparar, rellenar, reservar, descargar. La web se queda abierta: primero da su dirección en «donde», y luego uno o varios pasos cada vez, con lo que se ve en la pantalla. Antes de comprar, enviar o borrar se para solo, y contesta la persona. Para probar si una web está bien hecha usa «abre» y «usar».`,
       inputSchema: forma({ donde: texto(di`La dirección de la web, para abrirla o para ir a otra página`), pasos: { type: 'array', items: forma({ accion: { type: 'string', enum: PUEDE }, en: texto(di`El nombre del botón, enlace o caja, tal como sale en la pantalla. Si hay varios iguales, con número: Ver más #2`), texto: texto(di`escribe: lo que se escribe (las fechas, 2027-03-15); lo que es de la persona, así: [tu correo], [tu nombre], [tu teléfono]. elige: la opción. tecla: Enter, Escape. rueda: abajo o arriba. usa: los datos en JSON, solo si la pantalla dice que la web tiene algo preparado`) }, 'accion') }, foto: si(di`Enseñar una foto de la pantalla`), confirma: si(di`Solo cuando ya se ha parado y le has preguntado a la persona: true si ha dicho que sí, false si ha dicho que no`) }),
@@ -185,7 +185,7 @@ export function maletin({ de = '', quien = () => di`tu IA`, conVista = () => fal
     const suyos = {}; for (const c of r.falta) { const v = String(datos?.[c.clave] ?? '').trim(); if (!v) continue; if (c.dato) suyos[c.dato] = v; else x.valores = { ...x.valores, [c.clave]: v }; } // lo suyo va aparte: quien lo ha pedido no tiene por qué verlo
     if (recuerda && Object.keys(suyos).length) guardaDatos({ ...misDatos(), ...suyos }); x.suyos = { ...x.suyos, ...suyos }; return r.sigue ? r.sigue({ datos: x.suyos }) : empiezaEncargo(x);
   };
-  const empiezaEncargo = (x) => encarga(x.carpeta, x.valores, { ...x.pide, datos: Object.fromEntries(Object.entries(x.suyos).map(([k, v]) => [`TESTARUDO_${k.toUpperCase()}`, v])) });
+  const empiezaEncargo = (x) => encarga(x.carpeta, x.valores, { ...x.pide, ia, datos: Object.fromEntries(Object.entries(x.suyos).map(([k, v]) => [`TESTARUDO_${k.toUpperCase()}`, v])) });
   const queda = (x) => { if (x.r.sigue || x.r.estado === 'falta') aMedias.set(x.carpeta, x); return cuentaEncargo(x); };
   /** Lo que se le pregunta a la persona en la ventana de su propio programa, y qué quiere decir lo que conteste. Lo de la cuenta del banco no se pide así. */
   const formulario = ({ g, r }) => {

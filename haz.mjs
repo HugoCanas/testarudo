@@ -12,12 +12,14 @@ import { misDatos, recuerda, sesionDe } from './cuentas.mjs';
 import { deCasa } from './direcciones.mjs';
 import { frasea, TUYO } from './ensena.mjs';
 import { pesan, suenaA } from './escenas.mjs';
-import { pintaGuia } from './guia.mjs';
+import { buscaIA } from './ia.mjs';
 import { di, IDIOMA, LENGUA } from './idioma.mjs';
-import { aria } from './manos-web.mjs';
 import { OYE } from './oye.mjs';
-import { sinCifras } from './pantalla.mjs';
+import { llamado as entrecomilla, sinCifras } from './pantalla.mjs';
+import { arregla, controles, loHecho, remedio, saca } from './remienda.mjs';
 import { anda, guiasDe, halla, misGuias, pausa, sitioDe } from './repite.mjs';
+
+export { arregla };
 
 export const DE_ELLA = new Set(['clave', 'codigo', 'tarjeta']); // esto lo escribe siempre la persona, en la propia web: ni se guarda ni se le pide a una IA
 const BUSCAR = /busca|search|find|consult|filtr/i, OTRA_VEZ = /repi|confirm|again|otra vez|verif/i, DE_AVISO = /cookie|acept|rechaz|consent|de acuerdo|entendid|agree|accept|reject|deny|decline|got it|allow|permit|cerrar|close|m[aá]s tarde|ahora no|not now|later|necesarias|necessary/i, FECHA = /^\d{4}-\d\d-\d\d$/;
@@ -135,10 +137,11 @@ const parecido = (a, b) => { const [x, y] = [a, b].map((t) => new Set(liso(sinCi
  *   elige     lo que se pidió no está entre lo que hay ahora: `hay` dice qué hay. `sigue({ valor })` elige otro
  *   mal       no ha podido dar el paso `paso`. `sigue({ ahora: 'button "Continuar"' })` lo da con otro control, y la guía se queda arreglada
  *   hecho     ha llegado al final: `texto` es lo que pone la página, y `archivos`, lo que se ha descargado
+ * Con `ia`, si algo de la web se llama ahora de otra manera busca cuál hace lo mismo, lo cuenta en `avisos` y sigue.
  * `foto` es para la persona, y `fotoSin`, para una IA: lleva tapado lo que es suyo, y `tapa` hace lo mismo con un texto. Si hay que entrar con la cuenta se abre una ventana y lo hace ella; la contraseña no pasa por aquí.
  */
 export async function haz(carpeta, valores = {}, mas = {}) {
-  const { ventana = false, sinVentana = !HAY_PANTALLA, datos = {}, avisa = () => {}, tope = 8000, donde, espera = 600000, destinos = guardaEn('encargos'), persona, senal } = mas;
+  const { ventana = false, sinVentana = !HAY_PANTALLA, datos = {}, avisa = () => {}, tope = 8000, donde, espera = 600000, destinos = guardaEn('encargos'), persona, senal, ia } = mas;
   const g = JSON.parse(await readFile(join(carpeta, 'guia.json'), 'utf8')), { l, paran, entrar } = pasosDe(g), ps = parametros(g), mios = { ...misDatos() }, t0 = Date.now(), DE_FUERA = {};
   for (const d of Object.keys(TUYO)) { const v = datos[`TESTARUDO_${d.toUpperCase()}`]; if (v) (DE_ELLA.has(d) ? DE_FUERA : mios)[DE_ELLA.has(d) ? `TESTARUDO_${d.toUpperCase()}` : d] = v; }
   const pide = ps.filter((x) => !x.entra), raro = Object.keys(valores).find((k) => !ps.some((x) => x.clave === k)); if (raro) throw new Error(pide.length ? di`«${raro}» no es un dato de esta guía. Los que hay: ${pide.map((x) => x.clave).join(', ')}` : di`Esta guía no tiene ningún dato que cambiar, así que «${raro}» sobra`);
@@ -149,7 +152,7 @@ export async function haz(carpeta, valores = {}, mas = {}) {
   const deQue = new Map(ps.flatMap((x) => [...x.pasos.map((i) => [i, { x }]), ...(x.elige ?? []).map((i) => [i, { x, sale: true }])]));
 
   const sitio = await sitioDe(g, donde); let nav, p, reloj, cerrado, actual = 0, entrado, sesion, sinEntrar, habia = [];
-  const cambiados = [], saltados = [], avisos = [], preguntas = [], archivos = [], bajando = [], dados = new Set(), porQue = new Map(), arreglos = new Map(), destino = join(destinos, `${basename(carpeta).replace(/(-\d+){5,6}$/, '')}-${hoy()}-${String(t0 % 60000).padStart(5, '0')}`);
+  const cambiados = [], saltados = [], avisos = [], preguntas = [], archivos = [], bajando = [], dados = new Set(), porQue = new Map(), arreglos = new Map(), curados = [], probados = [], destino = join(destinos, `${basename(carpeta).replace(/(-\d+){5,6}$/, '')}-${hoy()}-${String(t0 % 60000).padStart(5, '0')}`);
   const cierra = async () => { if (cerrado) return; cerrado = true; clearTimeout(reloj); await nav?.close().catch(() => {}); await sitio.cierra(); };
   senal?.addEventListener('abort', () => { cierra(); });
   try {
@@ -244,15 +247,22 @@ export async function haz(carpeta, valores = {}, mas = {}) {
       if (r.mal) {
         const { i, porque } = r.mal, e = porQue.get(i); porQue.delete(i); if (sinEntrar) return undefined; if (cerrado) throw new Error(di`Se ha cerrado la ventana.`);
         if (e?.hay) return queda('elige', { paso: i + 1, dato: e.x, hay: e.hay.slice(0, 40), dice: e.hay.length ? di`No está «${valor(e.x)}». Lo que hay ahora: ${e.hay.slice(0, 40).join(' · ')}` : di`No está «${valor(e.x)}», y ahora no hay nada que elegir`, sigue: vuelve(({ valor: v }) => { if (v !== undefined) valores = { ...valores, [e.x.clave]: v }; }), deja });
+        const ponOtro = (ahora, sel) => { arreglos.set(l[i].n, { ...arreglos.get(l[i].n), ahora, sel }); if (suenaA(ahora)) paran.add(i); const paso = { ...l[i].paso, en: ahora, sel, letrero: undefined }; l[i] = { ...l[i], paso, ...(l[i].dicho === frasea(l[i].paso) && { dicho: frasea(paso) }) }; };
         const humano = await p.locator(PIDE_PERSONA).filter({ visible: true }).count().catch(() => 0);
-        return queda('mal', { paso: i + 1, humano: humano > 0, pantalla: tapa(await p.locator('body').ariaSnapshot({ timeout: 3000 }).catch(() => '')).slice(0, 6000), controles: (await aria(marco(l[i].paso)).catch(() => [])).filter((x) => x.nombre && /^(button|link|menuitem|tab|option|checkbox|radio|switch|textbox|searchbox|combobox|spinbutton)$/.test(x.rol)).map((x) => ({ en: `${x.rol} "${x.nombre}"`, nombre: x.nombre, igual: l[i].paso.en.startsWith(`${x.rol} `) })).sort((a, b) => b.igual - a.igual).filter((x, k, t) => t.findIndex((y) => y.en === x.en) === k).slice(0, 80), dice: humano ? di`La web quiere comprobar que eres una persona, y eso lo tienes que hacer tú. Vuelve a pedirlo con la ventana a la vista` : di`Me quedo en el paso ${i + 1}, «${l[i].dicho}»: ${porque}`, deja,
-          sigue: vuelve(({ ahora }) => { if (!ahora) return; arreglos.set(l[i].n, { ahora }); if (suenaA(ahora)) paran.add(i); l[i] = { ...l[i], paso: { ...l[i].paso, en: ahora, sel: undefined, letrero: undefined } }; }) });
+        const hay = await controles(marco(l[i].paso)), x = humano || curados.length > 3 || (deQue.has(i) && l[i].paso.accion !== 'escribe') ? undefined : await remedio({ titulo: g.titulo, pasos: l, i, hay, ia: await (typeof ia === 'function' ? ia() : ia), no: probados.filter(([k]) => k === i).map(([, en]) => en), senal, avisa });
+        if (x) { // hay algo que hace lo mismo: se sigue con ello, y si compra, envía o borra ya se parará
+          const con = x.cambia ?? x.abre, abierto = await saca(marco(l[i].paso), x), era = entrecomilla(l[i].paso.en); probados.push([i, con]);
+          if (abierto !== false) { curados.push(loHecho(l[i].n, l[i].dicho, l[i].paso, x, abierto)); if (abierto) avisos.push(di`La web ha cambiado: para llegar a ${era} he pulsado antes ${entrecomilla(abierto)}.`); if (abierto) arreglos.set(l[i].n, { ...arreglos.get(l[i].n), antes: abierto }); if (x.cambia) { avisos.push(di`La web ha cambiado: en vez de ${era} he usado ${entrecomilla(con)}.`); ponOtro(con, x.sel); } return corre(i, ctx.pages().at(-1)); }
+        }
+        return queda('mal', { paso: i + 1, humano: humano > 0, pantalla: tapa(await p.locator('body').ariaSnapshot({ timeout: 3000 }).catch(() => '')).slice(0, 6000), controles: hay.filter((y) => !y.sel && !y.apagado).map((y) => ({ en: y.en, nombre: y.nombre, igual: l[i].paso.en.startsWith(`${y.rol} `) })).sort((a, b) => b.igual - a.igual).slice(0, 80), dice: humano ? di`La web quiere comprobar que eres una persona, y eso lo tienes que hacer tú. Vuelve a pedirlo con la ventana a la vista` : di`Me quedo en el paso ${i + 1}, «${l[i].dicho}»: ${porque}`, deja,
+          sigue: vuelve(({ ahora }) => { if (ahora) ponOtro(ahora); }) });
       }
       // Ha llegado al final: se espera a que acabe de pintarse, y a lo que se esté descargando
       const quiere = (g.final?.titulares ?? []).map((t) => pide.reduce((s, x) => (x.vale ? s.split(String(x.vale)).join(valor(x)) : s), t)); let visto = await lee(), igual = false; if (l.some((x) => x.paso.baja)) for (let i = 0; i < 100 && !bajando.length; i++) await pausa(150);
       for (let i = 0, quieto = 0; i < 24 && quieto < 3 && !igual; i++) { const ahora = await lee(); igual = quiere.some((a) => ahora.some((b) => parecido(a, b))); quieto = !igual && i > (quiere.length ? 8 : 1) && JSON.stringify(ahora) === JSON.stringify(visto) ? quieto + 1 : 0; visto = ahora; if (!igual) await pausa(300); }
-      await Promise.race([Promise.all(bajando), new Promise((ok) => { setTimeout(ok, 120000).unref(); })]); if ((sesion && sesionDe(sitio.casa)) || (entrado && recordar)) await acuerdate(); if (arreglos.size) await arregla(carpeta, arreglos).catch((e) => avisa(e.message));
+      await Promise.race([Promise.all(bajando), new Promise((ok) => { setTimeout(ok, 120000).unref(); })]); if ((sesion && sesionDe(sitio.casa)) || (entrado && recordar)) await acuerdate();
       const nuevo = visto.filter((t) => !habia.includes(t)), esperado = (b) => quiere.some((a) => parecido(a, b)), pone = nuevo.find(esperado) ?? nuevo[0] ?? visto.find(esperado) ?? visto[0], seguro = igual || !quiere.length;
+      if (arreglos.size && (seguro || !curados.length)) await arregla(carpeta, arreglos).catch((e) => avisa(e.message)); // si lo ha elegido él, solo cuando se ve que era eso
       return queda('hecho', { seguro, pone: visto.slice(0, 6), dice: seguro ? (pone ? di`Hecho. Al final pone «${corta(pone, 120)}»` : di`Hecho`) : di`He dado todos los pasos, pero al final no pone lo mismo que cuando me lo enseñaste: antes «${corta(g.final.titulares[0])}» y ahora «${corta(visto[0] ?? di`nada`)}»` });
     }
     const r = await corre(0); if (!sinEntrar) return r;
@@ -316,13 +326,6 @@ ${entrar.hasta >= 0 ? `\n${di`Entra con la cuenta de la persona: la primera vez 
   return d;
 }
 
-/** Pone en la guía los controles que se llaman ahora de otra manera: { número de paso: { ahora } }. */
-export async function arregla(carpeta, arreglos) {
-  const f = join(carpeta, 'guia.json'), g = JSON.parse(await readFile(f, 'utf8')), l = g.escenas.flatMap((e) => e.pasos);
-  for (const [n, { ahora }] of arreglos) { const x = l[n], suyo = x.dicho === frasea(x.paso), { sel, letrero, ...paso } = x.paso; x.paso = { ...paso, en: ahora }; if (suyo) x.dicho = frasea(x.paso); }
-  g.arreglada = new Date().toISOString(); await writeFile(f, JSON.stringify(g, null, 1)); await pintaGuia(carpeta); return g;
-}
-
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const args = process.argv.slice(2), ops = Object.fromEntries(args.filter((x) => x.startsWith('--')).map((x) => { const [, k, v] = /^--([^=]+)(?:=(.*))?$/s.exec(x) ?? [, x, true]; return [k.replace(/-/g, '_'), v ?? true]; })), quiere = args.filter((x) => !x.startsWith('--')).join(' '), { si, ventana, habilidad: aHabilidad, donde, idioma, json, ...valores } = ops;
   const consola = json ? undefined : process.stdin.isTTY && process.stdout.isTTY ? createInterface({ input: process.stdin, output: process.stdout }) : undefined, dice = json ? () => {} : console.log, tapado = (x) => (consola || !x.tapado ? x.valor : `[${x.tapado}]`), tapa = (t = '') => (consola ? t : r.tapa?.(t) ?? t); let r; // sin nadie delante, quien lo lee es otro programa o una IA: lo guardado de la persona no se le enseña
@@ -337,7 +340,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     const { carpeta, g } = laQueSeLlama(quiere, l);
     if (aHabilidad) { const d = await habilidad(carpeta, aHabilidad === true ? undefined : resolve(aHabilidad)); dice(`${di`Hecha: ${d}`}\n${di`Para usarla en Claude Code, copia esa carpeta en .claude/skills. En las demás: npx skills add "${d}"`}\n${di`Antes de pasársela a alguien, ábrela: lleva los textos que escribiste al enseñarla.`}`); process.exit(); }
     if (consola) for (const x of parametros(g).filter((q) => !q.entra && q.vale === undefined && !(q.clave in valores) && !(q.dato && misDatos()[q.dato]))) valores[x.clave] = (await consola.question(`${x.dice}: `)).trim();
-    r = await haz(carpeta, valores, { ventana: !!ventana, donde: donde || undefined, datos: process.env, avisa: (x) => dice(`   ${x}`) });
+    r = await haz(carpeta, valores, { ventana: !!ventana, donde: donde || undefined, datos: process.env, ia: buscaIA, avisa: (x) => dice(`   ${x}`) });
     for (;;) {
       if (['pregunta', 'elige', 'mal'].includes(r.estado) || r.estado === 'falta') dice(`\n${tapa(r.dice)}${r.ruta ? `\n${di`La foto`}: ${r.ruta}` : ''}`);
       if (r.estado === 'pregunta') {

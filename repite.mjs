@@ -1,5 +1,6 @@
 // El vigilante: repite él solo lo que se enseñó una vez, y avisa si ya no sale igual. Se para antes de comprar, enviar o borrar nada.
-// node repite.mjs CARPETA-DE-LA-GUIA [--al-dia: vuelve a hacer las fotos] [--ventana: para verlo]
+// Si lo que ha cambiado es un botón, busca cuál hace ahora lo mismo (con la IA del ordenador, si la hay), lo comprueba llegando hasta el final y pone la guía al día.
+// node repite.mjs CARPETA-DE-LA-GUIA [--al-dia: vuelve a hacer las fotos] [--sin-tocar: que solo avise] [--como-antes: deshace el último arreglo] [--ventana: para verlo]
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -9,10 +10,12 @@ import { aparte, guardaEn, hoy, lanza, tira } from './ajustes.mjs';
 import { guiasApuntadas } from './cuentas.mjs';
 import { frasea, grabadora, redacta, TUYO } from './ensena.mjs';
 import { guardaGuia } from './guia.mjs';
+import { buscaIA } from './ia.mjs';
 import { di, IDIOMA, LENGUA } from './idioma.mjs';
 import { ACCIONES, aria, busca, porque, prepara } from './manos-web.mjs';
-import { sinCifras } from './pantalla.mjs';
+import { llamado, sinCifras } from './pantalla.mjs';
 import { DE_PRUEBA } from './prueba.mjs';
+import { arregla, comoAntes, controles, loHecho, remedio, saca } from './remienda.mjs';
 import { direccionDe, revisa } from './vistazo.mjs';
 
 export const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
@@ -94,15 +97,42 @@ export async function sitioDe(g, donde) {
 
 /**
  * Repite la guía de esa carpeta. Con `alDia` vuelve a hacer las fotos y la pinta de nuevo, con los textos que se hubieran retocado.
- * Devuelve { bien, dice, paso, cambiados, hasta }: en qué paso se ha quedado, qué botones se llaman ahora de otra manera y si se ha parado antes de enviar algo.
+ * Con `cura`, si algo ya no está busca qué hace ahora lo mismo y sigue. Lo da por bueno solo si con eso llega hasta el final, y entonces pone la guía al día (con `toca`; si no, lo dice y ya está).
+ * Devuelve { bien, dice, paso, cambiados, curados, hasta }: en qué paso se ha quedado, qué botones se llaman ahora de otra manera, qué ha tenido que cambiar y si se ha parado antes de enviar algo.
  */
-export async function repite(carpeta, { alDia, ventana, datos = process.env, donde, avisa = () => {}, tope } = {}) {
-  const g = JSON.parse(await readFile(join(carpeta, 'guia.json'), 'utf8')), todos = g.escenas.flatMap((e) => e.pasos), t0 = Date.now(), errores = [], cambiados = [], sitio = await sitioDe(g, donde), { casa } = sitio; let nav;
+export async function repite(carpeta, { alDia, cura, toca = !process.env.CI, ia = buscaIA, ...mas } = {}) {
+  if (!cura) return unaVez(carpeta, { ...mas, alDia });
+  const no = new Map(), probados = []; let r, primero;
+  for (let vez = 0; vez < 3; vez++) { // si con lo que ha elegido no llega, se empieza otra vez sin ello
+    r = await unaVez(carpeta, { ...mas, no, ia: ia = typeof ia === 'function' ? aLaPrimera(ia) : ia, cura }); primero ??= r.antes ?? r; const u = r.curas?.at(-1); if (r.bien || !u) break;
+    probados.push(u.cambia ?? u.abre); no.set(u.i, [...(no.get(u.i) ?? []), probados.at(-1)]);
+  }
+  if (!r.bien) return { ...primero, ...(probados.length && { dice: `${primero.dice}. ${di`He probado con ${new Intl.ListFormat(LENGUA).format([...new Set(probados)].map(llamado))}, y no es lo mismo`}` }) };
+  const { curas = [], antes: _, ...x } = r; if (!curas.length && !(toca && (alDia || r.cambiados.length))) return x;
+  if (!toca) return { ...x, dice: di`La web ha cambiado: he llegado hasta el final, pero no con los mismos botones` };
+  if (curas.length) { const m = new Map(); for (const c of curas) m.set(c.i, { ...m.get(c.i), ...(c.cambia && { ahora: c.cambia, sel: c.sel }), ...(c.antes && { antes: c.antes }) }); await arregla(carpeta, m); }
+  const nueva = await unaVez(carpeta, { ...mas, alDia: true }).catch((e) => ({ dice: e.message })); // y las fotos, que serán otras
+  if (!nueva.bien) { if (curas.length) await comoAntes(carpeta); return { ...x, dice: `${x.dice}. ${di`No he tocado la guía: al hacer las fotos otra vez, ${nueva.dice}`}` }; }
+  return { ...x, dice: curas.length ? di`La web ha cambiado y he arreglado la guía: llega hasta el final, con las fotos de ahora` : x.dice };
+}
+/** Se busca la IA solo si hace falta, y una vez. */
+const aLaPrimera = (f) => { let ya; return () => (ya ??= Promise.resolve(f()).catch(() => undefined)); };
+
+async function unaVez(carpeta, { alDia, ventana, datos = process.env, donde, avisa = () => {}, tope, cura, no = new Map(), ia } = {}) {
+  const g = JSON.parse(await readFile(join(carpeta, 'guia.json'), 'utf8')), todos = g.escenas.flatMap((e) => e.pasos), t0 = Date.now(), errores = [], cambiados = [], curas = [], curados = [], sitio = await sitioDe(g, donde), { casa } = sitio; let nav, atasco;
   try {
     nav = await lanza({ headless: !ventana });
-    const ctx = await nav.newContext({ viewport: { width: 1280, height: 800 }, locale: LENGUA }); ctx.on('page', (p) => p.on('pageerror', (e) => errores.push(e.message.split('\n')[0])));
-    const oido = alDia && (await grabadora(ctx, { fiate: true, avisa })), { p, parado, mal, noAbre } = await anda(ctx, casa, todos.map((x) => x.paso), { datos, tope, oido, para: (i) => todos[i].para, cambia: (x) => cambiados.push(x) });
-    const cuenta = async (mas) => { const foto = await p.screenshot({ type: 'jpeg', quality: 85 }).catch(() => undefined); return { titulo: g.titulo, ...mas, foto, cambiados, errores: [...new Set(errores)].slice(0, 5), segundos: Math.round((Date.now() - t0) / 100) / 10 }; };
+    const ctx = await nav.newContext({ viewport: { width: 1280, height: 800 }, locale: LENGUA }); ctx.on('page', (x) => x.on('pageerror', (e) => errores.push(e.message.split('\n')[0])));
+    const pasos = todos.map((x) => x.paso), oido = alDia && (await grabadora(ctx, { fiate: true, avisa })), ops = { datos, tope, oido, para: (i) => todos[i].para, cambia: (x) => cambiados.push(x) }; let { p, parado, mal, noAbre } = await anda(ctx, casa, pasos, ops);
+    for (let vez = 0; cura && mal && vez < 8 && curas.length < 4; vez++) {
+      let { i } = mal; const marco = () => (pasos[i].marco && p.frames().find((f) => f.url().startsWith(pasos[i].marco))) || p, hay = await controles(marco()), queda = JSON.stringify([p.url(), hay.map((x) => x.en)]), u = curas.at(-1), noEra = (c) => no.set(c.i, [...(no.get(c.i) ?? []), c.cambia ?? c.abre]);
+      if (u?.queda === queda && i > u.i) { curas.pop(); curados.pop(); noEra(u); i = u.i; pasos[i] = todos[i].paso; } // no ha hecho nada: no era ese
+      const x = await remedio({ titulo: g.titulo, pasos: todos.map((t, k) => ({ ...t, paso: pasos[k] })), i, hay, ia: await (typeof ia === 'function' ? ia() : ia), no: [...(no.get(i) ?? []), ...curas.filter((c) => c.i === i).map((c) => c.cambia ?? c.abre)], avisa }); if (!x) break;
+      atasco ??= await cuenta({ bien: false, paso: i + 1, dice: di`Se queda en el paso ${i + 1}, «${todos[i].dicho}»: ${mal.porque}` }); avisa(di`Pruebo con ${llamado(x.cambia ?? x.abre)}`);
+      const antes = await saca(marco(), x); if (antes === false) { noEra({ i, ...x }); continue; } curas.push({ i, ...x, antes, queda }); curados.push(loHecho(i, todos[i].dicho, todos[i].paso, x, antes));
+      if (x.cambia) pasos[i] = { ...pasos[i], en: x.cambia, sel: x.sel, letrero: undefined }; ({ p, parado, mal, noAbre } = await anda(ctx, casa, pasos, { ...ops, desde: i, en: ctx.pages().at(-1) }));
+    }
+    async function cuenta(mas) { const foto = await p.screenshot({ type: 'jpeg', quality: 85 }).catch(() => undefined); return { titulo: g.titulo, ...mas, foto, cambiados, ...(cura && { curas, curados, antes: atasco }), errores: [...new Set(errores)].slice(0, 5), segundos: Math.round((Date.now() - t0) / 100) / 10 }; }
     if (noAbre) return await cuenta({ bien: false, dice: noAbre });
     if (mal) return await cuenta({ bien: false, paso: mal.i + 1, dice: di`Se queda en el paso ${mal.i + 1}, «${todos[mal.i].dicho}»: ${mal.porque}` });
     if (oido) await alDiaDe(carpeta, g, await oido.fin(), parado);
@@ -178,8 +208,9 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
   if (!l.length) { console.log(di`Di qué guía quieres repetir (la carpeta que hizo Enseña) o qué web quieres vigilar (su dirección).`); process.exit(1); }
   for (const d of l) {
     if (tiene('en-github')) { console.log((await enGitHub(d)).join('\n')); continue; }
-    const r = await repite(d, { alDia: tiene('al-dia'), ventana: tiene('ventana'), donde, avisa: console.log });
+    if (tiene('como-antes')) { console.log((await comoAntes(d)) ? di`Ya está como antes: ${d}` : di`Aquí no hay ningún arreglo que deshacer: ${d}`); continue; }
+    const r = await repite(d, { alDia: tiene('al-dia'), cura: !tiene('sin-tocar'), ventana: tiene('ventana'), donde, avisa: console.log });
     if (!r.bien) { process.exitCode = 1; if (r.foto) { const f = join(d, `vigila-${hoy()}.jpg`); await writeFile(f, r.foto); r.dice += `\n   ${f}`; } }
-    console.log(`${r.bien ? '✔' : '✘'} ${r.titulo}: ${r.dice}${r.cambiados.map((c) => `\n   ${di`Paso ${c.paso}`}: ${c.antes} → ${c.ahora}`).join('')}${r.errores.map((e) => `\n   ${di`La web ha dado este error`}: ${e}`).join('')}`);
+    console.log(`${r.bien ? '✔' : '✘'} ${r.titulo}: ${r.dice}${[...r.cambiados, ...(r.curados ?? [])].map((c) => `\n   ${di`Paso ${c.paso}`}: ${c.antes} → ${c.ahora}`).join('')}${r.errores.map((e) => `\n   ${di`La web ha dado este error`}: ${e}`).join('')}`);
   }
 }
