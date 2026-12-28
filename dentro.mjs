@@ -9,7 +9,10 @@ export function ayudas() {
     new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) saltos.push([e.startTime, e.value, e.sources?.map((s) => s.node).find((n) => n?.nodeType === 1)]); }).observe({ type: 'layout-shift', buffered: true });
     new PerformanceObserver((l) => { grande = l.getEntries().at(-1).startTime; }).observe({ type: 'largest-contentful-paint', buffered: true });
   } catch { /* otro navegador */ }
+  // Lo que se puede pulsar aunque no sea un botón: hay que apuntarlo según se va poniendo, que luego la página no lo dice
+  const pulsables = new WeakSet(); try { const pon = EventTarget.prototype.addEventListener; EventTarget.prototype.addEventListener = function (que, ...a) { if (que === 'click' && this instanceof Element) pulsables.add(this); return pon.call(this, que, ...a); }; } catch { /* la página no se deja */ }
   window.vistazo = {
+    sePulsa: (e) => pulsables.has(e) || typeof e.onclick === 'function' || typeof e.__click === 'function',
     /** Cuánto ha saltado en el peor momento, como lo mide Google: seguidos, sin parar un segundo y durante cinco como mucho. */
     salta() { let peor = [0], va = [0], de = -1e9, antes = -1e9; for (const [t, v, e] of saltos) { if (t - antes > 1000 || t - de > 5000) { va = [0]; de = t; } antes = t; va[0] += v; if (e?.isConnected && !(va[2] > v)) { va[1] = e; va[2] = v; } if (va[0] > peor[0]) peor = [...va]; } return { cuanto: Math.round(peor[0] * 100) / 100, quien: peor[1] && window.vistazo.llama(peor[1]), sel: peor[1] && window.vistazo.camino(peor[1]) }; },
     grande: () => Math.round(grande),
@@ -53,6 +56,16 @@ export async function recoge() {
     texto: texto.replace(/\s+/g, ' ').trim(), vacia: !texto.trim() && ![...document.querySelectorAll('img,svg,canvas,video,iframe,input')].some(ve), clave: !!document.querySelector('input[type=password]'), dice: (document.querySelector('h1')?.innerText || document.title).replace(/\s+/g, ' ').slice(0, 200), sueltos: sueltos.slice(0, 20), imagenes,
     enlaces: [...document.querySelectorAll('a[href]')].map((e) => ({ href: e.href, crudo: e.getAttribute('href').trim(), nombre: llama(e), sel: camino(e), ve: ve(e), suyo: !!e.getAttribute('role') || e.hasAttribute('onclick') || !!e.closest('[aria-current],[aria-disabled="true"],.active,.current,.selected,.disabled') })), // el «1» de la página 1 no tiene que hacer nada
   };
+}
+/** Cajas que hacen de botón sin serlo: se pulsan con el ratón, pero no tienen quien las nombre ni se llega a ellas con el teclado. No cuentan las que ya llevan dentro un botón o un enlace, ni el fondo que cierra una ventana al pulsarlo. */
+export function falsos() {
+  const { camino, html, llama, sePulsa, ve } = window.vistazo, DE_VERDAD = 'a[href],button,input,select,textarea,summary,label,option,video,audio,iframe,area,[contenteditable],[tabindex],[role=button],[role=link],[role=menuitem],[role=tab],[role=checkbox],[role=switch],[role=option],[role=radio],[role=slider]', l = [];
+  for (const e of document.body.querySelectorAll('*')) {
+    if (e.matches(DE_VERDAD) || !sePulsa(e) || getComputedStyle(e).cursor !== 'pointer' || e.closest(`${DE_VERDAD},[aria-hidden=true],[inert],svg *`) || e.querySelector(DE_VERDAD) || !ve(e)) continue;
+    const c = e.getBoundingClientRect(); if (c.width < 8 || c.height < 8 || c.width * c.height > innerWidth * innerHeight * 0.4) continue;
+    l.push({ quien: llama(e), html: html(e), sel: camino(e) });
+  }
+  return l.slice(0, 12);
 }
 /** Lo que en un móvil se sale por la derecha: lo que asoma sin que asome la caja que lo lleva dentro, que es lo que hay que arreglar. Se mide dos veces, y por unos pocos píxeles no se dice nada. Deja marcado en rojo lo que no se ve. */
 export async function sobra(ancho) {

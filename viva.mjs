@@ -12,12 +12,15 @@ import { di, LENGUA } from './idioma.mjs';
 import { vetos } from './juzga.mjs';
 import { ACCIONES, aria, busca, dicho, porque } from './manos-web.mjs';
 import { cambios, firma, llamado, resumen } from './pantalla.mjs';
+import { ofrecidas, queOfrece } from './paraia.mjs';
 
 /** Lo que se puede hacer: poco y claro, para que lo entienda también una IA pequeña. */
-export const PUEDE = ['pulsa', 'escribe', 'elige', 'tecla', 'rueda', 'atras', 'espera'];
+export const PUEDE = ['pulsa', 'escribe', 'elige', 'tecla', 'rueda', 'atras', 'espera', 'usa'];
 const SIN_SITIO = new Set(['tecla', 'atras', 'espera']), BORRA = /borr|elimin|cancel|cerrar? .*(cuenta|sesi[oó]n)|dar(me|se)? de baja|delete|remove|unsubscribe|(close|cancel) .*account|(log|sign) ?out/i, COOKIES = /^(rechaz\S+( tod[oa]s?)?|(aceptar )?s[oó]lo (las )?(necesarias|esenciales)|(continuar|seguir) sin aceptar|denegar( tod[oa]s?)?|reject( all)?( cookies)?|decline( all)?|(only )?(necessary|essential)( cookies)?( only)?|deny( all)?)( (las |todas las )?cookies( opcionales)?)?$/i;
 /** De quién es lo que hay que escribir: «[tu correo]» es el correo de la persona. */
 const datoDe = (texto) => { const [, pedido] = /^\s*\[(.+)\]\s*$/.exec(texto ?? '') ?? []; return pedido && Object.keys(TUYO).find((k) => TUYO[k].toLowerCase() === pedido.toLowerCase() || k === pedido.toLowerCase()); };
+/** Va dentro de la página: hace una de las cosas que ofrece la propia web, y da lo que conteste, como texto. */
+const LA_WEB = async ([nombre, datos]) => { const r = await window.testarudoOfrece.get(nombre).hace(datos, { signal: AbortSignal.timeout(30000) }), l = Array.isArray(r?.content) ? r.content : undefined; return typeof r === 'string' ? r : l ? l.map((x) => x.text ?? '').filter(Boolean).join('\n') : JSON.stringify(r) ?? ''; };
 const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); }), corta = (t, n) => (t.length > n ? `${t.slice(0, n).trimEnd()}…` : t);
 
 /** Va dentro de la página: qué pasaría al pulsar eso. `e` es el control o, con Intro, donde está el cursor. */
@@ -41,7 +44,7 @@ export function viva({ sinVentana = !HAY_PANTALLA, ventana = false, avisa = () =
   const cierra = async () => { clearTimeout(reloj); const n = nav; nav = p = undefined; await n?.close().catch(() => {}); };
   const carpeta = async () => { destino ??= join(destinos, `${apodo(new URL(inicio || 'http://web').hostname.replace(/^www\./, ''), 30).replaceAll('_', '-')}-${hoy()}-${String(Date.now() % 60000).padStart(5, '0')}`); await mkdir(destino, { recursive: true }); return destino; };
   async function empieza() {
-    nav = await lanza({ headless: sinVentana || !ventana }); ctx = await nav.newContext({ viewport: { width: 1280, height: 800 }, locale: LENGUA, acceptDownloads: true, reducedMotion: 'reduce' });
+    nav = await lanza({ headless: sinVentana || !ventana }); ctx = await nav.newContext({ viewport: { width: 1280, height: 800 }, locale: LENGUA, acceptDownloads: true, reducedMotion: 'reduce' }); await ctx.addInitScript(ofrecidas);
     ctx.on('page', (x) => {
       x.setDefaultTimeout(5000); if (p) p = x; // lo que se abre en otra pestaña se sigue en ella
       x.on('close', () => { if (p === x) p = ctx.pages().at(-1); });
@@ -59,8 +62,10 @@ export function viva({ sinVentana = !HAY_PANTALLA, ventana = false, avisa = () =
   }
   /** Si la página quiere comprobar que hay una persona. Eso no se salta: si no enseña nada más, ahí se acaba; si es parte de un formulario, se puede leer, pero no enviar. */
   const humano = async () => !!(await p.locator(PIDE_PERSONA).filter({ visible: true }).count().catch(() => 0)), SOLO_ELLA = () => di`${new URL(p.url()).host} quiere comprobar que eres una persona, y eso solo lo puedes hacer tú.`;
+  /** Lo que la web ofrece hacer a las IA (WebMCP): va más rápido que ir pulsando, y no se equivoca de botón. */
+  const ofrece = async () => (await p.evaluate(queOfrece).catch(() => [])).filter((x) => !x.formulario).slice(0, 20), loQueOfrece = (l) => (l.length ? `\n${di`Esta web tiene esto preparado para las IA. Es mejor que ir pulsando: acción «usa», en «en» el nombre y en «texto» los datos, en JSON`}:\n${l.map((x) => `- ${x.nombre} ${JSON.stringify(Object.fromEntries(Object.entries(x.forma?.properties ?? {}).map(([k, v]) => [k, v.enum ?? v.description ?? v.type ?? ''])))}: ${corta(x.titulo && x.que ? `${x.titulo}. ${x.que}` : x.que || x.titulo, 200)}`).join('\n')}` : '');
   /** Lo que ve la IA: dónde está y la pantalla en pocas letras. */
-  const pantalla = async (l) => `${di`Ahora estás en`}: ${p.url()} («${corta(await p.title().catch(() => ''), 90)}»)\n${tapa(corta(resumen(l), cabe))}${(await humano()) ? `\n(${di`Para enviar algo desde aquí hay que demostrar que se es una persona: lo tiene que hacer ella.`})` : ''}`;
+  const pantalla = async (l) => `${di`Ahora estás en`}: ${p.url()} («${corta(await p.title().catch(() => ''), 90)}»)\n${tapa(corta(resumen(l), cabe))}${(await humano()) ? `\n(${di`Para enviar algo desde aquí hay que demostrar que se es una persona: lo tiene que hacer ella.`})` : ''}${loQueOfrece(await ofrece())}`;
   const foto = (aqui) => retrata(p, Object.entries({ ...misDatos(), ...mios }).map(([k, v]) => [v, k]), aqui);
   const descansa = () => { clearTimeout(reloj); reloj = setTimeout(cierra, quieto); reloj.unref?.(); };
   const titulo = async () => corta((await p.title().catch(() => '')) || new URL(p.url()).host, 80), sitio = () => new URL(p.url()).host.replace(/^www\./, ''), conTodo = async (x, aqui) => ({ titulo: await titulo(), sitio: sitio(), tapa, url: p.url(), avisos: avisos.splice(0), archivos: [...archivos], pide: lleva(), destino, cierra, ...x, ...(await foto(aqui)) });
@@ -83,15 +88,25 @@ export function viva({ sinVentana = !HAY_PANTALLA, ventana = false, avisa = () =
     },
     /** Hace esos pasos, uno detrás de otro. Si uno no se puede dar, para ahí y dice por qué. */
     async da(pasos, { desde = 0, vale = false, contado = [], conFoto } = {}) {
-      if (!p) throw new Error(di`Primero hay que abrir una web, con «donde».`); descansa(); let l = await mira(); const url0 = p.url();
+      if (!p) throw new Error(di`Primero hay que abrir una web, con «donde».`); descansa(); let l = await mira(), dijo; const url0 = p.url();
       for (const [i, crudo] of pasos.entries()) {
         if (i < desde) continue;
         const paso = { ...crudo }, seguro = vale && i === desde, donde = p.url(), sigue = async (x = {}) => { Object.assign(mios, x.datos); return yo.da(pasos, { desde: i, vale: x.datos ? false : true, contado, conFoto }); }, deja = async () => ({ estado: 'dejado', titulo: await titulo(), dice: di`No lo he hecho` });
         if (!PUEDE.includes(paso.accion)) throw new Error(di`No sé hacer «${paso.accion}». Lo que sé: ${PUEDE.join(', ')}`);
+        const faltan = (claves) => { const tiene = { ...misDatos(), ...mios }, no = [...new Set([...claves, ...pasos.slice(i + 1).map((x) => datoDe(x.texto))].filter((k) => k && !DE_ELLA.has(k) && !tiene[k]))]; return conTodo({ estado: 'falta', falta: no.map((k) => ({ clave: k, nombre: TUYO[k], dato: k })), dice: di`Falta ${new Intl.ListFormat(LENGUA).format(no.map((k) => TUYO[k]))}`, sigue, deja }); }; // todos los que hagan falta, de una vez
+        if (paso.accion === 'usa') { // algo que ofrece la propia web
+          const hay = await ofrece(), t = hay.find((x) => x.nombre === paso.en?.trim()); let datos; try { datos = JSON.parse(paso.texto?.trim() || '{}'); } catch { /* se dice abajo */ }
+          if (!t || typeof datos !== 'object') { contado.push(`✘ ${di`usa`} «${paso.en ?? ''}»: ${t ? di`en «texto» van los datos en JSON, así: {"nombre":"valor"}` : hay.length ? di`la web no ofrece eso. Ofrece: ${hay.map((x) => x.nombre).join(', ')}` : di`esta web no tiene nada preparado para las IA`}`); break; }
+          const como = `«${corta(t.titulo || t.nombre, 60)}»`, claves = Object.values(datos).map((v) => typeof v === 'string' && datoDe(v)).filter(Boolean), tiene = { ...misDatos(), ...mios }; if (claves.some((k) => DE_ELLA.has(k))) throw new Error(di`Eso solo lo puede escribir la persona. Que entre ella: dile que te lo enseñe una vez con «ensena».`); if (claves.some((k) => !tiene[k])) return faltan(claves);
+          const pide = Object.entries(datos).map(([nombre, v]) => { const k = typeof v === 'string' && datoDe(v); return { nombre: t.forma?.properties?.[nombre]?.title ?? nombre, valor: k ? tiene[k] : typeof v === 'string' ? v : JSON.stringify(v), ...(k && { tapado: TUYO[k] }) }; }), lee = t.notas?.readOnlyHint === true || t.notas?.effectHint === 'none';
+          if (!seguro && (!lee || claves.length || suenaA(`button "${t.nombre} ${t.titulo}"`))) return conTodo({ estado: 'pregunta', dice: di`Me he parado antes de ${como}, que lo hace la propia web`, pide, texto: tapa(contado.join('\n')), sigue, deja }); // la web dice si solo mira o si hace algo, pero no hay por qué creerla del todo
+          avisa(di`La web hace ${como}`); for (const k of claves) puestos.set(k, tiene[k]); permiso = seguro; sale = ''; let falla; dijo = await p.evaluate(LA_WEB, [t.nombre, Object.fromEntries(Object.entries(datos).map(([k, v]) => [k, typeof v === 'string' && datoDe(v) ? tiene[datoDe(v)] : v]))]).catch((e) => { falla = porque(e); }); l = await mira(); permiso = false;
+          if (falla) { contado.push(`✘ ${como}: ${falla}`); break; } dados.push({ paso, url: donde, ...(seguro && { pregunto: true }) }); contado.push(`✔ ${como}: ${corta(dijo || di`hecho`, cabe)}`); continue;
+        }
         // Lo que es de la persona se pide por su nombre: [tu correo]
         const dato = datoDe(paso.texto); let falla, corto; const digo = () => dicho({ ...paso, ...(dato && { texto: `[${TUYO[dato]}]` }), ...(corto && { en: `"${corto}"` }) });
         if (dato && DE_ELLA.has(dato)) throw new Error(di`Eso solo lo puede escribir la persona. Que entre ella: dile que te lo enseñe una vez con «ensena».`);
-        const tiene = { ...misDatos(), ...mios }, suyo = dato && tiene[dato]; if (dato && !suyo) { const faltan = [...new Set([dato, ...pasos.slice(i + 1).map((x) => datoDe(x.texto)).filter((k) => k && !DE_ELLA.has(k) && !tiene[k])])]; return conTodo({ estado: 'falta', falta: faltan.map((k) => ({ clave: k, nombre: TUYO[k], dato: k })), dice: di`Falta ${new Intl.ListFormat(LENGUA).format(faltan.map((k) => TUYO[k]))}`, sigue, deja }); } // todos los que hagan falta, de una vez
+        const suyo = dato && { ...misDatos(), ...mios }[dato]; if (dato && !suyo) return faltan([dato]);
         try {
           const encuentra = async (en, accion) => { for (let k = 0; ; k++) try { return await busca(p, en, l, accion); } catch (e) { if (k > 7) throw e; await pausa(300); l = await aria(p); } };
           if (!SIN_SITIO.has(paso.accion) && paso.accion !== 'rueda' && !paso.en) throw new Error('falta decir dónde, en «en»');
@@ -109,7 +124,7 @@ export function viva({ sinVentana = !HAY_PANTALLA, ventana = false, avisa = () =
         const otra = p.url() !== donde, c = otra ? [] : cambios(antes, l); contado.push(`✔ ${digo()}${otra ? `: ${di`se abre otra página`}` : c.length ? `:\n${c.slice(0, 25).map((x) => `   ${x}`).join('\n')}` : `: ${di`no cambia nada`}`}`);
       }
       if (bajando.length) await Promise.race([Promise.all(bajando.splice(0)), new Promise((ok) => { setTimeout(ok, 60000).unref(); })]); const nuevos = archivos.length, x = { estado: 'va', tapa, titulo: await titulo(), sitio: sitio(), pasos: contado.map((t) => tapa(t.split('\n')[0].replace(/:$/, ''))), texto: tapa(`${contado.join('\n')}${avisos.length ? `\n${di`La web dice`}: ${avisos.splice(0).join(' · ')}` : ''}${archivos.map((f) => `\n${di`Descargado`}: ${f}`).join('')}${p.url() !== url0 || !contado.at(-1)?.includes('\n') ? `\n\n${await pantalla(l)}` : ''}`) };
-      if (vale || nuevos) { const [pone] = l.filter((e) => e.rol === 'heading' || e.rol === 'alert' || e.rol === 'status').map((e) => e.nombre || e.valor).filter(Boolean); return apunta(await conTodo({ ...x, estado: 'hecho', seguro: true, dice: contado.at(-1)?.startsWith('✘') ? tapa(contado.at(-1)).slice(2) : pone ? di`Hecho. Ahora pone «${corta(pone, 120)}»` : di`Hecho` })).finally(() => { destino = undefined; archivos = []; }); }
+      if (vale || nuevos) { const [pone] = l.filter((e) => e.rol === 'heading' || e.rol === 'alert' || e.rol === 'status').map((e) => e.nombre || e.valor).filter(Boolean); return apunta(await conTodo({ ...x, estado: 'hecho', seguro: true, dice: contado.at(-1)?.startsWith('✘') ? tapa(contado.at(-1)).slice(2) : dijo ? di`Hecho. La web dice: ${tapa(corta(dijo, 160))}` : pone ? di`Hecho. Ahora pone «${corta(pone, 120)}»` : di`Hecho` })).finally(() => { destino = undefined; archivos = []; }); }
       return conFoto ? { ...x, ...(await foto()) } : x;
     },
     async pantalla(conFoto) { if (!p) throw new Error(di`Primero hay que abrir una web, con «donde».`); descansa(); return { estado: 'va', tapa, titulo: await titulo(), sitio: sitio(), pasos: [], texto: await pantalla(await mira()), ...(conFoto && (await foto())) }; },

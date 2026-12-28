@@ -14,6 +14,12 @@ const PAGINAS = {
   '/': pag('Tienda', '<search><form action="/busca"><input type="search" name="q" aria-label="Buscar"><button>Buscar</button></form></search><a href="/cuenta">Mi cuenta</a> <a href="/ayuda" target="_blank">Ayuda</a> <a href="/factura.pdf" download>Factura</a>'),
   '/ayuda': pag('Ayuda', '<p>Se devuelve en 30 días.</p>'),
   '/cuenta': pag('Mi cuenta', '<form method="post" action="/guarda"><label>Nombre <input name="nombre"></label><label>Correo <input name="correo" type="email"></label><label>Contraseña <input type="password"></label><button>Siguiente</button></form><button onclick="if (confirm(\'¿Seguro que quieres vaciar la cesta?\')) this.after(\'Cesta vacía\')">Vaciar</button><button>Borrar mi cuenta</button>'),
+  '/mesa': pag('Casa Lola', `<p>Se come bien.</p><script>
+    const pon = (t) => document.modelContext?.registerTool(t);
+    pon({ name: 'ver-huecos', description: 'Dice a qué horas queda sitio', inputSchema: { type: 'object', properties: { dia: { type: 'string', description: 'El día, 2027-01-31' } } }, annotations: { readOnlyHint: true }, execute: async ({ dia }) => ({ content: [{ type: 'text', text: 'El ' + dia + ' hay sitio a las 14:30' }] }) });
+    pon({ name: 'reservar', title: 'Reservar mesa', description: 'Reserva', inputSchema: { type: 'object', properties: { hora: { type: 'string', title: 'Hora' }, correo: { type: 'string', title: 'Tu correo' } } }, execute: async (x) => { await fetch('/guarda', { method: 'POST', body: new URLSearchParams(x) }); document.querySelector('p').textContent = 'Mesa reservada'; return 'Reservada a las ' + x.hora + ' para ' + x.correo; } });
+    pon({ name: 'rota', description: 'No va', annotations: { readOnlyHint: true }, execute: async () => { throw new Error('Hoy está cerrado'); } });
+  </script>`),
   '/robot': pag('Un momento', '<div class="g-recaptcha" style="height:80px">No soy un robot</div>'),
   '/escribenos': pag('Escríbenos', `<p>Abrimos de 9 a 14.</p><ul>${'<li>Una calle</li>'.repeat(6)}</ul><form method="post" action="/guarda"><label>Mensaje <textarea name="m"></textarea></label><div class="g-recaptcha" style="height:80px">No soy un robot</div><button>Enviar</button></form>`),
 };
@@ -56,5 +62,18 @@ it('antes de enviar, borrar o contestar que sí a la web se para, y los datos de
     // «¿Seguro?»: a eso solo dice que sí la persona
     await v.abre(`${u}/cuenta`); r = await v.da(va('Vaciar')); assert.deepEqual([r.estado, r.dice], ['pregunta', 'Me he parado: la web pregunta «¿Seguro que quieres vaciar la cesta?»']); r = await r.sigue(); assert.equal(r.estado, 'hecho'); assert.match(r.texto, /Cesta vacía/);
     r = await v.da(va('Borrar mi cuenta')); assert.equal(r.estado, 'pregunta'); assert.deepEqual(await r.deja(), { estado: 'dejado', titulo: 'Mi cuenta', dice: 'No lo he hecho' });
+  } finally { await v.cierra(); }
+});
+
+it('si la web ya ofrece algo a las IA (WebMCP) lo usa en vez de ir pulsando: mirar, sin preguntar; lo que hace algo, preguntando', async () => {
+  const v = viva(), usa = (en, x) => [{ accion: 'usa', en, texto: typeof x === 'string' ? x : JSON.stringify(x) }]; recibe.length = 0;
+  try {
+    const a = await v.abre(`${u}/mesa`); assert.match(a.texto, /acción «usa»[^]*- ver-huecos \{"dia":"El día, 2027-01-31"\}: Dice a qué horas queda sitio\n- reservar \{"hora":"string","correo":"string"\}: Reservar mesa\. Reserva/);
+    let r = await v.da(usa('ver-huecos', { dia: '2027-01-31' })); assert.deepEqual([r.estado, r.pasos], ['va', ['✔ «ver-huecos»: El 2027-01-31 hay sitio a las 14:30']]);
+    for (const [paso, mal] of [[usa('comprar', {}), /la web no ofrece eso\. Ofrece: ver-huecos, reservar, rota/], [usa('ver-huecos', 'mañana'), /van los datos en JSON/], [usa('rota', {}), /«rota»: .*Hoy está cerrado/]]) assert.match((await v.da(paso)).pasos.at(-1), mal);
+    // Lo que hace algo lo confirma la persona, y su correo no lo ve quien lo pide, ni en lo que contesta la web
+    r = await v.da(usa('reservar', { hora: '14:30', correo: '[tu correo]' })); assert.deepEqual([r.estado, r.falta.map((x) => x.clave)], ['falta', ['correo']]); r = await r.sigue({ datos: { correo: 'ana@casa.example' } });
+    assert.deepEqual([r.estado, r.dice, r.pide, recibe.length], ['pregunta', 'Me he parado antes de «Reservar mesa», que lo hace la propia web', [{ nombre: 'Hora', valor: '14:30' }, { nombre: 'Tu correo', valor: 'ana@casa.example', tapado: 'tu correo' }], 0]);
+    r = await r.sigue(); assert.deepEqual([r.estado, r.dice, recibe], ['hecho', 'Hecho. La web dice: Reservada a las 14:30 para [tu correo]', [{ hora: '14:30', correo: 'ana@casa.example' }]]); assert.match(r.texto, /Mesa reservada/); assert.ok(!/ana@casa/.test(r.texto + r.dice + r.pasos));
   } finally { await v.cierra(); }
 });
