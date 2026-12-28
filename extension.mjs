@@ -12,7 +12,7 @@ import { di } from './idioma.mjs';
 import { OYE, oyeErrores, sinSuyo } from './oye.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url)), SUYA = join(AQUI, 'extension');
-const COMUNES = ['casillas.mjs', 'en.mjs', 'escenas.mjs', 'frases.mjs', 'hoja.mjs', 'juzga.mjs', 'retoca.mjs']; // los que no necesitan nada de fuera
+const COMUNES = ['apuntes.mjs', 'casillas.mjs', 'en.mjs', 'escenas.mjs', 'frases.mjs', 'hoja.mjs', 'juzga.mjs', 'retoca.mjs']; // los que no necesitan nada de fuera
 const HECHO = '// Hecho por extension.mjs con los trozos de Testarudo: no lo cambies aquí.\n';
 
 /** Lo que corre en las pestañas que se graban: oye lo que se hace y avisa de cada cambio, para saber cuándo hacer la foto. */

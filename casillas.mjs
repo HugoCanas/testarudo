@@ -32,25 +32,27 @@ export function losQueHay(ENVIA) {
   const cajas = new Set(document.querySelectorAll('form'));
   for (const e of document.querySelectorAll(DE_ESCRIBIR)) if (!e.form && ve(e)) { let x = e.parentElement; while (x && x !== document.body && !botones(x).some((b) => manda.test(dice(b)))) x = x.parentElement; if (x && x !== document.body && !x.querySelector('form') && ![...cajas].some((c) => c.contains(x))) { for (const c of cajas) if (x.contains(c)) cajas.delete(c); cajas.add(x); } }
   return [...cajas].filter(ve).map((f) => {
-    const nombre = (e) => limpio(e.labels?.[0]?.innerText || e.getAttribute('aria-label') || document.getElementById(e.getAttribute('aria-labelledby') ?? '')?.innerText || e.placeholder || e.name || e.id), campos = [...(f.elements ?? f.querySelectorAll(DE_ESCRIBIR))].filter((e) => e.matches(DE_ESCRIBIR) && ve(e) && !e.disabled && !e.readOnly);
+    const rotulo = (l) => { if (!l?.querySelector('select,textarea')) return l?.innerText; const x = l.cloneNode(true); for (const s of x.querySelectorAll('select,textarea,script,style')) s.remove(); return x.textContent; }; // una lista dentro de su etiqueta no es parte del nombre
+    const nombre = (e) => limpio(rotulo(e.labels?.[0]) || e.getAttribute('aria-label') || document.getElementById(e.getAttribute('aria-labelledby') ?? '')?.innerText || e.placeholder || e.name || e.id), campos = [...(f.elements ?? f.querySelectorAll(DE_ESCRIBIR))].filter((e) => e.matches(DE_ESCRIBIR) && ve(e) && !e.disabled && !e.readOnly);
+    const lista = (e) => (e.tagName === 'SELECT' ? [...e.options].filter((o) => !o.disabled && o.value).slice(0, 50) : undefined);
     const l = botones(f), de = l.filter((b) => b.type === 'submit' || b.type === 'image'), b = de.find((b) => manda.test(dice(b))) ?? l.find((b) => manda.test(dice(b))) ?? de.at(-1);
     let titulo = f.getAttribute('aria-label') || f.querySelector('legend,h1,h2,h3,h4')?.innerText; for (let x = f; !titulo && x && x !== document.body; x = x.parentElement) { const h = [...(x.parentElement?.querySelectorAll('h1,h2,h3,h4') ?? [])].filter((h) => h.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1); if (h) titulo = h.innerText; if (x.matches('section,main,article,footer,dialog')) break; }
     return {
       sel: camino(f), titulo: limpio(titulo).slice(0, 60), boton: b && { sel: camino(b), dice: dice(b).slice(0, 60) }, va: f.tagName === 'FORM' ? f.getAttribute('action') ?? '' : undefined, entera: f.tagName === 'FORM' ? f.action?.toString() : '', metodo: (f.method ?? '').toLowerCase(), otro: f.matches('[netlify],[data-netlify]'),
       captcha: !!f.querySelector('[data-sitekey],.g-recaptcha,.h-captcha,.cf-turnstile,iframe[src*=captcha],iframe[src*=turnstile]'), busca: f.matches('[role=search],search *') || campos.some((e) => e.type === 'search') || (campos.length === 1 && /^(q|s|query|search|busca\w*|buscar)$/i.test(campos[0].name || campos[0].id)),
-      campos: campos.map((e) => ({ sel: camino(e), tipo: e.tagName === 'SELECT' ? 'select' : e.tagName === 'TEXTAREA' ? 'textarea' : e.type, nombre: nombre(e).slice(0, 80), auto: e.autocomplete || e.name || '', llave: e.name || undefined, min: e.min, max: e.max, paso: e.step, corto: Math.max(0, e.minLength ?? 0), largo: e.maxLength > 0 ? e.maxLength : undefined, patron: e.pattern || undefined, hace: e.required || e.getAttribute('aria-required') === 'true', grupo: e.type === 'radio' ? e.name : undefined, marcado: e.checked, opciones: e.tagName === 'SELECT' ? [...e.options].filter((o) => !o.disabled && o.value).map((o) => o.value).slice(0, 50) : undefined })),
+      campos: campos.map((e) => ({ sel: camino(e), tipo: e.tagName === 'SELECT' ? 'select' : e.tagName === 'TEXTAREA' ? 'textarea' : e.type, nombre: nombre(e).slice(0, 80), auto: e.autocomplete || e.name || '', llave: e.name || undefined, min: e.min, max: e.max, paso: e.step, corto: Math.max(0, e.minLength ?? 0), largo: e.maxLength > 0 ? e.maxLength : undefined, patron: e.pattern || undefined, hace: e.required || e.getAttribute('aria-required') === 'true', grupo: e.type === 'radio' ? e.name : undefined, marcado: e.checked, rotulo: e.type === 'radio' ? limpio(e.closest('fieldset')?.querySelector('legend')?.innerText || e.closest('[role=radiogroup]')?.getAttribute('aria-label')).slice(0, 80) : undefined, opciones: lista(e)?.map((o) => o.value), rotulos: lista(e)?.map((o) => limpio(o.label || o.text)) })),
     };
   }).filter((f) => f.campos.length);
 }
 
 /** Va dentro de la página: pone cada valor en su casilla ([[dónde, valor]]) como si se escribiera, y dice en cuántas ha podido. Con `true` la marca. */
 export function pon(valores) {
-  let n = 0; const avisa = (e, l) => { for (const x of l) e.dispatchEvent(new Event(x, { bubbles: true })); };
+  let n = 0; window.testarudoMal = []; const avisa = (e, l) => { for (const x of l) e.dispatchEvent(new Event(x, { bubbles: true })); };
   for (const [sel, v] of valores) {
     const e = document.querySelector(sel); if (!e) continue; e.focus({ preventScroll: true });
     if (v === true) { if (!e.checked) e.click(); n++; continue; }
     // React y otros vigilan el valor a su manera: se pone con lo del propio navegador, que es lo que ellos escuchan
-    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, v); avisa(e, ['input', 'change']); e.blur(); if (e.value) n++;
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, v); avisa(e, ['input', 'change']); e.blur(); if (e.value) n++; else window.testarudoMal.push(sel);
   }
   return n;
 }
