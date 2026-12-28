@@ -11,17 +11,17 @@ import { fileURLToPath } from 'node:url';
 import { it } from 'node:test';
 
 process.env.TESTARUDO_CARPETA = await mkdtemp(join(tmpdir(), 'mcp-suyo-')); // lo que se haga aquí no se mezcla con lo de verdad
-const [{ atiende }, { sirve }] = await Promise.all([import('./mcp.mjs'), import('./manos-web.mjs')]);
+const [{ atiende }, { sirve }, { guardaDatos }, { haz }] = await Promise.all([import('./mcp.mjs'), import('./manos-web.mjs'), import('./cuentas.mjs'), import('./haz.mjs')]);
 
 /** Una IA de mentira: habla el protocolo igual que las de verdad. */
 function ia(entra, sale) {
-  let n = 0; const esperan = new Map(), avisos = [];
-  createInterface({ input: sale }).on('line', (l) => { const m = JSON.parse(l); if (m.id === undefined) avisos.push(m); else { esperan.get(m.id)?.(m); esperan.delete(m.id); } });
+  let n = 0; const esperan = new Map(), avisos = [], preguntas = [];
+  createInterface({ input: sale }).on('line', (l) => { const m = JSON.parse(l); if (m.id === undefined) avisos.push(m); else if (m.method) { preguntas.push(m); entra.write(`${JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { action: x.dice } })}\n`); } else { esperan.get(m.id)?.(m); esperan.delete(m.id); } });
   const pide = (method, params) => new Promise((ok) => { esperan.set(++n, ok); entra.write(`${JSON.stringify({ jsonrpc: '2.0', id: n, method, params })}\n`); });
   const usa = async (name, args = {}, mas) => { const { result: r, error } = await pide('tools/call', { name, arguments: args, ...mas }); if (error) throw new Error(error.message); return { texto: r.content[0].text, foto: r.content[1], mal: r.isError }; };
-  return { pide, usa, avisos, saluda: async () => { const r = await pide('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'ia-de-prueba', title: 'Una IA de prueba', version: '1' } }); entra.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n'); return r.result; } };
+  const x = { pide, usa, avisos, preguntas, dice: 'decline', saluda: async (capabilities = {}) => { const r = await pide('initialize', { protocolVersion: '2025-06-18', capabilities, clientInfo: { name: 'ia-de-prueba', title: 'Una IA de prueba', version: '1' } }); entra.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n'); return r.result; } }; return x;
 }
-const conecta = (mas) => { const [a, b] = [new PassThrough(), new PassThrough()], s = atiende(a, b, mas); return { ...ia(a, b), cierra: s.cierra }; };
+const conecta = (mas) => { const [a, b] = [new PassThrough(), new PassThrough()], s = atiende(a, b, mas); return Object.assign(ia(a, b), { cierra: s.cierra }); };
 
 const TIENDA = (bien) => `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>La tienda</title></head><body><h1>Tu cesta</h1><ul><li>Pan</li><li>Leche</li></ul><p role="status">2 cosas</p>
 <button onclick="${bien ? 'document.querySelectorAll(\'li\').forEach((e) => e.remove()); document.querySelector(\'[role=status]\').textContent = \'La cesta está vacía\'' : 'void 0'}">Vaciar la cesta</button>
@@ -68,6 +68,26 @@ it('lo que tarda mucho se cuenta a trozos, y lo que enseña la persona también 
     let r; for (let i = 0; i < 5 && (r = await x.usa('revisa', a)).texto.startsWith('Todavía'); i++); assert.match(r.texto, /^Hay 1 cosa rota\.\n\n1\. Un enlace no va/); assert.equal(veces, 1, 'no se empieza otra vez');
     assert.match((await x.usa('ensena', { donde: 'mi-web.com', titulo: 'Pedir cita' })).texto, /1\. Pulsa «Citas»\nhttps:\/\/mi-web\.com\/ Pedir cita/); assert.match((await x.usa('ensena', { donde: 'mi-web.com', titulo: 'Nada' })).texto, /ha cerrado la ventana/);
   } finally { await x.cierra(); }
+});
+
+it('lo que la persona enseñó una vez es una herramienta más: la IA la usa con otros datos, y antes de enviar contesta la persona', async () => {
+  const d = await mkdtemp(join(tmpdir(), 'panes-')), suya = join(process.env.TESTARUDO_CARPETA, 'guias', 'encargar-pan-2026-01-01-10-00'), p = (accion, en, mas, dicho) => ({ dicho, paso: { accion, en, sel: '', ...mas }, caja: null });
+  await writeFile(join(d, 'index.html'), `<!DOCTYPE html><html lang="es"><meta charset="utf-8"><title>Panes</title><h1>Encarga tu pan</h1><form onsubmit="event.preventDefault();document.body.innerHTML='<h1>Encargo hecho</h1><p>'+c.value+' de '+q.value+' para '+m.value+'</p>'"><label>Qué pan <select id="q"><option>Hogaza</option><option>Barra</option></select></label><label>Cuántos <input id="c" type="number"></label><label>Correo <input id="m" type="email"></label><button>Encargar</button></form>`);
+  await mkdir(suya, { recursive: true }); await writeFile(join(suya, 'guia.json'), JSON.stringify({ titulo: 'Encargar pan', carpeta: d, escenas: [{ url: 'http://127.0.0.1/', pasos: [p('elige', 'combobox "Qué pan"', { texto: 'Hogaza', entre: { es: 'Hogaza', nombres: ['Hogaza', 'Barra'] } }, 'En «Qué pan» elige «Hogaza»'), p('escribe', 'spinbutton "Cuántos"', { texto: '1' }, 'En «Cuántos» escribe «1»'), p('escribe', 'textbox "Correo"', { dato: 'correo' }, 'En «Correo» escribe tu correo'), { ...p('pulsa', 'button "Encargar"', {}, 'Pulsa «Encargar»'), envia: true, para: true }] }], final: { titulares: ['Encargo hecho'] } }));
+  const encarga = (d, v, mas) => haz(d, v, { ...mas, tope: 2500 }), x = conecta({ encarga }), y = conecta({ encarga });
+  try {
+    // Una IA cuyo programa no sabe preguntar: le pregunta ella, y sin un «sí» no se hace
+    await x.saluda(); const { result: { tools } } = await x.pide('tools/list'), t = tools.find((h) => h.name === 'haz_encargar_pan'); assert.match(t.description, /tal como lo enseñó la persona[^]*Antes de pulsar «Encargar» se para/); assert.deepEqual([t.annotations.destructiveHint, t.annotations.readOnlyHint], [true, false]); assert.deepEqual(Object.keys(t.inputSchema.properties), ['que_pan', 'cuantos', 'correo', 'confirma', 'ahora', 'ventana']); assert.match(t.inputSchema.properties.que_pan.description, /Hogaza · Barra/); assert.equal(t.inputSchema.properties.cuantos.default, '1');
+    assert.match((await x.usa('haz_encargar_pan', { que_pan: 'barra' })).texto, /^Falta tu correo\. Pídeselo a la persona/); guardaDatos({ correo: 'ana@correo.example' });
+    const uno = await x.usa('haz_encargar_pan', { que_pan: 'barra', cuantos: 3, confirma: true }); assert.match(uno.texto, /^TODAVÍA NO ESTÁ HECHO\. Me he parado antes de pulsar «Encargar»\.\n- Qué pan: Barra\n- Cuántos: 3\n- Correo: \[tu correo\]/); assert.equal(uno.foto.mimeType, 'image/jpeg');
+    const hecho = await x.usa('haz_encargar_pan', { confirma: true }); assert.match(hecho.texto, /^Hecho\. Al final pone «Encargo hecho»\.[^]*3 de Barra para \[tu correo\]/); assert.doesNotMatch(uno.texto + hecho.texto, /ana@correo/);
+    assert.match((await x.usa('haz_encargar_pan', { cuantos: 9 })).texto, /TODAVÍA NO/); assert.match((await x.usa('haz_encargar_pan', { confirma: false })).texto, /^No lo he hecho\./); const nada = await x.usa('haz_encargar_pan', { que_pan: 'bollo' }); assert.match(nada.texto, /No está «bollo». Lo que hay ahora: Hogaza · Barra\./);
+    // Una que sí sabe: contesta la persona en su ventana, y la IA solo se entera de lo que ha pasado
+    await y.saluda({ elicitation: {} }); assert.match((await y.usa('haz_encargar_pan', { cuantos: 2 })).texto, /^No lo he hecho\./); y.dice = 'accept'; assert.match((await y.usa('haz_encargar_pan', { cuantos: 2 })).texto, /^Hecho\.[^]*2 de Hogaza/); assert.equal(y.preguntas.length, 2); assert.match(y.preguntas[0].params.message, /^Encargar pan\. Me he parado antes de pulsar «Encargar»[^]*Cuántos: 2[^]*¿Lo hago\?$/);
+    // Y si se enseña otra cosa mientras hablan, se entera
+    await y.pide('tools/list'); const otra = join(suya, '..', 'mirar-el-horario-2026-01-02-10-00'); await mkdir(otra); await writeFile(join(otra, 'guia.json'), JSON.stringify({ titulo: 'Mirar el horario', carpeta: d, escenas: [{ url: 'http://127.0.0.1/', pasos: [p('pulsa', 'button "Horario"', {}, 'Pulsa «Horario»')] }], final: {} })); await y.usa('repite'); await new Promise((ok) => setTimeout(ok, 60)); assert.ok(y.avisos.some((a) => a.method === 'notifications/tools/list_changed'));
+    const mal = await y.usa('haz_mirar_el_horario'); assert.equal(mal.mal, true); assert.match(mal.texto, /Me quedo en el paso 1, «Pulsa «Horario»»[^]*con «ahora»[^]*button "Encargar"/);
+  } finally { await x.cierra(); await y.cierra(); }
 });
 
 it('arranca como lo arranca la IA: por su salida solo van mensajes, y se cierra cuando ella se va', async () => {

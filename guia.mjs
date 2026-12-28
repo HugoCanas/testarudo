@@ -2,9 +2,10 @@
 // Todo sale de guia.json: se puede volver a pintar con node guia.mjs CARPETA
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { lanza, pide } from './ajustes.mjs';
+import { guardaEn, lanza, pide } from './ajustes.mjs';
+import { apuntaGuia } from './cuentas.mjs';
 import { paginaGuia, recorta, sitio } from './hoja.mjs';
 import { habla } from './idioma.mjs';
 import { color, imprime } from './manual.mjs';
@@ -30,6 +31,7 @@ export async function guardaGuia(destino, g) {
   };
   const l = []; for (const [i, e] of g.escenas.entries()) l.push(await pon(e, i + 1));
   await writeFile(join(destino, 'guia.json'), JSON.stringify({ ...g, escenas: l, final: await pon(g.final, 'final') }, null, 1));
+  if (dirname(resolve(destino)) === resolve(guardaEn('guias'))) try { apuntaGuia(resolve(destino)); } catch { /* sin apuntar vale igual: está en su carpeta */ }
   return pintaGuia(destino);
 }
 

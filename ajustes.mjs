@@ -43,6 +43,8 @@ const sirve = (d) => { try { accessSync(d, constants.W_OK); return parse(d).root
 export const SUYO = process.env.TESTARUDO_CARPETA ?? (/[\\/]node_modules[\\/]/.test(DE_AQUI) ? join(sirve(process.cwd()) ? process.cwd() : homedir(), 'testarudo') : DE_AQUI);
 /** La carpeta de esa clase de cosas (vistazos, guias…). Si está dentro de un proyecto de la persona, su Git no la ve. */
 export const guardaEn = (clase, suyo = SUYO) => { if (suyo !== DE_AQUI && !existsSync(join(suyo, '.gitignore'))) { mkdirSync(suyo, { recursive: true }); writeFileSync(join(suyo, '.gitignore'), '*\n'); } return join(suyo, clase); };
+/** Donde se queda lo que es de la persona (sus datos, las webs en las que ha entrado): en su sitio de cada sistema, nunca dentro de un proyecto. */
+export const MIO = process.env.TESTARUDO_CARPETA ? join(process.env.TESTARUDO_CARPETA, 'mio') : join(process.env.LOCALAPPDATA ?? (process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support') : process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config')), 'testarudo');
 /** Una carpeta de usar y tirar, y cómo se tira: en Windows, lo que se acaba de cerrar tarda un poco en soltarse. */
 export const aparte = (nombre) => mkdtempSync(join(realpathSync.native(tmpdir()), `${nombre}-`));
 export const tira = (d) => d && rm(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch(() => {});

@@ -5,11 +5,13 @@ import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
-import { dirname, extname, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { abreFuera, aparte, mata, SUYO, tira } from './ajustes.mjs';
+import { DATOS, guardaDatos, misDatos, olvida, recordadas } from './cuentas.mjs';
 import { direccionDe } from './direcciones.mjs';
 import { lee as leeAviso } from './fallo.mjs';
+import { haz, parametros, pasosDe, queHaria } from './haz.mjs';
 import { elegida, elige, lasQueHay } from './ia.mjs';
 import { di, FRASES, IDIOMA, LENGUA, traductor } from './idioma.mjs';
 
@@ -23,21 +25,27 @@ export const TRABAJOS = { mira: ({ donde }) => ['vistazo.mjs', donde], ensena: (
 /** Lo que ya se ha hecho, lo último primero: sale de lo que ha dejado guardado cada herramienta. */
 export async function hechos(suyo = SUYO) {
   const lee = async (clase, archivo, saca) => (await Promise.all((await readdir(join(suyo, clase)).catch(() => [])).map(async (d) => { const j = await json(join(suyo, clase, d, archivo)); return j && { clase, id: `${clase}/${d}`, carpeta: join(suyo, clase, d), ...saca(j, join(suyo, clase, d)) }; }))).filter(Boolean);
-  const [vistazos, guias, fallos, sesiones] = await Promise.all([
+  const [vistazos, guias, fallos, sesiones, encargos] = await Promise.all([
     lee('vistazos', 'vistazo.json', (j, d) => ({ nombre: j.nombre, dice: j.titulo, donde: j.donde ?? j.carpeta, cuando: j.acaba, foto: existsSync(join(d, 'pc.jpg')) && 'pc.jpg', rotas: j.rotas, paginas: j.paginas?.length })),
-    lee('guias', 'guia.json', (j, d) => ({ nombre: j.titulo, dice: di`Guía de ${j.escenas.flatMap((e) => e.pasos).length} pasos`, donde: j.donde, cuando: j.hecha, foto: existsSync(join(d, 'fotos', '1.jpg')) && 'fotos/1.jpg', guia: true, programa: !!j.programas, vigilada: j.vigilada })),
+    lee('guias', 'guia.json', (j, d) => ({ nombre: j.titulo, dice: di`Guía de ${j.escenas.flatMap((e) => e.pasos).length} pasos`, donde: j.donde, cuando: j.hecha, foto: existsSync(join(d, 'fotos', '1.jpg')) && 'fotos/1.jpg', guia: true, programa: !!j.programas, vigilada: j.vigilada, haz: !j.programas && !!(j.donde || (j.carpeta && existsSync(j.carpeta))) })),
     lee('fallos', 'fallo.json', (j, d) => ({ nombre: j.fallo?.dice?.split('\n')[0].slice(0, 120) || di`Algo no va`, dice: j.titulo, cuando: j.cuando, foto: existsSync(join(d, 'final.jpg')) && 'final.jpg', rotas: ['pasa', 'atascado'].includes(j.estado) ? 1 : 0, bien: j.estado === 'arreglado', fallo: true })),
     lee('sesiones', 'sesion.json', (j, d) => { const l = j.fallos?.filter((f) => !f.descartado) ?? [], quedan = l.filter((f) => f.ahora?.estado !== 'ya no').length, n = l.length; return { nombre: j.nombre, dice: `${quedan < n ? (quedan ? di`Quedan ${quedan} de ${n} fallos` : di`Ya no sale ningún fallo`) : n > 1 ? di`${n} fallos demostrados` : n ? di`1 fallo demostrado` : di`No ha encontrado fallos`}${j.corte ? di` (se quedó a medias)` : ''}`, donde: j.carpeta, cuando: j.acaba, foto: existsSync(join(d, 'zona-1.jpg')) && 'zona-1.jpg', rotas: quedan, sesion: true, repasable: n > 0 && (existsSync(join(d, 'copia')) || l.some((f) => f.como)) }; }),
+    lee('encargos', 'encargo.json', (j, d) => ({ nombre: j.titulo, dice: j.estado === 'hecho' ? j.dice : '', cuando: j.estado === 'hecho' && j.cuando, foto: existsSync(join(d, 'foto.jpg')) && 'foto.jpg', abre: 'foto.jpg', bien: j.seguro !== false, encargo: true, archivos: j.archivos, deGuia: j.guia })), // los que se quedaron a medias no se enseñan
   ]);
-  return [...vistazos, ...guias, ...fallos, ...sesiones].filter((x) => x.cuando).sort((a, b) => Date.parse(b.cuando) - Date.parse(a.cuando));
+  return [...vistazos, ...guias, ...fallos, ...sesiones, ...encargos].filter((x) => x.cuando).sort((a, b) => Date.parse(b.cuando) - Date.parse(a.cuando));
 }
 
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.pdf': 'application/pdf', '.webm': 'video/webm', '.mp4': 'video/mp4', '.json': 'application/json', '.md': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8' };
 /** Abre la página. `trabajos` se puede cambiar para probarla. */
-export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, papelera = join(suyo, 'papelera'), ias = lasQueHay } = {}) {
+export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, papelera = join(suyo, 'papelera'), ias = lasQueHay, encarga = haz } = {}) {
   const cola = []; let n = 0, lista = await hechos(suyo);
   const html = (await readFile(join(AQUI, 'casa.html'), 'utf8')).replace(/\{\{(.+?)\}\}/g, (_, t) => di(t)).replace('/*DI*/', () => `const LENGUA = '${LENGUA}', di = (${traductor})(${JSON.stringify(FRASES).replaceAll('<', '\\u003c')});`).replace('lang="es"', `lang="${IDIOMA}"`);
-  const cuenta = ({ h, ...t }) => ({ ...t, dice: t.dice.trimEnd().split('\n').filter(Boolean).slice(-6) }), estado = () => ({ cola: cola.map(cuenta), hechos: lista.map(({ carpeta, ...x }) => x) });
+  /** Un encargo que se ha parado: qué va a hacer, con qué, y la foto. */
+  const parado = ({ n, r }) => r && !['hecho', 'dejado'].includes(r.estado) ? { estado: r.estado, dice: r.dice, foto: r.ruta && `encargo/${n}/${basename(r.ruta)}`, pide: r.pide, hay: r.hay, controles: r.controles, cual: r.dato?.nombre } : undefined;
+  const cuenta = ({ h, r, senal, sobra, ...t }) => ({ ...t, dice: t.dice.trimEnd().split('\n').filter(Boolean).slice(-6), parado: parado({ n: t.n, r }) }), estado = () => ({ cola: cola.map(cuenta), hechos: lista.map(({ carpeta, deGuia, ...x }) => ({ ...x, ...(x.encargo && { id2: lista.find((y) => y.guia && y.carpeta === deGuia)?.id }) })) });
+  /** Un encargo va aquí mismo, y no en otro programa, porque se para y espera a que la persona conteste. */
+  const sigueEncargo = (t, f) => { Object.assign(t, { acaba: undefined, r: undefined, senal: t.senal ?? new AbortController() }); f(t.senal.signal).then(async (r) => { t.r = r; if (r.estado === 'hecho' || r.estado === 'dejado') { const antes = new Set(lista.map((x) => x.id)); lista = await hechos(suyo); Object.assign(t, { acaba: Date.now(), bien: true, dejado: r.estado === 'dejado', hecho: r.estado === 'hecho' ? lista.find((x) => !antes.has(x.id))?.id : undefined }); await tira(t.sobra); } }, async (e) => { t.dice += `${e.message}\n`; Object.assign(t, { acaba: Date.now(), bien: false }); await tira(t.sobra); }); };
+  const empiezaEncargo = (hecho, valores, ventana, sobra) => { const t = { n: ++n, que: 'hazlo', nombre: hecho.nombre, desde: Date.now(), dice: '', sobra }; cola.push(t); sigueEncargo(t, (senal) => encarga(hecho.carpeta, valores, { ventana, senal, destinos: join(suyo, 'encargos'), avisa: (x) => { t.dice = `${t.dice}${x}\n`.slice(-8000); } })); };
   const empieza = (que, x, nombre, sobra) => {
     const t = { n: ++n, que, nombre, desde: Date.now(), dice: '' }; cola.push(t);
     t.h = spawn(process.execPath, trabajos[que](x), { cwd: AQUI, env: { ...process.env, TESTARUDO_IDIOMA: IDIOMA, TESTARUDO_CARPETA: suyo }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -52,9 +60,15 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
       if (ruta === '/') return r.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "frame-ancestors 'none'" }).end(html);
       if (ruta === '/estado') return da(estado());
       if (ruta === '/ias') { const l = await ias(), todos = l.flatMap((x) => x.modelos.map((m) => ({ ...m, de: x.nombre }))), mejor = elegida().modelo ?? elige(todos)?.id; return da({ modelos: todos.map((m) => ({ id: m.id, de: m.de, manos: m.manos !== false })), mejor }); }
+      if (ruta === '/campos') { // lo que se puede cambiar de una guía, para preguntarlo
+        const x = lista.find((y) => y.id === new URL(q.url, 'http://x').searchParams.get('id') && y.haz), g = x && (await json(join(x.carpeta, 'guia.json'))); if (!g) return mal(di`Eso ya no está.`); const { l, paran, entrar } = pasosDe(g), hay = misDatos();
+        return da({ titulo: g.titulo, para: paran.size ? queHaria(l[Math.min(...paran)]) : '', entra: entrar.hasta >= 0, campos: parametros(g).filter((y) => !y.entra).map(({ clave, nombre, dice, vale, opciones, fecha, archivo, dato }) => ({ clave, nombre: dato || !nombre ? DATOS[dato] ?? nombre : nombre, dice, vale, opciones, fecha, archivo, dato, guardado: !!(dato && hay[dato]) })) });
+      }
+      if (ruta === '/mios') return da({ datos: Object.entries(DATOS).map(([clave, nombre]) => ({ clave, nombre, vale: misDatos()[clave] ?? '' })), webs: recordadas() });
+      const deEncargo = /^\/encargo\/(\d+)\//.exec(ruta), suya = deEncargo && cola.find((t) => t.n === Number(deEncargo[1]))?.r?.ruta; if (suya) return r.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store' }).end(await readFile(suya).catch(() => undefined));
       const f = resolve(suyo, `.${ruta.slice('/ver'.length)}`), h = ruta.startsWith('/ver/') && lista.find((x) => f.startsWith(x.carpeta + sep));
       const cuerpo = h && TIPOS[extname(f)] && (await readFile(f).catch(() => undefined));
-      return cuerpo ? r.writeHead(200, { 'content-type': TIPOS[extname(f)], 'content-security-policy': "default-src 'self' data: blob: 'unsafe-inline'; connect-src 'none'; form-action 'none'" }).end(cuerpo) : r.writeHead(404).end(); // un informe enseña cosas de otras webs: que no pueda mandar nada
+      return cuerpo ? r.writeHead(200, { 'content-type': TIPOS[extname(f)], 'content-security-policy': `default-src 'self' data: blob: 'unsafe-inline'; connect-src 'none'; form-action 'none'${extname(f) === '.html' ? '; sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals' : ''}` }).end(cuerpo) : r.writeHead(404).end(); // un informe enseña cosas de otras webs: que no pueda mandar nada, ni mirar en esta página, donde están los datos de la persona
     }
     if (q.method !== 'POST' || !/^application\/json/.test(q.headers['content-type'] ?? '')) return r.writeHead(405).end();
     const trozos = []; for await (const x of q) trozos.push(x);
@@ -75,14 +89,26 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
       if (!hecho && !donde && !(a.que === 'ensena' && !escrito)) return mal(escrito ? di`No encuentro «${escrito}». Escribe la dirección de una web, como mi-web.com, o la carpeta de un proyecto tuyo.` : di`Escribe primero qué web quieres.`);
       if (cola.some((t) => !t.acaba && t.que === a.que && t.nombre === (hecho?.nombre ?? donde))) return mal(di`Ya está en ello.`);
       empieza(a.que, { donde: donde ?? '', titulo: a.titulo, correo: a.correo, hecho, vueltas: [1, 2, 5].includes(Number(a.vueltas)) ? Number(a.vueltas) : 2, modelo: /^[\w.:/@+ -]{1,150}$/.test(a.modelo ?? '') ? a.modelo : '' }, hecho?.nombre ?? donde ?? '');
-    } else if (ruta === '/para') { const t = cola.find((x) => x.n === a.n); if (t && !t.acaba) mata(t.h.pid); else if (t) cola.splice(cola.indexOf(t), 1); }
+    } else if (ruta === '/hazlo') {
+      if (!hecho?.haz) return mal(di`Eso ya no está.`); if (cola.some((t) => !t.acaba && t.que === 'hazlo' && t.nombre === hecho.nombre)) return mal(di`Ya está en ello.`);
+      const campos = parametros(await json(join(hecho.carpeta, 'guia.json'))).filter((x) => !x.entra), valores = {}, nuevos = {}; let sobra;
+      for (const x of campos) {
+        const v = a.valores?.[x.clave]; if (x.archivo && v?.nombre) { sobra ??= aparte('encargo'); valores[x.clave] = join(sobra, basename(String(v.nombre)).replace(/[^\p{L}\d ._()-]/gu, '_') || 'archivo'); await writeFile(valores[x.clave], Buffer.from(String(v.datos ?? ''), 'base64')); continue; }
+        if (typeof v !== 'string' || (!v.trim() && (x.dato || x.opciones))) continue; valores[x.clave] = v; if (x.dato && a.recuerda) nuevos[x.dato] = v;
+      }
+      if (Object.keys(nuevos).length) guardaDatos({ ...misDatos(), ...nuevos }); empiezaEncargo(hecho, valores, a.ventana === true, sobra);
+    } else if (ruta === '/sigue') {
+      const t = cola.find((x) => x.n === a.n && x.r?.sigue && !x.acaba); if (!t) return mal(di`Eso ya no está.`); const { r: antes } = t;
+      sigueEncargo(t, () => (a.si === false ? antes.deja() : antes.sigue({ ...(typeof a.valor === 'string' && { valor: a.valor }), ...(antes.controles?.some((c) => c.en === a.ahora) && { ahora: a.ahora }) })));
+    } else if (ruta === '/mios') { if (a.datos) guardaDatos(a.datos); if (a.olvida) olvida(String(a.olvida)); }
+    else if (ruta === '/para') { const t = cola.find((x) => x.n === a.n); if (t && !t.acaba && t.senal) { t.senal.abort(); if (t.r) { await t.r.cierra?.(); cola.splice(cola.indexOf(t), 1); } } else if (t && !t.acaba) mata(t.h.pid); else if (t) cola.splice(cola.indexOf(t), 1); }
     else if (ruta === '/abre') { if (!hecho) return mal(di`Eso ya no está.`); abreFuera(a.que === 'pdf' ? join(hecho.carpeta, (await readdir(hecho.carpeta)).find((x) => x.endsWith('.pdf'))) : hecho.carpeta); }
     else if (ruta === '/quita') { if (!hecho) return mal(di`Eso ya no está.`); await mkdir(papelera, { recursive: true }); await rename(hecho.carpeta, join(papelera, hecho.id.replace('/', '-'))); lista = await hechos(suyo); } // no se borra: se aparta
     else return r.writeHead(404).end();
     return da(estado());
   });
   await new Promise((ok, no) => s.on('error', no).listen(puerto, '127.0.0.1', ok));
-  return { url: `http://127.0.0.1:${s.address().port}/`, s, cola, cierra: () => { for (const t of cola) if (!t.acaba) mata(t.h.pid); s.close(); s.closeAllConnections(); } };
+  return { url: `http://127.0.0.1:${s.address().port}/`, s, cola, cierra: () => { for (const t of cola) if (!t.acaba) { if (t.senal) t.senal.abort(); else mata(t.h.pid); } s.close(); s.closeAllConnections(); } };
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {

@@ -1,11 +1,12 @@
 // El vigilante: repite él solo lo que se enseñó una vez, y avisa si ya no sale igual. Se para antes de comprar, enviar o borrar nada.
 // node repite.mjs CARPETA-DE-LA-GUIA [--al-dia: vuelve a hacer las fotos] [--ventana: para verlo]
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cadaDia } from './accion.mjs';
-import { aparte, hoy, lanza, tira } from './ajustes.mjs';
+import { aparte, guardaEn, hoy, lanza, tira } from './ajustes.mjs';
+import { guiasApuntadas } from './cuentas.mjs';
 import { frasea, grabadora, redacta, TUYO } from './ensena.mjs';
 import { guardaGuia } from './guia.mjs';
 import { di, IDIOMA, LENGUA } from './idioma.mjs';
@@ -14,7 +15,7 @@ import { sinCifras } from './pantalla.mjs';
 import { DE_PRUEBA } from './prueba.mjs';
 import { direccionDe, revisa } from './vistazo.mjs';
 
-const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+export const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
 /** Encuentra lo que toca ese paso, aunque tarde en salir. Si ya no se llama igual pero sigue en su sitio, vale, y se dice. */
@@ -44,9 +45,14 @@ async function haz(p, l, paso, datos) {
   if (paso.accion === 've') return p.goto(paso.texto, { waitUntil: 'domcontentloaded' });
   if (paso.accion === 'atras') return p.goBack({ waitUntil: 'domcontentloaded' });
   if (paso.accion === 'recarga') return p.reload({ waitUntil: 'domcontentloaded' });
+  if (paso.accion === 'sube' && paso.ruta) return l.setInputFiles(paso.ruta);
   if (paso.accion === 'sube') return l.setInputFiles((paso.archivo || 'prueba.txt').split(', ').map((name) => ({ name, mimeType: /\.(png|jpe?g|webp|gif)$/i.test(name) ? 'image/png' : 'text/plain', buffer: /\.(png|jpe?g|webp|gif)$/i.test(name) ? PIXEL : Buffer.from('Prueba') })));
   if (paso.accion === 'escribe' && paso.hasta) return l.fill(x.texto);
-  if (paso.accion === 'elige') return l.selectOption(x.texto.split(', ').map((label) => ({ label })));
+  if (paso.accion === 'elige') { // por su sitio en la lista: su texto puede llevar espacios raros
+    const hay = await l.evaluate((e) => [...e.options].map((o) => o.label.replace(/\s+/g, ' ').trim())), cuales = hay.includes(x.texto) ? [x.texto] : x.texto.split(', '), falta = cuales.find((t) => !hay.includes(t)); // «Rojo, Verde» son dos, pero «Martes 12, 12:40» puede ser una sola
+    if (falta !== undefined) throw new Error(di`ya no se puede elegir «${falta}»`);
+    return l.selectOption(cuales.map((t) => ({ index: hay.indexOf(t) })));
+  }
   if (paso.accion === 'arrastra') return l.dragTo((await halla(p, { en: paso.a, sel: paso.aSel })).l);
   if (paso.accion === 'pulsa') x.texto = '';
   for (let i = 0; i < (paso.veces ?? 1); i++) await ACCIONES[paso.accion](p, l, x);
@@ -55,23 +61,35 @@ async function haz(p, l, paso, datos) {
 }
 
 /**
- * Da esos pasos en ese navegador, uno a uno, buscando cada cosa por su nombre. En el que diga `para` se queda, sin darlo. `oido` es la grabadora, si se están haciendo fotos.
+ * Da esos pasos en ese navegador, uno a uno, buscando cada cosa por su nombre. En el que diga `para` se queda, sin darlo: para seguir luego, `desde` ese paso y `en` esa pestaña. `oido` es la grabadora, si se están haciendo fotos.
+ * `antes` de cada paso se puede decir otra cosa: { salta: a qué paso ir } o { paso: con qué cambiarlo }. Si `tras` darlo dice que sí, se queda en él. Y `contesta` responde a lo que pregunte la web en una ventanita.
  * Devuelve { p, parado, mal }: la pestaña en la que acaba, en qué paso se ha parado a propósito y, si uno no se ha podido dar, cuál y por qué. A `cambia` le cuenta cómo se llama ahora lo que ya no se llama igual.
  */
-export async function anda(ctx, casa, pasos, { datos = process.env, tope, oido, para = () => false, cambia = () => {}, cada = () => {} } = {}) {
-  const hojas = [], ojo = (p) => { hojas.push(p); p.setDefaultTimeout(5000); p.on('dialog', (d) => d.accept().catch(() => {})); p.on('close', () => hojas.splice(hojas.indexOf(p), 1)); };
-  ctx.on('page', ojo); let p = await ctx.newPage(); await oido?.engancha(p);
-  try { const r = await p.goto(casa, { waitUntil: 'domcontentloaded', timeout: 30000 }); if (r?.status() >= 400) return { p, noAbre: di`La web contesta con un error ${r.status()}` }; }
+const CON_OJO = new WeakSet();
+export async function anda(ctx, casa, pasos, { datos = process.env, tope, oido, para = () => false, cambia = () => {}, cada = () => {}, antes: mira = () => {}, tras = () => false, contesta = (d) => d.accept(), calma = 60, desde = 0, en } = {}) {
+  const hojas = [], ojo = (p) => { hojas.push(p); p.setDefaultTimeout(5000); if (!CON_OJO.has(p)) { CON_OJO.add(p); p.on('dialog', (d) => Promise.resolve(contesta(d)).catch(() => {})); } p.on('close', () => hojas.splice(hojas.indexOf(p), 1)); };
+  ctx.on('page', ojo); let p = en; if (en) for (const x of ctx.pages()) ojo(x); else { p = await ctx.newPage(); await oido?.engancha(p); }
+  if (!en) try { const r = await p.goto(casa, { waitUntil: 'domcontentloaded', timeout: 30000 }); if (r?.status() >= 400) return { p, noAbre: di`La web contesta con un error ${r.status()}` }; }
   catch (e) { return { p, noAbre: di`No se puede abrir ${casa}: ${/ERR_[A-Z_]+/.exec(e.message)?.[0] ?? e.message.split('\n')[0]}` }; }
-  for (const [i, paso] of pasos.entries()) try {
+  for (let i = desde; i < pasos.length; i++) try {
+    const otro = await mira(p, i); if (otro?.salta !== undefined) { i = otro.salta - 1; p = hojas.at(-1) ?? p; continue; } const paso = otro?.paso ?? pasos[i];
     const { l, ahora } = ['ve', 'atras', 'recarga', 'tecla'].includes(paso.accion) ? {} : await halla(p, paso, tope), antes = frasea(paso), luego = ahora && frasea({ ...paso, en: ahora, letrero: undefined }); if (ahora && antes !== luego) cambia({ paso: i + 1, antes, ahora: luego });
     await cada(p, i, l);
     if (para(i)) { if (l && !(await l.isEnabled())) throw new Error(di`está desactivado`); if (oido && l) { await l.evaluate((e) => window.testarudoOye.toca(e)); await pausa(400); } return { p, parado: i }; }
     const habia = hojas.length; await haz(p, l, paso, datos);
     if (paso.pestana) for (let k = 0; k < 40 && hojas.length === habia; k++) await pausa(100);
-    p = hojas.at(-1) ?? p; await p.waitForLoadState('domcontentloaded').catch(() => {}); await pausa(oido ? 350 : 60);
+    p = hojas.at(-1) ?? p; await p.waitForLoadState('domcontentloaded').catch(() => {}); await pausa(oido ? 350 : calma);
+    if (await tras(p, i)) return { p, parado: i };
   } catch (e) { return { p, mal: { i, porque: porque(e) } }; }
   return { p };
+}
+
+/** Dónde está la web de esa guía: en su dirección o, si es de una carpeta de este ordenador, en una copia que se sirve desde aquí. */
+export async function sitioDe(g, donde) {
+  if (g.programas) throw new Error(di`Esta guía es de un programa de Windows, y esos todavía no los repito.`);
+  if (donde ?? g.donde) return { casa: donde ?? g.donde, async cierra() {} };
+  if (!g.carpeta || !existsSync(g.carpeta)) throw new Error(di`Esta guía es de una web de tu ordenador: di dónde está con --donde=http://localhost:5173`);
+  const copia = aparte('repite'); try { const aqui = await prepara(g.carpeta, copia); return { casa: aqui.donde, async cierra() { aqui.cierra(); await tira(copia); } }; } catch (e) { await tira(copia); throw e; }
 }
 
 /**
@@ -79,11 +97,9 @@ export async function anda(ctx, casa, pasos, { datos = process.env, tope, oido, 
  * Devuelve { bien, dice, paso, cambiados, hasta }: en qué paso se ha quedado, qué botones se llaman ahora de otra manera y si se ha parado antes de enviar algo.
  */
 export async function repite(carpeta, { alDia, ventana, datos = process.env, donde, avisa = () => {}, tope } = {}) {
-  const g = JSON.parse(await readFile(join(carpeta, 'guia.json'), 'utf8')), todos = g.escenas.flatMap((e) => e.pasos), t0 = Date.now(), errores = [], cambiados = [], suya = !donde && !g.donde && g.carpeta && existsSync(g.carpeta), copia = suya && aparte('repite'), aqui = suya ? await prepara(g.carpeta, copia) : undefined, casa = donde ?? g.donde ?? aqui?.donde;
-  if (g.programas) throw new Error(di`Esta guía es de un programa de Windows, y esos todavía no los repito.`);
-  if (!casa) throw new Error(di`Esta guía es de una web de tu ordenador: di dónde está con --donde=http://localhost:5173`);
-  const nav = await lanza({ headless: !ventana });
+  const g = JSON.parse(await readFile(join(carpeta, 'guia.json'), 'utf8')), todos = g.escenas.flatMap((e) => e.pasos), t0 = Date.now(), errores = [], cambiados = [], sitio = await sitioDe(g, donde), { casa } = sitio; let nav;
   try {
+    nav = await lanza({ headless: !ventana });
     const ctx = await nav.newContext({ viewport: { width: 1280, height: 800 }, locale: LENGUA }); ctx.on('page', (p) => p.on('pageerror', (e) => errores.push(e.message.split('\n')[0])));
     const oido = alDia && (await grabadora(ctx, { fiate: true, avisa })), { p, parado, mal, noAbre } = await anda(ctx, casa, todos.map((x) => x.paso), { datos, tope, oido, para: (i) => todos[i].para, cambia: (x) => cambiados.push(x) });
     const cuenta = async (mas) => { const foto = await p.screenshot({ type: 'jpeg', quality: 85 }).catch(() => undefined); return { titulo: g.titulo, ...mas, foto, cambiados, errores: [...new Set(errores)].slice(0, 5), segundos: Math.round((Date.now() - t0) / 100) / 10 }; };
@@ -95,7 +111,7 @@ export async function repite(carpeta, { alDia, ventana, datos = process.env, don
     let l = await lee(); for (let i = 0; i < 20 && quiere.length && !l.some((t) => quiere.includes(sinCifras(t))); i++) { await pausa(300); l = await lee(); }
     if (quiere.length && !l.some((t) => quiere.includes(sinCifras(t)))) return await cuenta({ bien: false, dice: di`Llega al final, pero ya no pone lo mismo: antes ponía «${g.final.titulares[0]}» y ahora «${l[0] ?? di`nada`}»` });
     return await cuenta({ bien: true, dice: cambiados.length ? di`Sigue funcionando, pero hay cosas que ya no se llaman igual` : di`Sigue funcionando` });
-  } finally { await nav.close(); aqui?.cierra(); await tira(copia); }
+  } finally { await nav?.close(); await sitio.cierra(); }
 }
 
 /** La guía de antes con las fotos de ahora. Los textos que retocó la persona se quedan, y desde donde se ha parado se queda lo de antes. */
@@ -142,12 +158,15 @@ export async function enGitHub(carpeta, repo = process.cwd()) {
   if (!existsSync(join(repo, '.git'))) throw new Error(di`Esto se hace desde la carpeta de un proyecto que esté en GitHub`);
   const suya = join(repo, '.testarudo', basename(resolve(carpeta)).replace(/(-\d+){5,6}$/, '')), desde = DESDE(), flujo = join(repo, '.github', 'workflows', 'testarudo.yml');
   await mkdir(suya, { recursive: true }); await mkdir(dirname(flujo), { recursive: true });
-  const { carpeta: _, ...g } = JSON.parse(await readFile(join(carpeta, 'guia.json'), 'utf8')); await writeFile(join(suya, 'guia.json'), JSON.stringify(g, null, 1)); await writeFile(flujo, ACCION('.testarudo', desde));
+  const { carpeta: _, ...g } = JSON.parse(await readFile(join(carpeta, 'guia.json'), 'utf8')); for (const e of g.escenas) for (const p of e.pasos) delete p.paso.entre; /* lo demás que había en la pantalla no hace falta, y un repositorio lo puede leer cualquiera */ await writeFile(join(suya, 'guia.json'), JSON.stringify(g, null, 1)); await writeFile(flujo, ACCION('.testarudo', desde));
   return [flujo, suya];
 }
 
 /** Las guías que hay en esa carpeta: ella misma o las que lleve dentro. */
 export const guiasDe = (d) => (existsSync(join(d, 'guia.json')) ? [d] : existsSync(d) ? readdirSync(d).map((x) => join(d, x)).filter((x) => existsSync(join(x, 'guia.json'))) : []);
+
+/** Todas las que se han hecho en este ordenador, la última la primera. */
+export const misGuias = () => [...new Set([...guiasDe(guardaEn('guias')), ...guiasApuntadas()].map((d) => resolve(d)))].map((d) => [d, statSync(join(d, 'guia.json')).mtimeMs]).sort((a, b) => b[1] - a[1]).map(([d]) => d);
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const que = process.argv.slice(2).filter((x) => !x.startsWith('--')), tiene = (x) => process.argv.includes(`--${x}`), donde = process.argv.find((x) => x.startsWith('--donde='))?.slice(8), l = que.flatMap((x) => guiasDe(resolve(x)));
