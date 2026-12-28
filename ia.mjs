@@ -41,7 +41,9 @@ async function modelosDe(ia, tope = 1500) {
     const lm = await da('/api/v0/models');
     if (Array.isArray(lm?.data)) return { nombre: 'LM Studio', modelos: lm.data.filter((m) => m.type !== 'embeddings' && !NO_HABLA.test(m.id)).map((m) => ({ id: m.id, encendido: m.state === 'loaded', manos: m.capabilities ? m.capabilities.includes('tool_use') : undefined, ojos: m.type === 'vlm', cabe: m.loaded_context_length, memoria: m.max_context_length })) };
   }
-  const l = await pide(`${ia.url}/models`, undefined, { llave: ia.llave, tope: Math.max(tope, esDireccion(ia.url) && !deCasa(ia.url) ? 15000 : 0) }).then(enJSON, () => undefined); if (!Array.isArray(l?.data)) return undefined;
+  const mira = () => pide(`${ia.url}/models`, undefined, { llave: ia.llave, tope: Math.max(tope, esDireccion(ia.url) && !deCasa(ia.url) ? 15000 : 0) }).catch(() => undefined); let r = await mira();
+  for (let i = 0; r?.estado === 503 && /load/i.test(r.texto) && i < 90; i++) { if (!i) console.log(di`Hay una IA encendiéndose en ${new URL(ia.url).host}: la espero.`); await new Promise((ok) => { setTimeout(ok, 2000); }); r = await mira(); } // acaba de abrirse y aún está cargando
+  const l = r && enJSON(r); if (!Array.isArray(l?.data)) return undefined;
   const p = /^http:/.test(ia.url) ? await da('/props') : undefined; // llama.cpp dice cuánto le cabe y si ve fotos
   return { modelos: l.data.filter((m) => !NO_HABLA.test(m.id)).map((m) => ({ id: m.id, encendido: !!p, ojos: p?.modalities?.vision, cabe: p?.default_generation_settings?.n_ctx })) };
 }

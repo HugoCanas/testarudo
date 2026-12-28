@@ -11,7 +11,7 @@ import { fraseador } from './frases.mjs';
 import { di, FRASES, LENGUA, traductor } from './idioma.mjs';
 import { guardaGuia } from './guia.mjs';
 import { prepara } from './manos-web.mjs';
-import { oye } from './oye.mjs';
+import { OYE } from './oye.mjs';
 import { direccionDe, esDireccion } from './vistazo.mjs';
 
 const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
@@ -48,7 +48,7 @@ export async function grabadora(ctx, { cambia = () => {}, acaba = () => {}, avis
     }).catch((e) => avisa(e.message));
     return undefined;
   });
-  await ctx.addInitScript({ content: `if (window.testarudoCuenta && /^(https?|file):/.test(location.protocol)) { (${oye})((x) => window.testarudoCuenta(x), { fiate: ${fiate} }); window.testarudoCuenta({ que: 'datos' }).then((l) => window.testarudoOye?.sabe(l)); }` });
+  await ctx.addInitScript({ content: `if (window.testarudoCuenta && /^(https?|file):/.test(location.protocol)) { ${OYE}((x) => window.testarudoCuenta(x), { fiate: ${fiate} }); window.testarudoCuenta({ que: 'datos' }).then((l) => window.testarudoOye?.sabe(l)); }` });
 
   /** Va guardando lo último que se ha visto en esa pestaña. */
   const enganches = new Map(), engancha = (p) => { if (!enganches.has(p)) enganches.set(p, mira(p)); return enganches.get(p); };

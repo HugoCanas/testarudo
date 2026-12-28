@@ -1,6 +1,15 @@
 // Lo que Testarudo oye dentro de una página: cada cosa que hace la persona, dicha con las palabras que ella ve en la pantalla.
 // Va suelto, sin pedir nada de fuera, porque se mete tal cual en la ventana de Enseña, en el botón «algo no va» y en la extensión del navegador.
 
+/** Cómo se sabe que algo es de la persona: por cómo se llama la casilla y por lo que pone. */
+export function personales() {
+  const DE_CAMPO = [['clave', /passw|contrase|\bclave\b|\bpin\b|current-password|new-password/i], ['codigo', /one-time-code|\botp\b|c[oó]digo.*(sms|verifica)|verification.?code/i], ['tarjeta', /cc-|card.?num|n[uú]mero.*tarjeta|\bcvv\b|\bcvc\b|\bcsc\b|caducidad|expir/i], ['iban', /iban|cuenta.*banc|bank.?account/i], ['dni', /\bdni\b|\bnif\b|\bnie\b|pasaporte|passport|national.?id/i], ['correo', /e-?mail|correo/i], ['telefono', /\btel\b|tel[eé]fono|phone|m[oó]vil|mobile/i],
+    ['cp', /postal|zip/i], ['direccion', /address|direcci[oó]n|domicilio|street|\bcalle\b/i], ['nacimiento', /bday|nacimiento|birth/i], ['apellidos', /apellido|family-name|last.?name|surname/i], ['usuario', /user.?name|usuario|\blogin\b/i], ['nombre', /given-name|first.?name|full.?name|\bnombre\b(?! del? (?!pila|contacto|titular))|^name$|your.?name/i]];
+  const DE_VALOR = [['correo', /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g], ['iban', /\b[A-Z]{2}\d{2}(?: ?[A-Z\d]{4}){3,7}(?: ?[A-Z\d]{1,3})?\b/g], ['tarjeta', /(?<![\d-])(?:\d[ -]?){12,18}\d(?![\d-])/g, (t) => { let s = 0, d = false; for (const c of t.replace(/\D/g, '').split('').reverse()) { let v = +c; if (d && (v *= 2) > 9) v -= 9; s += v; d = !d; } return s % 10 === 0; }],
+    ['dni', /\b(?:\d{8}|[XYZ]\d{7})-?[A-HJ-NP-TV-Z]\b/gi, (t) => 'TRWAGMYFPDXBNJZSQVHLCKE'[t.toUpperCase().replace(/^[XYZ]/, (c) => 'XYZ'.indexOf(c)).replace(/\D/g, '') % 23] === t.at(-1).toUpperCase()], ['telefono', /(?<![\d.,-])(?:\+\d{1,3}[ .-]?)?(?:[6789]\d{2}(?:[ .-]?\d{3}){2}|[6789]\d{2}(?:[ .-]?\d{2}){3}|\(\d{3}\) ?\d{3}-\d{4}|\d{3}-\d{3}-\d{4})(?![\d.,-]?\d)/g]];
+  return { DE_CAMPO, DE_VALOR };
+}
+
 /**
  * Llama a `cuenta` con cada paso: { que: 'paso', accion, en, texto, dato, quien, sel, momento }. `en` es «button "Guardar"», como lo entienden las manos.
  * Lo que es de la persona (su contraseña, su correo, su nombre, su tarjeta…) no se cuenta: en su lugar, `dato` dice qué es.
@@ -55,10 +64,7 @@ export function oye(cuenta, { mio = 'testarudo-mio', fiate } = {}) {
   }
 
   // Lo que es de la persona
-  const DE_CAMPO = [['clave', /passw|contrase|\bclave\b|\bpin\b|current-password|new-password/i], ['codigo', /one-time-code|\botp\b|c[oó]digo.*(sms|verifica)|verification.?code/i], ['tarjeta', /cc-|card.?num|n[uú]mero.*tarjeta|\bcvv\b|\bcvc\b|\bcsc\b|caducidad|expir/i], ['iban', /iban|cuenta.*banc|bank.?account/i], ['dni', /\bdni\b|\bnif\b|\bnie\b|pasaporte|passport|national.?id/i], ['correo', /e-?mail|correo/i], ['telefono', /\btel\b|tel[eé]fono|phone|m[oó]vil|mobile/i],
-    ['cp', /postal|zip/i], ['direccion', /address|direcci[oó]n|domicilio|street|\bcalle\b/i], ['nacimiento', /bday|nacimiento|birth/i], ['apellidos', /apellido|family-name|last.?name|surname/i], ['usuario', /user.?name|usuario|\blogin\b/i], ['nombre', /given-name|first.?name|full.?name|\bnombre\b|^name$|your.?name/i]];
-  const DE_VALOR = [['correo', /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g], ['iban', /\b[A-Z]{2}\d{2}(?: ?[A-Z\d]{4}){3,7}(?: ?[A-Z\d]{1,3})?\b/g], ['tarjeta', /(?<![\d-])(?:\d[ -]?){12,18}\d(?![\d-])/g, (t) => { let s = 0, d = false; for (const c of t.replace(/\D/g, '').split('').reverse()) { let v = +c; if (d && (v *= 2) > 9) v -= 9; s += v; d = !d; } return s % 10 === 0; }],
-    ['dni', /\b(?:\d{8}|[XYZ]\d{7})-?[A-HJ-NP-TV-Z]\b/gi, (t) => 'TRWAGMYFPDXBNJZSQVHLCKE'[t.toUpperCase().replace(/^[XYZ]/, (c) => 'XYZ'.indexOf(c)).replace(/\D/g, '') % 23] === t.at(-1).toUpperCase()], ['telefono', /(?<![\d.,-])(?:\+\d{1,3}[ .-]?)?(?:[6789]\d{2}(?:[ .-]?\d{3}){2}|[6789]\d{2}(?:[ .-]?\d{2}){3}|\(\d{3}\) ?\d{3}-\d{4}|\d{3}-\d{3}-\d{4})(?![\d.,-]?\d)/g]];
+  const { DE_CAMPO, DE_VALOR } = personales();
   const mios = new Map(); // lo que ha escrito de ella: si vuelve a salir en la pantalla («Gracias, Ana»), se tapa también
   function datoDe(e) {
     if (e.type === 'password') return 'clave';
@@ -169,6 +175,9 @@ export function oye(cuenta, { mio = 'testarudo-mio', fiate } = {}) {
     titulares: () => [...new Set(todos().filter((e) => (/^H[1-3]$/.test(e.tagName) || /^(alert|status|heading)$/.test(e.getAttribute('role') ?? '')) && seVe(e) && !e.closest(mio)).map((e) => corta(limpia(e.innerText), 120)).filter(Boolean))].slice(0, 8),
   });
 }
+
+/** Todo lo que hace falta para oír, como texto: es lo que se mete en una página, y se llama igual que `oye`. */
+export const OYE = `((...x) => { ${personales}\nreturn (${oye})(...x); })`;
 
 /** Una dirección, sin lo que pueda ser de alguien: su correo, o el código con el que ha entrado. */
 export const sinSuyo = (u) => { const x = new URL(u, location.href); for (const [k, v] of [...x.searchParams]) if (/token|key|pass|auth|sess|code|sig|mail|tel|user|name/i.test(k) || /@/.test(v) || v.length > 40) x.searchParams.delete(k); if (!/^#[!/]?[\w\-/.]{0,60}$/.test(x.hash)) x.hash = ''; x.username = x.password = ''; return x.href; };

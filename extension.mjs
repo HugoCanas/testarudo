@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { abreFuera, guardaEn } from './ajustes.mjs';
 import { ayudas, recoge, sobra } from './dentro.mjs';
 import { di } from './idioma.mjs';
-import { oye, oyeErrores, sinSuyo } from './oye.mjs';
+import { OYE, oyeErrores, sinSuyo } from './oye.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url)), SUYA = join(AQUI, 'extension');
 const COMUNES = ['casillas.mjs', 'en.mjs', 'escenas.mjs', 'frases.mjs', 'hoja.mjs', 'juzga.mjs', 'retoca.mjs']; // los que no necesitan nada de fuera
@@ -47,7 +47,7 @@ export function compartidos() {
     'manifest.json': `${JSON.stringify(manifiesto, null, 2)}\n`,
     '_locales/es/messages.json': `${JSON.stringify({ dice: { message: 'Haz algo en una web y queda explicado con fotos, cuenta un fallo con sus pasos y revisa la página que estás viendo.' } }, null, 2)}\n`,
     '_locales/en/messages.json': `${JSON.stringify({ dice: { message: 'Turn what you do on a website into a photo guide, report a bug with its steps and check the page you are looking at.' } }, null, 2)}\n`,
-    'oido.js': `${HECHO}(${oido})(${oye});\n`, 'errores.js': `${HECHO}(${errores})(${oyeErrores}, ${sinSuyo});\n`,
+    'oido.js': `${HECHO}(${oido})(${OYE});\n`, 'errores.js': `${HECHO}(${errores})(${oyeErrores}, ${sinSuyo});\n`,
     'mira.js': `${HECHO}(() => { (${ayudas})(); window.testarudoSobra = ${sobra}; window.testarudoMira = (enSuLengua) => (${miraTodo})(${recoge}, enSuLengua); })();\n`,
     'axe.js': readFileSync(axe.resolve('axe-core/axe.min.js'), 'utf8'), 'axe-es.json': JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(readFileSync(axe.resolve('axe-core/locales/es.json'), 'utf8')).rules).map(([k, x]) => [k, x.help])), null, 1), // solo los nombres: traducir axe entero necesita eval, y en una extensión no se puede
     ...Object.fromEntries(COMUNES.map((f) => [`comun/${f}`, readFileSync(join(AQUI, f), 'utf8')])),

@@ -78,5 +78,5 @@ async function rellenala(modo = '') {
 }
 
 traduce(); $('#rellena').onclick = () => rellenala(); $('#guia').onclick = () => empieza('guia'); $('#fallo').onclick = () => empieza('fallo'); $('#revisa').onclick = mira;
-chrome.runtime.connect({ name: 'panel' }); // al cerrarse, el permiso se devuelve
+const enlaza = () => chrome.runtime.connect({ name: 'panel' }).onDisconnect.addListener(enlaza); enlaza(); // al cerrarse el panel, `fondo.js` se entera y devuelve el permiso; si es él quien se ha dormido, se le despierta
 await pintaTuyas(); addEventListener('focus', pintaTuyas);

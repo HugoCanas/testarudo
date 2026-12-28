@@ -9,7 +9,14 @@
   const calla = () => { graba = false; espera.length = 0; ojo.disconnect(); clearTimeout(luego); l.calla(); for (const [e, f] of oyen) removeEventListener(e, f, true); delete window.testarudoOido; };
   const n = performance.getEntriesByType('navigation')[0]; chrome.runtime.onMessage.addListener((x) => { if (x.que === 'calla') calla(); });
   chrome.runtime.sendMessage({ que: 'hola', nueva: document.readyState === 'loading', tipo: n?.type, de: document.referrer, url: location.href, titulo: document.title }).then((r) => { if (!r?.graba) return calla(); graba = true; l.sabe(r.mios); for (const x of espera.splice(0)) dice(x); cambia(); }, calla);
-})(function oye(cuenta, { mio = 'testarudo-mio', fiate } = {}) {
+})(((...x) => { function personales() {
+  const DE_CAMPO = [['clave', /passw|contrase|\bclave\b|\bpin\b|current-password|new-password/i], ['codigo', /one-time-code|\botp\b|c[oó]digo.*(sms|verifica)|verification.?code/i], ['tarjeta', /cc-|card.?num|n[uú]mero.*tarjeta|\bcvv\b|\bcvc\b|\bcsc\b|caducidad|expir/i], ['iban', /iban|cuenta.*banc|bank.?account/i], ['dni', /\bdni\b|\bnif\b|\bnie\b|pasaporte|passport|national.?id/i], ['correo', /e-?mail|correo/i], ['telefono', /\btel\b|tel[eé]fono|phone|m[oó]vil|mobile/i],
+    ['cp', /postal|zip/i], ['direccion', /address|direcci[oó]n|domicilio|street|\bcalle\b/i], ['nacimiento', /bday|nacimiento|birth/i], ['apellidos', /apellido|family-name|last.?name|surname/i], ['usuario', /user.?name|usuario|\blogin\b/i], ['nombre', /given-name|first.?name|full.?name|\bnombre\b(?! del? (?!pila|contacto|titular))|^name$|your.?name/i]];
+  const DE_VALOR = [['correo', /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g], ['iban', /\b[A-Z]{2}\d{2}(?: ?[A-Z\d]{4}){3,7}(?: ?[A-Z\d]{1,3})?\b/g], ['tarjeta', /(?<![\d-])(?:\d[ -]?){12,18}\d(?![\d-])/g, (t) => { let s = 0, d = false; for (const c of t.replace(/\D/g, '').split('').reverse()) { let v = +c; if (d && (v *= 2) > 9) v -= 9; s += v; d = !d; } return s % 10 === 0; }],
+    ['dni', /\b(?:\d{8}|[XYZ]\d{7})-?[A-HJ-NP-TV-Z]\b/gi, (t) => 'TRWAGMYFPDXBNJZSQVHLCKE'[t.toUpperCase().replace(/^[XYZ]/, (c) => 'XYZ'.indexOf(c)).replace(/\D/g, '') % 23] === t.at(-1).toUpperCase()], ['telefono', /(?<![\d.,-])(?:\+\d{1,3}[ .-]?)?(?:[6789]\d{2}(?:[ .-]?\d{3}){2}|[6789]\d{2}(?:[ .-]?\d{2}){3}|\(\d{3}\) ?\d{3}-\d{4}|\d{3}-\d{3}-\d{4})(?![\d.,-]?\d)/g]];
+  return { DE_CAMPO, DE_VALOR };
+}
+return (function oye(cuenta, { mio = 'testarudo-mio', fiate } = {}) {
   if (window.testarudoOye) return window.testarudoOye;
   const limpia = (t) => (t ?? '').replace(/\s+/g, ' ').trim(), corta = (t, n) => (t.length > n ? `${t.slice(0, n)}…` : t);
 
@@ -57,10 +64,7 @@
   }
 
   // Lo que es de la persona
-  const DE_CAMPO = [['clave', /passw|contrase|\bclave\b|\bpin\b|current-password|new-password/i], ['codigo', /one-time-code|\botp\b|c[oó]digo.*(sms|verifica)|verification.?code/i], ['tarjeta', /cc-|card.?num|n[uú]mero.*tarjeta|\bcvv\b|\bcvc\b|\bcsc\b|caducidad|expir/i], ['iban', /iban|cuenta.*banc|bank.?account/i], ['dni', /\bdni\b|\bnif\b|\bnie\b|pasaporte|passport|national.?id/i], ['correo', /e-?mail|correo/i], ['telefono', /\btel\b|tel[eé]fono|phone|m[oó]vil|mobile/i],
-    ['cp', /postal|zip/i], ['direccion', /address|direcci[oó]n|domicilio|street|\bcalle\b/i], ['nacimiento', /bday|nacimiento|birth/i], ['apellidos', /apellido|family-name|last.?name|surname/i], ['usuario', /user.?name|usuario|\blogin\b/i], ['nombre', /given-name|first.?name|full.?name|\bnombre\b|^name$|your.?name/i]];
-  const DE_VALOR = [['correo', /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g], ['iban', /\b[A-Z]{2}\d{2}(?: ?[A-Z\d]{4}){3,7}(?: ?[A-Z\d]{1,3})?\b/g], ['tarjeta', /(?<![\d-])(?:\d[ -]?){12,18}\d(?![\d-])/g, (t) => { let s = 0, d = false; for (const c of t.replace(/\D/g, '').split('').reverse()) { let v = +c; if (d && (v *= 2) > 9) v -= 9; s += v; d = !d; } return s % 10 === 0; }],
-    ['dni', /\b(?:\d{8}|[XYZ]\d{7})-?[A-HJ-NP-TV-Z]\b/gi, (t) => 'TRWAGMYFPDXBNJZSQVHLCKE'[t.toUpperCase().replace(/^[XYZ]/, (c) => 'XYZ'.indexOf(c)).replace(/\D/g, '') % 23] === t.at(-1).toUpperCase()], ['telefono', /(?<![\d.,-])(?:\+\d{1,3}[ .-]?)?(?:[6789]\d{2}(?:[ .-]?\d{3}){2}|[6789]\d{2}(?:[ .-]?\d{2}){3}|\(\d{3}\) ?\d{3}-\d{4}|\d{3}-\d{3}-\d{4})(?![\d.,-]?\d)/g]];
+  const { DE_CAMPO, DE_VALOR } = personales();
   const mios = new Map(); // lo que ha escrito de ella: si vuelve a salir en la pantalla («Gracias, Ana»), se tapa también
   function datoDe(e) {
     if (e.type === 'password') return 'clave';
@@ -170,4 +174,4 @@
     /** Lo que se lee ahora en grande: sirve para saber si otro día acaba en el mismo sitio. */
     titulares: () => [...new Set(todos().filter((e) => (/^H[1-3]$/.test(e.tagName) || /^(alert|status|heading)$/.test(e.getAttribute('role') ?? '')) && seVe(e) && !e.closest(mio)).map((e) => corta(limpia(e.innerText), 120)).filter(Boolean))].slice(0, 8),
   });
-});
+})(...x); }));

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { EN } from './en.mjs';
 import { fraseador, junta } from './frases.mjs';
 import { di, traductor } from './idioma.mjs';
-import { oye, oyeErrores, sinSuyo } from './oye.mjs';
+import { oye, oyeErrores, personales, sinSuyo } from './oye.mjs';
 
 /** Va dentro de la web de la persona. No sale nada de la página hasta que quien la usa lo ve y pulsa «Enviar»: hasta entonces está solo en su pestaña, y se borra al cerrarla. */
 function algoNoVa(suyo, EN, { oye, oyeErrores, sinSuyo: limpia, junta, fraseador, traductor }) {
@@ -78,7 +78,7 @@ summary{cursor:pointer;font-weight:600;padding:4px 0}details{margin:14px 0}detai
 /** Las frases en inglés que hacen falta en ese trozo de código, y no las demás. */
 export const frasesDe = (codigo) => { const usa = new Set([...codigo.matchAll(/\bdi`((?:\\.|\$\{(?:[^{}`]|`(?:\\.|[^`])*`|\{[^{}]*\})*\}|[^`\\])*)`/g)].map((m) => { let i = 0; return m[1].replace(/\$\{(?:[^{}`]|`(?:\\.|[^`])*`|\{[^{}]*\})*\}/g, () => `{${i++}}`); })); return Object.fromEntries(Object.entries(EN).filter(([k]) => usa.has(k))); };
 /** El archivo entero, para dejarlo en una web. Se le dice qué hacer con lo que mande la gente en la propia etiqueta: data-correo, data-github o data-envia. */
-export const guion = () => { const f = [oye, oyeErrores, junta, fraseador, ...Object.entries({ traductor, sinSuyo }).map(([k, x]) => `const ${k} = ${x};`)].map(String).join('\n'); return `// El botón «Algo no va», de Testarudo. Nada sale de aquí hasta que quien usa la web lo ve y pulsa «Enviar».\n(() => {\n${f};\nconst d = (document.currentScript ?? document.querySelector('script[src*="algo-no-va"]'))?.dataset ?? {};\n(${algoNoVa})({ ...d }, ${JSON.stringify(frasesDe(`${algoNoVa}${fraseador}`))}, { oye, oyeErrores, sinSuyo, junta, fraseador, traductor });\n})();\n`; };
+export const guion = () => { const f = [personales, oye, oyeErrores, junta, fraseador, ...Object.entries({ traductor, sinSuyo }).map(([k, x]) => `const ${k} = ${x};`)].map(String).join('\n'); return `// El botón «Algo no va», de Testarudo. Nada sale de aquí hasta que quien usa la web lo ve y pulsa «Enviar».\n(() => {\n${f};\nconst d = (document.currentScript ?? document.querySelector('script[src*="algo-no-va"]'))?.dataset ?? {};\n(${algoNoVa})({ ...d }, ${JSON.stringify(frasesDe(`${algoNoVa}${fraseador}`))}, { oye, oyeErrores, sinSuyo, junta, fraseador, traductor });\n})();\n`; };
 
 const FLUJO = (paquete, web) => `# ${di`Hecho por Testarudo: cuando llega un aviso del botón «Algo no va», lo repite y contesta si es verdad.`}
 name: ${di`Algo no va`}
