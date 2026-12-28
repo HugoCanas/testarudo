@@ -17,7 +17,7 @@ jobs:
       - name: Qué hay
         shell: powershell
         run: |
-          $PSVersionTable | Out-String; [Environment]::UserInteractive; query session 2>&1 | Out-String
+          $PSVersionTable | Out-String; [Environment]::UserInteractive
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing; [Windows.Forms.Screen]::PrimaryScreen.Bounds | Out-String
           $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $s.Width, $s.Height; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$env:TESTARUDO_FOTOS\pantalla.png")
           Get-WindowsCapability -Online -Name 'Language.OCR*' | Where-Object State -eq Installed | Select-Object -ExpandProperty Name
@@ -34,5 +34,7 @@ jobs:
           & $m -Scan -ScanType 3 -File "$PWD\windows" -DisableRemediation; "sale $LASTEXITCODE"
       - run: node --test --test-reporter=spec ventanas.test.mjs
       - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: "fotos-${{ matrix.en }}", path: sale, if-no-files-found: ignore }
+        name: Fotos
+        shell: pwsh
+        run: |
+          foreach ($f in Get-ChildItem sale -File) { "FOTO $($f.Name)"; $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName)); for ($i = 0; $i -lt $b.Length; $i += 2000) { "B64 " + $b.Substring($i, [Math]::Min(2000, $b.Length - $i)) }; "FIN" }
