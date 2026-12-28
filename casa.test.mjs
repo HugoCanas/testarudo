@@ -59,7 +59,7 @@ it('una IA de este ordenador usa la web, y si no hay ninguna explica cómo tener
   try {
     const p = await n.newPage(), d = p.getByRole('dialog'); await p.goto(c.url); await p.getByLabel('La dirección de la web').fill('mi-web.com'); await p.getByRole('button', { name: 'Que la use una IA' }).click();
     await d.getByText('ollama pull qwen3.5:4b').waitFor(); assert.equal(await d.getByRole('button', { name: 'Empezar' }).isVisible(), false);
-    hay = [{ nombre: 'Ollama', modelos: [{ id: 'nomic-embed', manos: false }, { id: 'pequeña:4b', manos: true, pesa: 3 }, { id: 'buena:9b', manos: true, pesa: 6 }] }]; await d.getByRole('button', { name: 'Ya la tengo' }).click();
+    hay = [{ nombre: 'Ollama', modelos: [{ id: 'nomic-embed', manos: false }, { id: 'pequeña:4b', manos: true, pesa: 3 }, { id: 'buena:9b', manos: true, pesa: 6 }] }]; await d.getByRole('button', { name: 'Ya la tengo' }).click(); await d.getByLabel('Con qué IA').locator('option').first().waitFor({ state: 'attached' });
     assert.deepEqual(await d.getByLabel('Con qué IA').locator('option').allInnerTexts(), ['pequeña:4b (Ollama)', 'buena:9b (Ollama)']); assert.equal(await d.getByLabel('Con qué IA').inputValue(), 'buena:9b'); assert.equal(await d.getByLabel('Qué web').inputValue(), 'mi-web.com');
     await d.getByLabel('Cuánto rato').selectOption('1'); await d.getByRole('button', { name: 'Empezar' }).click(); await p.locator('#hechos li').getByText('1 fallo demostrado').waitFor({ timeout: 8000 });
     assert.deepEqual(JSON.parse(await readFile(join(suyo, 'sesiones', 'mi-web.com-1', 'sesion.json'), 'utf8')).pide, ['1', '--modelo=buena:9b']); assert.equal(await p.getByRole('button', { name: '¿Están ya arreglados?' }).count(), 1);

@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { it } from 'node:test';
 
 process.env.TESTARUDO_CARPETA = await mkdtemp(join(tmpdir(), 'mcp-suyo-')); // lo que se haga aquí no se mezcla con lo de verdad
-const [{ atiende }, { sirve }, { guardaDatos }, { haz }] = await Promise.all([import('./mcp.mjs'), import('./manos-web.mjs'), import('./cuentas.mjs'), import('./haz.mjs')]);
+const [{ atiende }, { sirve }, { guardaDatos }, { haz }, { leeDe, vistaSesion }] = await Promise.all([import('./mcp.mjs'), import('./manos-web.mjs'), import('./cuentas.mjs'), import('./haz.mjs'), import('./vistas.mjs')]);
 
 /** Una IA de mentira: habla el protocolo igual que las de verdad. */
 function ia(entra, sale) {
@@ -43,6 +43,7 @@ it('una IA cualquiera prueba una web, apunta un fallo demostrado, y no puede dec
     await writeFile(join(d, 'index.html'), TIENDA(true));
     const ya = await x.usa('comprueba'); assert.match(ya.texto, /HA CAMBIADO[^]*La cesta se queda vacía[^]*NO CAMBIA NADA[^]*Ahora:[^]*La cesta está vacía/);
     const informe = /\S.*index\.html/.exec((await x.usa('informe')).texto.replace(/^[^:]*: /, ''))[0]; assert.match(await readFile(informe, 'utf8'), /1 fallo[^]*Hecho en este PC con Una IA de prueba/); assert.ok(existsSync(join(informe, '..', 'copia', 'dist', 'index.html')));
+    const v = vistaSesion(join(informe, '..'), '1 fallo'); assert.match(v.cosas[0].porque, /Tendría que pasar esto: La cesta se queda vacía\. Y pasa esto: No pasa nada/); assert.ok(v.cosas[0].pasos.length); assert.ok((await leeDe(v.id, v.cosas[0].fotos[0])).datos.length > 1000); // lo mismo, dentro del chat
   } finally { await x.cierra(); }
 });
 
