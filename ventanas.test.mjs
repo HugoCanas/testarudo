@@ -1,11 +1,12 @@
 // node --test ventanas.test.mjs — lo que se hace en un programa de Windows sale explicado paso a paso
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { aparte, pide, tira } from './ajustes.mjs';
-import { frasea } from './ensena.mjs';
+import { ensena, frasea } from './ensena.mjs';
 import { datoDe, deAlguien, ES_WINDOWS, grabaVentanas, lee, loQuePone, ventanas } from './ventanas.mjs';
 
 const { jpegjs } = pide('playwright-core/lib/utilsBundle'), pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
@@ -23,21 +24,36 @@ test('si un programa no dice cómo se llama lo que se pulsa, lo lee de la foto',
 });
 
 /** Un Windows de mentira: cuenta lo que se le diga como si lo hubiera hecho una persona. */
-async function deMentira(d, pasos) {
+async function deMentira(d) {
   const foto = join(d, 'f.jpg'), im = { width: 400, height: 300, data: Buffer.alloc(400 * 300 * 4, 230) }; for (let i = 0; i < 4 * 400 * 280; i += 44) im.data[i] = 20; await writeFile(foto, jpegjs.encode(im, 90).data);
-  let di, dichas = []; const cajas = {}, g = await grabaVentanas({ carpeta: d, frasea, avisa: (t) => assert.fail(t), abre: async ({ oye }) => { di = oye; return { manda: (q, x) => { if (q === 'dichos') dichas = x.lista; if (q === 'acaba') oye({ que: 'fin', momento: { t: Date.now(), ventana: 1, titulo: 'Agenda', programa: 'Agenda', foto, mide: [400, 300], cajas: {}, caja: null } }); }, cierra() {} }; }, lee: async (l) => l.map(() => [palabras('Archivo Editar Ver', 10, 14, 20)]) });
-  let t = Date.now(); for (const { quien, ...x } of pasos) { t += 1000; const caja = [10, (quien.charCodeAt(0) % 20) * 4, 20, 5]; if (x.que === 'corrige') di({ ...x, quien, t }); else { di({ que: 'paso', quien, sel: '', clave: false, ...x, momento: { t, ventana: 1, titulo: 'Agenda', programa: 'Agenda', foto, mide: [400, 300], cajas: { ...cajas }, caja, punto: x.punto ?? [50, 50], ...x.momento } }); cajas[quien] = caja; } await pausa(5); }
-  return { ...(await g.fin()), dichas };
+  let di; const cajas = {}, w = { dichas: [], ordenes: [], lee: async (l) => l.map(() => [palabras('Archivo Editar Ver', 10, 14, 20)]) };
+  w.abre = async ({ oye }) => { di = oye; return { manda: (q, x) => { w.ordenes.push([q, x]); if (q === 'dichos') w.dichas = x.lista; if (q === 'acaba') oye({ que: 'fin', momento: { t: Date.now(), ventana: 1, titulo: 'Agenda', programa: 'Agenda', foto, mide: [400, 300], cajas: {}, caja: null } }); }, cierra() {} }; };
+  w.haz = async (pasos) => { let t = Date.now(); for (const { quien, ...x } of pasos) { t += 1000; const caja = [10, (quien.charCodeAt(0) % 20) * 4, 20, 5]; if (x.que === 'corrige') di({ ...x, quien, t }); else { di({ que: 'paso', quien, sel: '', clave: false, ...x, momento: { t, ventana: 1, titulo: 'Agenda', programa: 'Agenda', foto, mide: [400, 300], cajas: { ...cajas }, caja, punto: x.punto ?? [50, 50], ...x.momento } }); cajas[quien] = caja; } await pausa(5); } };
+  w.pulsa = (cual) => di({ que: 'mando', cual }); return w;
 }
 test('junta lo que se hace en un programa como en una web: lo escrito y el botón van en la misma foto, y lo de cada uno no sale', async () => {
   const d = aparte('ventanas'); await mkdir(d, { recursive: true });
   try {
-    const { escenas, programas, dichas } = await deMentira(d, [
+    const w = await deMentira(d), g = await grabaVentanas({ carpeta: d, frasea, avisa: (t) => assert.fail(t), abre: w.abre, lee: w.lee }); await w.haz([
       { accion: 'pulsa', en: 'menuitem "Archivo"', quien: 'a' }, { accion: 'pulsa', en: 'textbox "Nombre"', quien: 'n' }, { accion: 'escribe', en: 'textbox "Nombre"', quien: 'n', texto: 'Ana Ruiz' }, { accion: 'pulsa', en: 'textbox "Notas"', quien: 'o' }, { accion: 'escribe', en: 'textbox "Notas"', quien: 'o', texto: 'Del gimnasio' },
       { accion: 'escribe', en: 'textbox "Clave"', quien: 'c', texto: '', clave: true }, { accion: 'pulsa', en: 'button "Guardar"', quien: 'g' }, { accion: 'pulsa', en: 'combobox "Grupo"', quien: 'z' }, { accion: 'pulsa', en: 'option "Trabajo"', quien: 't' }, { accion: 'pulsa', en: 'option "Ana"', quien: 'l' }, { accion: 'doble', en: 'option "Ana"', quien: 'l' },
       { accion: 'pulsa', en: 'textbox "Hoja"', quien: 'h' }, { que: 'corrige', accion: 'selecciona', quien: 'h', texto: 'Mi título' }, { accion: 'pulsa', en: '""', quien: 'x', punto: [39, 6] }, { accion: 'pulsa', en: 'option "Foto.png"', quien: 'f' }, { que: 'corrige', accion: 'arrastra', quien: 'f', a: 'treeitem "Viaje"' }, { accion: 'escribe', en: '""', quien: 'j', texto: null }, { accion: 'tecla', en: '""', quien: 'j', texto: 'Control+S' }]);
+    const { escenas, programas } = await g.fin(), { dichas } = w;
     assert.deepEqual(dichos(escenas), ['Pulsa «Archivo»', 'En «Nombre» escribe tu nombre', 'En «Notas» escribe «Del gimnasio»', 'En «Clave» escribe tu contraseña', 'Pulsa «Guardar»', 'Pulsa «Grupo»', 'Elige «Trabajo»', 'Haz doble clic en «Ana»', 'Selecciona «Mi título»', 'Pulsa «Editar»', 'Arrastra «Foto.png» hasta «Viaje»', 'Escribe aquí', 'Pulsa la tecla Ctrl+S']);
     assert.equal(escenas[1].pasos.length, 4, 'las tres casillas y el botón, en la misma foto'); assert.deepEqual(programas, ['Agenda']); assert.equal(dichas.length, 13); assert.ok(!JSON.stringify(escenas.map(({ foto, ...e }) => e)).includes('Ana Ruiz'));
+  } finally { await tira(d); }
+});
+
+test('la ventana de «Enséñamelo una vez» pregunta si es en un programa, y la guía dice con cuál se hace', async () => {
+  const d = aparte('ventanas'), carpetas = join(d, 'guias'); await mkdir(d, { recursive: true });
+  try {
+    const w = await deMentira(d), dicho = [], r = await ensena({ titulo: 'Guardar un contacto', programa: true, carpetas, sinVentana: true, avisa: (t) => dicho.push(t), conVentanas: { abre: w.abre, lee: w.lee }, async alGrabar(g, m) {
+      assert.equal(await m.textContent('#graba [data-en]:not([hidden])'), 'Haz en el programa lo que quieras enseñar, como siempre. Cuando acabes, pulsa Terminar.'); const [, x] = w.ordenes.find(([q]) => q === 'graba'); assert.equal(x.ajenos.length, 2, 'ni Testarudo ni su ventana salen en la guía');
+      await w.haz([{ accion: 'pulsa', en: 'button "Nuevo"', quien: 'a' }, { accion: 'escribe', en: 'textbox "Teléfono:"', quien: 'b', texto: '612 34 56 78' }, { accion: 'pulsa', en: 'button "Borrar todo"', quien: 'c' }]); w.pulsa('quita'); w.pulsa('pausa'); await w.haz([{ accion: 'pulsa', en: 'button "Otra cosa"', quien: 'd' }]); w.pulsa('pausa');
+      await w.haz([{ accion: 'pulsa', en: 'button "Guardar"', quien: 'e' }]); await m.waitForFunction(() => document.querySelectorAll('#graba .dichos li').length === 3); w.pulsa('acaba');
+    }, async alEditar(m) { assert.ok(await m.locator('#edita').isVisible()); await m.close(); } });
+    const g = JSON.parse(await readFile(join(r.destino, 'guia.json'), 'utf8')), html = await readFile(r.html, 'utf8'); assert.deepEqual(g.escenas.flatMap((e) => e.pasos.map((p) => p.dicho)), ['Pulsa «Nuevo»', 'En «Teléfono» escribe tu teléfono', 'Pulsa «Guardar»']);
+    assert.deepEqual(g.programas, ['Agenda']); assert.match(html, /Se hace con Agenda\. Son 3 pasos\./); assert.match(await readFile(r.md, 'utf8'), /Se hace con Agenda\./); assert.ok(!existsSync(join(r.destino, 'prueba.spec.js')), 'no es una web'); assert.ok(!html.includes('612 34')); assert.ok(existsSync(r.pdf));
   } finally { await tira(d); }
 });
 
@@ -59,8 +75,8 @@ test('en un Windows de verdad: se hace algo en un programa y sale la guía, con 
   try {
     const t0 = Date.now(); manos = await ventanas(); t.diagnostic(`arranca en ${Date.now() - t0} ms`); let w;
     for (let i = 0; !w && i < 60; i++) { w = (await manos.pide('ventanas')).find((x) => x.titulo === 'Agenda'); if (!w) await pausa(500); } assert.ok(w, 'se abre la agenda');
-    const ve = async () => (await manos.pide('arbol', { ventana: w.ventana })).flatMap((x) => x.nodos), busca = async (rol, nombre) => { for (let i = 0; i < 10; i++) { const n = (await ve()).find((x) => x.rol === rol && x.nombre === nombre && x.caja); if (n) return n; await pausa(200); } throw new Error(`no veo ${rol} "${nombre}": ${JSON.stringify((await ve()).map((x) => `${x.rol} "${x.nombre}"`))}`); };
-    const toca = async (rol, nombre, mas) => { await manos.pide('clic', { i: (await busca(rol, nombre)).i, ...mas }); await pausa(400); }, escribe = async (texto, teclado) => { await manos.pide('letras', { texto, cada: 30, teclado }); await pausa(150); };
+    const ve = async (ventana) => (await manos.pide('arbol', { ventana })).flatMap((x) => x.nodos), busca = async (rol, nombre, ventana = w.ventana) => { for (let i = 0; i < 10; i++) { const n = (await ve(ventana)).find((x) => x.rol === rol && x.nombre === nombre && x.caja); if (n) return n; await pausa(200); } throw new Error(`no veo ${rol} "${nombre}": ${JSON.stringify((await ve(ventana)).map((x) => `${x.rol} "${x.nombre}"`))}`); };
+    const toca = async (rol, nombre, ventana) => { await manos.pide('clic', { i: (await busca(rol, nombre, ventana)).i }); await pausa(400); }, escribe = async (texto, teclado) => { await manos.pide('letras', { texto, cada: 30, teclado }); await pausa(150); };
     await manos.pide('delante', { ventana: w.ventana }); const avisos = [];
     g = await grabaVentanas({ carpeta: fotos, ajenos: [manos.pid], frasea, avisa: (x) => { avisos.push(x); t.diagnostic(`aviso: ${x}`); } }); await pausa(3000);
     await toca('textbox', 'Contacto:'); await escribe('El del seguro', true); await toca('textbox', 'Correo:'); await escribe('ana@ejemplo.es'); /* sin teclado: como si lo dictara */ await manos.pide('teclas', { texto: 'Tab' }); await pausa(300); await escribe('secreto1', true);
@@ -69,5 +85,13 @@ test('en un Windows de verdad: se hace algo en un programa y sale la guía, con 
     if (process.env.TESTARUDO_FOTOS) { await mkdir(process.env.TESTARUDO_FOTOS, { recursive: true }); for (const [i, e] of [...escenas, final].entries()) if (e.foto) await writeFile(join(process.env.TESTARUDO_FOTOS, `${i}.jpg`), e.foto); }
     assert.deepEqual(l, ['En «Contacto» escribe «El del seguro»', 'En «Correo» escribe tu correo', 'En «Contraseña» escribe tu contraseña', 'Pulsa «Grupo»', 'Elige «Trabajo»', 'Pulsa «Guardar»', 'Pulsa «Archivo»', 'Pulsa «Vaciar la lista»']);
     assert.ok(escenas.every((e) => e.foto?.length > 3000 && e.pasos.every((p) => p.caja)), 'cada paso con su foto y su sitio'); assert.ok(!JSON.stringify(escenas.map(({ foto, ...e }) => e)).match(/ana@|secreto1/), 'lo de cada uno no sale'); assert.ok(final.foto);
+
+    // Lo mismo, entero: la ventana de Testarudo, que se aparta y vuelve, y el botón de Terminar de su ventanita
+    g.cierra(); g = undefined; const cual = async (titulo) => (await manos.pide('ventanas')).find((x) => x.titulo.startsWith(titulo)), pantalla = async (n) => { if (process.env.TESTARUDO_FOTOS) await manos.pide('pantalla', { a: join(process.env.TESTARUDO_FOTOS, `${n}.png`) }); };
+    const r = await ensena({ titulo: 'Guardar un contacto', programa: true, carpetas: join(d, 'guias'), avisa: (x) => t.diagnostic(x), async alGrabar() {
+      await pausa(3000); await manos.pide('delante', { ventana: w.ventana }); await toca('textbox', 'Contacto:'); await escribe('Fontanero', true); await toca('button', 'Guardar'); await pausa(800);
+      const mando = await cual('Grabando'); assert.ok(mando, 'se ve la ventanita'); assert.ok(!(await cual('Guardar un contacto')), 'la ventana de Testarudo se ha apartado'); await pantalla('grabando'); await toca('button', 'Terminar', mando.ventana);
+    }, async alEditar(m) { await pausa(1500); assert.ok(await cual('Guardar un contacto'), 'y al acabar vuelve'); await pantalla('retocar'); await m.close(); } });
+    const guia = JSON.parse(await readFile(join(r.destino, 'guia.json'), 'utf8')); assert.deepEqual(guia.escenas.flatMap((e) => e.pasos.map((p) => p.dicho)), ['En «Contacto» escribe «Fontanero»', 'Pulsa «Guardar»']); assert.equal(guia.programas.length, 1);
   } finally { g?.cierra(); manos?.cierra(); app.kill(); await pausa(300); await tira(d); }
 });

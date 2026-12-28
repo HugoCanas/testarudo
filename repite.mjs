@@ -80,6 +80,7 @@ export async function anda(ctx, casa, pasos, { datos = process.env, tope, oido, 
  */
 export async function repite(carpeta, { alDia, ventana, datos = process.env, donde, avisa = () => {}, tope } = {}) {
   const g = JSON.parse(await readFile(join(carpeta, 'guia.json'), 'utf8')), todos = g.escenas.flatMap((e) => e.pasos), t0 = Date.now(), errores = [], cambiados = [], suya = !donde && !g.donde && g.carpeta && existsSync(g.carpeta), copia = suya && aparte('repite'), aqui = suya ? await prepara(g.carpeta, copia) : undefined, casa = donde ?? g.donde ?? aqui?.donde;
+  if (g.programas) throw new Error(di`Esta guía es de un programa de Windows, y esos todavía no los repito.`);
   if (!casa) throw new Error(di`Esta guía es de una web de tu ordenador: di dónde está con --donde=http://localhost:5173`);
   const nav = await lanza({ headless: !ventana });
   try {

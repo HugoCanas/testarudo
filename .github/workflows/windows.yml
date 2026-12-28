@@ -14,6 +14,8 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci --ignore-scripts; mkdir -Force sale, temporal
         shell: pwsh
+      - run: npx playwright install chromium
+        shell: pwsh
       - name: Qué hay
         shell: powershell
         run: |
