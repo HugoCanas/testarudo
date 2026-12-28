@@ -12,6 +12,7 @@ import { aFecha, parametros } from './haz.mjs';
 import { buscaIA, encoge, NO_HAY, turno } from './ia.mjs';
 import { di, IDIOMA, LENGUA } from './idioma.mjs';
 import { maletin } from './mcp.mjs';
+import { cuandoDe } from './rutinas.mjs';
 
 const corta = (t, n) => (t.length > n ? `${t.slice(0, n).trimEnd()}…` : t), liso = (t) => String(t ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\d]+/gu, ' ').trim(), palabras = (t) => liso(t).split(' ').filter(Boolean), lista = (t) => new Set(t.split(' '));
 
@@ -51,6 +52,9 @@ function datosDe(g, quedan, texto) {
  * Si solo se entiende una parte, `duda` dice cuál: con una IA lo piensa ella, y sin ninguna se enseña para que lo acabe la persona.
  */
 export function entiende(texto, tools = []) {
+  const rato = tools.some((t) => t.name === 'rutina') && cuandoDe(texto); if (rato) { // «cada mañana a las 8…»: con la guía, si es algo que ya se le ha enseñado, y si no, con la IA cuando toque
+    const { que, ...cuando } = rato; if (!que) return undefined; const x = entiende(que, tools.filter((t) => t.name !== 'rutina')), t = x?.name && tools.find((y) => y.name === x.name && y.carpeta); return { name: 'rutina', args: { ...cuando, ...(t ? { guia: basename(t.carpeta), ...(Object.keys(x.args).length && { valores: x.args }) } : { que }) } };
+  }
   const { rutas, webs, resto } = sitiosDe(texto), suyas = propias(resto), sitio = webs[0] ?? rutas[0], solo = webs.length + rutas.length === 1, hay = (n) => tools.some((t) => t.name === n), host = (u) => u && new URL(u).host.replace(/^www\./, '');
   const pide = AVISA.exec(texto.trim()); if (pide && hay('avisa')) { // «avísame cuando…»: con la web delante, o con algo que ya se le ha enseñado
     const { webs: w, resto: r } = sitiosDe(texto.trim().slice(pide[0].length)), cuando = r.replace(/\s+/g, ' ').replace(/\s*[,:(]*\s*\b(?:de|en|a|del|la (?:web|p[aá]gina)(?: de)?|on|in|at|from|of)?[\s:)]*$/iu, '').replace(/[\s:,;(]+$/, '').replace(/\b(?:de|en|on|in|at|from|of) (?=(?:baj|cuest|pon|cambi|valg|vuelv|hay|est|sal|quit|drop|cost|go|is\b|are\b|chang)\p{L}*)/iu, '').trim();
@@ -97,7 +101,7 @@ const PROMETE = /\b(voy a|vamos a|d[eé]jame|ahora (abro|busco|miro)|un momento|
 /** Las herramientas que se le dan a la IA para eso: cuantas menos, menos se lía. Las guías que más se parecen a lo que se pide, primero. */
 export function lasQueVan(tools, texto, memoria = 16000) {
   const q = propias(texto), poca = memoria < 8000, parecida = (t) => propias(`${t.title} ${t.description}`).filter((y) => q.some((w) => cerca(w, y))).length, guias = tools.filter((t) => t.carpeta).map((t, i) => [t, parecida(t), i]).toSorted((a, b) => b[1] - a[1] || a[2] - b[2]).slice(0, poca ? 3 : 8).map(([t]) => t), pega = (re) => re.test(texto);
-  const sueltas = tools.filter((t) => !t.carpeta && !t.sola && !FUERA.has(t.name) && (!['boton', 'fallo'].includes(t.name) || pega(/bot[oó]n|aviso|algo no va|fallo|button|report|bug/i)) && (t.name !== 'avisa' || pega(/av[ií]s|pendiente|vigila|notif|alert|let me know|tell me/i)) && (!poca || ['navega', 'revisa', 'avisa'].includes(t.name)));
+  const sueltas = tools.filter((t) => !t.carpeta && !t.sola && !FUERA.has(t.name) && (!['boton', 'fallo'].includes(t.name) || pega(/bot[oó]n|aviso|algo no va|fallo|button|report|bug/i)) && (t.name !== 'avisa' || pega(/av[ií]s|pendiente|vigila|notif|alert|let me know|tell me/i)) && (t.name !== 'rutina' || pega(/\bcada\b|tod[oa]s l[oa]s|rutina|a las \d|diario|every|each|daily|routine/i)) && (!poca || ['navega', 'revisa', 'avisa', 'rutina'].includes(t.name)));
   return [...guias, ...sueltas].map(({ name, description, inputSchema }) => ({ name, description: DICHO[name]?.() ?? (poca ? corta(description.split(/(?<=[.:])\s/).slice(0, 2).join(' '), 260) : description), inputSchema }));
 }
 

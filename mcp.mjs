@@ -20,6 +20,7 @@ import { informe } from './informe.mjs';
 import { ACCIONES, aria, busca, dicho, prepara } from './manos-web.mjs';
 import { mismo } from './pantalla.mjs';
 import { puesto } from './reloj.mjs';
+import { diceCuando, nuevaRutina, quitaRutina, rutinas, tanda } from './rutinas.mjs';
 import { misGuias, repite } from './repite.mjs';
 import { cuaderno, cuenta, web } from './testarudo.mjs';
 import { enseña, idDe, leeDe, MIME, vista, VISTA, vistaGuia, vistaSesion, vistaVistazo } from './vistas.mjs';
@@ -159,6 +160,13 @@ export function maletin({ de = '', quien = () => di`tu IA`, conVista = () => fal
         const l = pendientes(); if (fuera) { const x = l.find((a) => a.id === fuera) ?? l[parecida(l.map((a) => a.titulo), String(fuera))]; if (!x) throw new Error(di`No estoy pendiente de nada que se llame así.`); await olvidalo(x.id); return di`Ya no lo miro: ${x.titulo}`; }
         if (!cuando && !cu && !donde) return l.length ? l.map((a) => `- ${a.titulo}${a.cuando ? `: ${a.cuando}` : ''}. ${a.activa ? `${di`Lo último que vi`}: ${a.mal ?? a.vio}` : a.avisado ? `${di`Ya avisé`}: ${a.vio}` : a.mal}`).join('\n') : di`No estoy pendiente de nada.`;
         const u = donde ? cual(donde) : suWeb?.url; if (!cu && (!u || !esDireccion(u))) throw new Error(di`Falta decir en qué página lo miro, en «donde».`); const r = await pendiente({ cuando, valores, cada, ...(cu ? { guia: guia(cu) } : { donde: u }) }, { ...(ia && { ia }), avisa: dice, senal }); return { texto: `${r.dice}${!r.a || enCasa || (await puesto()) ? '' : `\n${di`Solo miro mientras Testarudo o este programa están abiertos. Para que mire siempre, la persona puede escribir en su terminal: testarudo avisa --siempre`}`}`, foto: r.foto };
+      } },
+    { name: 'rutina', title: di`Hacerlo cada cierto tiempo`, description: di`Deja un encargo para que Testarudo lo haga solo a su hora, sin que tú estés: «cada mañana a las 8 mira esa web y hazme un resumen», «los lunes a las 9 descarga la factura». Lo hace la IA del ordenador de la persona, o la «guia» que ya se le ha enseñado, y le avisa al acabar. Nunca compra, envía ni borra solo: se queda esperando a que ella diga que sí. Sin nada, dice las que hay.`,
+      inputSchema: forma({ que: texto(di`Lo que hay que hacer, entero y con la dirección de la web, como si se lo pidieras a alguien que no sabe nada de esta conversación`), hora: texto(di`A qué hora: 08:30`), dias: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 }, description: di`Qué días: 0 es domingo y 6 es sábado. Sin nada, todos` }, cada: { type: 'integer', description: di`En vez de una hora, cada cuántos minutos` }, una: texto(di`En vez de repetirse, una sola vez: 2027-01-05T10:00`), guia: texto(di`El nombre de la guía, si es algo que ya se sabe hacer`), valores: { type: 'object', description: di`Lo que se quiere en esa guía` }, quita: texto(di`Lo que hay que dejar de hacer`) }),
+      async haz({ que, hora, dias, cada, una, guia: cu, valores, quita: fuera }) {
+        const l = rutinas(), nombre = (x) => x.titulo ?? x.que; if (fuera) { const x = l.find((r) => r.id === fuera) ?? l[parecida(l.map(nombre), String(fuera))]; if (!x) throw new Error(di`No hay ninguna rutina que se llame así.`); await quitaRutina(x.id); return di`Quitada: ${nombre(x)}`; }
+        if (!que && !cu) return l.length ? l.map((x) => `- ${nombre(x)}: ${x.activa ? diceCuando(x) : di`terminada`}${x.ultima ? `. ${di`Lo último`}: ${x.ultima.dice.slice(0, 300)}` : ''}`).join('\n') : di`No hay ninguna rutina.`;
+        const r = await nuevaRutina({ que, hora, dias, cada, una, valores, ...(cu && { guia: guia(cu) }) }); return `${r.dice}${enCasa || (await puesto()) ? '' : `\n${di`Se hace mientras Testarudo o este programa están abiertos. Para que se haga siempre, la persona puede escribir en su terminal: testarudo avisa --siempre`}`}`;
       } },
     { name: 'aprende', ui: true, title: di`Guardarlo para repetirlo`, description: di`Guarda lo último que se ha hecho con «navega» como una guía con fotos. Desde entonces se repite solo, en segundos, con otros datos y sin que lo tengas que pensar otra vez. Ofrécelo cuando haya salido bien y sea algo que la persona vaya a querer más veces.`, inputSchema: forma({ titulo: texto(di`Qué hace, como lo diría una persona: Pedir cita con el médico`) }, 'titulo'),
       async haz({ titulo }, dice) {
@@ -321,5 +329,5 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
   const s = atiende(process.stdin, process.stdout, { de, version }), adios = () => s.cierra().finally(() => process.exit());
   if (process.stdin.isTTY) console.error(`${di`Esto lo arranca tu IA, no hace falta que lo abras tú. Para conectarla:`}\n\n  claude mcp add testarudo -- npx -y ${JSON.parse(readFileSync(new URL('package.json', import.meta.url), 'utf8')).desde} mcp\n`);
   for (const x of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(x, adios);
-  s.fin.then(adios); setInterval(() => { pasada().catch((e) => console.error(e.message)); }, 60000).unref(); // mientras la IA esté abierta, también se mira lo que ha quedado pendiente
+  s.fin.then(adios); let ocupada; setInterval(async () => { if (ocupada) return; ocupada = true; try { await pasada(); await tanda(); } catch (e) { console.error(e.message); } ocupada = false; }, 60000).unref(); // mientras la IA esté abierta, también se mira lo pendiente y se hacen las rutinas
 }
