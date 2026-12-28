@@ -7,7 +7,10 @@
     new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) saltos.push([e.startTime, e.value, e.sources?.map((s) => s.node).find((n) => n?.nodeType === 1)]); }).observe({ type: 'layout-shift', buffered: true });
     new PerformanceObserver((l) => { grande = l.getEntries().at(-1).startTime; }).observe({ type: 'largest-contentful-paint', buffered: true });
   } catch { /* otro navegador */ }
+  // Lo que se puede pulsar aunque no sea un botón: hay que apuntarlo según se va poniendo, que luego la página no lo dice
+  const pulsables = new WeakSet(); try { const pon = EventTarget.prototype.addEventListener; EventTarget.prototype.addEventListener = function (que, ...a) { if (que === 'click' && this instanceof Element) pulsables.add(this); return pon.call(this, que, ...a); }; } catch { /* la página no se deja */ }
   window.vistazo = {
+    sePulsa: (e) => pulsables.has(e) || typeof e.onclick === 'function' || typeof e.__click === 'function',
     /** Cuánto ha saltado en el peor momento, como lo mide Google: seguidos, sin parar un segundo y durante cinco como mucho. */
     salta() { let peor = [0], va = [0], de = -1e9, antes = -1e9; for (const [t, v, e] of saltos) { if (t - antes > 1000 || t - de > 5000) { va = [0]; de = t; } antes = t; va[0] += v; if (e?.isConnected && !(va[2] > v)) { va[1] = e; va[2] = v; } if (va[0] > peor[0]) peor = [...va]; } return { cuanto: Math.round(peor[0] * 100) / 100, quien: peor[1] && window.vistazo.llama(peor[1]), sel: peor[1] && window.vistazo.camino(peor[1]) }; },
     grande: () => Math.round(grande),

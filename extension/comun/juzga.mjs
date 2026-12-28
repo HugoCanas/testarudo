@@ -41,6 +41,9 @@ export const VE = {
   compartir: [false, 'Al mandar el enlace sale sin foto', 'En WhatsApp, Discord o LinkedIn se ve solo la dirección.', 'Pon en la cabecera una foto de 1200x630: <meta property="og:image" content="https://…">'],
   icono: [false, 'No tiene icono propio', 'En la pestaña y en los favoritos no se distingue de otras.', 'Pon el tuyo en la cabecera: <link rel="icon" href="…">'],
   pesada: [false, 'Fotos mucho más grandes de lo que se ven', 'Tardan en salir y gastan datos en el móvil.', 'Guárdalas con el ancho al que se ven, o el doble como mucho, y en formato WebP.'],
+  sinjs: [false, 'Las IA la ven casi vacía', 'ChatGPT, Claude o Perplexity leen lo que manda el servidor y no encienden los programas de la página. Aquí lo escrito lo pone después un programa, así que cuando alguien les pregunta por esta web no saben qué decir. Si es una app en la que hay que entrar con tu cuenta, da igual.', 'Haz que la página llegue ya escrita. Next.js, Nuxt y Astro lo hacen solos; en Angular es ng add @angular/ssr, y en React o Vue con Vite se llama prerender.'],
+  cerrada: [false, 'Hay IA que no pueden leerla', 'Quien les pregunte por esta web no la encontrará ahí. Si lo has decidido tú, está bien; muchas veces lo pone el alojamiento sin avisar.', 'Lo dice el archivo robots.txt. Abajo tienes uno para salir en las respuestas sin que aprendan de tu web.'],
+  falso: [false, 'Botones que solo funcionan con el ratón', 'Son cajas normales que hacen de botón. Con el teclado no se llega a ellas, un lector de pantalla no las nombra y una IA que use la web no sabe que se pueden pulsar.', 'Cambia la caja (div o span) por <button type="button">. Si no puedes, ponle role="button" y tabindex="0", y que haga lo mismo con Intro.'],
   rastrea: [false, 'Avisa a otras empresas de que has entrado', 'Lo hace nada más abrir, sin preguntar. En Europa hay que pedir permiso antes, y rechazar tiene que ser igual de fácil que aceptar.', 'No cargues esos programas hasta que la persona diga que sí. Si no los usas, quítalos: la web irá más rápida.'],
   viejo: [false, 'El año del pie se ha quedado viejo', 'Parece que nadie la cuida desde entonces.', 'Haz que se ponga solo: new Date().getFullYear().'],
   noindex: [false, 'Le pide a Google que no la enseñe', 'Si es a propósito, está bien. Si no, nadie la va a encontrar buscando.', 'Quita noindex de la etiqueta robots.'],
@@ -84,15 +87,16 @@ export const secretos = (t) => SECRETAS.flatMap(([de, r, si = () => true]) => [.
 export const deCasa = (u) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(u).hostname);
 /** Direcciones que ni se abren ni se pulsan, por si hacen algo. */
 export const NO_TOCAR = /log.?out|sign.?out|salir|cerrar.?sesi|delete|remove|borrar|eliminar|unsubscribe|de.baja/i;
-/** Lo que pide robots.txt que no abran los programas. Gana la regla más larga. */
-export function vetos(texto) {
-  const reglas = []; let nuestras = false, seguida = false;
+/** Lo que pide robots.txt que no abran los programas, o el que se llame como `quien`: si le nombra, vale solo lo que dice de él. Gana la regla más larga. */
+export function vetos(texto, quien = '*') {
+  const grupos = []; let van, seguida = false;
   for (const x of texto.split('\n')) {
     const [, k, v = ''] = /^\s*([\w-]+)\s*:\s*([^#\r]*)/.exec(x) ?? [];
     if (!k) continue;
-    if (/^user-agent$/i.test(k)) { nuestras = v.trim() === '*' || (seguida && nuestras); seguida = true; continue; }
+    if (/^user-agent$/i.test(k)) { if (!seguida) grupos.push(van = { de: [], reglas: [] }); van.de.push(v.trim().toLowerCase()); seguida = true; continue; }
     seguida = false;
-    if (nuestras && /^(dis)?allow$/i.test(k) && v.trim()) reglas.push([/^dis/i.test(k), v.trim().length, new RegExp(`^${v.trim().replace(/[.+?^{}()|[\]\\]|\$(?!$)/g, '\\$&').replaceAll('*', '.*')}`)]);
+    if (van && /^(dis)?allow$/i.test(k) && v.trim()) van.reglas.push([/^dis/i.test(k), v.trim().length, new RegExp(`^${v.trim().replace(/[.+?^{}()|[\]\\]|\$(?!$)/g, '\\$&').replaceAll('*', '.*')}`)]);
   }
+  const de = (q) => grupos.filter((g) => g.de.includes(q)), suyos = de(quien.toLowerCase()), reglas = (suyos.length ? suyos : de('*')).flatMap((g) => g.reglas);
   return (ruta) => reglas.filter(([, , r]) => r.test(ruta)).sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? false;
 }

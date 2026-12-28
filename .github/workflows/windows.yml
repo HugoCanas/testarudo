@@ -1,4 +1,4 @@
-name: Windows
+name: Sistemas
 on: { push: { branches: [prueba-windows] } }
 permissions: { contents: read }
 concurrency: { group: windows, cancel-in-progress: true }
@@ -6,36 +6,24 @@ jobs:
   prueba:
     runs-on: ${{ matrix.en }}
     timeout-minutes: 15
-    strategy: { fail-fast: false, matrix: { en: [windows-2025, windows-2022] } }
-    env: { TESTARUDO_IDIOMA: es, TESTARUDO_CUENTA: 1, TESTARUDO_FOTOS: "${{ github.workspace }}/sale", TEMP: "${{ github.workspace }}/temporal", TMP: "${{ github.workspace }}/temporal" }
+    strategy: { fail-fast: false, matrix: { en: [windows-2025, windows-2022, macos-latest, ubuntu-24.04] } }
+    env: { TESTARUDO_IDIOMA: es, TESTARUDO_CUENTA: 1 }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm }
-      - run: npm ci --ignore-scripts; mkdir -Force sale, temporal
-        shell: pwsh
+      - run: npm ci --ignore-scripts
       - run: npx playwright install chromium
-        shell: pwsh
-      - name: Qué hay
-        shell: powershell
-        run: |
-          $PSVersionTable | Out-String; [Environment]::UserInteractive
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing; [Windows.Forms.Screen]::PrimaryScreen.Bounds | Out-String
-          $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $s.Width, $s.Height; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$env:TESTARUDO_FOTOS\pantalla.png")
-          Get-WindowsCapability -Online -Name 'Language.OCR*' | Where-Object State -eq Installed | Select-Object -ExpandProperty Name
-      - name: Letras
-        shell: powershell
+      - run: mkdir sale
+      - name: Prueba
         continue-on-error: true
-        run: |
-          "$env:TESTARUDO_FOTOS\pantalla.png" | powershell -NoProfile -ExecutionPolicy Bypass -File windows\letras.ps1
-      - name: El antivirus, por si le parece raro
+        run: node --test --test-reporter=spec reloj.test.mjs
+      - name: Pantalla
+        if: runner.os == 'Windows'
         shell: powershell
-        continue-on-error: true
         run: |
-          $m = Get-ChildItem 'C:\ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe', 'C:\Program Files\Windows Defender\MpCmdRun.exe' -ErrorAction SilentlyContinue | Select-Object -Last 1; "$m"
-          & $m -Scan -ScanType 3 -File "$PWD\windows" -DisableRemediation; "sale $LASTEXITCODE"
-      - run: node --test --test-reporter=spec ventanas.test.mjs
-      - if: always()
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $s.Width, $s.Height; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("sale\pantalla.png")
+      - if: runner.os == 'Windows'
         name: Fotos
         shell: pwsh
         run: |

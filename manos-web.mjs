@@ -405,7 +405,7 @@ export const FOCOS = [
 /** Sirve una carpeta ya compilada, solo en este PC. Con un doble del servidor de la app, contesta él a lo que le pida. */
 export function sirve(raiz, { doble, puerto = 0 } = {}) {
   const mio = doble && motor(doble);
-  const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.wasm': 'application/wasm', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.webm': 'video/webm' };
+  const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.xml': 'application/xml', '.webmanifest': 'application/manifest+json', '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.wasm': 'application/wasm', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.webm': 'video/webm' };
   const s = createServer(async (q, r) => {
     const aqui = `http://${q.headers.host}`; // desde el emulador, este PC se llama 10.0.2.2
     if (mio && !existsSync(join(raiz, new URL(q.url, aqui).pathname.slice(1) || 'index.html')) && (await mio.atiende(q, r, aqui))) return;

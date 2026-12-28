@@ -13,10 +13,10 @@ export function personales() {
 /**
  * Llama a `cuenta` con cada paso: { que: 'paso', accion, en, texto, dato, quien, sel, momento }. `en` es «button "Guardar"», como lo entienden las manos.
  * Lo que es de la persona (su contraseña, su correo, su nombre, su tarjeta…) no se cuenta: en su lugar, `dato` dice qué es.
- * Con `fiate` valen también los toques que no son de una persona: es Testarudo el que repite los pasos.
+ * Con `fiate` valen también los toques que no son de una persona: es Testarudo el que repite los pasos. Con `opciones`, cada paso en el que se elige algo dice entre qué se ha elegido.
  * El `momento` lleva cómo estaba la pantalla justo antes: dónde estaba cada cosa y qué trozos conviene tapar en la foto, en tanto por ciento de lo que se ve.
  */
-export function oye(cuenta, { mio = 'testarudo-mio', fiate } = {}) {
+export function oye(cuenta, { mio = 'testarudo-mio', fiate, opciones } = {}) {
   if (window.testarudoOye) return window.testarudoOye;
   const limpia = (t) => (t ?? '').replace(/\s+/g, ' ').trim(), corta = (t, n) => (t.length > n ? `${t.slice(0, n)}…` : t);
 
@@ -52,11 +52,11 @@ export function oye(cuenta, { mio = 'testarudo-mio', fiate } = {}) {
     const iguales = todos().filter((x) => rol(x) === r && seVe(x) && nombre(x) === n);
     return `${r} "${n}"${iguales.length > 1 && iguales.includes(e) ? ` #${iguales.indexOf(e) + 1}` : ''}`;
   }
-  /** Otra forma de encontrarlo, por si no tiene nombre: por su sitio en el código. */
-  function camino(e) {
+  /** Otra forma de encontrarlo, por si no tiene nombre: por su sitio en el código. Con `hasta`, contado desde ahí. */
+  function camino(e, hasta) {
     const l = [];
-    for (let x = e; x && x !== document.documentElement; x = x.parentElement) {
-      if (x.id && !/\d{3}|:/.test(x.id) && document.querySelectorAll(`#${CSS.escape(x.id)}`).length === 1) { l.unshift(`#${CSS.escape(x.id)}`); break; }
+    for (let x = e; x && x !== document.documentElement && x !== hasta; x = x.parentElement) {
+      if (!hasta && x.id && !/\d{3}|:/.test(x.id) && document.querySelectorAll(`#${CSS.escape(x.id)}`).length === 1) { l.unshift(`#${CSS.escape(x.id)}`); break; }
       const t = x.localName, h = [...(x.parentElement?.children ?? [])].filter((y) => y.localName === t);
       l.unshift(h.length > 1 ? `${t}:nth-of-type(${h.indexOf(x) + 1})` : t);
     }
@@ -75,6 +75,26 @@ export function oye(cuenta, { mio = 'testarudo-mio', fiate } = {}) {
     for (const [d, r] of DE_CAMPO) if (pista.some((x) => r.test(x))) return d;
     const v = limpia(e.value ?? e.innerText);
     return DE_VALOR.find(([, r, vale = () => true]) => v.match(r)?.some(vale))?.[0];
+  }
+  /** Entre qué se ha elegido: los días libres, las tallas, los productos de una lista. Así otro día se puede elegir otro. `de` es la lista, `cada` lo que hay en ella y `dentro`, el botón de cada ficha. */
+  function entre(e) {
+    const linea = (x) => corta(limpia(x.getAttribute('aria-label')) || (x.innerText ?? '').split('\n').map(limpia).find((t) => /[\p{L}\d]/u.test(t)) || limpia(x.querySelector('img[alt]')?.alt), 80), DE_ESTADO = /activ|selec|current|check|press|hover|focus|open|disab/i;
+    const deAlguien = (t) => DE_VALOR.some(([, r]) => t.match(r)) || [...mios.keys()].some((v) => v.length > 2 && t.includes(v)), da = (l, mas) => { const nombres = [...new Set(l)].filter((t) => t && !deAlguien(t)); return nombres.length > (mas.propuesto ? 0 : mas.pocos ? 1 : 2) && !deAlguien(mas.es) ? { es: mas.es, nombres: nombres.slice(0, 30), ...(mas.grupo && { grupo: corta(mas.grupo, 60) }), ...(mas.de && { de: mas.de, cada: mas.cada, dentro: mas.dentro }) } : undefined; };
+    if (e.tagName === 'SELECT') return da([...e.options].filter((o, i) => !o.disabled && (i || o.value)).map((o) => limpia(o.label)), { es: limpia(e.selectedOptions[0]?.label), pocos: true });
+    if (e.type === 'radio') { const l = [...e.getRootNode().querySelectorAll('input[type=radio]')].filter((x) => x.name === e.name && x.form === e.form); return da(l.map((x) => nombre(x)), { es: nombre(e), pocos: true, grupo: limpia(e.closest('fieldset')?.querySelector('legend')?.innerText) }); }
+    if (e.closest('nav,menu,footer,[role=navigation],[role=menubar],[role=menu],[role=tablist],[role=toolbar]') || e.getRootNode() !== document) return undefined;
+    // Varias cosas iguales pueden ser un menú: ahí no se elige entre ellas, cada una hace algo distinto. Se elige si tienen un letrero encima («Cuándo»), si llevan cifras (días, precios, tallas), si se quedan marcadas o si llevan a páginas hermanas
+    const deElegir = (toca, l, grupo) => { const van = toca.map((y) => y.closest('a[href]')?.href), hermanas = van.every(Boolean) && new Set(van.map((u) => { const { origin, pathname, search } = new URL(u); return search ? origin + pathname : pathname.split('/').filter(Boolean).length > 1 ? origin + pathname.replace(/[^/]+\/?$/, '') : u; })).size === 1; return !!grupo || l.length > 5 || hermanas || l.filter((y) => /\d/.test(y.innerText)).length * 2 >= l.length || toca.some((y) => y.matches('[aria-pressed],[aria-selected],[aria-checked],[role=option],[role=radio]')); };
+    const clases = (x) => [...x.classList].filter((c) => !DE_ESTADO.test(c)).sort().join(' '), titulo = (x) => { const de = limpia(x.getAttribute('aria-label')) || limpia(document.getElementById(x.getAttribute('aria-labelledby') ?? '')?.innerText), p = x.previousElementSibling, t = limpia(p?.innerText); return de || (p && t.length < 50 && !p.matches(TOCA) && !p.querySelector(TOCA) ? t.replace(/\s*:$/, '') : ''); };
+    // Lo que propone un buscador al escribir: vale aunque proponga una sola cosa
+    const propuesto = (x) => { const t = limpia(x.innerText).toLowerCase(); return escritos.some((c) => { const v = limpia(c.value ?? c.innerText).toLowerCase(); return v.length > 1 && !c.contains(x) && t.includes(v); }); };
+    for (let x = e, i = 0; i < 6 && x?.parentElement && x !== document.body; i++, x = x.parentElement) {
+      const dentro = x === e ? '' : camino(e, x), tabla = x.matches('td,[role=gridcell]') && x.closest('table,[role=grid]'), de = tabla || x.parentElement, cada = tabla ? x.localName : `:scope>${x.localName}`;
+      const l = [...de.querySelectorAll(cada)].filter((y) => seVe(y) && (tabla || clases(y) === clases(x)) && (!dentro || y.querySelector(`:scope>${dentro}`))), n = l.map(linea);
+      if (x === e && linea(x) && propuesto(x)) return da(n, { es: linea(x), propuesto: true, de: camino(de), cada, dentro });
+      if (l.length > 2 && new Set(n).size > 2 && linea(x)) return deElegir(l.map((y) => (dentro ? y.querySelector(`:scope>${dentro}`) : y)), l, titulo(de)) ? da(n, { es: linea(x), grupo: titulo(de), de: camino(de), cada, dentro }) : undefined;
+    }
+    return undefined;
   }
   const parte = (c) => { const x = Math.max(0, c.left), y = Math.max(0, c.top), w = Math.min(innerWidth, c.right) - x, h = Math.min(innerHeight, c.bottom) - y; return w > 1 && h > 1 ? [x / innerWidth, y / innerHeight, w / innerWidth, h / innerHeight].map((v) => Math.round(v * 1e4) / 100) : null; };
   /** Los trozos de la pantalla que enseñan algo de alguien: correos, teléfonos, tarjetas, y lo que ha escrito esta persona. */
@@ -115,7 +135,7 @@ export function oye(cuenta, { mio = 'testarudo-mio', fiate } = {}) {
   }
   /** Lo que se lee en él en grande: «Pedir cita», aunque debajo ponga «Con tu médico o con enfermería». */
   const letrero = (e) => { const l = (e.innerText ?? '').split('\n').map(limpia).filter((x) => /[\p{L}\d]/u.test(x)); return l.length > 1 && l[0].length > 1 && l[0].length < 80 ? { letrero: l[0] } : {}; };
-  const di = (accion, e, m, mas) => cuenta({ que: 'paso', accion, en: e && !mas?.en ? dicho(e) : '', quien: e && id(e), sel: e ? camino(e) : '', momento: m, ...(e && !DE_LETRAS(e) && e.tagName !== 'SELECT' && letrero(e)), ...mas });
+  const di = (accion, e, m, mas) => { const eran = opciones && ['pulsa', 'doble', 'elige'].includes(accion) && e ? mas?.entre ?? entre(e) : undefined; cuenta({ que: 'paso', accion, en: e && !mas?.en ? dicho(e) : '', quien: e && id(e), sel: e ? camino(e) : '', momento: m, ...(e && !DE_LETRAS(e) && e.tagName !== 'SELECT' && letrero(e)), ...mas, entre: undefined, ...(eran && { entre: eran }) }); };
   const seguro = (f) => (ev) => { if ((!ev.isTrusted && !fiate) || esMia(ev)) return; try { f(ev); } catch (x) { cuenta({ que: 'fallo', dice: String(x?.stack ?? x).slice(0, 300) }); } }; // pase lo que pase, a la página no se le estorba
   const oyen = [], pon = (tipo, f) => { const g = seguro(f); addEventListener(tipo, g, true); oyen.push([tipo, g]); };
 
@@ -131,13 +151,13 @@ export function oye(cuenta, { mio = 'testarudo-mio', fiate } = {}) {
   const pasaPagina = () => { if (deUna?.hay) deUna.di(); deUna = undefined; }; // si ya está con otra cosa, lo que cambie desde ahora no es por aquello
   pon('pagehide', () => deUna?.di()); // al tocarlo se ha ido a otra página
   pon('dblclick', (ev) => { if (!tocado(ev)) suelto('doble', ev); });
-  pon('pointerdown', (ev) => { pasaPagina(); const e = tocado(ev); bajo = e && { e, m: momento(e), en: dicho(e.control ?? e) }; if (!e) { quieta = true; vigila(() => { quieta = false; }); } }); // el nombre, de antes: al marcar una casilla puede cambiar
+  pon('pointerdown', (ev) => { pasaPagina(); const e = tocado(ev); bajo = e && { e, m: momento(e), en: dicho(e.control ?? e), entre: opciones ? entre(e.control ?? e) : undefined }; if (!e) { quieta = true; vigila(() => { quieta = false; }); } }); // el nombre, de antes: al marcar una casilla puede cambiar
   pon('click', (ev) => {
     const e = tocado(ev); if (!e) return suelto('pulsa', ev, { ...(ev.detail > 1 && { otra: true }) });
     if ((e.tagName === 'LABEL' && e.control) || (DE_LETRAS(e) && !e.readOnly) || e.tagName === 'SELECT' || (ev.detail === 0 && Date.now() - intro < 150 && !e.matches(':focus'))) return; // la etiqueta avisa después a su casilla; y dar a Intro en una caja también cuenta como pulsar el botón del formulario
     const m = bajo && (bajo.e === e || bajo.e.contains(e) || bajo.e.control === e) && Date.now() - bajo.m.t < 5000 ? bajo.m : momento(e);
     escritos = [];
-    di('pulsa', e, m, { ...(m === bajo?.m && { en: bajo.en }), ...(ev.detail > 1 && { otra: true }) });
+    di('pulsa', e, m, { ...(m === bajo?.m && { en: bajo.en, entre: bajo.entre }), ...(ev.detail > 1 && { otra: true }) });
   });
   pon('contextmenu', (ev) => { const e = tocado(ev); if (e) di('menu', e, momento(e)); });
   pon('input', (ev) => {
@@ -171,8 +191,8 @@ export function oye(cuenta, { mio = 'testarudo-mio', fiate } = {}) {
     /** Apunta que aquí se pulsaría, sin pulsarlo. */
     toca: (e) => { const m = momento(e); escritos = []; di('pulsa', e, m); },
     momento: () => momento(), sabe: (l) => l.forEach(([v, d]) => mios.set(v, d)), dicho, nombre, rol, calla: () => { for (const [t, f] of oyen) removeEventListener(t, f, true); delete window.testarudoOye; },
-    /** Lo que se lee ahora en grande: sirve para saber si otro día acaba en el mismo sitio. */
-    titulares: () => [...new Set(todos().filter((e) => (/^H[1-3]$/.test(e.tagName) || /^(alert|status|heading)$/.test(e.getAttribute('role') ?? '')) && seVe(e) && !e.closest(mio)).map((e) => corta(limpia(e.innerText), 120)).filter(Boolean))].slice(0, 8),
+    /** Lo que se lee ahora en grande, con los avisos lo primero: sirve para saber si otro día acaba en el mismo sitio. */
+    titulares: () => [...new Set(todos().filter((e) => (/^H[1-3]$/.test(e.tagName) || /^(alert|status|heading)$/.test(e.getAttribute('role') ?? '')) && seVe(e) && !e.closest(mio)).sort((a, b) => /^(alert|status)$/.test(b.getAttribute('role') ?? '') - /^(alert|status)$/.test(a.getAttribute('role') ?? '')).map((e) => corta(limpia(e.innerText), 120)).filter(Boolean))].slice(0, 8),
   });
 }
 

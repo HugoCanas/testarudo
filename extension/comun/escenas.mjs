@@ -14,7 +14,7 @@ export function escenario() {
     escenas,
     /** Un paso recién oído, con cómo estaba la pantalla justo antes. */
     apunta(h, x, m) {
-      const { accion, en, letrero, texto, dato, quien, sel, a, aSel, archivo, hasta, otra, marco, mudo } = x, paso = { accion, en, ...(letrero && { letrero }), ...(texto !== undefined && { texto }), ...(dato && { dato }), ...(a && { a, aSel }), ...(archivo && { archivo }), ...(hasta && { hasta }), ...(marco && { marco }), ...(mudo && { mudo }), sel }, uno = { quien, paso, caja: m.caja, t: m.t, ...(m.punto && { punto: m.punto }) }, u = todos().at(-1);
+      const { accion, en, letrero, texto, dato, quien, sel, a, aSel, archivo, hasta, otra, marco, mudo, entre } = x, paso = { accion, en, ...(letrero && { letrero }), ...(texto !== undefined && { texto }), ...(dato && { dato }), ...(a && { a, aSel }), ...(archivo && { archivo }), ...(hasta && { hasta }), ...(marco && { marco }), ...(mudo && { mudo }), sel, ...(entre && { entre }) }, uno = { quien, paso, caja: m.caja, t: m.t, ...(m.punto && { punto: m.punto }) }, u = todos().at(-1);
       if (ESCRIBE.has(accion)) { // lo que se va escribiendo es un solo paso
         if (abierta && (abierta.h !== h || !abierta.pasos.every((p) => m.cajas[p.quien]))) cierra(); // lo de antes ya no se ve entero: otra foto
         abierta ??= nueva(h, m);
@@ -54,11 +54,12 @@ export function escenario() {
 export const conCambios = (g, x) => ({ ...g, titulo: x.titulo, que: x.que, ...(x.fallo && { fallo: { ...g.fallo, ...x.fallo } }), escenas: x.escenas.map((e) => ({ ...g.escenas[e.i], tapa: e.tapa, pasos: e.pasos.map((p) => ({ ...g.escenas[e.i].pasos[p.i], dicho: p.dicho, para: p.para })) })).filter((e) => e.pasos.length), final: { ...g.final, dicho: x.final.dicho, tapa: x.final.tapa } });
 
 const COMPRA = /compra|paga|pedido|encarg|reserv|contrat|publica|borr|elimin|buy|pay|order|checkout|book|publish|delete|remove/i, ENVIA = /confirm|acepta|guarda|env[ií]a|suscri|apunt|inscri|reg[ií]str|send|submit|save|subscribe|sign.?up|accept/i;
-/** Hasta dónde se puede repetir solo: antes de lo primero que compre, envíe o borre algo. Entrar con la cuenta o buscar no cuentan. */
-export function dondePara(escenas) {
-  const l = escenas.flatMap((e) => e.pasos), i = l.findIndex(({ paso, envia }, k) => envia && ['pulsa', 'doble'].includes(paso.accion) && (COMPRA.test(paso.en) || (ENVIA.test(paso.en) && !l.slice(Math.max(0, k - 2), k).some((x) => x.paso.dato === 'clave'))));
-  return i < 0 ? undefined : i;
-}
+/** Los pasos que compran, envían o borran algo. Entrar con la cuenta o buscar no cuentan. */
+export const pesan = (l) => l.flatMap(({ paso, envia }, k) => (envia && ['pulsa', 'doble'].includes(paso.accion) && (COMPRA.test(paso.en) || (ENVIA.test(paso.en) && !l.slice(Math.max(0, k - 2), k).some((x) => x.paso.dato === 'clave'))) ? [k] : []));
+/** Si ese control tiene pinta de comprar, enviar o borrar, aunque no se haya visto salir nada. */
+export const suenaA = (en) => COMPRA.test(en) || ENVIA.test(en);
+/** Hasta dónde se puede repetir solo: antes del primero de esos. */
+export const dondePara = (escenas) => pesan(escenas.flatMap((e) => e.pasos))[0];
 /** De lo grabado, la guía: con sus textos, lista para retocar. */
 export function redacta({ escenas, final }, { titulo, donde }, { di, frasea }) {
   const l = escenas.map(({ foto, mide, url, titulo, tapa, pasos, sinFoto }) => ({ foto, mide, url, titulo, tapa, sinFoto, pasos: pasos.map(({ paso, caja, envia }) => ({ dicho: frasea(paso), paso, caja, ...(envia && { envia }) })) })), n = dondePara(l);

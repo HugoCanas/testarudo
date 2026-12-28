@@ -18,6 +18,8 @@ import { direccionDe, esDireccion } from './vistazo.mjs';
 const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
 export const { TUYO, frasea } = fraseador(di);
 export { dondePara };
+/** Los que cuentan visitas no son la web haciendo algo: que manden un aviso con cada clic no quiere decir que ese clic envíe nada. */
+const CUENTA_VISITAS = /(google-analytics|analytics\.google|googletagmanager|doubleclick|googlesyndication|googleadservices|clarity\.ms|hotjar|segment\.(io|com)|mixpanel|amplitude|posthog|plausible|matomo|sentry\.io|datadoghq|nr-data|newrelic|cookielaw|onetrust|cookiebot|hs-analytics|facebook\.com\/tr|analytics\.tiktok|px\.ads\.linkedin|bat\.bing)/i;
 const SIN_MAS = /^(typed|address_bar|generated|auto_bookmark|keyword|keyword_generated)$/;
 /**
  * Escucha lo que pasa en todas las pestañas de `ctx` y lo va juntando en escenas: { foto, mide, url, titulo, tapa, pasos: [{ paso, caja, envia }] }.
@@ -49,7 +51,7 @@ export async function grabadora(ctx, { cambia = () => {}, acaba = () => {}, avis
     }).catch((e) => avisa(e.message));
     return undefined;
   });
-  await ctx.addInitScript({ content: `if (window.testarudoCuenta && /^(https?|file):/.test(location.protocol)) { ${OYE}((x) => window.testarudoCuenta(x), { fiate: ${fiate} }); window.testarudoCuenta({ que: 'datos' }).then((l) => window.testarudoOye?.sabe(l)); }` });
+  await ctx.addInitScript({ content: `if (window.testarudoCuenta && /^(https?|file):/.test(location.protocol)) { ${OYE}((x) => window.testarudoCuenta(x), { fiate: ${fiate}, opciones: true }); window.testarudoCuenta({ que: 'datos' }).then((l) => window.testarudoOye?.sabe(l)); }` });
 
   /** Va guardando lo último que se ha visto en esa pestaña. */
   const enganches = new Map(), engancha = (p) => { if (!enganches.has(p)) enganches.set(p, mira(p)); return enganches.get(p); };
@@ -72,7 +74,8 @@ export async function grabadora(ctx, { cambia = () => {}, acaba = () => {}, avis
       obra.va(h, { url: e.url, titulo: e.title, vuelta }); ultimo = Date.now(); cambia(g);
     });
     p.on('dialog', () => {}); // que lo conteste la persona: si nadie escucha, Playwright dice que no por su cuenta
-    p.on('request', (q) => { if (!/^(GET|HEAD|OPTIONS)$/.test(q.method()) && !/ping|beacon/.test(q.resourceType()) && !/"query"\s*:\s*"\s*(query|\{)/.test(q.postData() ?? '')) deQuien((u) => { u.envia = true; }); });
+    p.on('request', (q) => { if (!/^(GET|HEAD|OPTIONS)$/.test(q.method()) && !/ping|beacon/.test(q.resourceType()) && !CUENTA_VISITAS.test(q.url()) && !/"query"\s*:\s*"\s*(query|\{)/.test(q.postData() ?? '')) deQuien((u) => { u.envia = true; }); });
+    p.on('websocket', (w) => w.on('framesent', ({ payload: t }) => { if (t.length > 24 && !/heartbeat|"?ping|keep-?alive/i.test(String(t).slice(0, 200))) deQuien((u) => { u.envia = true; }); })); // hay webs que lo mandan todo por ahí
     p.on('download', (d) => deQuien((u) => { u.paso.baja = d.suggestedFilename(); }));
     p.on('close', () => { hojas.delete(p); if (actual === h) actual = [...hojas.values()].at(-1); if (!hojas.size) acaba(); });
   }
