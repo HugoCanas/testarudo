@@ -71,7 +71,7 @@ Escribe siempre `npx -y github:HugoCanas/testarudo#mejoras` y detrás una de est
 | `haz` | Repite lo que le enseñaste |
 | `vigila GUÍA` | Comprueba que lo que le enseñaste sigue funcionando |
 | `movil` | Conecta tu móvil: te llegan los avisos y contestas desde ellos |
-| `extension` | Lo pone en Chrome, Edge o Brave |
+| `extension` | Lo pone en Chrome, Edge o Brave: con un botón sabes si fiarte de la página que tienes abierta |
 | `ayuda` | Las enseña todas |
 
 ## La IA, si la quieres

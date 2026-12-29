@@ -13,7 +13,7 @@ node --test --test-name-pattern="móvil" movil.test.mjs
 
 - Cada herramienta tiene sus pruebas al lado: `avisame.mjs` y `avisame.test.mjs`. Un cambio lleva la suya.
 - Las pruebas no salen a Internet: levantan una web de mentira y una IA de mentira. Las que tocan el sistema (el reloj de `reloj.test.mjs`) solo corren en GitHub.
-- Si cambias `frases.mjs`, `escenas.mjs`, `hoja.mjs`, `retoca.mjs`, `juzga.mjs`, `dentro.mjs`, `oye.mjs` o `casillas.mjs`, ejecuta después `node extension.mjs`: la extensión del navegador lleva una copia.
+- Si cambias `frases.mjs`, `escenas.mjs`, `hoja.mjs`, `retoca.mjs`, `juzga.mjs`, `enganos.mjs`, `dentro.mjs`, `oye.mjs`, `apuntes.mjs`, `en.mjs` o `casillas.mjs`, ejecuta después `node extension.mjs`: la extensión del navegador lleva una copia.
 
 ## Antes de hacer algo nuevo: busca si hay una habilidad
 

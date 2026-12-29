@@ -22,6 +22,6 @@ button.va{background:var(--marca);color:#fff}button.va:hover{background:light-da
 #visto label{font-weight:600}#visto textarea{width:100%;font:inherit;color:inherit;background:var(--fondo);border:1px solid var(--floja);border-radius:9px;padding:.7rem .8rem;resize:vertical}#visto textarea::placeholder{color:var(--floja);opacity:1}
 .fila{display:flex;flex-wrap:wrap;gap:.5rem}
 details{border-top:1px solid var(--raya);padding-block:.7rem}details:last-of-type{border-bottom:1px solid var(--raya)}summary{cursor:pointer;font-weight:600;font-size:1.0625rem}summary::marker{color:var(--floja)}
-.rota summary{color:var(--rojo)}details p{margin-top:.5rem}.sitios{list-style:none;margin:.6rem 0 0;padding:0;display:grid;gap:.45rem}.sitios li{display:flex;gap:.6rem;justify-content:space-between;align-items:start}.sitios span{overflow-wrap:anywhere;min-width:0}.sitios button{flex:none;padding:.35rem .6rem;font-size:.9375rem}
+.rota summary,.peligro{color:var(--rojo)}.consejos{margin:0;padding-inline-start:1.2rem;display:grid;gap:.4rem}details p{margin-top:.5rem}.sitios{list-style:none;margin:.6rem 0 0;padding:0;display:grid;gap:.45rem}.sitios li{display:flex;gap:.6rem;justify-content:space-between;align-items:start}.sitios span{overflow-wrap:anywhere;min-width:0}.sitios button{flex:none;padding:.35rem .6rem;font-size:.9375rem}
 /* la página de una guía */
 body.ancha main{width:min(76rem,100% - 2.5rem);margin-inline:auto;padding-block:clamp(2rem,5vw,3.5rem) 7rem;display:block;font-size:1.0625rem}

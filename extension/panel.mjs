@@ -2,6 +2,7 @@
 import { redacta } from './comun/escenas.mjs';
 import { fraseador } from './comun/frases.mjs';
 import { borra, guarda, medias, todas } from './cajon.mjs';
+import { meFio } from './fio.mjs';
 import { graba, limpia } from './graba.mjs';
 import { di, IDIOMA, LENGUA, traduce } from './lengua.mjs';
 import { conTexto, rellena, vacialas } from './rellena.mjs';
@@ -104,6 +105,17 @@ async function mira() {
   } catch (e) { muestra('visto', el('h1', { textContent: di`No se ha podido mirar` }), el('p', { textContent: e.message }), volver); }
 }
 
+/** Si la web de al lado es lo que dice ser. */
+async function fio() {
+  const t = await web(); if (!t) return; const volver = el('button', { type: 'button', textContent: di`Volver`, onclick() { ensena(t.id); muestra('inicio'); } });
+  try {
+    const { que, titulo, hechos, consejos } = await meFio(t), estado = el('p', { className: 'floja' }); estado.setAttribute('role', 'status');
+    const UNO = (x) => el('details', { className: x.peso === 'no' ? 'rota' : '', open: ['no', 'ojo'].includes(x.peso) }, el('summary', { textContent: x.dice }), ...(x.porque ? [el('p', { textContent: x.porque })] : []), ...(x.cita ? [el('p', { className: 'floja', textContent: /^«/.test(x.cita) ? x.cita : `«${x.cita}»` })] : []), ...(x.sel ? [el('p', {}, el('button', { type: 'button', textContent: di`Ver dónde`, onclick: () => lleva(t.id, x.sel, estado, di`Pulsa «Mirar otra vez».`) }))] : []));
+    muestra('visto', el('h1', { className: que === 'no' ? 'peligro' : '', textContent: titulo }), el('p', { className: 'floja', textContent: new URL(t.url).host }), el('ul', { className: 'consejos' }, ...consejos.map((x) => el('li', { textContent: x }))), el('div', {}, ...hechos.map(UNO)), estado,
+      el('p', { className: 'nota', textContent: di`Desde aquí solo miro la dirección y lo que pone la página. Testarudo, en el ordenador, además la abre como otra persona, y mira desde cuándo existe.` }), el('div', { className: 'mandos' }, volver, el('button', { type: 'button', textContent: di`Mirar otra vez`, onclick: fio })));
+  } catch (e) { muestra('visto', el('h1', { textContent: di`No se ha podido mirar` }), el('p', { textContent: e.message }), volver); }
+}
+
 /** De dónde salen los datos: de un texto que se pega, de una foto, o inventados. */
 let escrito = '';
 async function deDonde() {
@@ -138,6 +150,6 @@ async function rellenala(modo = '') {
     el('div', { className: 'fila' }, ...(modo ? [otro(di`Datos normales`, '')] : []), ...(modo === 'largo' ? [] : [otro(di`Textos muy largos`, 'largo')]), ...(modo === 'raro' ? [] : [otro(di`Datos raros`, 'raro')])), el('div', { className: 'mandos' }, volver, el('button', { type: 'button', textContent: di`Vaciarlas`, async onclick() { await vacialas(t, r); muestra('inicio'); } })));
 }
 
-traduce(); $('#rellena').onclick = deDonde; $('#guia').onclick = () => empieza('guia'); $('#fallo').onclick = () => empieza('fallo'); $('#revisa').onclick = mira;
+traduce(); $('#rellena').onclick = deDonde; $('#guia').onclick = () => empieza('guia'); $('#fallo').onclick = () => empieza('fallo'); $('#revisa').onclick = mira; $('#fio').onclick = fio;
 const enlaza = () => chrome.runtime.connect({ name: 'panel' }).onDisconnect.addListener(enlaza); enlaza(); // al cerrarse el panel, `fondo.js` se entera y devuelve el permiso; si es él quien se ha dormido, se le despierta
 await pintaTuyas(); addEventListener('focus', pintaTuyas);

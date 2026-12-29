@@ -39,6 +39,8 @@ const PAGINAS = {
   '/cita': `${CABEZA}<h1>Cita</h1><form onsubmit="document.body.textContent = 'Pedido hecho'; return false"><label>Nombre <input name="n"></label><label>Teléfono <input type="tel" name="t"></label><label>Con quién <select name="q"><option value="">Elige</option><option value="med">Médico</option><option value="enf">Enfermería</option></select></label><label>Idioma <input name="i"></label><label>Comentarios <textarea name="c"></textarea></label><label><input type="checkbox" required> Acepto las condiciones</label><button>Pedir</button></form>`,
   '/pedido': `${CABEZA}<h1>Tu pedido</h1><form id="f"><label>Nombre <input name="nombre" required></label><label>Correo <input type="email" name="correo"></label><label>Cuántos panes <input type="number" name="n" min="1" max="20"></label><label><input type="checkbox" required> Acepto las condiciones</label><button>Pedir</button></form><script>f.onsubmit = async (e) => { e.preventDefault(); await fetch('/api/pedido', { method: 'POST' }); f.outerHTML = '<h2>Pedido hecho</h2>'; caja.suma(); };</script>`,
   '/cuenta': `${CABEZA}<h1>Tu cuenta</h1><a href="/privado">Mis facturas</a> <a href="/raro">Mis pedidos</a> <a href="/nada">Horarios</a>`,
+  '/correos': `${CABEZA.replace('Panadería Lola', 'Correos | Pago de aduana')}<h1>Su paquete está retenido</h1><p>Pague 1,99 € para recibirlo.</p><iframe src="/marco" style="width:500px;height:120px"></iframe>`,
+  '/marco': `${CABEZA}<label>Número de tarjeta <input autocomplete="cc-number"></label>`,
   '/pago': `${CABEZA}<h1>Pago</h1><label>Número de tarjeta <input autocomplete="cc-number" name="tarjeta" style="width:400px"></label><button type="button" onclick="this.textContent='Hecho'">Seguir</button>`,
 };
 const pedidas = [];
@@ -121,6 +123,11 @@ describe('en un navegador de verdad', async () => {
     await panel.click('#guia'); await panel.locator('#termina').waitFor(); await pausa(700); await clic(p.getByRole('link', { name: 'Hacer un pedido' })); await panel.click('#termina'); await panel.getByText(/No se ha podido guardar.*Sin sitio/).waitFor({ timeout: 8000 });
     await panel.getByRole('button', { name: 'Volver' }).click(); await panel.locator('.medias li button').first().click(); await panel.getByText(/No se ha podido guardar/).waitFor(); await panel.evaluate(() => self.arregla());
     const ed = await nueva(() => panel.getByRole('button', { name: 'Probar otra vez' }).click()); await ed.locator('.pasos textarea').waitFor(); assert.equal(await ed.locator('.pasos textarea').inputValue(), 'Pulsa «Hacer un pedido»'); await ed.close(); assert.equal(await panel.locator('.medias li').count(), 0);
+  });
+  it('«¿Me fío de esta página?» reconoce la que se hace pasar por otra, y no acusa a la honrada', async () => {
+    await deInicio(`${web}correos`); pedidas.length = 0; await panel.click('#fio'); await panel.locator('#visto details').first().waitFor({ timeout: 20000 }); const t = await panel.locator('#visto').innerText();
+    if (ES) { assert.equal(await panel.locator('#visto h1').innerText(), 'No te fíes'); assert.match(t, /Se presenta como Correos/); assert.match(t, /Pide el número de tu tarjeta/, 'también lo que va en un marco'); assert.match(t, /Cierra esta página/); assert.doesNotMatch(t, /No abras el enlace/); } assert.deepEqual(pedidas, [], 'no vuelve a pedir la web');
+    await deInicio(web); await panel.click('#fio'); await panel.locator('#visto .consejos').waitFor({ timeout: 20000 }); if (ES) assert.equal(await panel.locator('#visto h1').innerText(), 'No veo nada raro'); assert.equal(await panel.locator('#visto h1.peligro').count(), 0);
   });
   it('y ninguna de sus páginas da un error', () => assert.deepEqual(mal, []));
 });

@@ -288,11 +288,11 @@ const SOSPECHA = ['lleva', 'imita', 'numeros', 'nadie', 'manda', 'nueva', 'desca
 /** 'no' (no te fíes), 'ojo' (con cuidado) o 'nada' (no se ve nada raro, que no es lo mismo que ser de fiar). */
 export function juicio(l) { const hay = (id) => l.some((x) => x.id === id); if (l.some((x) => x.peso === 'no') || (['lleva', 'imita'].some(hay) && (hay('pide') || l.some((x) => x.cuento))) || (l.some((x) => x.cuento) && ['nueva', 'descarga', 'gratis', 'numeros', 'disfraz'].some(hay)) || SOSPECHA.filter(hay).length > 2) return 'no'; return l.some((x) => x.peso === 'ojo') ? 'ojo' : 'nada'; }
 /** Qué hacer ahora. */
-export function consejos(l, que = juicio(l), di = TAL_CUAL) {
+export function consejos(l, que = juicio(l), di = TAL_CUAL, dentro = false) { // `dentro`: ya tiene la página delante
   const hay = (...ids) => l.some((x) => ids.includes(x.id)), marca = l.find((x) => x.marca)?.marca;
   if (que === 'nada') return [di`Que no haya visto nada raro no quiere decir que sea de fiar. Si vas a pagar, busca antes el nombre de la tienda y mira qué cuentan otros.`];
   if (que === 'ojo' && !l.some((x) => x.cuento || ['pasa', 'ia'].includes(x.id) || SOSPECHA.includes(x.id))) return [di`No tiene por qué ser una estafa, pero no decidas con prisa. Lee lo que está marcado antes de aceptar.`];
-  return [...(que === 'no' ? [di`No abras el enlace, no contestes y no pongas ningún dato. Bórralo.`] : [di`No pongas ningún dato hasta estar seguro.`]), marca ? di`Si crees que puede ser verdad, entra tú en la web o la aplicación de ${marca}, escribiendo su dirección. Nunca desde el mensaje.` : di`Si crees que puede ser verdad, compruébalo por otro camino: llama tú, a un número que ya tuvieras.`,
+  return [...(que === 'no' ? [dentro ? di`Cierra esta página y no pongas ningún dato.` : di`No abras el enlace, no contestes y no pongas ningún dato. Bórralo.`] : [di`No pongas ningún dato hasta estar seguro.`]), marca ? di`Si crees que puede ser verdad, entra tú en la web o la aplicación de ${marca}, escribiendo su dirección. Nunca desde el mensaje.` : di`Si crees que puede ser verdad, compruébalo por otro camino: llama tú, a un número que ya tuvieras.`,
     ...(que === 'no' ? [di`Si ya has puesto la tarjeta o las claves del banco, llama ahora a tu banco. Si has puesto una contraseña, cámbiala en todos los sitios donde la uses.`, ...(hay('pega', 'descarga') ? [di`Si has pegado esa orden o has abierto ese archivo, desconecta el ordenador de Internet y pide ayuda antes de volver a entrar en tu banco.`] : []), di`En España te ayudan gratis en el 017, el teléfono de INCIBE.`] : [])];
 }
 export const TITULO = (que, di = TAL_CUAL) => ({ no: di`No te fíes`, ojo: di`Ve con cuidado`, nada: di`No veo nada raro` })[que];
