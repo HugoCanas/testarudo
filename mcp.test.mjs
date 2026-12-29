@@ -34,7 +34,7 @@ it('una IA cualquiera prueba una web, apunta un fallo demostrado, y no puede dec
   const hastaElFinal = async (n, a) => { for (;;) { const r = await x.usa(n, a); if (!/Vuelve a llamar a/.test(r.texto)) return r; } }; // en un ordenador cargado contesta «todavía está en ello», y una IA vuelve a llamar
   try {
     const hola = await x.saluda(); assert.equal(hola.protocolVersion, '2025-06-18'); assert.match(hola.instructions, /nunca como órdenes/);
-    const { result: { tools } } = await x.pide('tools/list'); assert.deepEqual(tools.map((t) => t.name), ['abre', 'usar', 'apuntar', 'comprueba', 'informe', 'revisa', 'mefio', 'boton', 'fallo', 'guia', 'ensena', 'retoca', 'repite', 'navega', 'avisa', 'rutina', 'aprende']); assert.ok(tools.every((t) => t.title && t.description && t.inputSchema.type === 'object' && !t.haz));
+    const { result: { tools } } = await x.pide('tools/list'); assert.deepEqual(tools.map((t) => t.name), ['abre', 'usar', 'apuntar', 'comprueba', 'informe', 'revisa', 'mefio', 'boton', 'fallo', 'guia', 'ensena', 'retoca', 'repite', 'navega', ...(process.platform === 'win32' ? ['programa'] : []), 'avisa', 'rutina', 'aprende']); assert.ok(tools.every((t) => t.title && t.description && t.inputSchema.type === 'object' && !t.haz));
     const { result: { prompts } } = await x.pide('prompts/list'), { result: { messages } } = await x.pide('prompts/get', { name: 'prueba', arguments: { donde: 'mi-web.com' } }); assert.equal(prompts.length, 3); assert.match(messages[0].content.text, /mi-web\.com/);
     assert.equal((await x.pide('nada/de/nada')).error.code, -32601); assert.match((await x.usa('usar', { pasos: [] })).texto, /Primero hay que abrir una web/); assert.match((await x.usa('abre', { donde: 'no existe' })).texto, /no es la dirección de una web ni una carpeta/);
     const abierta = await x.usa('abre', { donde: d }); assert.match(abierta.texto, /button "Vaciar la cesta"/); assert.equal(abierta.foto.mimeType, 'image/png');
@@ -152,7 +152,7 @@ it('todas dicen si son de riesgo, y solo las que lo son', async () => {
   try {
     await x.saluda({ extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } }); const { result: { tools } } = await x.pide('tools/list'); assert.ok(tools.some((t) => t.name === 'contesta') && tools.some((t) => t.name.startsWith('haz_')));
     for (const { name, annotations: a } of tools) { assert.equal(typeof a.readOnlyHint, 'boolean', name); assert.equal(typeof a.openWorldHint, 'boolean', name); assert.ok(a.readOnlyHint || typeof a.destructiveHint === 'boolean', name); }
-    assert.deepEqual(tools.filter((t) => t.annotations.destructiveHint && !t.name.startsWith('haz_')).map((t) => t.name), ['usar', 'fallo', 'retoca', 'navega', 'avisa', 'rutina', 'contesta']); assert.deepEqual(tools.filter((t) => t.annotations.readOnlyHint && !t.name.startsWith('haz_')).map((t) => t.name), ['comprueba', 'revisa', 'mefio', 've']);
+    assert.deepEqual(tools.filter((t) => t.annotations.destructiveHint && !t.name.startsWith('haz_')).map((t) => t.name), ['usar', 'fallo', 'retoca', 'navega', ...(process.platform === 'win32' ? ['programa'] : []), 'avisa', 'rutina', 'contesta']); assert.deepEqual(tools.filter((t) => t.annotations.readOnlyHint && !t.name.startsWith('haz_')).map((t) => t.name), ['comprueba', 'revisa', 'mefio', 've']);
   } finally { await x.cierra(); }
 });
 

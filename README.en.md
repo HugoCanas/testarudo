@@ -32,6 +32,7 @@ Its page opens in your browser. Type what you need there, in your own words.
 | To know whether a message or a shop is a scam | Can I trust this message? Your parcel is on hold… |
 | To hear when something happens on a website | Let me know when shop.com/trainers drops below €50 |
 | Something done every so often * | Every morning at 8 look at my-newspaper.com and give me a summary |
+| Something done in a Windows program * | Open Notepad and write the shopping list |
 | A guide with photos to show someone | Make me a guide to how to book an appointment on my-health.com |
 | It to repeat what you've already shown it | Download the invoice |
 | To know what's broken on a website | Check what's broken on my-site.com |
@@ -46,6 +47,12 @@ Paste a strange message and it tells you whether it's a scam, why, and what to d
 
 > [!IMPORTANT]
 > It doesn't recognise everything. “I don't see anything odd” doesn't mean it can be trusted.
+
+### Windows programs
+
+An AI can use the programs on your computer for you: Notepad, Word or the one from work. It moves the real mouse and keyboard. If you move the mouse, it stops.
+
+Before saving, sending, deleting or closing anything, it shows you a photo and asks. It also asks before looking at a program you haven't named. It never touches the terminal, Windows settings, password managers, browsers or online games.
 
 ### Show it once
 

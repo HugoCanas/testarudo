@@ -44,6 +44,12 @@ export async function lee(rutas) {
   await todo; clearTimeout(tope); p.stdin.end(); return rutas.map((_, i) => sale[i] ?? []);
 }
 
+/** Los programas del menú Inicio: { nombre, id }. Con el `id` se abren igual que pulsándolos ahí. */
+export async function instalados() {
+  if (!ES_WINDOWS) return []; const p = abre('instalados.ps1'), l = [], fin = new Promise((ok) => { p.on('error', ok).on('close', ok); }), tope = setTimeout(() => p.kill(), 20000); p.stdin.on('error', () => {}); p.stdin.end();
+  createInterface({ input: p.stdout }).on('line', (t) => { try { const x = JSON.parse(t); if (x.nombre && x.id) l.push(x); } catch { /* un renglón suelto */ } }); await fin; clearTimeout(tope); return l;
+}
+
 const { DE_CAMPO, DE_VALOR } = personales(), DE_ARCHIVO = /^(1001|1148|FileNameControlHost)$/; // la casilla del nombre al guardar un archivo
 /** Si lo que se ha escrito en esa casilla es de la persona, qué es: su correo, su DNI… */
 export function datoDe(nombre, valor = '', id = '') {

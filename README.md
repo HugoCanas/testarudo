@@ -32,6 +32,7 @@ Se abre su página en tu navegador. Ahí escribes lo que necesitas con tus palab
 | Saber si un mensaje o una tienda son un engaño | ¿Me fío de este mensaje? Su paquete está retenido… |
 | Que te avise cuando pase algo en una web | Avísame cuando tienda.com/zapatillas baje de 50 € |
 | Que haga algo cada cierto tiempo * | Cada mañana a las 8 mira mi-periodico.com y hazme un resumen |
+| Que haga algo en un programa de Windows * | Abre el Bloc de notas y escribe la lista de la compra |
 | Una guía con fotos para enseñar a alguien | Hazme una guía de cómo se pide cita en mi-salud.es |
 | Que repita lo que ya le has enseñado | Descarga la factura |
 | Saber qué está roto en una web | Mira qué está roto en mi-web.com |
@@ -46,6 +47,12 @@ Pega un mensaje raro y te dice si es un engaño, por qué, y qué hacer. Si llev
 
 > [!IMPORTANT]
 > No lo reconoce todo. «No veo nada raro» no quiere decir que sea de fiar. En España, el 017 de INCIBE ayuda gratis con estas dudas.
+
+### Programas de Windows
+
+Una IA puede usar por ti los programas de tu ordenador: el Bloc de notas, Word o el del trabajo. Mueve el ratón y el teclado de verdad. Si mueves tú el ratón, para.
+
+Antes de guardar, enviar, borrar o cerrar algo, te enseña una foto y te pregunta. Tampoco mira un programa que no has nombrado sin pedirte permiso. Nunca toca la terminal, los ajustes de Windows, los gestores de contraseñas, los navegadores ni los juegos en línea.
 
 ### Enséñaselo una vez
 

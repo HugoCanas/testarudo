@@ -55,6 +55,8 @@ namespace Testarudo {
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cual);
     [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int tecla);
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr h, IntPtr tras, string clase, string titulo);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern short VkKeyScan(char letra);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint como);
     public delegate bool Cada(IntPtr h, IntPtr l);
@@ -72,8 +74,12 @@ namespace Testarudo {
     public static Rectangle Marco(IntPtr h) { Caja c; if (DwmGetWindowAttribute(h, 9, out c, Marshal.SizeOf(typeof(Caja))) != 0 || c.R <= c.L) GetWindowRect(h, out c); return Rectangle.FromLTRB(c.L, c.T, c.R, c.B); }
     /// <summary>Un programa abierto como administrador no deja que otro que no lo es vea lo que se hace en él.</summary>
     public static bool NoDeja(int pid) { var p = OpenProcess(0x1000, false, pid); if (p == IntPtr.Zero) return true; IntPtr t; var si = OpenProcessToken(p, 8, out t); if (si) CloseHandle(t); CloseHandle(p); return !si; }
+    /// <summary>De quién es de verdad: las aplicaciones de la Tienda van metidas en una ventana que es de Windows.</summary>
+    public static int Dueno(IntPtr h) { var d = FindWindowEx(h, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null); return De(d == IntPtr.Zero ? h : d); }
+    /// <summary>El nombre de su archivo, sin «.exe». Vacío si no se deja mirar.</summary>
+    public static string Exe(int pid) { try { using (var p = Process.GetProcessById(pid)) return p.ProcessName; } catch { return ""; } }
     public static bool Baja(int tecla) { return (GetAsyncKeyState(tecla) & 0x8000) != 0; }
-    public static List<IntPtr> Todas() { var l = new List<IntPtr>(); EnumWindows((h, x) => { if (IsWindowVisible(h) && !IsIconic(h) && !Escondida(h)) l.Add(h); return true; }, IntPtr.Zero); return l; }
+    public static List<IntPtr> Todas(bool guardadas = false) { var l = new List<IntPtr>(); EnumWindows((h, x) => { if (IsWindowVisible(h) && (guardadas || !IsIconic(h)) && !Escondida(h)) l.Add(h); return true; }, IntPtr.Zero); return l; }
     public static bool Escondida(IntPtr h) { int v; return DwmGetWindowAttribute(h, 14, out v, 4) == 0 && v != 0; }
   }
 
@@ -323,6 +329,7 @@ namespace Testarudo {
       foreach (var c in t) { var v = Win.VkKeyScan(c); if (v == -1) Escribe(c.ToString(), 0); else { var l = new List<ushort>(); if ((v & 0x100) != 0) l.Add(16); if ((v & 0x200) != 0) l.Add(17); if ((v & 0x400) != 0) l.Add(18); l.Add((ushort)(v & 255)); Manda(l.Select(k => Una(k, 0, 0)).Concat(Enumerable.Reverse(l).Select(k => Una(k, 0, 2))).ToArray()); } if (cada > 0) Thread.Sleep(cada); }
     }
     static Win.Mete Boton(uint como) { var m = new Win.Mete { Tipo = 0 }; m.Lo.Raton = new Win.MeteRaton { Banderas = como }; return m; }
+    public static void Rueda(Point p, int cuanto) { Win.SetCursorPos(p.X, p.Y); Thread.Sleep(40); var m = new Win.Mete { Tipo = 0 }; m.Lo.Raton = new Win.MeteRaton { Banderas = 0x800, Datos = cuanto * 120 }; Manda(m); }
     public static void Baja() { Manda(Boton(2)); }
     public static void Suelta() { Manda(Boton(4)); }
     public static void Clic(Point p, bool derecho, int veces) { Win.SetCursorPos(p.X, p.Y); Thread.Sleep(60); for (var i = 0; i < veces; i++) { Manda(Boton(derecho ? 8u : 2u)); Thread.Sleep(50); Manda(Boton(derecho ? 16u : 4u)); if (veces > 1) Thread.Sleep(70); } }
@@ -383,16 +390,30 @@ namespace Testarudo {
     static int[] Cuatro(Rectangle r) { return new[] { r.X, r.Y, r.Right, r.Bottom }; }
     /// <summary>Todo lo que hay en la ventana, de una vez: preguntar cosa por cosa tardaría mucho.</summary>
     static void Baja(AutomationElement e, int nivel, List<object> l) {
-      if (l.Count > 4000) return; var a = e.Cached; var tipo = a.ControlType; var rol = Mira.Rol(tipo); if (tipo == ControlType.Document && Equals(Hay(e, ValuePattern.IsReadOnlyProperty), true)) rol = "document";
+      if (l.Count > 4000) return; var a = e.Cached; var tipo = a.ControlType; if (tipo == ControlType.ScrollBar || a.AutomationId == "SystemMenuBar") return; var rol = Mira.Rol(tipo); if (tipo == ControlType.Document && Equals(Hay(e, ValuePattern.IsReadOnlyProperty), true)) rol = "document";
       var es = new List<string>(); if (!a.IsEnabled) es.Add("disabled"); if (a.IsOffscreen) es.Add("fuera"); if (a.HasKeyboardFocus) es.Add("focused"); if (a.IsPassword) es.Add("clave"); if (Equals(Hay(e, SelectionItemPattern.IsSelectedProperty), true)) es.Add("selected");
       var marca = Hay(e, TogglePattern.ToggleStateProperty); if (marca is ToggleState && (ToggleState)marca == ToggleState.On) es.Add("checked"); var abre = Hay(e, ExpandCollapsePattern.ExpandCollapseStateProperty); if (abre is ExpandCollapseState && (ExpandCollapseState)abre == ExpandCollapseState.Expanded) es.Add("expanded");
       var v = a.IsPassword ? "" : Hay(e, ValuePattern.ValueProperty) as string; if (v == null) { var n = Hay(e, RangeValuePattern.ValueProperty); if (n is double) v = ((double)n).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture); } if (v == null && rol == "textbox") v = Mira.Valor(e);
+      if (string.IsNullOrEmpty(v) && rol == "combobox") try { object s; if (e.TryGetCurrentPattern(SelectionPattern.Pattern, out s)) v = string.Join(", ", ((SelectionPattern)s).Current.GetSelection().Select(x => x.Current.Name)); } catch { }
       var r = a.BoundingRectangle; var i = cosas.Count; cosas[i] = e; l.Add(new { i, nivel, rol, nombre = Mira.Limpio(a.Name), id = a.AutomationId, pista = Mira.Limpio(a.HelpText), valor = Mira.Corta(v ?? "", 4000), es, caja = r.IsEmpty || double.IsInfinity(r.Width) ? null : new[] { (int)r.Left, (int)r.Top, (int)r.Right, (int)r.Bottom } });
       foreach (AutomationElement h in e.CachedChildren) Baja(h, nivel + 1, l);
     }
-    static object Una(IntPtr h) { return new { ventana = h.ToInt64(), titulo = Win.Titulo(h), clase = Win.Clase(h), programa = Mira.Programa(h), pid = Win.De(h), caja = Cuatro(Win.Marco(h)), de = Mira.Principal(h).ToInt64(), delante = Win.GetForegroundWindow() == h }; }
+    static object Una(IntPtr h) { return new { ventana = h.ToInt64(), titulo = Win.Titulo(h), clase = Win.Clase(h), programa = Mira.Programa(h), pid = Win.De(h), exe = Win.Exe(Win.Dueno(h)), cerrado = Win.NoDeja(Win.De(h)), caja = Cuatro(Win.Marco(h)), de = Mira.Principal(h).ToInt64(), delante = Win.GetForegroundWindow() == h }; }
     /// <summary>Un programa que no está delante no puede ponerse solo: Windows lo deja si antes se ha tocado una tecla.</summary>
     static void Delante(IntPtr h) { if (Win.IsIconic(h)) Win.ShowWindow(h, 9); for (var i = 0; i < 20 && Win.GetForegroundWindow() != h; i++) { if (i > 0) Teclas.Pulsa("Alt"); Win.SetForegroundWindow(h); Thread.Sleep(50); } }
+    /// <summary>Si esa ventana es la que se está usando, o un cuadro o un menú suyo. La barra de tareas y el escritorio son del mismo programa que las carpetas, pero no cuentan.</summary>
+    static bool Suya(IntPtr x, IntPtr h) {
+      if (x == IntPtr.Zero) return false; if (x == h || Mira.Principal(x) == h) return true; var c = Win.Clase(x); if (c.StartsWith("Shell_") || c == "Progman" || c == "WorkerW") return false;
+      return Win.De(x) == Win.De(h) || Win.De(x) == Win.Dueno(h);
+    }
+    /// <summary>Con «ventana», no se pulsa ni se escribe nada si justo ahora hay otra cosa delante: un aviso, o la persona, que ha cambiado de programa.</summary>
+    static void Comprueba(Dictionary<string, object> d, Point? p) {
+      if (!d.ContainsKey("ventana")) return; var h = De(d); if (!Win.IsWindow(h)) throw new Exception("esa ventana ya no está");
+      if (!Suya(p == null ? Win.GetForegroundWindow() : Win.GetAncestor(Win.WindowFromPoint(new Win.Punto { X = p.Value.X, Y = p.Value.Y }), 2), h)) throw new Exception("se ha puesto otra ventana delante");
+    }
+    /// <summary>Donde está el cursor. Hay programas que lo mueven solos a la casilla de la contraseña.</summary>
+    static void SinClave(Dictionary<string, object> d) { if (!d.ContainsKey("ventana")) return; var clave = true; try { var e = AutomationElement.FocusedElement; clave = e != null && e.Current.IsPassword; } catch { clave = false; } if (clave) throw new Exception("ahí va una contraseña"); }
+    static Rectangle[] Cajas(Dictionary<string, object> d, string k) { object v; return !d.TryGetValue(k, out v) || v == null ? new Rectangle[0] : ((System.Collections.ArrayList)v).Cast<System.Collections.ArrayList>().Select(x => x.Cast<object>().Select(Convert.ToInt32).ToArray()).Select(x => new Rectangle(x[0], x[1], x[2], x[3])).ToArray(); }
     static AutomationElement Cual(Dictionary<string, object> d) { AutomationElement e; if (!cosas.TryGetValue(Convert.ToInt32(d["i"]), out e)) throw new Exception("esa cosa ya no está: hay que volver a mirar"); return e; }
     static Point Centro(AutomationElement e) { System.Windows.Point p; try { if (e.TryGetClickablePoint(out p)) return new Point((int)p.X, (int)p.Y); } catch { } var r = Mira.Caja(e); if (r.IsEmpty) throw new Exception("no está a la vista"); return new Point(r.X + r.Width / 2, r.Y + r.Height / 2); }
     static Point Donde(Dictionary<string, object> d) { object p; if (d.TryGetValue("punto", out p) && p != null) { var l = ((System.Collections.ArrayList)p).Cast<object>().Select(Convert.ToInt32).ToArray(); return new Point(l[0], l[1]); } var e = Cual(d); object s; try { if (Mira.Caja(e).IsEmpty || e.Current.IsOffscreen) if (e.TryGetCurrentPattern(ScrollItemPattern.Pattern, out s)) { ((ScrollItemPattern)s).ScrollIntoView(); Thread.Sleep(150); } } catch { } return Centro(e); }
@@ -400,16 +421,21 @@ namespace Testarudo {
     public static void Haz(string que, Dictionary<string, object> d, Action<object> cuenta) {
       var id = Programa.Da(d, "id", 0); object sale = null; IntPtr h;
       switch (que) {
-        case "ventanas": sale = Win.Todas().Where(x => Win.Marco(x).Width > 1).Select(Una).ToArray(); break;
+        case "ventanas": sale = Win.Todas(Programa.Da(d, "guardadas", false)).Where(x => Win.Marco(x).Width > 1).Select(Una).ToArray(); break;
         case "arbol":
           cosas.Clear(); h = De(d); var pid = Win.De(h); var todo = new List<object>(); // la ventana y, delante, lo que se le ha abierto encima: cuadros, menús, desplegables
           foreach (var x in Win.Todas()) if (x == h || Mira.Principal(x) == h || (Win.De(x) == pid && Win.GetWindow(x, 4) == IntPtr.Zero && Win.Titulo(x) == "" && Win.Marco(x).Width > 1)) { var l = new List<object>(); try { Baja(AutomationElement.FromHandle(x).GetUpdatedCache(Trae()), 0, l); } catch (ElementNotAvailableException) { } todo.Add(new { ventana = x.ToInt64(), titulo = Win.Titulo(x), caja = Cuatro(Win.Marco(x)), nodos = l }); }
           sale = todo; break;
-        case "delante": Delante(De(d)); break;
-        case "clic": var p = Donde(d); Teclas.Clic(p, Programa.Da(d, "derecho", false), Programa.Da(d, "veces", 1)); sale = new[] { p.X, p.Y }; break;
+        case "delante": Delante(De(d)); Comprueba(d, null); break;
+        case "clic": var p = Donde(d); Comprueba(d, p); Teclas.Clic(p, Programa.Da(d, "derecho", false), Programa.Da(d, "veces", 1)); sale = new[] { p.X, p.Y }; break;
         case "arrastra": var de = Donde(d); var a = Donde((Dictionary<string, object>)d["a"]); Win.SetCursorPos(de.X, de.Y); Thread.Sleep(60); Teclas.Baja(); for (var i = 1; i <= 12; i++) { Win.SetCursorPos(de.X + (a.X - de.X) * i / 12, de.Y + (a.Y - de.Y) * i / 12); Thread.Sleep(20); } Thread.Sleep(80); Teclas.Suelta(); break;
-        case "teclas": Teclas.Pulsa((string)d["texto"]); break;
-        case "letras": if (Programa.Da(d, "teclado", false)) Teclas.Teclea((string)d["texto"], Programa.Da(d, "cada", 0)); else Teclas.Escribe((string)d["texto"], Programa.Da(d, "cada", 0)); break;
+        case "teclas": Comprueba(d, null); SinClave(d); Teclas.Pulsa((string)d["texto"]); break;
+        case "letras": Comprueba(d, null); SinClave(d); if (Programa.Da(d, "teclado", false)) Teclas.Teclea((string)d["texto"], Programa.Da(d, "cada", 0)); else Teclas.Escribe((string)d["texto"], Programa.Da(d, "cada", 0)); break;
+        case "rueda": var en = Donde(d); Comprueba(d, en); Teclas.Rueda(en, Programa.Da(d, "cuanto", -5)); sale = new[] { en.X, en.Y }; break;
+        case "puntero": Win.Punto q; Win.GetCursorPos(out q); sale = new { punto = new[] { q.X, q.Y }, portapapeles = Win.GetClipboardSequenceNumber() }; break;
+        case "foco": var f0 = AutomationElement.FocusedElement; sale = f0 == null ? null : new { rol = Mira.Rol(f0), nombre = Mira.Limpio(f0.Current.Name), clave = f0.Current.IsPassword }; break;
+        case "pinta": using (var de0 = new Bitmap((string)d["de"])) using (var b0 = de0.Clone(new Rectangle(0, 0, de0.Width, de0.Height), PixelFormat.Format24bppRgb)) { // una copia de esa foto, con un recuadro en lo que importa y tapado lo que no hay que enseñar
+            using (var g0 = Graphics.FromImage(b0)) { foreach (var x in Cajas(d, "tapa")) g0.FillRectangle(Brushes.DimGray, x); using (var l0 = new Pen(Color.FromArgb(31, 79, 209), 4)) foreach (var x in Cajas(d, "marca")) { var m0 = x; m0.Inflate(5, 5); g0.DrawRectangle(l0, m0); } } sale = Foto.Guarda(b0, (string)d["a"]); } break;
         case "valor": sale = Mira.Valor(Cual(d)); break;
         case "foto": h = De(d); var r = Win.Marco(h); using (var b = new Bitmap(r.Width, r.Height, PixelFormat.Format24bppRgb)) { // aunque tenga otra ventana delante
             Win.Caja todaella; Win.GetWindowRect(h, out todaella); using (var g = Graphics.FromImage(b)) { using (var grande = new Bitmap(todaella.R - todaella.L, todaella.B - todaella.T, PixelFormat.Format24bppRgb)) { using (var g2 = Graphics.FromImage(grande)) { var dc = g2.GetHdc(); Win.PrintWindow(h, dc, 2); g2.ReleaseHdc(dc); } g.DrawImageUnscaled(grande, todaella.L - r.X, todaella.T - r.Y); } } b.Save((string)d["a"], ImageFormat.Png); } sale = Cuatro(r); break;
