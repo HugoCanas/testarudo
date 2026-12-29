@@ -2,6 +2,8 @@
 rem Con doble clic instala Testarudo, o pone al dia el que haya. Lo hace windows\instala.ps1: el permiso para usarlo (Bypass) es solo para esta vez.
 rem Sin acentos a proposito: cada Windows los lee aqui de una manera.
 setlocal
+rem Si esto se abre desde el PowerShell nuevo, le deja puestos sus modulos al de Windows, que no los entiende.
+set "PSModulePath="
 title Testarudo
 if not exist "%~dp0windows\instala.ps1" goto sinsacar
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0windows\instala.ps1" %*
