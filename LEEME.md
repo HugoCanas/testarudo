@@ -5,7 +5,7 @@ corrige un trabajo con su enunciado, escribe el manual y la memoria, prepara la 
 
 **Para probarlo ahora, con cualquier web y en cualquier ordenador**, sin IA ni tarjeta gráfica, basta con tener [Node.js](https://nodejs.org) y escribir esto en una terminal:
 
-    npx github:HugoCanas/testarudo mi-web.com
+    npx -y github:HugoCanas/testarudo#mejoras mi-web.com
 
 En un minuto deja una página con lo que está roto, una foto de cada sitio y cómo se arregla. Es [Vistazo](#vistazo-lo-que-está-roto-en-una-web-en-un-minuto). Lo demás necesita una IA en tu ordenador.
 

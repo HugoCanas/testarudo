@@ -13,7 +13,7 @@ const ayuda = () => {
   return `Testarudo ${version}\n\n  ${'testarudo'.padEnd(ancho + 10)}${di`Abre su página, con todo a mano`}\n${l.map((o) => `  testarudo ${o.como.padEnd(ancho)}${o.dice}${o.ia ? ` (${di`necesita una IA`})` : ''}`).join('\n')}\n\n${di`Ejemplo`}: ${di`testarudo mi-web.com`}`;
 };
 /** Las opciones están en español; quien habla inglés las puede escribir en el suyo. En «haz» cada guía pone las suyas, y ahí solo se cambian las que no chocan. */
-const OPCIONES = { language: 'idioma', lang: 'idioma', yes: 'si', always: 'siempre', 'only-open': 'solo-abierto', 'on-github': 'en-github', where: 'donde', send: 'envia', forget: 'olvida', email: 'correo', ai: 'ia', sure: 'seguro', 'no-ai': 'sin-ia', pages: 'paginas', strict: 'exige', open: 'abre' };
+const OPCIONES = { language: 'idioma', lang: 'idioma', yes: 'si', always: 'siempre', 'only-open': 'solo-abierto', 'on-github': 'en-github', where: 'donde', send: 'envia', forget: 'olvida', email: 'correo', ai: 'ia', sure: 'seguro', 'no-ai': 'sin-ia', pages: 'paginas', strict: 'exige', open: 'abre', close: 'cierra' };
 const enEspanol = (l, archivo) => l.map((x) => { const [, n, v = ''] = /^--([a-z-]+)(=[^]*)?$/.exec(x) ?? [], s = Object.hasOwn(OPCIONES, n) && (archivo !== 'haz.mjs' || ['language', 'lang', 'yes'].includes(n)) && OPCIONES[n]; return s ? `--${s}${v}` : x; });
 /** Llama a la herramienta en su propio programa, con lo que se ha escrito detrás. */
 const llama = (archivo, args) => spawn(process.execPath, [join(AQUI, archivo), ...enEspanol(args, archivo)], { stdio: 'inherit' }).on('close', (n) => { process.exitCode = n ?? 1; });

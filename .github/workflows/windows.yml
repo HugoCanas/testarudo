@@ -5,26 +5,15 @@ concurrency: { group: windows, cancel-in-progress: true }
 jobs:
   prueba:
     runs-on: ${{ matrix.en }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy: { fail-fast: false, matrix: { en: [windows-2025, windows-2022] } }
-    env: { TESTARUDO_IDIOMA: es, TESTARUDO_CUENTA: 1, TESTARUDO_FOTOS: sale }
+    env: { TESTARUDO_IDIOMA: es }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm }
       - run: npm ci --ignore-scripts
-      - run: npx playwright install chromium
       - run: mkdir sale
       - name: Prueba
         continue-on-error: true
-        run: node --test --test-concurrency=1 --test-reporter=spec manos-windows.test.mjs ventanas.test.mjs
-      - name: Pantalla
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: |
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $s.Width, $s.Height; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("sale\pantalla.png")
-      - if: runner.os == 'Windows'
-        name: Fotos
-        shell: pwsh
-        run: |
-          foreach ($f in Get-ChildItem sale -File) { "FOTO $($f.Name)"; $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName)); for ($i = 0; $i -lt $b.Length; $i += 2000) { "B64 " + $b.Substring($i, [Math]::Min(2000, $b.Length - $i)) }; "FIN" }
+        run: node --test --test-concurrency=1 --test-reporter=spec instala.test.mjs

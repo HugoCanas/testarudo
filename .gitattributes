@@ -1,0 +1,3 @@
+# Windows no entiende bien los .cmd y los .bat si las líneas no acaban como las suyas. Así van también en el ZIP que se descarga de GitHub.
+*.cmd text eol=crlf
+*.bat text eol=crlf
