@@ -110,7 +110,7 @@ export async function repite(carpeta, { alDia, cura, toca = !process.env.CI, ia 
     r = await unaVez(carpeta, { ...mas, no, ia: ia = typeof ia === 'function' ? aLaPrimera(ia) : ia, cura }); primero ??= r.antes ?? r; const u = r.curas?.at(-1); if (r.bien || !u) break;
     probados.push(u.cambia ?? u.abre); no.set(u.i, [...(no.get(u.i) ?? []), probados.at(-1)]);
   }
-  if (!r.bien) return { ...primero, ...(probados.length && { dice: `${primero.dice}. ${di`He probado con ${new Intl.ListFormat(LENGUA).format([...new Set(probados)].map(llamado))}, y no es lo mismo`}` }) };
+  if (!r.bien) return { ...primero, ...(probados.length && { dice: `${primero.dice}. ${di`He probado con ${new Intl.ListFormat(LENGUA).format([...new Set(probados)].map((x) => llamado(x)))}, y no es lo mismo`}` }) };
   const { curas = [], antes: _, ...x } = r; if (!curas.length && !(toca && (alDia || r.cambiados.length))) return x;
   if (!toca) return { ...x, dice: di`La web ha cambiado: he llegado hasta el final, pero no con los mismos botones` };
   if (curas.length) { const m = new Map(); for (const c of curas) m.set(c.i, { ...m.get(c.i), ...(c.cambia && { ahora: c.cambia, sel: c.sel }), ...(c.antes && { antes: c.antes }) }); await arregla(carpeta, m); }

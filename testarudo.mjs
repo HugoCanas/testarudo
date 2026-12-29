@@ -101,7 +101,7 @@ export function cuaderno(donde, manos = web, promesas = '', previo = {}) {
       const rectas = pasadas.filter((r) => r.hechos.length && !cae(r) && !r.hechos.some((h) => h.error || ['gira', 'sal', 'aspecto'].includes(h.paso.accion))), girado = new Set(), caidas = new Set(fallos.map(cae)), apuntadas = new Set(caidas), vistas = new Set(), raros = [];
       for (let vez = 0, r, desde = 0; vez < 15; vez++) {
         if (!r) {
-          const faltan = (x) => new Set(x.hechos.map(nombra).filter((y) => !girado.has(y))).size;
+          const faltan = (x) => new Set(x.hechos.map((x) => nombra(x)).filter((y) => !girado.has(y))).size;
           r = rectas.sort((a, b) => faltan(b) - faltan(a) || a.hechos.length - b.hechos.length)[0]; desde = 0; // la que toca más cosas que aún no se han probado girando
           if (!r || !faltan(r)) break;
           r.hechos.forEach((h) => girado.add(nombra(h)));
@@ -119,12 +119,12 @@ export function cuaderno(donde, manos = web, promesas = '', previo = {}) {
         for (let i = desde; i < sigue; i++) {
           const luego = giros[i].at(-1)?.texto === 'vertical' && t.hechos[sitio[i] + giros[i].length]?.pantalla, todo = luego ? sueltos(cambios(r.hechos[i].pantalla, luego)) : [], idos = todo.filter((x) => /^− (alert)?dialog/.test(x));
           const c = (idos.length ? idos : todo).filter((x) => { const q = idos.length ? r.hechos[i].zona + x : x; return !vistas.has(q) && vistas.add(q); }).sort((a, b) => b.includes(' → ') - a.includes(' → '));
-          if (c.length) raros.push(`${suyos.slice(0, i + 1).slice(-2).map(dicho).join(' · ')} → ${corta(c.slice(0, 4).join('; '), 300)}${c.length > 4 ? ` y ${c.length - 4} cambios más` : ''}`);
+          if (c.length) raros.push(`${suyos.slice(0, i + 1).slice(-2).map((x) => dicho(x)).join(' · ')} → ${corta(c.slice(0, 4).join('; '), 300)}${c.length > 4 ? ` y ${c.length - 4} cambios más` : ''}`);
           if (idos.length) sigue = i + 1; // sin ese diálogo, lo que viene detrás ya es otra cosa: se repite sin girar hasta aquí
         }
         const k = sitio.findLastIndex((x) => x <= fin), alGirar = fin > sitio[k];
         const seCae = async (l) => cae(await prueba(l.flatMap((x) => x.paso ?? []))) === causa;
-        if (causa && !caidas.has(causa) && caidas.add(causa) && !(await seCae(pasos.slice(0, fin + 1).map((paso) => ({ paso }))))) raros.push(`${suyos.slice(0, k + 1).slice(-3).map(dicho).join(' · ')} → Una vez ha pasado esto y al repetirlo no: ${causa}`);
+        if (causa && !caidas.has(causa) && caidas.add(causa) && !(await seCae(pasos.slice(0, fin + 1).map((paso) => ({ paso }))))) raros.push(`${suyos.slice(0, k + 1).slice(-3).map((x) => dicho(x)).join(' · ')} → Una vez ha pasado esto y al repetirlo no: ${causa}`);
         else if (causa && !apuntadas.has(causa)) {
           apuntadas.add(causa);
           const esta = (en, l) => { try { return !!localiza(en, l).e; } catch { return false; } };
@@ -408,7 +408,7 @@ export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = fa
   const nadie = () => { try { return c.cuentas.size ? codigo?.(c.cuentas) : undefined; } catch { return undefined; } }; // lo que no ha ejecutado nadie de su código. Es un extra: si no se puede saber, se sigue igual
   if (previa) avisa(`Sigo por donde iba: ${hechas} de ${focos.length} vueltas hechas y ${c.fallos.length} fallos apuntados`);
   const libre = (n) => (['hermes', 'ia'].some((x) => existsSync(join(destino, `${x}-${n}.jsonl`))) ? libre(`${n}b`) : `${n}`); // el registro de antes no se pisa
-  const cuentaLo = (que, a, t) => { guarda(); avisa(que === 'apuntar' ? `   ${/^Se repite/.test(t) ? '✖ fallo' : '– descartado'}: ${a.titulo}` : `   ${a.pasos?.map(manos.dicho).join(' · ').slice(0, 150) || 'mira la pantalla'}`); };
+  const cuentaLo = (que, a, t) => { guarda(); avisa(que === 'apuntar' ? `   ${/^Se repite/.test(t) ? '✖ fallo' : '– descartado'}: ${a.titulo}` : `   ${a.pasos?.map((x) => manos.dicho(x)).join(' · ').slice(0, 150) || 'mira la pantalla'}`); };
   let mcp;
   try {
     if (quien.hermes) { mcp = await ofrece(c, cuentaLo, puerto); await paraHermes(); }

@@ -294,7 +294,7 @@ export async function manual({ carpeta, destino, avisa = console.log }) {
     let h, van;
     for (let vez = 1; vez <= VUELTAS && (vez < 3 || l.apartados.length > van); vez++) {
       van = l.apartados.length;
-      h = await manda(l, destino, `manual-${vez}`, encargo(manos, nombre, promesas, nota, l, c), TURNOS, (que, a, t) => avisa(que === 'apartado' ? `   ${/^Guardado/.test(t) ? '✔ apartado' : '– no vale'}: ${a.titulo}${/^Guardado/.test(t) ? '' : ` (${t})`}` : `   ${a.pasos?.map(manos.dicho).join(' · ').slice(0, 150) || 'mira la pantalla'}`));
+      h = await manda(l, destino, `manual-${vez}`, encargo(manos, nombre, promesas, nota, l, c), TURNOS, (que, a, t) => avisa(que === 'apartado' ? `   ${/^Guardado/.test(t) ? '✔ apartado' : '– no vale'}: ${a.titulo}${/^Guardado/.test(t) ? '' : ` (${t})`}` : `   ${a.pasos?.map((x) => manos.dicho(x)).join(' · ').slice(0, 150) || 'mira la pantalla'}`));
       if (!h.medias && !h.corte) break; // ha dicho FIN
       avisa(`   Vuelta ${vez}: ${h.corte || 'se queda sin turnos'}. Van ${l.apartados.length} apartados`);
     }

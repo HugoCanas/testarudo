@@ -38,3 +38,4 @@ test('En inglés, una web se revisa y se cuenta entera en inglés, y las opcione
     assert.match(t, /<html lang="en">/); assert.match(t, /The link “Opening hours”/); assert.doesNotMatch(t.replace(/<(style|script)[^]*?<\/\1>/g, ''), /[«»¿¡ñ]|\b(página|enlace|botón|portada|para que|está|cosas?)\b/i);
   } finally { await tira(d); }
 });
+test('lo que recibe el traductor detrás no se pasa suelto a map: le llegaría el número del sitio', () => { for (const f of en('./', /\.mjs$/)) assert.doesNotMatch(lee(`./${f}`), /\.(flatM|m)ap\((manos\.)?(dicho|llamado|porque)\)/, f); });

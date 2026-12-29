@@ -178,7 +178,7 @@ export async function arregla({ carpeta, fallos, destino, promesas = '', zonas =
             previas ??= await recorre(manos, antes, conocidas); luego = await recorre(manos, ahora, conocidas);
             const suyas = new Set([...u.v.a.hechos.map((x) => x.zona), u.v.a.zona]), son = conocidas.map((z) => !suyas.has(z.z)), cambian = (await otras(manos, ahora, conocidas, previas, luego)).filter((x) => son[x.i]); // las del propio fallo ya se ven en los vídeos
             fuera = cambian.flatMap((x) => x.pega);
-            r.otras = { miradas: son.filter(Boolean).length, cambian: await Promise.all(cambian.map(async ({ i, fotos, ...x }, k) => { for (const [cual, foto] of ['antes', 'ahora'].entries()) if (fotos) await writeFile(join(destino, `otra-${n}-${k + 1}-${foto}.png`), fotos[cual]); return { ...x, fotos: !!fotos, pasos: conocidas[i].pasos.map(manos.dicho) }; })) };
+            r.otras = { miradas: son.filter(Boolean).length, cambian: await Promise.all(cambian.map(async ({ i, fotos, ...x }, k) => { for (const [cual, foto] of ['antes', 'ahora'].entries()) if (fotos) await writeFile(join(destino, `otra-${n}-${k + 1}-${foto}.png`), fotos[cual]); return { ...x, fotos: !!fotos, pasos: conocidas[i].pasos.map((x) => manos.dicho(x)) }; })) };
             if (fuera.length) r.estado = 'rompe pruebas'; // eso nunca es a propósito
             avisa(`   en otras pantallas: ${cambian.length ? `${cambian.length === 1 ? 'cambia' : 'cambian'} ${cambian.length} de ${r.otras.miradas}` : 'nada distinto'}${fuera.length ? `, y salen pegados ${fuera.slice(0, 3).map((x) => `«${x}»`).join(', ')}` : ''}`);
           }
@@ -190,7 +190,7 @@ export async function arregla({ carpeta, fallos, destino, promesas = '', zonas =
         if (r.estado === 'arreglado') {
           await writeFile(join(destino, `arreglo-${n}.patch`), r.parche);
           const graba = async (donde, v, archivo) => (await writeFile(join(destino, `${archivo}.png`), v.foto), manos.graba(donde, { ...f, hechos: v.hechos, solos: v.solos, movimiento: visto.movimiento }, destino, archivo));
-          Object.assign(r, { antes: await graba(antes, visto.a, `antes-${n}`), ahora: await graba(ahora, visto.b, `ahora-${n}`), frases: f.pasos.map(manos.dicho) });
+          Object.assign(r, { antes: await graba(antes, visto.a, `antes-${n}`), ahora: await graba(ahora, visto.b, `ahora-${n}`), frases: f.pasos.map((x) => manos.dicho(x)) });
           await t.guarda(f.titulo);
         }
         await manos.apaga?.(); // el emulador coge más memoria cuanto más rato lleva
