@@ -119,7 +119,7 @@ export function deLoVisto(url, a, b) {
 }
 
 /** Por qué puede ser un engaño: la IA elige uno, y lo que se le cuenta a la persona está escrito aquí. Una IA pequeña acierta con el motivo, pero al explicarlo se inventa cosas. */
-const MOTIVOS = () => ({ 'pide dinero por algo que no se ha visto': di`Pide dinero por algo que no has visto ni puedes comprobar. Primero se ve, y luego se paga.`, 'pide una contraseña, un código o la tarjeta': di`Pide algo que no se da nunca por un mensaje: una contraseña, un código o los datos de la tarjeta.`, 'dice ser alguien y no se puede comprobar': di`Dice ser alguien, y por aquí no lo puedes comprobar. Llámale tú, a un número que ya tuvieras.`, 'pide que se guarde en secreto': di`Pide que no se lo cuentes a nadie. Quien va de buenas no pide eso: cuéntaselo a alguien antes de hacer nada.`, 'promete algo demasiado bueno': di`Promete algo demasiado bueno. Cuando es tan fácil, el que gana es el otro.`, 'cambia la cuenta donde se paga': di`Cambia la cuenta donde se paga. Antes de pagar, llama al número de siempre y pregunta si es verdad.`, 'ninguno: es un mensaje normal': '' });
+const MOTIVOS = () => ({ [di`pide dinero por algo que no se ha visto`]: di`Pide dinero por algo que no has visto ni puedes comprobar. Primero se ve, y luego se paga.`, [di`pide una contraseña, un código o la tarjeta`]: di`Pide algo que no se da nunca por un mensaje: una contraseña, un código o los datos de la tarjeta.`, [di`dice ser alguien y no se puede comprobar`]: di`Dice ser alguien, y por aquí no lo puedes comprobar. Llámale tú, a un número que ya tuvieras.`, [di`pide que se guarde en secreto`]: di`Pide que no se lo cuentes a nadie. Quien va de buenas no pide eso: cuéntaselo a alguien antes de hacer nada.`, [di`promete algo demasiado bueno`]: di`Promete algo demasiado bueno. Cuando es tan fácil, el que gana es el otro.`, [di`cambia la cuenta donde se paga`]: di`Cambia la cuenta donde se paga. Antes de pagar, llama al número de siempre y pregunta si es verdad.`, [di`ninguno: es un mensaje normal`]: '' });
 const OPINION = (l) => ({ type: 'object', properties: { quiere: { type: 'string', maxLength: 90 }, cita: { type: 'string' }, motivo: { type: 'string', enum: l }, es: { type: 'string', enum: ['normal', 'raro', 'engaño'] } }, required: ['quiere', 'cita', 'motivo', 'es'], additionalProperties: false });
 /** Lo que opina la IA del mensaje. Solo puede hacer desconfiar más, nunca menos, y tiene que señalar la frase: si la frase no está en el mensaje, no cuenta. */
 export async function opina(ia, texto, mas = {}) {
@@ -180,14 +180,14 @@ export async function mefio(que, { abre = true, nav, foto, buscaIa, senal, trae,
   } finally { for (const x of Object.values(suyos)) await (await x.catch(() => undefined))?.close(); }
   // Cuando las reglas no ven nada claro, la IA lee el mensaje. Solo puede hacer desconfiar más
   if (!suelta && juicio(l) !== 'no' && (await laIa())) { avisa(di`Le pregunto a la IA qué le parece.`); const o = await opina(suIa, texto, mas).catch(() => undefined); if (o?.cita && o.es !== 'normal') l.push({ id: 'ia', peso: o.es === 'engaño' ? 'ojo' : 'dato', dice: o.es === 'engaño' ? di`A la IA le parece un engaño` : di`A la IA le parece raro`, porque: o.porque, cita: o.cita }); }
-  Object.assign(r, { abiertas, hechos: enOrden(l) }); r.que = juicio(r.hechos); r.titulo = TITULO(r.que, di); r.consejos = consejos(r.hechos, r.que, di); r.carpeta = destino;
+  Object.assign(r, { abiertas, hechos: enOrden(l) }); r.que = juicio(r.hechos); r.titulo = TITULO(r.que, di); r.consejos = consejos(r.hechos, r.que, di, false, r.enlaces.length > 0); r.carpeta = destino;
   await writeFile(join(destino, 'mefio.json'), JSON.stringify(r, null, 1)); await writeFile(join(destino, 'index.html'), informeDe(r)); return r;
 }
 
 /** Lo mismo, para leerlo en la terminal o en un chat. */
 export function enTexto(r) {
   const SENAL = { no: '✘', ojo: '!', bien: '✔', dato: '·' }, importan = r.hechos.filter((x) => x.peso !== 'dato'), datos = r.hechos.filter((x) => x.peso === 'dato');
-  return [r.titulo.toUpperCase(), '', ...[...importan, ...datos.slice(0, importan.length ? 4 : 8)].flatMap((x) => [`${SENAL[x.peso]} ${x.dice}.`, ...(x.porque ? [`  ${x.porque}`] : []), ...(x.cita ? [`  «${x.cita.replace(/^«|»$/g, '')}»`] : [])]), ...r.abiertas.filter((a) => a.cae || a.para).map((a) => `· ${a.para ? di`La web quiere comprobar que eres una persona, y ahí me paro: no la he visto por dentro.` : a.cae}`), ...(r.sinAbrir ? [`· ${r.sinAbrir}`] : []), '', di`Qué hacer:`, ...r.consejos.map((x) => `→ ${x}`)].join('\n');
+  return [r.titulo.toUpperCase(), '', ...[...importan, ...datos.slice(0, importan.length ? 4 : 8)].flatMap((x) => [`${SENAL[x.peso]} ${x.dice}.`, ...(x.porque ? [`  ${x.porque}`] : []), ...(x.cita ? [`  ${di`«${x.cita.replace(/^[«“]|[»”]$/g, '')}»`}`] : [])]), ...r.abiertas.filter((a) => a.cae || a.para).map((a) => `· ${a.para ? di`La web quiere comprobar que eres una persona, y ahí me paro: no la he visto por dentro.` : a.cae}`), ...(r.sinAbrir ? [`· ${r.sinAbrir}`] : []), '', di`Qué hacer:`, ...r.consejos.map((x) => `→ ${x}`)].join('\n');
 }
 
 function informeDe(r) {

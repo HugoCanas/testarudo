@@ -86,7 +86,7 @@ export async function anda(ctx, casa, pasos, { datos = process.env, tope, oido, 
     if (paso.pestana) for (let k = 0; k < 40 && hojas.length === habia; k++) await pausa(100);
     p = hojas.at(-1) ?? p; await p.waitForLoadState('domcontentloaded').catch(() => {}); await pausa(oido ? 350 : calma);
     if (await tras(p, i)) return { p, parado: i };
-  } catch (e) { return { p, mal: { i, porque: porque(e) } }; }
+  } catch (e) { return { p, mal: { i, porque: porque(e, di) } }; }
   return { p };
 }
 
@@ -158,7 +158,7 @@ async function alDiaDe(carpeta, g, visto, parado) {
   await guardaGuia(carpeta, { ...g, hecha: nueva.hecha, escenas: [...nueva.escenas, ...resto], final: parado === undefined ? { ...nueva.final, dicho: g.final.dicho } : await lee(g.final) });
 }
 
-const ACCION = (guias, paquete) => `# Hecho por Testarudo: cada mañana repite estas guías y, si algo ha dejado de funcionar, GitHub te manda un correo.
+const ACCION = (guias, paquete) => `# ${di`Hecho por Testarudo: cada mañana repite estas guías y, si algo ha dejado de funcionar, GitHub te manda un correo.`}
 name: ${di`Vigilante`}
 on:
   schedule:

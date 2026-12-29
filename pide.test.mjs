@@ -1,11 +1,12 @@
 // node --test pide.test.mjs
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, it } from 'node:test';
+import { EN } from './en.mjs';
 
 process.env.TESTARUDO_CARPETA = await mkdtemp(join(tmpdir(), 'pide-')); // sus guías y sus datos, aparte de los de verdad
 const D = process.env.TESTARUDO_CARPETA, [{ lanza }, { casa }, { charla, entiende, lasQueVan, sitiosDe }, { maletin }] = await Promise.all([import('./ajustes.mjs'), import('./casa.mjs'), import('./pide.mjs'), import('./mcp.mjs')]);
@@ -34,7 +35,7 @@ const ultimo = (oye) => oye.at(-1).messages.at(-1).content;
 
 it('lo sencillo se entiende sin ninguna IA, y si queda algo por entender no se inventa nada', () => {
   const { tools } = maletin(), de = (t) => { const x = entiende(t, tools); return x?.duda ? { duda: x.duda.cuales ?? x.duda.faltan } : x && [x.name, x.args]; };
-  for (const t of ['mi-web.com', 'Mira mi-web.com', '¿Qué está roto en mi-web.com?', 'Revisa la página https://mi-web.com/ por favor.', 'is there anything broken on mi-web.com?']) assert.deepEqual(de(t), ['revisa', { donde: 'https://mi-web.com/' }], t);
+  for (const t of ['mi-web.com', 'Mira mi-web.com', '¿Qué está roto en mi-web.com?', 'Revisa la página https://mi-web.com/ por favor.', 'is there anything broken on mi-web.com?', "Check what's broken on mi-web.com", "What's wrong with mi-web.com?"]) assert.deepEqual(de(t), ['revisa', { donde: 'https://mi-web.com/' }], t);
   assert.deepEqual(de(`mira si hay algo roto en ${D}`), ['revisa', { donde: D }]); assert.deepEqual(de(`pon el botón algo no va en "${D}"`), ['boton', { carpeta: D, pon: true }]);
   assert.deepEqual(de('Encárgame 3 barras de pan'), ['haz_encargar_pan', { que_pan: 'Barra', cuantos: '3' }]); assert.deepEqual(de('pide cita con el dentista para el jueves'), ['haz_pedir_cita_con_el_dentista', { cuando: 'Jueves 14, 17:00' }]); assert.deepEqual(de('Haz «Pedir cita con el dentista» por mí.'), ['haz_pedir_cita_con_el_dentista', {}]);
   assert.deepEqual(de('¿Me fío de tienda-rara.com?'), ['mefio', { texto: 'tienda-rara.com' }]); assert.deepEqual(de('Me ha llegado esto: Correos: su paquete está retenido, pague en https://correos-envio.top ¿Es una estafa?'), ['mefio', { texto: 'Correos: su paquete está retenido, pague en https://correos-envio.top' }]); assert.equal(de('Hola mamá, se me ha roto el móvil, este es mi número nuevo. ¿Me escribes por WhatsApp?')[0], 'mefio'); // pegado sin más
@@ -43,6 +44,12 @@ it('lo sencillo se entiende sin ninguna IA, y si queda algo por entender no se i
   assert.deepEqual(de('pide cita para el viernes'), { duda: ['viernes'] }); for (const t of ['hola', '¿qué tiempo hace en Bilbao?', 'busca zapatos en mi-web.com', 'compara mi-web.com y otra.com', 'abre informe.pdf', 'escribe a ana@correo.es', '']) assert.equal(entiende(t, tools), undefined, t);
   assert.deepEqual(sitiosDe('ve a mi-web.com, luego a localhost:5173/a y mira datos.csv'), { rutas: [], webs: ['https://mi-web.com/', 'http://localhost:5173/a'], resto: 've a  , luego a   y mira datos.csv' });
   const van = lasQueVan(tools, 'encarga pan', 6000).map((t) => t.name); assert.deepEqual(van, ['haz_encargar_pan', 'haz_pedir_cita_con_el_dentista', 'revisa', 'navega']); assert.ok(!lasQueVan(tools, 'mira esto').some((t) => ['usar', 'apuntar', 'boton'].includes(t.name)));
+});
+
+it('los ejemplos de la portada se entienden sin IA en los dos idiomas', () => {
+  const { tools } = maletin(), linea = // los que empiezan por «Busca» solo salen si hay una IA
+     readFileSync(new URL('casa.html', import.meta.url), 'utf8').split('\n').find((x) => x.startsWith('const ejemplos =')), l = [...linea.matchAll(/di`([^`]+)`/g)].map(([, x]) => x).filter((x) => x.length > 20 && !x.startsWith('Busca')); assert.ok(l.length >= 5, l.join(' · '));
+  for (const x of l) for (const t of [x, EN[x]]) assert.ok(entiende(t.replace(/(at|en)…$/, '$1 https://pagos-hoy.top'), tools)?.name, t);
 });
 
 it('lo demás lo piensa la IA: usa la web, pregunta antes de enviar y no se entera de los datos de la persona', async () => {

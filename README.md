@@ -6,7 +6,7 @@
 
 Es gratis, no hay que crear ninguna cuenta y funciona en Windows, Mac y Linux. Antes de comprar, enviar o borrar algo, siempre pregunta.
 
-*In English: Testarudo is a helper that uses the web for you, on your own computer. For now it only speaks Spanish.*
+*[In English](README.en.md): Testarudo is a helper that uses the web for you, on your own computer.*
 
 ![La página de Testarudo: una caja donde escribir lo que necesitas y ejemplos de lo que se le puede pedir](fotos/casa.jpg)
 
@@ -23,7 +23,7 @@ Es gratis, no hay que crear ninguna cuenta y funciona en Windows, Mac y Linux. A
 Se abre su página en tu navegador. Ahí escribes lo que necesitas con tus palabras.
 
 > [!NOTE]
-> La primera vez tarda más, porque se descarga. Usa el Chrome o el Edge que ya tengas.
+> La primera vez tarda más, porque se descarga. Usa el Chrome o el Edge que ya tengas. Habla español o inglés, según tu ordenador; para elegirlo, añade `--idioma=es`.
 
 ## Qué puede hacer por ti
 

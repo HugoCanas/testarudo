@@ -1,5 +1,6 @@
 // Cómo ve una web una IA: quién la puede leer, qué lee de verdad y qué puede hacer en ella. Y el código que la deja lista. No pide nada de fuera.
 import { vetos } from './juzga.mjs';
+import { di } from './idioma.mjs';
 
 /** Las que más se usan y con qué nombre entran, según dice cada una. Son dos cosas distintas: leer la web para contestar a quien pregunta, o quedársela para aprender. Gemini usa el mismo permiso para las dos. */
 export const IAS = [
@@ -12,11 +13,11 @@ export function quienEntra(robots) {
   return IAS.map(({ ia, contesta, aprende }) => ({ ia, contesta: !no('ai-input') && !contesta.every(veto), ...(aprende && { aprende: !no('ai-train') && !veto(aprende) }) }));
 }
 /** El robots.txt de quien quiere salir en las respuestas sin que aprendan de su web. */
-export const ROBOTS = `# Que la puedan leer para contestar a quien pregunta
+export const ROBOTS = `# ${di`Que la puedan leer para contestar a quien pregunta`}
 ${IAS.filter((x) => x.ia !== 'Gemini').flatMap((x) => x.contesta).map((x) => `User-agent: ${x}`).join('\n')}
 Allow: /
 
-# Que no se la queden para aprender. Si te da igual, quita este trozo
+# ${di`Que no se la queden para aprender. Si te da igual, quita este trozo`}
 ${[...new Set(IAS.map((x) => x.aprende).filter(Boolean)), 'CCBot'].map((x) => `User-agent: ${x}`).join('\n')}
 Disallow: /
 `;

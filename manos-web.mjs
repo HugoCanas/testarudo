@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { lanza, pide } from './ajustes.mjs';
 import { nombreDe } from './codigo.mjs';
+import { traductor } from './frases.mjs';
 import { motor } from './motor.mjs';
 import { cambiada, cambios, control, corta, distancia, distinta, firma, frase, fueraDe, hacia, llamado, localiza, LUGARES, molde, salto, sinCifras, TOCABLES, zona } from './pantalla.mjs';
 import { servidor } from './servidor.mjs';
@@ -56,15 +57,16 @@ export async function busca(p, en, entradas, accion) {
   throw nada;
 }
 
-export const porque = (error) => {
+const TAL_CUAL = traductor({}); // la prueba larga y Vistazo leen estas frases en español; quien las enseña, las pide en su idioma
+export const porque = (error, di = TAL_CUAL) => {
   const t = String(error.message ?? error);
-  if (/not enabled/.test(t)) return 'no se puede: está desactivado';
+  if (/not enabled/.test(t)) return di`no se puede: está desactivado`;
   const tapa = /^[^<\n]*<([^>\n]{1,120})>[^\n]*intercepts pointer events/m.exec(t);
-  if (tapa) return `no se puede pulsar: lo tapa <${tapa[1]}>`;
-  if (/not visible|outside of the viewport/.test(t)) return 'no se puede: no se ve en la pantalla';
-  if (/Malformed value/.test(t)) return 'esa caja no admite ese texto: las fechas se escriben 2027-03-15 y las horas 18:30';
-  if (/ERR_INTERNET_DISCONNECTED/.test(t)) return 'sin conexión no se puede abrir la página';
-  if (/^(locator|page|elementHandle)?\.?\w*:? ?Timeout \d+ms/.test(t)) return 'no responde: puede que ya no esté en la pantalla. Pide la pantalla para verlo';
+  if (tapa) return di`no se puede pulsar: lo tapa <${tapa[1]}>`;
+  if (/not visible|outside of the viewport/.test(t)) return di`no se puede: no se ve en la pantalla`;
+  if (/Malformed value/.test(t)) return di`esa caja no admite ese texto: las fechas se escriben 2027-03-15 y las horas 18:30`;
+  if (/ERR_INTERNET_DISCONNECTED/.test(t)) return di`sin conexión no se puede abrir la página`;
+  if (/^(locator|page|elementHandle)?\.?\w*:? ?Timeout \d+ms/.test(t)) return di`no responde: puede que ya no esté en la pantalla. Pide la pantalla para verlo`;
   return t.split('\n')[0].replace(/^(locator|page|keyboard)\.\w+: /, '');
 };
 
@@ -147,11 +149,11 @@ const derecho = (p) => {
 };
 
 /** El paso, dicho para una persona. */
-export function dicho({ accion, en = '', texto = '', a = '', archivo }) {
-  const e = llamado(en), t = `«${texto}»`;
-  const con = conTecla(texto).length ? ` con ${texto} pulsada` : '', d = distancia(a);
-  return { pulsa: `Pulsa ${e}${con}`, menu: `Haz clic derecho en ${e}`, pasa: `Pasa el ratón por encima de ${e}`, rueda: DE_LADO.test(texto) ? `Desliza de lado${en ? ` ${e}` : ''} para ver lo de la ${DE_LADO.exec(texto)[0].toLowerCase()}` : `Gira la rueda hacia ${/arriba/i.test(texto) ? 'arriba' : 'abajo'}${en ? ` sobre ${e}` : ''}`, doble: `Haz doble clic en ${e}`, escribe: texto ? `En ${e} escribe ${t}` : `Borra lo que pone en ${e}`, teclea: `Teclea ${t}`, tecla: `Pulsa la tecla ${texto}`, elige: `En ${e} elige ${t}`,
-    arrastra: `Arrastra ${e} ${d ? hacia(d) : `hasta ${llamado(a)}`}${con}`, sube: `Pulsa ${e} y elige un archivo ${archivo ?? 'datos.csv'} con ${t}`, recarga: 'Recarga la página', atras: 'Vuelve atrás en el navegador', espera: `Espera ${texto || 1} s`, ventana: `Pon la ventana a ${texto}`, conexion: CORTADA.test(texto) ? 'Quita la conexión a Internet' : 'Vuelve a poner la conexión a Internet', ubicacion: /\d/.test(texto) ? `Ponte en ${texto}` : 'No des permiso para saber dónde estás', reloj: `Adelanta el reloj ${texto}`, agita: 'Agita el móvil', lee: `Mira ${e}` }[accion] ?? accion;
+export function dicho({ accion, en = '', texto = '', a = '', archivo }, di = TAL_CUAL) {
+  const e = llamado(en, di), t = di`«${texto}»`;
+  const con = conTecla(texto).length ? di` con ${texto} pulsada` : '', d = distancia(a);
+  return { pulsa: di`Pulsa ${e}${con}`, menu: di`Haz clic derecho en ${e}`, pasa: di`Pasa el ratón por encima de ${e}`, rueda: DE_LADO.test(texto) ? `Desliza de lado${en ? ` ${e}` : ''} para ver lo de la ${DE_LADO.exec(texto)[0].toLowerCase()}` : `Gira la rueda hacia ${/arriba/i.test(texto) ? 'arriba' : 'abajo'}${en ? ` sobre ${e}` : ''}`, doble: di`Haz doble clic en ${e}`, escribe: texto ? di`En ${e} escribe ${t}` : di`Borra lo que pone en ${e}`, teclea: di`Teclea ${t}`, tecla: di`Pulsa la tecla ${texto}`, elige: di`En ${e} elige ${t}`,
+    arrastra: d ? `Arrastra ${e} ${hacia(d)}${con}` : di`Arrastra ${e} hasta ${llamado(a, di)}${con}`, sube: di`Pulsa ${e} y elige un archivo ${archivo ?? 'datos.csv'} con ${t}`, recarga: di`Recarga la página`, atras: di`Vuelve atrás en el navegador`, espera: di`Espera ${texto || 1} s`, ventana: di`Pon la ventana a ${texto}`, conexion: CORTADA.test(texto) ? 'Quita la conexión a Internet' : 'Vuelve a poner la conexión a Internet', ubicacion: /\d/.test(texto) ? `Ponte en ${texto}` : 'No des permiso para saber dónde estás', reloj: `Adelanta el reloj ${texto}`, agita: 'Agita el móvil', lee: di`Mira ${e}` }[accion] ?? accion;
 }
 
 export const aria = async (p, solos) => lineas(await p.locator('body').ariaSnapshot().catch(() => '')).map((e) => (solos?.has(molde(e)) ? { ...e, nombre: sinCifras(e.nombre), valor: sinCifras(e.valor) } : e));

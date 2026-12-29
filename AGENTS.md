@@ -52,7 +52,7 @@ Para añadir otra: de un autor conocido, con licencia, y leída entera antes de 
 
 ## Cómo está escrito
 
-- En español: nombres, comentarios y mensajes. Las frases que ve la persona van en ``di`…` ``, para poder traducirlas. Palabras corrientes, sin tecnicismos.
+- En español: nombres, comentarios y mensajes. Las frases que ve la persona van en ``di`…` ``, y cada una lleva la suya en inglés en `en.mjs`: `idioma-en.test.mjs` dice cuál falta. La prueba larga y lo de clase siguen solo en español. Palabras corrientes, sin tecnicismos.
 - Sin librerías nuevas si se puede hacer en pocas líneas. Ahora hay dos: `playwright` y `axe-core`.
 - Cada módulo se puede usar suelto desde la terminal, y lo que necesita de fuera (la IA, los avisos, el reloj) se le puede dar hecho para probarlo.
 

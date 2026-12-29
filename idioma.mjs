@@ -4,7 +4,7 @@ import { traductor } from './frases.mjs';
 
 export { traductor };
 
-const pedido = process.argv.find((x) => /^--idioma=/.test(x))?.split('=')[1] ?? process.env.TESTARUDO_IDIOMA ?? (process.env.NODE_TEST_CONTEXT ? 'es' : Intl.DateTimeFormat().resolvedOptions().locale); // las pruebas miran los textos en español
+const pedido = process.argv.find((x) => /^--(idioma|language|lang)=/.test(x))?.split('=')[1] ?? process.env.TESTARUDO_IDIOMA ?? (process.env.NODE_TEST_CONTEXT ? 'es' : Intl.DateTimeFormat().resolvedOptions().locale); // las pruebas miran los textos en español
 /** El idioma de la persona: en ese se le abren las webs. */
 export const SU_IDIOMA = /^(es|ca|gl|eu)\b/i.test(pedido) ? 'es' : 'en';
 /** El de los textos y las fechas. Mientras en.mjs no tenga frases es siempre el español: decir que está en inglés lo que sale en español hace que un lector de pantalla lo lea mal. */
