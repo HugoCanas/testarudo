@@ -241,6 +241,16 @@ it('lo pendiente y las rutinas también se pueden usar mientras cambian: se qued
   } finally { await n.close(); c.cierra(); await olvidalo('b1'); await olvidalo('b2'); await quitaRutina(r.id); }
 });
 
+it('lo de manejar un programa se ofrece en Windows y con una IA, que es donde se puede', async () => {
+  const una = async () => [{ nombre: 'Ollama', url: 'http://localhost:11434/v1', modelos: [{ id: 'qwen3.5:4b', manos: true }] }], n = await lanza();
+  try {
+    for (const [enWindows, ias, sale] of [[true, una, 1], [false, una, 0], [true, async () => [], 0]]) {
+      const { c } = await conGuias([], { enWindows, ias, buscaIa: async () => undefined }), p = await n.newPage();
+      try { await p.goto(c.url); await p.locator('.quien').waitFor(); await p.locator('.ejemplos button').first().waitFor(); await p.waitForTimeout(300); const b = p.getByRole('button', { name: /^Abre el Bloc de notas/ }); assert.equal(await b.count(), sale); assert.equal(await p.locator('.ejemplos button').count(), 5); if (sale) { await b.click(); assert.match(await p.getByLabel('Lo que necesitas').inputValue(), /^Abre el Bloc de notas y apunta/); } } finally { await p.close(); c.cierra(); }
+    }
+  } finally { await n.close(); }
+});
+
 it('si algo falla o Testarudo está cerrado, se dice donde se mira, y al volver se quita', async () => {
   const { c, suyo } = await conGuias(Array.from({ length: 12 }, (_, i) => `Guía ${i}`)), n = await lanza(), fallos = [], CERRADO = 'Testarudo está cerrado. Vuelve a abrirlo y sigue por aquí.';
   try {

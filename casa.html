@@ -121,12 +121,12 @@ const boton = (texto, f, mas) => el('button', { type: 'button', textContent: tex
 const QUE = { hazlo: (n) => di`Haciendo «${n}»`, mira: (n) => di`Buscando lo que está roto en ${n}`, ensena: (n) => di`Haciendo una guía de ${n}`, repite: (n) => di`Comprobando «${n}»`, aldia: (n) => di`Poniendo al día «${n}»`, boton: (n) => di`El botón «Algo no va» en ${n}`, prueba: (n) => di`Una IA está usando ${n}`, repasa: (n) => di`Repitiendo los fallos de ${n}`, fallo: (n) => di`Repitiendo «${n}»`, refallo: (n) => di`Comprobando si «${n}» está arreglado` }, corto = (n) => n.replace(/^https?:\/\/(www\.)?|\/$/g, '');
 /** Por qué no se ha podido hacer ahora, en su fila. */
 const porque = (t) => (t ? el('p', { className: 'mal', role: 'alert', textContent: t }) : '');
-let antes = '', reloj;
+let antes = '', reloj, loHecho = [];
 function pinta(e) {
   for (const t of document.querySelectorAll('.lista time')) { const x = hace(t.dateTime); if (t.textContent !== x) t.textContent = x; }
   clearTimeout(reloj); reloj = setTimeout(mira, e.charla.va ? 350 : e.cola.some((t) => !t.acaba) || e.espera.l.some((x) => x.mirando) || e.rutinas.some((x) => x.haciendo) || $('#d-movil').open ? 900 : 5000); pintaCharla(e.charla, e.hechos); pintaEspera(e.espera); pintaRutinas(e.rutinas); pintaMovil(e.movil); $('#solo').hidden = !e.espera.l.length && !e.rutinas.length;
   const ahora = JSON.stringify([e.cola, e.hechos]); if (ahora === antes) return; antes = ahora;
-  $('#marcha').hidden = !e.cola.length; $('#hechos').hidden = !e.hechos.length; ejemplos(e.hechos); cuentaMarcha(e);
+  $('#marcha').hidden = !e.cola.length; $('#hechos').hidden = !e.hechos.length; ejemplos(loHecho = e.hechos); cuentaMarcha(e);
   const suyo = (t) => e.hechos.find((x) => x.id === t.hecho);
   ponFilas($('.marcha'), e.cola.toReversed(), (t) => t.n, (t) => [{ ...t, dice: t.dice.length > 0 }, suyo(t)], (t) => enMarcha(t, suyo(t)), (li, t) => { const p = li.querySelector(':scope>pre'), dice = t.dice.join('\n'); if (p && p.textContent !== dice) p.textContent = dice; });
   ponFilas($('#hechos .lista'), e.hechos.slice(0, 60), (h) => h.id, (h) => h, yaHecho);
@@ -247,7 +247,7 @@ async function piensaAqui({ id, mensajes, forma }) {
 async function quien() {
   const j = await fetch('ias').then((r) => r.json()).catch(() => ({ modelos: [] })); locales = j.modelos.filter((m) => m.manos); mejor = j.mejor; fuera = j.fuera; suya = 'LanguageModel' in self ? await LanguageModel.availability(IDIOMAS).catch(() => 'unavailable') : 'unavailable';
   const m = locales.find((x) => x.id === mejor) ?? locales[0], p = $('.quien'), nombre = (x) => x.id.split(/[\\/]/).at(-1); p.hidden = false;
-  p.replaceChildren(fuera ? di`Lo hace la IA de ${fuera}: lo que se vea en las webs se le manda.` : m ? di`Lo hace la IA de tu ordenador (${nombre(m)}, con ${m.de}), sin mandar nada fuera.` : conSuya() ? di`Lo hace la IA que trae tu navegador, sin mandar nada fuera.` : di`Lo sencillo lo hago al momento. Para entender cualquier cosa me hace falta una IA, y puede ser gratis.`, ' ', boton(m || fuera || conSuya() ? di`Cambiar` : di`Ver cómo`, () => abreIa()));
+  p.replaceChildren(fuera ? di`Lo hace la IA de ${fuera}: lo que se vea en las webs se le manda.` : m ? di`Lo hace la IA de tu ordenador (${nombre(m)}, con ${m.de}), sin mandar nada fuera.` : conSuya() ? di`Lo hace la IA que trae tu navegador, sin mandar nada fuera.` : di`Lo sencillo lo hago al momento. Para entender cualquier cosa me hace falta una IA, y puede ser gratis.`, ' ', boton(m || fuera || conSuya() ? di`Cambiar` : di`Ver cómo`, () => abreIa())); ejemplos(loHecho);
 }
 const conSuya = () => !locales.length && (suya === 'available' || (quiereSuya && suya !== 'unavailable'));
 async function abreIa() {
@@ -264,8 +264,8 @@ $('#d-ia').addEventListener('submit', async (ev) => {
 });
 const pideselo = async (texto) => { if (!(await manda('pide', { texto, navegador: conSuya() }))) return false; caja.value = ''; return true; };
 caja.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('.pide .si').click(); } });
-/** Ideas para empezar: lo que ya le has enseñado y, si no hay nada, lo de cualquiera. Solo rellenan la caja, para poder cambiarlo antes. */
-const ejemplos = (hechos) => { const mias = [...new Set(hechos.filter((h) => h.guia && h.haz).map((h) => h.nombre))].slice(0, 4), l = [...mias, ...[di`¿Me fío de este mensaje? Su paquete está retenido, pague 1,99 € en…`, di`Mira qué está roto en mi-web.com`, di`Avísame cuando tienda.com/zapatillas baje de 50 €`, di`Hazme una guía de cómo se pide cita en mi-salud.es`, di`Cada mañana a las 8 mira mi-periodico.com y hazme un resumen`, di`Busca en es.wikipedia.org cuándo se inventó la imprenta`].slice(0, 5 - mias.length)]; if ($('.ejemplos').childElementCount && l.join() === $('.ejemplos').dataset.van) return; if ($('.ejemplos').contains(document.activeElement)) { antes = ''; return; } $('.ejemplos').dataset.van = l.join(); $('.ejemplos').replaceChildren(...l.map((t) => boton(t, () => { caja.value = t; caja.focus(); }))); };
+/** Ideas para empezar: lo que ya le has enseñado y, si no hay nada, lo de cualquiera. Los programas solo se manejan en Windows y con una IA. Solo rellenan la caja, para poder cambiarlo antes. */
+const ejemplos = (hechos) => { const mias = [...new Set(hechos.filter((h) => h.guia && h.haz).map((h) => h.nombre))].slice(0, 4), l = [...mias, ...[di`¿Me fío de este mensaje? Su paquete está retenido, pague 1,99 € en…`, di`Mira qué está roto en mi-web.com`, di`Avísame cuando tienda.com/zapatillas baje de 50 €`, ...(EN_WINDOWS && (locales.length || fuera) ? [di`Abre el Bloc de notas y apunta la lista de la compra`] : []), di`Hazme una guía de cómo se pide cita en mi-salud.es`, di`Cada mañana a las 8 mira mi-periodico.com y hazme un resumen`, di`Busca en es.wikipedia.org cuándo se inventó la imprenta`].slice(0, 5 - mias.length)]; if ($('.ejemplos').childElementCount && l.join() === $('.ejemplos').dataset.van) return; if ($('.ejemplos').contains(document.activeElement)) { antes = ''; return; } $('.ejemplos').dataset.van = l.join(); $('.ejemplos').replaceChildren(...l.map((t) => boton(t, () => { caja.value = t; caja.focus(); }))); };
 /** Un encargo que se ha parado: la foto, lo que lleva puesto y qué hace falta. */
 function pregunta({ n, nombre, parado: p }) {
   const sigue = (x) => manda('sigue', { n, ...x }, li), lista = (l, letrero) => { const s = el('select', {}, ...l.map(([v, t]) => el('option', { value: v, textContent: t }))); return [el('label', {}, letrero, s), s]; };

@@ -1803,4 +1803,5 @@ export const EN = {
   "Algo de tu ordenador o de tu Internet, como un filtro de anuncios, tiene cerrada esa dirección. No la he abierto.": "Something on your computer or your Internet connection, such as an ad blocker, has that address closed off. I haven't opened it.",
   "Aquí se sale a Internet a través de otro ordenador, y es él quien busca las direcciones": "Here, the Internet is reached through another computer, and that one looks up the addresses",
   "Por eso no he podido comprobar que ninguna acabe en un aparato de tu red. Lo demás sí está mirado.": "So I couldn't check that none of them ends up at a device on your network. Everything else has been checked.",
+  "Abre el Bloc de notas y apunta la lista de la compra": "Open Notepad and write down the shopping list",
 };

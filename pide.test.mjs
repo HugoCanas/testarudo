@@ -48,8 +48,10 @@ it('lo sencillo se entiende sin ninguna IA, y si queda algo por entender no se i
 
 it('los ejemplos de la portada se entienden sin IA en los dos idiomas', () => {
   const { tools } = maletin(), linea = // los que empiezan por «Busca» solo salen si hay una IA
-     readFileSync(new URL('casa.html', import.meta.url), 'utf8').split('\n').find((x) => x.startsWith('const ejemplos =')), l = [...linea.matchAll(/di`([^`]+)`/g)].map(([, x]) => x).filter((x) => x.length > 20 && !x.startsWith('Busca')); assert.ok(l.length >= 5, l.join(' · '));
+     readFileSync(new URL('casa.html', import.meta.url), 'utf8').split('\n').find((x) => x.startsWith('const ejemplos =')), l = [...linea.matchAll(/di`([^`]+)`/g)].map(([, x]) => x).filter((x) => x.length > 20 && !/^(Busca|Abre)/.test(x)); assert.ok(l.length >= 5, l.join(' · '));
   for (const x of l) for (const t of [x, EN[x]]) assert.ok(entiende(t.replace(/(at|en)…$/, '$1 https://pagos-hoy.top'), tools)?.name, t);
+  // El de un programa de Windows lo hace la IA, y para eso se le tiene que ofrecer la herramienta
+  const p = [...linea.matchAll(/di`(Abre [^`]+)`/g)][0][1], conProgramas = maletin({ losProgramas: () => ({}) }).tools; for (const t of [p, EN[p]]) { assert.equal(entiende(t, conProgramas)?.name, undefined, t); assert.ok(lasQueVan(conProgramas, t, 6000).some((x) => x.name === 'programa'), t); }
 });
 
 it('lo demás lo piensa la IA: usa la web, pregunta antes de enviar y no se entera de los datos de la persona', async () => {
