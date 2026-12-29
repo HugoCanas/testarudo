@@ -8,6 +8,7 @@ import { basename, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { direccionDe, esDireccion } from './direcciones.mjs';
+import { dudaDe } from './enganos.mjs';
 import { aFecha, parametros } from './haz.mjs';
 import { buscaIA, encoge, NO_HAY, turno } from './ia.mjs';
 import { di, IDIOMA, LENGUA } from './idioma.mjs';
@@ -52,6 +53,7 @@ function datosDe(g, quedan, texto) {
  * Si solo se entiende una parte, `duda` dice cuál: con una IA lo piensa ella, y sin ninguna se enseña para que lo acabe la persona.
  */
 export function entiende(texto, tools = []) {
+  const duda = tools.some((t) => t.name === 'mefio') && dudaDe(texto); if (duda) return { name: 'mefio', args: { texto: duda } }; // «¿me fío de esto?», o un mensaje raro pegado sin más
   const rato = tools.some((t) => t.name === 'rutina') && cuandoDe(texto); if (rato) { // «cada mañana a las 8…»: con la guía, si es algo que ya se le ha enseñado, y si no, con la IA cuando toque
     const { que, ...cuando } = rato; if (!que) return undefined; const x = entiende(que, tools.filter((t) => t.name !== 'rutina')), t = x?.name && tools.find((y) => y.name === x.name && y.carpeta); return { name: 'rutina', args: { ...cuando, ...(t ? { guia: basename(t.carpeta), ...(Object.keys(x.args).length && { valores: x.args }) } : { que }) } };
   }
@@ -93,6 +95,7 @@ const DICHO = { navega: () => di`Hace cualquier cosa en una web: buscar algo, le
   revisa: () => di`Solo para saber si una web está bien hecha: busca enlaces y botones que no van, errores y textos que no se leen. No sirve para buscar ni leer nada en ella: para eso, «navega».`, ensena: () => di`Abre una ventana para que la persona haga ella algo una vez, y desde entonces lo sabes hacer tú. Es lo que hay que usar si hace falta entrar con su cuenta, o si te pide una guía de cómo se hace algo.`,
   retoca: () => di`Enseña una guía ya hecha, paso a paso y con fotos: para «¿cómo se hacía…?». También cambia sus textos.`, repite: () => di`Comprueba si una guía ya hecha sigue funcionando.`, aprende: () => di`Guarda lo último que has hecho con «navega», para que la próxima vez se haga solo. Solo si la persona te lo pide.`,
   avisa: () => di`Para «avísame cuando…»: se queda mirando una página y avisa a la persona cuando pase eso. En «donde», la página exacta en la que se ve; si no la sabes, llega antes con «navega» y no pongas «donde». En «cuando», la condición con sus palabras.` };
+DICHO.mefio = () => di`Para saber si un mensaje, un enlace o una tienda son de fiar o un engaño. En «texto», el mensaje entero que ha pegado la persona, o la dirección. Lo mira y lo abre por ella con cuidado: no lo abras tú con «navega».`;
 const PROMETE = /\b(voy a|vamos a|d[eé]jame|ahora (abro|busco|miro)|un momento|let me|i['’]?ll|i will|going to)\b/i,
   // Un sí o un no a secas. «Sí, pero el martes» no es un sí: es otro encargo, y lo tiene que entender la IA
   SI = /^(s[ií]|vale|ok|okay|hazlo|adelante|dale|venga|claro|por supuesto|conf[ií]rm[ao](lo|la)?|env[ií]al[oa]|perfecto|de acuerdo|yes|yep|sure|do it|go ahead)([\s,.!]+(s[ií]|vale|ok|hazlo|adelante|dale|claro|que s[ií]|por favor|porfa|gracias|conf[ií]rm[ao](lo|la)?|env[ií]al[oa]|yes|please|do it|go ahead|thanks|thank you))*[\s.!]*$/iu,
@@ -101,7 +104,7 @@ const PROMETE = /\b(voy a|vamos a|d[eé]jame|ahora (abro|busco|miro)|un momento|
 /** Las herramientas que se le dan a la IA para eso: cuantas menos, menos se lía. Las guías que más se parecen a lo que se pide, primero. */
 export function lasQueVan(tools, texto, memoria = 16000) {
   const q = propias(texto), poca = memoria < 8000, parecida = (t) => propias(`${t.title} ${t.description}`).filter((y) => q.some((w) => cerca(w, y))).length, guias = tools.filter((t) => t.carpeta).map((t, i) => [t, parecida(t), i]).toSorted((a, b) => b[1] - a[1] || a[2] - b[2]).slice(0, poca ? 3 : 8).map(([t]) => t), pega = (re) => re.test(texto);
-  const sueltas = tools.filter((t) => !t.carpeta && !t.sola && !FUERA.has(t.name) && (!['boton', 'fallo'].includes(t.name) || pega(/bot[oó]n|aviso|algo no va|fallo|button|report|bug/i)) && (t.name !== 'avisa' || pega(/av[ií]s|pendiente|vigila|notif|alert|let me know|tell me/i)) && (t.name !== 'rutina' || pega(/\bcada\b|tod[oa]s l[oa]s|rutina|a las \d|diario|every|each|daily|routine/i)) && (!poca || ['navega', 'revisa', 'avisa', 'rutina'].includes(t.name)));
+  const sueltas = tools.filter((t) => !t.carpeta && !t.sola && !FUERA.has(t.name) && (!['boton', 'fallo'].includes(t.name) || pega(/bot[oó]n|aviso|algo no va|fallo|button|report|bug/i)) && (t.name !== 'avisa' || pega(/av[ií]s|pendiente|vigila|notif|alert|let me know|tell me/i)) && (t.name !== 'mefio' || pega(/f[ií][oa]|estafa|timo|fraude|enga[ñn]|phishing|verdad|fals[oa]|sospech|raro|scam|legit|trust|fake/i)) && (t.name !== 'rutina' || pega(/\bcada\b|tod[oa]s l[oa]s|rutina|a las \d|diario|every|each|daily|routine/i)) && (!poca || ['navega', 'revisa', 'avisa', 'rutina', 'mefio'].includes(t.name)));
   return [...guias, ...sueltas].map(({ name, description, inputSchema }) => ({ name, description: DICHO[name]?.() ?? (poca ? corta(description.split(/(?<=[.:])\s/).slice(0, 2).join(' '), 260) : description), inputSchema }));
 }
 
@@ -156,10 +159,11 @@ export function charla({ m, mas = [], buscaIa = buscaIA, sale = () => {}, pregun
     get espera() { return espera; }, get ia() { return ia; }, get pasado() { return pasado; },
     /** Empieza de cero, sin acordarse de nada. */
     nueva() { pasado = []; mensajes = undefined; dichas = ''; leido = ''; espera = undefined; hizo = []; },
-    async pide(texto, senal) {
+    /** `directo` es una herramienta ya elegida, con sus datos: no hay nada que entender. */
+    async pide(texto, senal, directo) {
       const t = texto.trim(); if (!t) return;
       if (espera && (SI.test(t) || NO.test(t))) { sale({ yo: t }); await yo.contesta({ id: espera, si: SI.test(t) }, senal, true); return; } // contesta escribiendo
-      dichas += `\n${t}`; hizo = []; pasado.push({ yo: t, hizo: [], dice: '' }); conIa = false; const x = entiende(t, todas());
+      dichas += `\n${t}`; hizo = []; pasado.push({ yo: t, hizo: [], dice: '' }); conIa = false; const x = directo ?? entiende(t, todas());
       if (x?.name) { const r = await usa({ name: x.name, arguments: x.args }, senal); if (r.vista) sale({ vista: r.vista, name: x.name, texto: r.texto }); else sale(r.mal ? { mal: r.texto } : { dice: r.texto }); cierra(''); return; }
       ia = await buscaIa(); corte(senal); if (!ia) { sale({ falta: true, duda: x?.duda }); cierra(''); return; }
       conIa = true; const de = pasado.slice(0, -1).length ? `${di`Lo que habéis hablado antes`}:\n${antes()}\n\n${di`Lo que te pide ahora`}: ` : ''; mensajes = [{ role: 'system', content: SISTEMA() }, { role: 'user', content: `${de}${t}` }];
@@ -188,7 +192,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     for (const [k, x] of l) { if (x.enum) x.enum.forEach((o, i) => console.log(`  ${i + 1}. ${o}`)); const v = (await consola.question(`${x.title}${x.type === 'boolean' ? ` ${di`[S/n]`}` : ''}: `)).trim(); if (x.type === 'boolean') content[k] = !/^n/i.test(v); else if (!v) return { action: 'cancel' }; else content[k] = x.enum ? x.enum[Number(v) - 1] ?? v : v; }
     return { action: 'accept', content };
   };
-  const m = maletin({ quien: () => 'Testarudo' }), c = charla({ m, ...(consola && { pregunta }), sale({ dice, hace, mal: no, falta, duda }) { if (hace && hace !== van) { van = hace; console.log(`   ${hace}`); } if (dice) console.log(`\n${dice}\n`); if (no) { mal = 1; console.log(`\n${no}\n`); } if (falta) { mal = 1; console.log(`\n${sinIa(duda, m.tools)}\n\n${NO_HAY()}\n`); } } });
+  const m = maletin({ quien: () => 'Testarudo', ia: buscaIA }), c = charla({ m, ...(consola && { pregunta }), sale({ dice, hace, mal: no, falta, duda }) { if (hace && hace !== van) { van = hace; console.log(`   ${hace}`); } if (dice) console.log(`\n${dice}\n`); if (no) { mal = 1; console.log(`\n${no}\n`); } if (falta) { mal = 1; console.log(`\n${sinIa(duda, m.tools)}\n\n${NO_HAY()}\n`); } } });
   process.on('SIGINT', () => { corta2.abort(); m.cierra().finally(() => process.exit(130)); });
   try {
     if (dicho) await c.pide(dicho, corta2.signal);

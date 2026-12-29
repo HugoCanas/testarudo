@@ -4,6 +4,7 @@ import { di } from './idioma.mjs';
 export const ORDENES = [
   { nombres: ['pide', 'ask'], archivo: 'pide.mjs', como: `${di`pide`} "${di`LO QUE SEA`}"`, dice: di`Se lo dices con tus palabras y lo hace: busca, reserva, rellena, revisa. Usa la IA de tu ordenador, y antes de comprar, enviar o borrar pregunta` },
   { nombres: ['mira', 'vistazo', 'check'], archivo: 'vistazo.mjs', como: `mira ${di`WEB`}`, dice: di`Abre una web entera y te enseña lo que está roto, con una foto de cada cosa` },
+  { nombres: ['mefio', 'me-fio', 'fio', 'trust'], archivo: 'mefio.mjs', como: `${di`mefio`} "${di`MENSAJE O WEB`}"`, dice: di`Dice si un mensaje, un enlace o una tienda son un engaño, y qué hacer. Abre el enlace por ti en un navegador aparte y vacío` },
   { nombres: ['enseña', 'teach'], archivo: 'ensena.mjs', como: `${di`enseña`} [${di`WEB`}]`, dice: di`Haces algo una vez, en una web o en un programa de Windows, y sale la guía hecha, con fotos, en página y en PDF` },
   { nombres: ['haz', 'do'], archivo: 'haz.mjs', como: `${di`haz`} ["${di`LO QUE SEA`}"]`, dice: di`Hace por ti lo que le enseñaste, con los datos que le digas. Antes de comprar, enviar o borrar se para y pregunta` },
   { nombres: ['vigila', 'watch'], archivo: 'repite.mjs', como: `${di`vigila`} ${di`GUÍA`}`, dice: di`Repite solo lo que le enseñaste, o mira otra vez una web, y avisa si algo ha cambiado. Si solo es un botón que ahora se llama de otra manera, lo busca con tu IA y arregla la guía. Con --en-github, cada mañana` },

@@ -35,6 +35,12 @@ export async function lanza(opciones = {}) {
   }
   throw new Error('No encuentro ningún navegador. Con esto se baja uno (150 MB): npx playwright install chromium');
 }
+/** Para abrir algo de lo que uno no se fía: con la caja de seguridad del navegador puesta, que Playwright quita si no se le dice, y antes con el Chrome o el Edge del ordenador, que se ponen al día solos. Si no se puede encerrar, no se abre: `sinCaja` es para los ordenadores de usar y tirar, como los de GitHub. */
+export async function lanzaEncerrado(opciones = {}, sinCaja = !!process.env.TESTARUDO_SIN_CAJA) {
+  if (sinCaja) return lanza(opciones); const { chromium } = pide('playwright'); let porque;
+  for (const channel of [...NAVEGADORES.slice(1), undefined]) try { return await chromium.launch({ ...(PASO && { proxy: { server: PASO, bypass: '<-loopback>,localhost,127.0.0.1,[::1]' } }), ...opciones, channel, chromiumSandbox: true }); } catch (e) { if (!/Executable doesn't exist|is not found at|not supported on|sandbox/i.test(e.message)) throw e; if (/sandbox/i.test(e.message)) porque = e; }
+  throw Object.assign(new Error(porque ? 'El navegador de este ordenador no se puede encerrar, y así no abro algo de lo que no te fías.' : 'No encuentro ningún navegador. Con esto se baja uno (150 MB): npx playwright install chromium'), { sinNavegador: true });
+}
 
 const DE_AQUI = dirname(fileURLToPath(import.meta.url));
 /** Una carpeta en la que tenga sentido dejar algo: no la raíz del disco ni las de Windows, que es donde arrancan a veces los programas que abre otro. */

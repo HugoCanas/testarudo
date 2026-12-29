@@ -55,6 +55,14 @@ it('la guía y los fallos se ven en el chat, y desde ahí se le pide a la IA que
   } finally { await b.close(); await c.cierra(); }
 });
 
+it('«¿Me fío?» se ve en el chat: qué hacer, por qué y con la foto, y lo que escribe otro no se cuela como página', async () => {
+  const MALO = 'Tu paquete <img src=x onerror="document.title=1"> está retenido', b = await lanza(), c = chat({ capabilities: UI, mirador: async (texto, { abre }) => { assert.equal(abre, true); const d = join(SUYO, 'mefio', 'correos-1'); await mkdir(d, { recursive: true }); await writeFile(join(d, 'movil-1.jpg'), 'foto'); const r = { texto, enlaces: ['https://correos-envio.top/p'], que: 'no', titulo: 'No te fíes', consejos: ['No entres.', 'Llama al 017.'], carpeta: d, abiertas: [{ url: 'https://correos-envio.top/p', final: 'https://correos-envio.top/p', movil: 'movil-1.jpg' }], hechos: [{ id: 'pasa', peso: 'no', dice: 'Se presenta como Correos, pero la dirección es correos-envio.top', porque: 'La de Correos es correos.es.', cita: MALO }, { id: 'edad', peso: 'dato', dice: 'La dirección existe desde hace 3 meses', porque: '' }] }; await writeFile(join(d, 'mefio.json'), JSON.stringify(r)); return r; } });
+  try {
+    await c.saluda(); const r = await c.usa('mefio', { texto: MALO }); assert.match(r.content[0].text, /^NO TE FÍES[^]*Llama al 017/); const { m } = await enseña(b, c, r); await m.getByRole('heading', { name: 'No te fíes' }).waitFor(); await m.getByText('correos-envio.top', { exact: true }).waitFor(); await m.locator('.foto img[src^="data:image/"]').waitFor({ state: 'attached' });
+    assert.deepEqual(await m.locator('.consejos li').allInnerTexts(), ['No entres.', 'Llama al 017.']); await m.getByText(`«${MALO}»`).waitFor(); assert.equal(await m.locator('.pruebas img').count(), 0); await m.getByText('Lo que he visto además').click(); await m.getByText('existe desde hace 3 meses').waitFor();
+  } finally { await b.close(); await c.cierra(); }
+});
+
 it('habla también la versión de julio de 2026: sin saludo, y le pregunta a la persona a mitad de la llamada', async () => {
   const c = chat({ nueva: true, capabilities: { elicitation: {} } });
   try {

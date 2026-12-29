@@ -15,7 +15,7 @@ let hecha;
 /** La página, en el idioma de este ordenador. */
 export const vista = () => (hecha ??= readFileSync(new URL('vista.html', import.meta.url), 'utf8').replace(/\{\{(.+?)\}\}/g, (_, t) => di(t)).replace('/*DI*/', () => `const LENGUA = '${LENGUA}', di = (${traductor})(${JSON.stringify(FRASES).replaceAll('<', '\\u003c')});`).replace('lang="es"', `lang="${IDIOMA}"`));
 
-const CLASES = ['guias', 'vistazos', 'sesiones', 'fallos', 'encargos'], TIPOS = { '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.pdf': 'application/pdf' };
+const CLASES = ['guias', 'vistazos', 'sesiones', 'fallos', 'encargos', 'mefio'], TIPOS = { '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.pdf': 'application/pdf' };
 const mayuscula = (t) => t.replace(/^\p{L}/u, (x) => x.toUpperCase()), lee = (d, f) => JSON.parse(readFileSync(join(d, f), 'utf8'));
 /** Cómo se llama esa carpeta para la pantalla: «guias/pedir-cita…». Las que no están con lo demás, con su ruta entera. */
 export const idDe = (d) => { const r = resolve(d), clase = basename(dirname(r)); return CLASES.includes(clase) && dirname(r) === resolve(guardaEn(clase)) ? `${clase}/${basename(r)}` : r; };
@@ -35,6 +35,11 @@ export function vistaGuia(d, haz) {
 export function vistaVistazo(d) {
   const v = lee(d, 'vistazo.json');
   return { vista: 'informe', id: idDe(d), titulo: v.titulo, sitio: v.donde ? sitio(v.donde) : v.nombre, cosas: (v.avisos ?? []).map((a) => ({ que: a.que, roto: !!a.roto, porque: a.porque, arreglo: a.arreglo, sitios: a.sitios.slice(0, 8).map((s) => ({ dice: mayuscula([s.quien, s.dice].filter(Boolean).join(': ')), pagina: s.pagina === '/' ? undefined : s.pagina })), fotos: a.sitios.flatMap((s) => (s.foto ? [s.foto] : [])).slice(0, 3) })) };
+}
+/** Si uno se puede fiar de un mensaje o de una web, con sus pruebas y qué hacer. */
+export function vistaFio(d) {
+  const r = lee(d, 'mefio.json'), a = r.abiertas.find((x) => x.movil || x.pc);
+  return { vista: 'fio', id: idDe(d), es: r.que, titulo: r.titulo, sitio: r.enlaces[0] ? new URL(a?.final ?? r.enlaces[0]).hostname : undefined, consejos: r.consejos, cosas: r.hechos.map(({ dice, porque, cita, peso }) => ({ dice, porque: porque || undefined, cita, peso })), foto: a && (a.movil || a.pc), nota: r.sinAbrir ?? r.abiertas.find((x) => x.para || x.cae)?.cae };
 }
 /** Los fallos demostrados al usar una web. */
 export function vistaSesion(d, titulo) {

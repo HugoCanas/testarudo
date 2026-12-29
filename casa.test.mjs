@@ -19,7 +19,7 @@ it('se escribe una web, se elige qué hacer y sale el resultado, sin que otra we
   await writeFile(falso, `import { mkdirSync, writeFileSync } from 'node:fs'; const [, , donde] = process.argv; console.log('Abriendo ' + donde); await new Promise((ok) => setTimeout(ok, 600)); if (/rota/.test(donde)) { console.log('No se puede abrir'); process.exit(1); } const d = ${JSON.stringify(suyo)} + '/vistazos/mia-2'; mkdirSync(d, { recursive: true }); writeFileSync(d + '/index.html', '<h1>Informe</h1>'); writeFileSync(d + '/vistazo.json', JSON.stringify({ nombre: 'mi-web.com', titulo: 'Hay 2 cosas rotas', rotas: 2, donde, acaba: new Date().toISOString() }));`);
   const c = await casa({ puerto: 0, suyo, trabajos: { mira: ({ donde }) => [falso, donde], ensena: ({ donde }) => [falso, donde] } }), n = await lanza();
   try {
-    const p = await n.newPage(); await p.goto(c.url); await p.getByRole('link', { name: 'Encargar pan' }).waitFor(); assert.match(await p.locator('#hechos').innerText(), /Guía de 3 pasos/);
+    const p = await n.newPage(); await p.goto(c.url); await p.getByRole('link', { name: 'Encargar pan' }).waitFor(); assert.match(await p.locator('#hechos').innerText(), /Guía de 3 pasos/); await p.getByRole('button', { name: /¿Me fío de este mensaje\?/ }).waitFor();
     // Lo que no es una web lo dice, y no hace nada
     await p.getByLabel('Lo que necesitas').fill('mi web'); await p.getByRole('button', { name: 'Buscar lo que está roto' }).click(); assert.match(await p.getByRole('alert').innerText(), /No encuentro «mi web»/); assert.equal(c.cola.length, 0);
     await p.getByLabel('Lo que necesitas').fill('mira mi-web.com, por favor'); await p.getByRole('button', { name: 'Buscar lo que está roto' }).click(); // la web se saca de la frase

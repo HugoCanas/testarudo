@@ -34,14 +34,15 @@ export const TRABAJOS = { mira: ({ donde }) => ['vistazo.mjs', donde], ensena: (
 /** Lo que ya se ha hecho, lo último primero: sale de lo que ha dejado guardado cada herramienta. */
 export async function hechos(suyo = SUYO) {
   const lee = async (clase, archivo, saca) => (await Promise.all((await readdir(join(suyo, clase)).catch(() => [])).map(async (d) => { const j = await json(join(suyo, clase, d, archivo)); return j && { clase, id: `${clase}/${d}`, carpeta: join(suyo, clase, d), ...saca(j, join(suyo, clase, d)) }; }))).filter(Boolean);
-  const [vistazos, guias, fallos, sesiones, encargos] = await Promise.all([
+  const todo = await Promise.all([
     lee('vistazos', 'vistazo.json', (j, d) => ({ nombre: j.nombre, dice: j.titulo, donde: j.donde ?? j.carpeta, cuando: j.acaba, foto: existsSync(join(d, 'pc.jpg')) && 'pc.jpg', rotas: j.rotas, paginas: j.paginas?.length })),
     lee('guias', 'guia.json', (j, d) => ({ nombre: j.titulo, dice: di`Guía de ${j.escenas.flatMap((e) => e.pasos).length} pasos`, donde: j.donde, cuando: j.hecha, foto: existsSync(join(d, 'fotos', '1.jpg')) && 'fotos/1.jpg', guia: true, programa: !!j.programas, vigilada: j.vigilada, haz: !j.programas && !!(j.donde || (j.carpeta && existsSync(j.carpeta))) })),
     lee('fallos', 'fallo.json', (j, d) => ({ nombre: j.fallo?.dice?.split('\n')[0].slice(0, 120) || di`Algo no va`, dice: j.titulo, cuando: j.cuando, foto: existsSync(join(d, 'final.jpg')) && 'final.jpg', rotas: ['pasa', 'atascado'].includes(j.estado) ? 1 : 0, bien: j.estado === 'arreglado', fallo: true })),
     lee('sesiones', 'sesion.json', (j, d) => { const l = j.fallos?.filter((f) => !f.descartado) ?? [], quedan = l.filter((f) => f.ahora?.estado !== 'ya no').length, n = l.length; return { nombre: j.nombre, dice: `${quedan < n ? (quedan ? di`Quedan ${quedan} de ${n} fallos` : di`Ya no sale ningún fallo`) : n > 1 ? di`${n} fallos demostrados` : n ? di`1 fallo demostrado` : di`No ha encontrado fallos`}${j.corte ? di` (se quedó a medias)` : ''}`, donde: j.carpeta, cuando: j.acaba, foto: existsSync(join(d, 'zona-1.jpg')) && 'zona-1.jpg', rotas: quedan, sesion: true, repasable: n > 0 && (existsSync(join(d, 'copia')) || l.some((f) => f.como)) }; }),
+    lee('mefio', 'mefio.json', (j, d) => { const f = j.abiertas?.map((a) => a.movil || a.pc).find((x) => x && existsSync(join(d, x))); return { nombre: j.texto ? `«${j.texto.replace(/\s+/g, ' ').slice(0, 70)}${j.texto.length > 70 ? '…' : ''}»` : new URL(j.enlaces[0]).hostname, dice: j.titulo, cuando: j.cuando, foto: f, rotas: j.que === 'no' ? 1 : 0, fio: true }; }),
     lee('encargos', 'encargo.json', (j, d) => ({ nombre: j.titulo, dice: j.estado === 'hecho' ? j.dice : '', cuando: j.estado === 'hecho' && j.cuando, foto: existsSync(join(d, 'foto.jpg')) && 'foto.jpg', abre: 'foto.jpg', bien: j.seguro !== false, encargo: true, archivos: j.archivos, deGuia: j.guia })), // los que se quedaron a medias no se enseñan
   ]);
-  return [...vistazos, ...guias, ...fallos, ...sesiones, ...encargos].filter((x) => x.cuando).sort((a, b) => Date.parse(b.cuando) - Date.parse(a.cuando));
+  return todo.flat().filter((x) => x.cuando).sort((a, b) => Date.parse(b.cuando) - Date.parse(a.cuando));
 }
 
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.pdf': 'application/pdf', '.webm': 'video/webm', '.mp4': 'video/mp4', '.json': 'application/json', '.md': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8' };

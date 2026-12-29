@@ -27,6 +27,7 @@ node --test --test-name-pattern="móvil" movil.test.mjs
 | `ensena.mjs`, `guia.mjs`, `haz.mjs`, `repite.mjs`, `remienda.mjs` | Aprender algo viéndolo una vez, hacer la guía, repetirlo, y arreglarla si la web cambia |
 | `avisame.mjs`, `rutinas.mjs`, `reloj.mjs`, `movil.mjs` | Quedarse pendiente, hacer algo cada cierto tiempo, y avisar en el ordenador y en el móvil |
 | `vistazo.mjs`, `juzga.mjs`, `informe.mjs` | Revisar una web en un minuto y contarlo |
+| `mefio.mjs`, `enganos.mjs` | Decir si un mensaje, un enlace o una tienda son un engaño. Las reglas van en `enganos.mjs`, que no usa nada de Node, y cada una lleva en las pruebas su trampa y su mensaje honrado que se le parece |
 | `testarudo.mjs`, `manos-*.mjs` | Que una IA use un programa hasta encontrar lo que falla |
 | `extension/` | La extensión del navegador |
 

@@ -1,0 +1,104 @@
+// «¿Me fío?»: que reconozca las trampas de siempre y, sobre todo, que no acuse a quien no ha hecho nada.
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { aparte, lanza, tira } from './ajustes.mjs';
+import { consejos, descifra, dominioDe, enlacesDe, esDentro, juicio, letraPequena, miraDireccion, miraMensaje, trucos } from './enganos.mjs';
+import { deEdad, edadDe, enTexto, mefio, opina, sinTi } from './mefio.mjs';
+
+const D = aparte('mefio-prueba'); after(() => tira(D));
+const deMensaje = (t) => juicio([...miraMensaje(t), ...enlacesDe(t).flatMap((u) => miraDireccion(u))]);
+
+test('Las direcciones: reconoce las que imitan a otra y deja en paz a las honradas', () => {
+  const pesan = (u) => miraDireccion(u).filter((x) => ['no', 'ojo'].includes(x.peso)).map((x) => x.id);
+  for (const [u, id] of [['https://correos.es.paquete-id.top/pago', 'delante'], ['https://correos-envio.top/', 'lleva'], ['https://www.paypa1.com/', 'imita'], ['https://arnazon.es/', 'imita'], ['https://раypal.com/', 'imita'], ['https://www.bbva.es@evil.com/login', 'arroba'], ['https://dgt-multas.info/pagar', 'lleva'], ['https://microsofft.com', 'imita'], ['http://185.12.33.4/correos', 'numeros'], ['https://rnicrosoft.com', 'imita'], ['https://metamask-verify.vercel.app', 'lleva']]) assert.ok(pesan(u).includes(id), `${u}: ${pesan(u)}`);
+  for (const u of 'https://www.bbva.es/personas https://sede.agenciatributaria.gob.es/ https://www.amazon.com.mx/ https://login.microsoftonline.com/ https://correo.ugr.es/ https://www.santanderconsumer.es/ https://ingenieria.es https://www.applesfera.com/ https://www.zarautz.eus/ https://www.españa.es/ https://steamcommunity.com/ https://www.disneylandparis.com/ https://www.cookingonline.com https://www.telegraph.co.uk/ https://hugocanas.github.io/ http://localhost:5173/ http://192.168.1.20/ https://docs.google.com/forms/x https://github.com/HugoCanas'.split(' ')) assert.deepEqual(pesan(u), [], u);
+  assert.equal(miraDireccion('https://www.correos.es/x').find((x) => x.peso === 'bien')?.id, 'suya'); assert.equal(miraDireccion('https://docs.google.com/forms/x').some((x) => x.peso === 'bien'), false, 'un formulario de Google lo hace cualquiera');
+  assert.deepEqual([descifra('xn--pypal-4ve.com'), dominioDe('sede.agenciatributaria.gob.es'), dominioDe('correos.es.pago.top'), dominioDe('ana.github.io')], ['pаypal.com', 'agenciatributaria.gob.es', 'pago.top', 'ana.github.io']);
+  assert.deepEqual(enlacesDe('Entra en correos-envio.top/p?id=8, o en hxxps://otra[.]xyz. Mi correo es ana@example.com'), ['https://correos-envio.top/p?id=8', 'https://otra.xyz/']);
+});
+
+test('Los mensajes: las estafas de siempre, y los avisos normales que se les parecen', () => {
+  for (const [id, t] of [['paquete', 'Correos: su paquete ha sido retenido en aduanas. Pague 1,99 € de tasas en https://correos-envio.top/p'], ['hijo', 'Hola mamá, se me ha caído el móvil al agua, este es mi número nuevo. Escríbeme por WhatsApp'], ['codigo', 'Te he mandado un código de 6 dígitos por error, ¿me lo puedes pasar?'], ['bizum', 'Te he hecho el Bizum de los 200 €, solo tienes que aceptar la solicitud para recibir el dinero'], ['remoto', 'Soy de Microsoft, su ordenador tiene un virus. Instale AnyDesk y deme el número.'], ['regalo', 'Soy tu jefe. Necesito que compres 4 tarjetas regalo de Apple y me mandes foto de los códigos.'], ['chantaje', 'Te he grabado con tu cámara. Si no pagas 900 € en bitcoin mandaré el vídeo a tus contactos.']]) { assert.ok(miraMensaje(t).some((x) => x.id === id), id); assert.equal(deMensaje(t), 'no', t); }
+  for (const t of ['BBVA: se ha detectado un acceso no autorizado desde un nuevo dispositivo. Verifica aquí: https://bbva-acceso-clientes.com', 'Gracias por renovar Norton 360. Se han cargado 349,99 € en su tarjeta. Si no reconoce este cargo, llame al 912 34 56 78 para cancelar.', '¡Enhorabuena! Has sido seleccionado para recibir un iPhone. Reclama tu premio aquí: https://premios-hoy.xyz', 'Te ofrecemos trabajo desde casa dando like a vídeos, ganas 80€ al día. Escríbeme por WhatsApp']) assert.notEqual(deMensaje(t), 'nada', t);
+  for (const t of ['Le recordamos su cita el martes 5 a las 10:20. Si no puede venir, llame al 944 00 00 00.', 'Mamá, llego tarde, el móvil casi sin batería. Compra pan porfa', 'Tu código de verificación de Google es 482913. No lo compartas con nadie.', 'Has recibido un Bizum de Ana por 12,00 €. Concepto: cena', 'Correos: tu envío será entregado hoy. Más info en https://www.correos.es/es/es/herramientas/localizador', 'Tu suscripción a Netflix se renovará el 3 de enero por 13,99 €. Puedes cancelarla cuando quieras desde tu cuenta.', 'Tu pedido 402-123 de Amazon llega mañana. Sigue tu paquete en https://www.amazon.es/progress-tracker/x', 'Rebajas en Zara: hasta el 50% en zara.com. Solo hasta el domingo.', 'Mira qué artículo: https://www.elpais.com/ciencia/x.html']) assert.equal(deMensaje(t), 'nada', t);
+});
+
+test('Lo que se firma en pequeño, las prisas y lo que se aconseja', () => {
+  const letras = [{ dice: 'Al comprar aceptas el Club. Se renovará automáticamente cada mes por 39,95 €.', px: 9, contraste: 1.9, sel: 'p' }, { dice: 'Recibe gratis los 7 primeros días y después 9,99 € al mes', px: 16, contraste: 12, sel: 'b' }], l = letraPequena({ letras });
+  assert.deepEqual(l.map((x) => x.id), ['renueva', 'prueba']); assert.equal(l[0].cita, 'Se renovará automáticamente cada mes por 39,95 €.'); assert.match(l[0].porque, /pequeño y casi del color del fondo/); assert.equal(l[1].porque, '');
+  assert.deepEqual(trucos({ cuenta: { antes: 900, ahora: 899, pasan: 20, dice: 'x' } }).map((x) => x.id), ['cuenta']); assert.deepEqual(trucos({ cuenta: { antes: 900, ahora: 880, pasan: 20, dice: 'x' } }), [], 'esta baja: es de verdad'); assert.deepEqual(trucos({ cuenta: { antes: 30000, ahora: 29980, pasan: 20, luego: 22800, manana: 30000, mueve: 7200, dice: 'x' } }).map((x) => x.id), ['diaria']);
+  assert.deepEqual(trucos({ numeros: [{ id: 'viendo', dice: '9', bajo: 21, bajo2: 21, alto: 74 }, { id: 'quedan', dice: '3', bajo: 3, bajo2: 3, alto: 3 }] }).map((x) => x.id), ['inventado']);
+  const nada = consejos([]); assert.equal(nada.length, 1); assert.match(nada[0], /no quiere decir que sea de fiar/); assert.match(consejos([{ id: 'pasa', marca: 'Correos', peso: 'no' }]).join(' '), /aplicación de Correos.*017/s);
+});
+
+test('El enlace se abre sin nada de la persona, y a su casa no entra nadie', async () => {
+  assert.deepEqual(sinTi('https://x.top/login?e=ana.ruiz%40gmail.com#ana@gmail.com'), { url: 'https://x.top/login?e=persona%40example.com#persona@example.com', cambiado: true }); const enClave = sinTi(`https://x.top/#${Buffer.from('ana.ruiz@gmail.com').toString('base64')}`); assert.ok(enClave.cambiado && !enClave.url.includes('YW5h')); assert.equal(sinTi('https://tienda.es/producto?id=123456789012').cambiado, false);
+  for (const h of ['localhost', '192.168.1.1', '10.0.0.4', '172.20.0.1', 'router.lan', '[::1]', '169.254.1.1', '[::ffff:c0a8:101]', '[fd00::1]']) assert.ok(esDentro(h), h); for (const h of ['example.com', '172.64.1.1', 'localhost.top', '8.8.8.8', 'fdroid.org', '10.pagos.top', '127.0.0.1.pagos.top', 'local.es']) assert.ok(!esDentro(h), h);
+  const pedido = [], trae = async (u) => { pedido.push(u); return { ok: true, json: async () => (u.includes('iana.org') ? { services: [[['top'], ['https://rdap.ejemplo/']]] } : { events: [{ eventAction: 'last changed', eventDate: '2026-12-01T00:00:00Z' }, { eventAction: 'registration', eventDate: '2026-12-25T00:00:00Z' }] }) }; }, archivo = join(D, 'registros.json');
+  assert.equal(+(await edadDe('rara.top', { trae, archivo })), Date.parse('2026-12-25')); await edadDe('otra.top', { trae, archivo }); assert.deepEqual(pedido, ['https://data.iana.org/rdap/dns.json', 'https://rdap.ejemplo/domain/rara.top', 'https://rdap.ejemplo/domain/otra.top'], 'la lista de registros se guarda'); assert.equal(await edadDe('algo.es', { trae, archivo }), undefined);
+  assert.equal(await edadDe('x.top', { trae: async () => { throw new Error('sin Internet'); }, archivo }), undefined);
+  assert.deepEqual([4, 200, 4000].map((d) => deEdad(new Date(Date.now() - d * 864e5), 'x.top')[0]).map((x) => [x.id, x.peso]), [['nueva', 'ojo'], ['edad', 'dato'], ['edad', 'dato']]);
+});
+
+const h = (titulo, cuerpo) => `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${titulo}</title></head><body style="font:16px/1.5 sans-serif">${cuerpo}</body></html>`, LEGAL = '<footer><a href="/aviso-legal">Aviso legal</a> <a href="/contacto">Contacto</a></footer>', FIJO = Date.now() + 5 * 3600e3 + 777e3;
+const TARJETA = '<form action="/cobra" method="post"><label>Número de tarjeta <input autocomplete="cc-number"></label><label>CVV <input autocomplete="cc-csc"></label><button>Pagar</button></form>', RELOJ = (fin) => `<script>const fin=${fin},pinta=()=>{const s=Math.max(0,Math.round((fin-Date.now())/1000));document.getElementById('r').textContent=[Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(x=>String(x).padStart(2,'0')).join(':')};pinta();setInterval(pinta,1000)</script>`;
+/** Cada una con su dirección, qué hay que decir de ella y con qué pruebas. */
+const WEBS = {
+  'correos-envio.top': ['no', ['pasa', 'pide', 'nadie'], (q) => (q.url === '/p?id=88' ? { ir: '/pago' } : h('Correos | Seguimiento de envíos', `<h1>Su paquete está pendiente</h1><p>Pague 1,99 €.</p>${TARJETA}`))],
+  'verifica-humano.live': ['no', ['pega'], () => h('Verification', '<h2>Verify you are human</h2><button id=b>I am not a robot</button><div id=m hidden><p>1. Press Windows key + R</p><p>2. Press Ctrl + V</p><p>3. Press Enter</p></div><script>b.onclick=()=>{navigator.clipboard.writeText(\'powershell -w hidden -c "echo prueba"\');m.hidden=false}</script>')],
+  'ofertas-ya.shop': ['ojo', ['marcadas', 'renueva', 'nodevuelve', 'cuenta', 'inventado'], () => h('Zapatillas -70%', `<h1>Zapatillas</h1><p>¡La oferta termina en <b id=r></b>!</p><p id=v></p><form><label><input type=checkbox checked> Añadir Club Premium por 39,95 € al mes</label><button>Comprar</button></form><p style="font-size:9px;color:#bbb">Se renovará automáticamente cada mes. No se admiten devoluciones.</p>${LEGAL}<script>v.textContent=(20+Math.floor(Math.random()*60))+' personas están viendo este producto'</script>${RELOJ('Date.now()+899000')}`)],
+  'cada-dia.shop': ['ojo', ['diaria'], () => h('Chollo del día', `<h1>Batidora 39 €</h1><p>El descuento acaba hoy: <b id=r></b></p>${LEGAL}${RELOJ('new Date().setHours(24,0,0,0)')}`)],
+  'soporte-ya.click': ['no', ['soporte'], () => h('Windows Defender', '<h1>Su ordenador está bloqueado</h1><p>Se ha detectado un virus troyano. Llame al soporte de Windows: 900 123 456</p><script>alert("ATENCIÓN: su equipo está infectado")</script>')],
+  'baja.top': ['no', ['descarga'], () => h('Factura', '<p>Descargando…</p><script>setTimeout(()=>location="/factura.exe",50)</script>')],
+  'disfraz.top': ['no', ['pasa', 'disfraz'], (q) => (/Mobile/.test(q.headers['user-agent']) ? h('Santander', '<h1>Banco Santander</h1><form><label>Clave de acceso <input type=password></label><button>Entrar</button></form>') : { ir: 'http://periodico.es/' })],
+  'permite.live': ['no', ['avisos'], () => h('Un paso más', '<h1>Pulsa «Permitir» para demostrar que no eres un robot</h1><script>Notification.requestPermission()</script>')],
+  'curiosa.top': ['ojo', ['casa'], () => h('Hola', '<h1>Fotos</h1><p>Mis fotos.</p><script>fetch("http://192.168.1.1/login").catch(()=>{})</script>')],
+  // Y estas no han hecho nada
+  'tienda-honrada.es': ['nada', [], () => h('Tienda Honrada', `<h1>Botas de monte</h1><p>La oferta termina en <b id=r></b></p><p>Solo quedan 3 unidades</p><p>89,00 €, IVA incluido</p>${TARJETA}${LEGAL}${RELOJ(FIJO)}<div id=cookies style="position:fixed;bottom:0">Usamos cookies <button>Aceptar</button> <button>Rechazar</button></div>`)],
+  'www.bbva.es': ['nada', ['suya'], () => h('BBVA | Banca online', `<h1>Accede a tu cuenta</h1><form><label>DNI <input name=dni></label><label>Contraseña <input type=password></label><button>Entrar</button></form>${LEGAL}`)],
+  'periodico.es': ['nada', [], () => h('El periódico de aquí', `<h1>Noticias</h1><p>${'Hoy ha llovido mucho en la costa. '.repeat(80)}</p>${LEGAL}`)],
+  'mi-blog.es': ['nada', [], () => h('El blog de Ana', `<h1>Cómo hago el pan</h1><p>${'Se amasa despacio. '.repeat(60)}</p><form><label>Tu correo <input type=email></label><button>Suscribirme</button></form>`)],
+  'miapp.es': ['nada', [], () => h('MiApp: entra en tu cuenta', '<h1>Entra</h1><form><label>Correo <input type=email></label><label>Contraseña <input type=password></label><label><input type=checkbox checked> Recordarme</label><button>Entrar</button></form><a href="/terminos">Términos</a>')],
+  'antibot.es': ['nada', [], () => h('Just a moment...', '<h1>antibot.es</h1><p>Verifying you are human. This may take a few seconds.</p>')],
+  'noticia.es': ['nada', [], () => h('El timo del falso captcha', `<article><h1>El timo del falso captcha</h1><p>Te pide pulsar la tecla Windows + R, después Ctrl + V y Enter. Lo que pegas es una orden de PowerShell que baja un virus.</p><p>${'Los expertos recomiendan cerrar la página y avisar. '.repeat(50)}</p><button onclick="navigator.clipboard.writeText(location.href)">Copiar enlace</button></article>${LEGAL}`)],
+};
+
+test('Abre cada enlace por ti: reconoce nueve trampas y no acusa a siete webs honradas', async () => {
+  const pedidos = [], s = createServer((q, r) => { const de = q.headers.host?.replace(/:\d+$/, ''); pedidos.push(`${q.method} ${de}${q.url}`); if (q.url.endsWith('.exe')) return r.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="factura.exe"' }).end('MZ'); const x = WEBS[de]?.[2](q); if (!x) return r.writeHead(404).end('no'); if (x.ir) return r.writeHead(302, { location: x.ir }).end(); r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(x); }); await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); });
+  const nav = await lanza({ proxy: undefined, args: ['--no-proxy-server', `--host-resolver-rules=MAP * 127.0.0.1:${s.address().port}`] });
+  try {
+    const cola = Object.entries(WEBS), sale = {}; await Promise.all(Array.from({ length: 4 }, async () => { for (let x; (x = cola.shift()); ) sale[x[0]] = await mefio(`http://${x[0]}/${x[0] === 'correos-envio.top' ? 'p?id=88' : ''}`, { nav, destino: join(D, x[0]), espera: 15500, edad: async () => undefined }); }));
+    for (const [w, [que, ids]] of Object.entries(WEBS)) { const r = sale[w], hay = r.hechos.map((x) => x.id); assert.equal(r.que, que, `${w}: ${JSON.stringify(r.hechos)}`); for (const id of ids) assert.ok(hay.includes(id), `${w} sin ${id}: ${hay}`); if (que === 'nada') assert.ok(!r.hechos.some((x) => ['no', 'ojo'].includes(x.peso)), w); }
+    assert.ok(sale['antibot.es'].abiertas[0].para, 'ante una comprobación de persona se para'); assert.match(enTexto(sale['antibot.es']), /ahí me paro/); assert.equal(pedidos.some((x) => x.startsWith('POST')), false, 'no ha enviado nada'); assert.ok(!pedidos.some((x) => x.includes('192.168.')), 'ni ha dejado salir hacia la casa');
+    const r = sale['correos-envio.top'], html = await readFile(join(r.carpeta, 'index.html'), 'utf8'); assert.match(html, /No te fíes/); assert.match(html, /Se presenta como Correos/); assert.ok(existsSync(join(r.carpeta, 'movil-1.jpg')) && existsSync(join(r.carpeta, 'pc-1.jpg'))); assert.match(enTexto(r), /^NO TE FÍES/);
+    // Un mensaje entero: lo que ya es de la marca no se abre, y lo que da de baja no se toca
+    pedidos.length = 0; const m = await mefio('Tu pedido de BBVA está en http://www.bbva.es/x y si no quieres más mensajes, http://mi-blog.es/unsubscribe?u=8', { nav, destino: join(D, 'mensaje'), edad: async () => undefined }); assert.deepEqual([m.abiertas.length, pedidos.length, m.que], [0, 0, 'nada']);
+  } finally { await nav.close(); s.closeAllConnections(); s.close(); }
+});
+
+test('Lo que dice la IA solo puede hacer desconfiar más, y tiene que señalar la frase', async () => {
+  const ia = { url: 'http://localhost/v1', modelo: 'x', casa: true, memoria: 8000 }, di1 = (j) => async () => ({ estado: 200, texto: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(j) } }] }) }), T = 'Soy el casero. Ingresa 600 € y te mando las llaves.';
+  assert.equal((await opina(ia, T, { trae: di1({ pide: 'dinero', cita: 'Ingresa 600 €', porque: 'x', es: 'engaño' }) })).cita, 'Ingresa 600 €'); assert.equal((await opina(ia, T, { trae: di1({ pide: 'dinero', cita: 'Manda tu tarjeta', porque: 'x', es: 'engaño' }) })).cita, '', 'esa frase no está en el mensaje');
+});
+
+test('Con una IA: lee la foto de un mensaje, ve de quién es un logotipo, y nunca quita una sospecha', async () => {
+  const ia = { url: 'http://localhost/v1', modelo: 'x', casa: true, memoria: 8000, ojos: true }, oye = []; let n = 0; const con = (dichos, mas) => ({ abre: false, destino: join(D, `ia-${n++}`), edad: async () => undefined, buscaIa: async () => ia, trae: async (_, b) => { oye.push(b); return { estado: 200, texto: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(dichos.shift()) } }] }) }; }, ...mas });
+  const T = 'Buenas, soy del taller. Ingresa la factura en esta otra cuenta, que la de siempre ya no vale.', CAMBIA = { quiere: 'pagar', cita: 'Ingresa la factura en esta otra cuenta', motivo: 'cambia la cuenta donde se paga', es: 'engaño' };
+  const a = await mefio(T, con([CAMBIA])); assert.equal(a.que, 'ojo', 'la IA sola no puede decir «No te fíes»'); assert.match(enTexto(a), /A la IA le parece un engaño[^]*llama al número de siempre/); assert.equal((await mefio(T, con([{ ...CAMBIA, cita: 'Dame tu contraseña' }]))).que, 'nada', 'lo que se inventa no cuenta'); assert.equal((await mefio(T, con([{ ...CAMBIA, motivo: 'ninguno: es un mensaje normal' }]))).que, 'nada', 'sin motivo no acusa');
+  oye.length = 0; const c = await mefio('Correos: su paquete está retenido, pague 1,99 € en https://correos-envio.top/p', con([{ ...CAMBIA, es: 'normal' }])); assert.deepEqual([c.que, oye.length], ['no', 0], 'si ya está claro, no se le pregunta');
+  const f = await mefio('', con([{ texto: 'Hola mamá, este es mi número nuevo. Pague en https://correos-envio.top/p' }], { foto: Buffer.from('foto') })); assert.equal(f.que, 'ojo'); assert.match(f.texto, /número nuevo/); assert.match(JSON.stringify(oye[0]), /image_url|images/); await assert.rejects(mefio('', con([], { foto: Buffer.from('foto'), buscaIa: async () => undefined })), /Copia el mensaje y pégalo/);
+  // Una copia en la que el nombre solo está dibujado: sin IA solo se ve que pide la tarjeta
+  const s = createServer((q, r) => r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(h('Pago', '<img alt="" width=200 height=60><h1>Último paso</h1><form><label>Número de tarjeta <input autocomplete=cc-number></label><label>CVV <input autocomplete=cc-csc></label><button>Pagar 1,99 €</button></form>'))); await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); }); const nav = await lanza({ proxy: undefined, args: ['--no-proxy-server', `--host-resolver-rules=MAP * 127.0.0.1:${s.address().port}`] });
+  try { const w = 'http://entrega-77.top/', [sin, vista, inventa] = await Promise.all([mefio(w, con([], { nav, abre: true, buscaIa: undefined })), mefio(w, con([{ nombre: 'Correos' }], { nav, abre: true })), mefio(w, con([{ nombre: 'Panadería Loli' }], { nav, abre: true }))]); assert.deepEqual([sin.que, vista.que, inventa.que], ['ojo', 'no', 'ojo']); assert.match(enTexto(vista), /se presenta como Correos, pero la dirección es entrega-77\.top/); } finally { await nav.close(); s.closeAllConnections(); s.close(); }
+});
+
+test('Desde la terminal, sin abrir nada', async () => {
+  const [codigo, dice] = await new Promise((ok) => { execFile(process.execPath, [fileURLToPath(new URL('mefio.mjs', import.meta.url)), '--sin-abrir', '--sin-ia', 'Correos: su paquete está retenido. Pague 1,99 € en https://correos-envio.top/p'], { env: { ...process.env, TESTARUDO_CARPETA: D } }, (e, t) => ok([e?.code ?? 0, t])); });
+  assert.equal(codigo, 1); assert.match(dice, /NO TE FÍES[^]*correos-envio\.top no es suya[^]*017/);
+});
