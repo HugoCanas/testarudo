@@ -95,8 +95,8 @@ export const nombra = (t, di = TAL_CUAL) => {
 /** Las frases que se buscan sin estar escritas en un di`…`: la prueba de en.mjs mira que estén todas. */
 export const SUELTAS = [...Object.values(VE).flatMap(([, ...l]) => l), ...SECRETAS.map(([de]) => de), ...NOMBRES.map((x) => `${x} «{0}»`), ...SIN_NOMBRE];
 
-/** Si esa dirección es de este mismo ordenador. */
-export const deCasa = (u) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(u).hostname);
+/** Si esa dirección es de este mismo ordenador. Vale con cualquier nombre que acabe en localhost, y con un punto detrás: el navegador los lleva todos aquí. 0.0.0.0 es lo que ponen muchos programas al arrancar. */
+export const deCasa = (u) => /^((.+\.)?localhost\.?|0\.0\.0\.0|127(\.\d+){3}|\[(::1?|::ffff:(0:0|7f[\da-f]{2}:[\da-f]{1,4}))\])$/.test(new URL(u).hostname);
 /** Direcciones que ni se abren ni se pulsan, por si hacen algo. */
 export const NO_TOCAR = /log.?out|sign.?out|salir|cerrar.?sesi|delete|remove|borrar|eliminar|unsubscribe|de.baja/i;
 /** Lo que pide robots.txt que no abran los programas, o el que se llame como `quien`: si le nombra, vale solo lo que dice de él. Gana la regla más larga. */

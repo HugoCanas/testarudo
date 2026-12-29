@@ -9,7 +9,7 @@ import { describe, it as prueba } from 'node:test';
 import { pide } from './ajustes.mjs';
 import { secretos } from './codigo.mjs';
 import { sirve } from './manos-web.mjs';
-import { aQuien, claveDe, direccionDe, enDatos, resumen, revisa, sonVarias, vetos, vistazo } from './vistazo.mjs';
+import { aQuien, claveDe, deCasa, direccionDe, enDatos, resumen, revisa, sonVarias, vetos, vistazo } from './vistazo.mjs';
 
 const van = [], it = (...a) => van.push(a); // se apuntan aquí y al final se hacen de dos en dos, que casi todo es esperar al navegador
 
@@ -104,14 +104,14 @@ addEventListener('click', (e) => { const a = e.target.closest('a'); if (a) { e.p
 
 it('en una web publicada solo mira: no envía nada, no entra donde no debe y avisa si depende de tu ordenador', async () => {
   const pedidas = [], PAGINA = `<!doctype html><html lang="es"><head>${CABEZA}<meta name="robots" content="noindex"><title>Notas</title></head><body><h1>Notas</h1><p>${FRASE}</p><a href="/privado/a">Privado</a><a href="/cerrar-sesion">Cerrar sesión</a><a href="/falla">Falla</a><a href="http://localhost:5173/admin">Panel</a>
-<button onclick="fetch('/borra', { method: 'POST' })">Borrar todo</button><form method="post" action="/enviar"><button>Enviar</button></form><script>fetch('http://localhost:9/api').catch(() => {});</script></body></html>`;
+<button onclick="fetch('/borra', { method: 'POST' })">Borrar todo</button><form method="post" action="/enviar"><button>Enviar</button></form><script>for (const x of ['localhost:9/api', 'localhost.:9/a', 'datos.localhost:9/b', '0.0.0.0:9/c', '[::1]:9/d']) fetch('http://' + x).catch(() => {});</script></body></html>`;
   const casa = createServer((q, r) => { pedidas.push(`${q.method} ${q.url}`); if (q.url === '/robots.txt') return r.writeHead(200, { 'content-type': 'text/plain' }).end('User-agent: *\nDisallow: /privado/'); r.writeHead(q.url === '/' ? 200 : 500, { 'content-type': 'text/html' }).end(q.url === '/' ? PAGINA : ''); });
   await new Promise((ok) => casa.listen(0, '127.0.0.1', ok));
   try {
     const destino = join(await mkdtemp(join(tmpdir(), 'testarudo-')), 'sale'); await vistazo({ donde: `http://127.0.0.1:${casa.address().port}/`, destino, avisa: () => {}, pulsa: true, publica: true });
     const j = JSON.parse(await readFile(join(destino, 'vistazo.json'), 'utf8')), de = (tipo) => j.salen.filter((x) => x.tipo === tipo).map((x) => [x.quien, x.dice].filter(Boolean).join(' | '));
     assert.deepEqual(pedidas.filter((x) => !x.startsWith('GET ') || /privado|sesion/.test(x)), [], 'nada enviado, ni páginas vetadas, ni la de salir');
-    assert.deepEqual([de('local').sort(), de('pagina'), de('noindex').length, de('insegura').length, de('nada')], [['el enlace «Panel» | http://localhost:5173/admin', 'http://localhost:9/api'], ['el enlace «Falla» | /falla el servidor falla (500)'], 1, 1, []], 'lo que no ha podido enviar no es culpa suya');
+    assert.deepEqual([de('local').sort(), de('pagina'), de('noindex').length, de('insegura').length, de('nada')], [['el enlace «Panel» | http://localhost:5173/admin', 'http://0.0.0.0:9/c', 'http://[::1]:9/d', 'http://datos.localhost:9/b', 'http://localhost.:9/a', 'http://localhost:9/api'], ['el enlace «Falla» | /falla el servidor falla (500)'], 1, 1, []], 'lo que no ha podido enviar no es culpa suya');
   } finally { casa.close(); casa.closeAllConnections(); }
 });
 
@@ -136,6 +136,12 @@ it('una web de fuera se abre con la caja de seguridad del navegador, y salen sus
   const s = createServer((q, r) => r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<!doctype html><html lang="es"><head>${CABEZA}<title>Tienda</title></head><body><h1>Tienda</h1><p>${FRASE}</p></body></html>`)); await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); });
   const { chromium } = pide('playwright'), lanzaba = chromium.launch, cajas = [], destino = await mkdtemp(join(tmpdir(), 'fuera-')); chromium.launch = (o) => { const fuera = !!o.chromiumSandbox; if (fuera) cajas.push(fuera); return lanzaba.call(chromium, { ...o, ...(o.args && { proxy: undefined, args: [...o.args, '--no-proxy-server', `--host-resolver-rules=MAP tienda.example 127.0.0.1:${s.address().port}`] }) }); };
   try { await vistazo({ donde: 'http://tienda.example/', destino, avisa: () => {} }); assert.ok(cajas.length > 0); for (const f of ['pc.jpg', 'movil.jpg']) assert.ok((await readFile(join(destino, f))).length > 3000); } finally { chromium.launch = lanzaba; s.close(); s.closeAllConnections(); }
+});
+
+it('sabe qué direcciones son de este ordenador, se escriban como se escriban, y no confunde las que se le parecen', () => {
+  for (const x of ['localhost', 'localhost.', 'LOCALHOST:5173', 'mi-web.localhost', 'mi-web.localhost.', '127.0.0.1', '127.0.0.1.', '127.1', '127.8.8.8', '0.0.0.0', '0', '[::1]', '[::]', '[0:0:0:0:0:0:0:1]', '[::ffff:127.0.0.1]']) assert.equal(deCasa(`http://${x}/`), true, x);
+  for (const x of ['localhost.top', 'milocalhost', 'localhost.com.', '127.0.0.1.pagos.top', '128.0.0.1', '192.168.1.1', '10.0.0.1', '[::2]', '[::ffff:8.8.8.8]', '[fd00::1]', 'mi-web.com']) assert.equal(deCasa(`http://${x}/`), false, x);
+  assert.deepEqual(['mi-web.localhost:3000/a', '0.0.0.0:3000', 'localhost.top'].map(direccionDe), ['http://mi-web.localhost:3000/a', 'http://0.0.0.0:3000/', 'https://localhost.top/']);
 });
 
 describe('Vistazo', { concurrency: 2 }, () => { for (const x of van) prueba(...x); });
