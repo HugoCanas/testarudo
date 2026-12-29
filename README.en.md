@@ -114,3 +114,9 @@ Your saved details, such as your name or email, aren't shown to any AI.
 - The long test, in which an AI uses a program until it finds what fails, and its report.
 - The tools for schoolwork, described in [LEEME.md](LEEME.md).
 - The code and its comments. [AGENTS.md](AGENTS.md) explains how it's made and how to test changes.
+
+## Licence
+
+[MIT](LICENSE): you can use it, change it and share it, also to make money, as long as you keep the notice with the author's name. It's offered as is, without any guarantee.
+
+Not everything belongs to this project: `extension/axe.js` is [axe-core](https://github.com/dequelabs/axe-core), under the MPL 2.0 licence, and the skills in `.claude/skills/` have [their own](.claude/skills/LICENCIAS.md).

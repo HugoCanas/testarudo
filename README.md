@@ -115,3 +115,9 @@ Tus datos guardados, como el nombre o el correo, no se le enseñan a ninguna IA.
 
 - [AGENTS.md](AGENTS.md): cómo está hecho y cómo se prueban los cambios.
 - [LEEME.md](LEEME.md): las herramientas para trabajos de clase, como el manual, la memoria, la defensa y los exámenes.
+
+## Licencia
+
+[MIT](LICENSE): puedes usarlo, cambiarlo y compartirlo, también para ganar dinero, si mantienes el aviso con el nombre del autor. Se ofrece tal cual, sin garantía.
+
+No todo es de este proyecto: `extension/axe.js` es [axe-core](https://github.com/dequelabs/axe-core), con licencia MPL 2.0, y las habilidades de `.claude/skills/` tienen [las suyas](.claude/skills/LICENCIAS.md).
