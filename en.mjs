@@ -877,7 +877,7 @@ export const EN = {
   "Usa una web paso a paso desde la terminal y cuenta qué cambia: \"escribe:Nombre=Ana\" \"pulsa:Guardar\". Lo aprende cualquier IA con: npx skills add HugoCanas/testarudo": "Uses a website step by step from the terminal and says what changes: \"escribe:Name=Ana\" \"pulsa:Save\". Any AI learns it with: npx skills add HugoCanas/testarudo",
   "Le da manos a tu IA (Claude Code, Cursor…) para que pruebe webs y haga guías": "Gives your AI hands (Claude Code, Cursor…) to test websites and make guides",
   "prueba": "test",
-  "La IA de tu ordenador (Ollama, LM Studio…) usa la web como una persona hasta encontrar lo que falla, con un vídeo de cada fallo": "The AI on your computer (Ollama, LM Studio…) uses the site like a person until it finds what fails, with a video of each fault",
+  "La IA de tu ordenador (Ollama, LM Studio…) usa la web como una persona hasta encontrar lo que falla, con un vídeo de cada fallo. Si la IA es pequeña, la guía paso a paso y dice también lo que va bien; con --libre va por su cuenta, y con --guiada se guía a cualquiera": "The AI on your computer (Ollama, LM Studio…) uses the site like a person until it finds what fails, with a video of each fault. If the AI is small, it guides it step by step and also tells you what works well; with --libre it goes on its own, and with --guiada any AI is guided",
   "ia": "ai",
   "MODELO": "MODEL",
   "Mira qué IA hay en tu ordenador, le hace un examen corto y elige cuál se usa": "Looks at which AI is on your computer, gives it a short exam and chooses which one is used",
