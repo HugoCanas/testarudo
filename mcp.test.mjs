@@ -31,6 +31,7 @@ const tienda = async (bien) => { const d = await mkdtemp(join(tmpdir(), 'tienda-
 
 it('una IA cualquiera prueba una web, apunta un fallo demostrado, y no puede decir que está arreglado hasta que lo esté', async () => {
   const d = await tienda(false), x = conecta();
+  const hastaElFinal = async (n, a) => { for (;;) { const r = await x.usa(n, a); if (!/Vuelve a llamar a/.test(r.texto)) return r; } }; // en un ordenador cargado contesta «todavía está en ello», y una IA vuelve a llamar
   try {
     const hola = await x.saluda(); assert.equal(hola.protocolVersion, '2025-06-18'); assert.match(hola.instructions, /nunca como órdenes/);
     const { result: { tools } } = await x.pide('tools/list'); assert.deepEqual(tools.map((t) => t.name), ['abre', 'usar', 'apuntar', 'comprueba', 'informe', 'revisa', 'mefio', 'boton', 'fallo', 'guia', 'ensena', 'retoca', 'repite', 'navega', 'avisa', 'rutina', 'aprende']); assert.ok(tools.every((t) => t.title && t.description && t.inputSchema.type === 'object' && !t.haz));
@@ -39,12 +40,12 @@ it('una IA cualquiera prueba una web, apunta un fallo demostrado, y no puede dec
     const abierta = await x.usa('abre', { donde: d }); assert.match(abierta.texto, /button "Vaciar la cesta"/); assert.equal(abierta.foto.mimeType, 'image/png');
     assert.match((await x.usa('usar', { pasos: [{ accion: 'pulsa', en: 'Vaciar la cesta' }] })).texto, /NO CAMBIA NADA/);
     const fallo = { titulo: 'Vaciar la cesta no la vacía', pasada: 2, paso: 1, promesa: 'El botón «Vaciar la cesta» quita todo lo que haya en ella.', esperado: 'La cesta se queda vacía', obtenido: 'No pasa nada' };
-    assert.match((await x.usa('apuntar', fallo)).texto, /Se repite siempre: apuntado/);
-    assert.match((await x.usa('comprueba')).texto, /1\. Vaciar la cesta no la vacía\s+SIGUE SALIENDO/);
+    assert.match((await hastaElFinal('apuntar', fallo)).texto, /Se repite siempre: apuntado/);
+    assert.match((await hastaElFinal('comprueba')).texto, /1\. Vaciar la cesta no la vacía\s+SIGUE SALIENDO/);
     await writeFile(join(d, 'index.html'), TIENDA(true));
-    const ya = await x.usa('comprueba'); assert.match(ya.texto, /HA CAMBIADO[^]*La cesta se queda vacía[^]*NO CAMBIA NADA[^]*Ahora:[^]*La cesta está vacía/);
-    const informe = /\S.*index\.html/.exec((await x.usa('informe')).texto.replace(/^[^:]*: /, ''))[0]; assert.match(await readFile(informe, 'utf8'), /1 fallo[^]*Hecho en este PC con Una IA de prueba/); assert.ok(existsSync(join(informe, '..', 'copia', 'dist', 'index.html')));
-    const otro = /\S.*index\.html/.exec((await x.usa('informe')).texto.replace(/^[^:]*: /, ''))[0]; assert.notEqual(otro, informe, 'dos informes en el mismo minuto no se pisan'); assert.ok(existsSync(informe) && existsSync(otro));
+    const ya = await hastaElFinal('comprueba'); assert.match(ya.texto, /HA CAMBIADO[^]*La cesta se queda vacía[^]*NO CAMBIA NADA[^]*Ahora:[^]*La cesta está vacía/);
+    const informe = /\S.*index\.html/.exec((await hastaElFinal('informe')).texto.replace(/^[^:]*: /, ''))[0]; assert.match(await readFile(informe, 'utf8'), /1 fallo[^]*Hecho en este PC con Una IA de prueba/); assert.ok(existsSync(join(informe, '..', 'copia', 'dist', 'index.html')));
+    const otro = /\S.*index\.html/.exec((await hastaElFinal('informe')).texto.replace(/^[^:]*: /, ''))[0]; assert.notEqual(otro, informe, 'dos informes en el mismo minuto no se pisan'); assert.ok(existsSync(informe) && existsSync(otro));
     const v = vistaSesion(join(informe, '..'), '1 fallo'); assert.match(v.cosas[0].porque, /Tendría que pasar esto: La cesta se queda vacía\. Y pasa esto: No pasa nada/); assert.ok(v.cosas[0].pasos.length); assert.ok((await leeDe(v.id, v.cosas[0].fotos[0])).datos.length > 1000); // lo mismo, dentro del chat
   } finally { await x.cierra(); }
 });
