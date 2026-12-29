@@ -18,7 +18,8 @@ it('la tarea del sistema mira lo que toca con Testarudo cerrado, y se quita sin 
   try {
     await pon(); assert.equal(await puesto(), true); await pon(); // ponerla dos veces no hace dos
     const ya = { win32: ['schtasks.exe', ['/Run', '/TN', NOMBRE]], darwin: ['launchctl', ['kickstart', `gui/${process.getuid?.()}/${NOMBRE}`]], linux: ['systemctl', ['--user', 'start', '--no-block', `${NOMBRE}.service`]] }[process.platform]; execFileSync(...ya, { stdio: 'inherit' }); // sin esperar a la media hora
-    for (let i = 0; i < 120 && pendientes()[0].activa; i++) await pausa(500); const [a] = pendientes(); console.log(JSON.stringify(a)); assert.deepEqual([a.activa, a.vio], [false, 'Abierto']);
+    for (let i = 0; i < 120 && pendientes()[0].activa && !pendientes()[0].sinAviso; i++) await pausa(500); const [a] = pendientes(); console.log(JSON.stringify(a)); assert.equal(a.vio, 'Abierto');
+    if (process.platform === 'linux') assert.deepEqual([a.activa, a.sinAviso?.veces], [true, 1], 'el Linux de GitHub no tiene pantalla: el aviso no ha salido, así que no se da por hecho'); else assert.equal(a.activa, false);
   } finally { await quita(); web.close(); web.closeAllConnections(); }
   assert.equal(await puesto(), false);
 });
