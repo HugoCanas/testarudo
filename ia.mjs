@@ -222,6 +222,8 @@ export async function encarga(ia, texto, turnos, { registro, herramientas, usa, 
   avisa(''); return { salida: corte ? 1 : 0, registro, tiempo, dice, medias, corte };
 }
 
+/** Si a esta IA se le puede dar una foto. La que no se sabe, se prueba. */
+export const veFotos = (ia) => !!ia && !ia.sinOjos && ia.ojos !== false;
 /** Un examen corto: si sabe pedir una herramienta bien y si ve lo que hay en una foto. */
 export async function examina(ia, { trae, foto } = {}) {
   const herramientas = [{ name: 'usar', description: di`Hace esos pasos en la web, en orden.`, inputSchema: { type: 'object', required: ['pasos'], properties: { pasos: { type: 'array', items: { type: 'object', required: ['accion'], properties: { accion: { type: 'string', enum: ['pulsa', 'escribe'] }, en: { type: 'string' }, texto: { type: 'string' } } } } } } }], desde = Date.now();

@@ -41,7 +41,7 @@ Se abre su página en tu navegador. Ahí escribes lo que necesitas con tus palab
 
 ### ¿Me fío?
 
-Pega un mensaje raro y te dice si es un engaño, por qué, y qué hacer. Si lleva un enlace, lo abre por ti en un navegador aparte y vacío, sin tus cuentas ni tus datos.
+Pega un mensaje raro y te dice si es un engaño, por qué, y qué hacer. Si lleva un enlace, lo abre por ti en un navegador aparte y vacío, sin tus cuentas ni tus datos. También vale una foto o una captura del mensaje, si la IA de tu ordenador ve fotos.
 
 ![El resultado de un mensaje que pedía la tarjeta: «No te fíes», y debajo qué hacer paso a paso](fotos/mefio.jpg)
 
