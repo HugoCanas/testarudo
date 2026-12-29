@@ -136,7 +136,7 @@ function Instala {
     try {
       if (-not (Corre $node "$Nuevo\node\node_modules\npm\bin\npm-cli.js" ci '--omit=dev' '--ignore-scripts' '--no-audit' '--no-fund' '--no-update-notifier' '--prefer-offline' '--fetch-retries=2' '--fetch-retry-maxtimeout=20000' "--cache=$Base\npm")) { throw ((T 'No he podido descargar las piezas que usa Testarudo. Comprueba que tienes Internet y vuelve a probar. Los detalles están en {0}' 'I could not download the parts Testarudo uses. Check your Internet connection and try again. The details are in {0}') -f $Apuntes) }
       if (-not (Corre $node "$Nuevo\entra.mjs" '--version') -or -not (Corre $node '--input-type=module' '-e' "import('./ajustes.mjs').then(m=>m.pide('playwright').chromium.name())")) { throw ((T 'Lo he preparado, pero no arranca, así que no lo instalo. Los detalles están en {0}' 'I prepared it, but it does not start, so I am not installing it. The details are in {0}') -f $Apuntes) }
-    } finally { Pop-Location }
+    } finally { Pop-Location; $Host.UI.RawUI.WindowTitle = 'Testarudo' } # npm le pone el suyo
     if ($habia) { $abierto = Cierra; Mueve $Programa $Antes }
     try { Mueve $Nuevo $Programa } catch { if ($habia) { Mueve $Antes $Programa }; throw }
   } catch { try { Borra $Nuevo } catch { }; if ($abierto -and (Hay "$Menu\Testarudo.lnk")) { Abre }; throw }

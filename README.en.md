@@ -21,7 +21,7 @@ It's free, there's no account to create and it works on Windows, Mac and Linux. 
 You get an icon on the desktop and another in the Start menu. When you open it, its page shows up in your browser, and you type what you need there in your own words. You don't need administrator rights or to install anything first: if you don't have Node.js, which is what makes it run, it downloads it from its official website and keeps it in Testarudo's folder.
 
 > [!NOTE]
-> Windows will probably warn you that it doesn't know the program. That's because it has no digital signature, which costs money. The warning doesn't say it's bad, or that it's good: if you downloaded the ZIP from this page and want to go on, press “More info” and “Run anyway”. If you don't trust it, or your antivirus blocks it, don't install it, and don't turn off any protection.
+> Windows will probably warn you that it doesn't know the program. That's because it has no digital signature, which costs money. The warning doesn't say it's bad, or that it's good: if you downloaded the ZIP from this page and want to go on, press “Run”, or “More info” and “Run anyway” if the window is blue. If you don't trust it, or your antivirus blocks it, don't install it, and don't turn off any protection.
 
 - **To close it:** closing the tab isn't enough. Press “Close Testarudo”, at the bottom of its page.
 - **To update it:** download the ZIP again and repeat the steps. Your data and your guides stay.

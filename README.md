@@ -21,7 +21,7 @@ Es gratis, no hay que crear ninguna cuenta y funciona en Windows, Mac y Linux. A
 Quedan un icono en el escritorio y otro en el menú Inicio. Al abrirlo, su página sale en tu navegador, y ahí escribes lo que necesitas con tus palabras. No hacen falta permisos de administrador ni instalar nada antes: si te falta Node.js, que es lo que lo hace funcionar, lo descarga de su web oficial y lo guarda en la carpeta de Testarudo.
 
 > [!NOTE]
-> Es probable que Windows avise de que no conoce el programa. Es porque no lleva firma digital, que es de pago. El aviso no dice que sea malo ni que sea bueno: si has descargado el ZIP de esta página y quieres seguir, pulsa «Más información» y «Ejecutar de todas formas». Si no te fías, o si tu antivirus lo bloquea, no lo instales y no apagues ninguna protección.
+> Es probable que Windows avise de que no conoce el programa. Es porque no lleva firma digital, que es de pago. El aviso no dice que sea malo ni que sea bueno: si has descargado el ZIP de esta página y quieres seguir, pulsa «Ejecutar», o «Más información» y «Ejecutar de todas formas» si la ventana es azul. Si no te fías, o si tu antivirus lo bloquea, no lo instales y no apagues ninguna protección.
 
 - **Para cerrarlo:** cerrar la pestaña no basta. Pulsa «Cerrar Testarudo», abajo en su página.
 - **Para ponerlo al día:** descarga el ZIP otra vez y repite los pasos. Tus datos y tus guías siguen ahí.

@@ -9,7 +9,9 @@ explorer.exe "$d\Instalar Testarudo.cmd"; Start-Sleep 12; Foto '1-aviso'
 Unblock-File "$d\Instalar Testarudo.cmd"; explorer.exe "$d\Instalar Testarudo.cmd"; Start-Sleep 12; Foto '2-pregunta'
 [Windows.Forms.SendKeys]::SendWait('s{ENTER}'); Start-Sleep 45; Foto '3-listo'
 Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'node.exe','conhost.exe','msedge.exe','chrome.exe' } | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)".Substring(0, [Math]::Min(230, "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)".Length)) }
-(New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 3; Foto '4-escritorio'
-Start-Process 'ms-settings:appsfeatures'; Start-Sleep 12; Foto '5-aplicaciones'
-Get-ChildItem "$env:LOCALAPPDATA\Programs\Testarudo", "$env:LOCALAPPDATA\testarudo" -ErrorAction SilentlyContinue | Select-Object FullName
-(New-Object -ComObject Shell.Application).MinimizeAll(); explorer.exe "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Testarudo\Desinstalar Testarudo.lnk"; Start-Sleep 10; Foto '6-quitar'
+[Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 2
+Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3; Foto '4-escritorio'
+Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Testarudo" | Select-Object -ExpandProperty Name
+explorer.exe "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Testarudo\Uninstall Testarudo.lnk"; Start-Sleep 10; Foto '5-quitar'
+[Windows.Forms.SendKeys]::SendWait('y{ENTER}'); Start-Sleep 15; Foto '6-quitado'
+"queda: $(Test-Path "$env:LOCALAPPDATA\Programs\Testarudo") $(Test-Path "$env:LOCALAPPDATA\testarudo") $(Test-Path "$([Environment]::GetFolderPath('Desktop'))\Testarudo.lnk") $(Test-Path HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Testarudo)"
