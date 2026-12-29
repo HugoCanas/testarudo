@@ -390,10 +390,11 @@ namespace Testarudo {
     static int[] Cuatro(Rectangle r) { return new[] { r.X, r.Y, r.Right, r.Bottom }; }
     /// <summary>Todo lo que hay en la ventana, de una vez: preguntar cosa por cosa tardaría mucho.</summary>
     static void Baja(AutomationElement e, int nivel, List<object> l) {
-      if (l.Count > 4000) return; var a = e.Cached; var tipo = a.ControlType; var rol = Mira.Rol(tipo); if (tipo == ControlType.Document && Equals(Hay(e, ValuePattern.IsReadOnlyProperty), true)) rol = "document";
+      if (l.Count > 4000) return; var a = e.Cached; var tipo = a.ControlType; if (tipo == ControlType.ScrollBar || a.AutomationId == "SystemMenuBar") return; var rol = Mira.Rol(tipo); if (tipo == ControlType.Document && Equals(Hay(e, ValuePattern.IsReadOnlyProperty), true)) rol = "document";
       var es = new List<string>(); if (!a.IsEnabled) es.Add("disabled"); if (a.IsOffscreen) es.Add("fuera"); if (a.HasKeyboardFocus) es.Add("focused"); if (a.IsPassword) es.Add("clave"); if (Equals(Hay(e, SelectionItemPattern.IsSelectedProperty), true)) es.Add("selected");
       var marca = Hay(e, TogglePattern.ToggleStateProperty); if (marca is ToggleState && (ToggleState)marca == ToggleState.On) es.Add("checked"); var abre = Hay(e, ExpandCollapsePattern.ExpandCollapseStateProperty); if (abre is ExpandCollapseState && (ExpandCollapseState)abre == ExpandCollapseState.Expanded) es.Add("expanded");
       var v = a.IsPassword ? "" : Hay(e, ValuePattern.ValueProperty) as string; if (v == null) { var n = Hay(e, RangeValuePattern.ValueProperty); if (n is double) v = ((double)n).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture); } if (v == null && rol == "textbox") v = Mira.Valor(e);
+      if (string.IsNullOrEmpty(v) && rol == "combobox") try { object s; if (e.TryGetCurrentPattern(SelectionPattern.Pattern, out s)) v = string.Join(", ", ((SelectionPattern)s).Current.GetSelection().Select(x => x.Current.Name)); } catch { }
       var r = a.BoundingRectangle; var i = cosas.Count; cosas[i] = e; l.Add(new { i, nivel, rol, nombre = Mira.Limpio(a.Name), id = a.AutomationId, pista = Mira.Limpio(a.HelpText), valor = Mira.Corta(v ?? "", 4000), es, caja = r.IsEmpty || double.IsInfinity(r.Width) ? null : new[] { (int)r.Left, (int)r.Top, (int)r.Right, (int)r.Bottom } });
       foreach (AutomationElement h in e.CachedChildren) Baja(h, nivel + 1, l);
     }

@@ -49,12 +49,15 @@ const TECLAS = { ctrl: 'Control', control: 'Control', mayus: 'Shift', shift: 'Sh
 export function tecla(t = '') { const k = t.split('+').map((x) => TECLAS[liso(x).replaceAll(' ', '')] ?? x.trim().toUpperCase()).join('+'); return SUELTAS.test(k) || JUNTAS.test(k) ? k : undefined; }
 
 /** Lo que hay en la ventana, como una pantalla de pantalla.mjs. Los cuadros y menús que se le han abierto encima van detrás, cada uno en su sitio. Lo que está fuera de la vista no se cuenta. */
-export function deArbol(trozos) {
-  const l = []; let fuera = 0;
-  for (const [k, { ventana, titulo = '', nodos }] of trozos.entries()) {
+export function deArbol(sueltos, principal) {
+  // Windows los da por orden de cuál está más arriba: la principal tiene que ir primero, o un «¿Eliminar?» pasaría por la ventana de siempre
+  const l = [], suya = sueltos.findIndex((x) => x.ventana === principal), trozos = suya < 0 ? sueltos : [sueltos[suya], ...sueltos.toSpliced(suya, 1)], titulos = trozos.map((x) => x.titulo); let fuera = 0;
+  for (const [i, { ventana, titulo = '', nodos }] of trozos.entries()) {
+    const k = principal === undefined ? i : ventana !== principal; let salta = Infinity; // un cuadro sale también dentro de la ventana de la que cuelga: con una vez basta
     const menu = !titulo, lugar = k ? (menu ? 'menu' : `dialog "${corta(titulo, 60)}"`) : ''; if (k) l.push({ nivel: 0, rol: menu ? 'menu' : 'dialog', nombre: titulo, estado: [], valor: '', lugar: '', pista: '', ventana });
     for (const n of nodos) {
-      if (!n.nivel) continue; const es = n.es ?? [], rol = n.rol || (n.nombre && 'group'); if (!rol) continue; if (es.includes('fuera') && !es.includes('focused')) { fuera++; continue; }
+      if (n.nivel > salta) continue; salta = Infinity; if (n.nivel && n.rol === 'dialog' && n.nombre && titulos.some((t, j) => j !== i && t === n.nombre)) { salta = n.nivel; continue; }
+      if (!n.nivel) continue; const es = n.es ?? [], rol = n.rol || (n.nombre && !n.nombre.endsWith(titulo || '\0') && 'group'); if (!rol) continue; if (es.includes('fuera') && !es.includes('focused')) { fuera++; continue; }
       l.push({ nivel: n.nivel - (k ? 0 : 1), rol, nombre: n.nombre ?? '', estado: es.filter((x) => !['fuera', 'clave'].includes(x)), valor: n.valor && n.valor !== n.nombre ? n.valor : '', lugar, pista: n.pista && n.pista !== n.nombre ? n.pista : '', id: n.id, i: n.i, caja: n.caja, ventana, clave: es.includes('clave'), delante: !k });
     }
   }
@@ -89,7 +92,7 @@ export function programas({ conQue = ventanas, leeFotos = lee, hay = instalados,
   async function mira() {
     const todas = await lista(), ahora = todas.find((x) => x.delante); if (ahora && ahora.ventana !== w.ventana && ahora.pid === w.pid && ahora.exe === w.exe) { w = ahora; guardado = false; } const yo = todas.find((x) => x.ventana === w.ventana); if (!yo) return undefined; w = yo;
     const no = veta(w); if (no) { const n = nombra(w); w = undefined; throw new Error(di`«${n}» no lo toco: ${no}.`); }
-    let antes, l = []; for (const t = Date.now(); Date.now() - t < 6000; await pausa(calma)) { l = deArbol(await m.pide('arbol', { ventana: w.ventana })); const f = firma(l); if (f === antes && l.length) break; antes = f; }
+    let antes, l = []; for (const t = Date.now(); Date.now() - t < 6000; await pausa(calma)) { l = deArbol(await m.pide('arbol', { ventana: w.ventana }), w.ventana); const f = firma(l); if (f === antes && l.length) break; antes = f; }
     if (l.filter((e) => e.nombre && !/^(minimi[sz]ar|maximi[sz]ar|cerrar|minimi[sz]e|maximi[sz]e|close|restore|restaurar|sistema|system)$/i.test(e.nombre)).length < 4) { const a = join(await sitio(), 'letras.png'), c = await m.pide('foto', { ventana: w.ventana, a }), [r = []] = await leeFotos([a]); l.push(...deLetras(r, c, w.ventana)); }
     return l;
   }
