@@ -1,0 +1,117 @@
+<img src="extension/iconos/testarudo.svg" alt="" width="64">
+
+# Testarudo
+
+**Un ayudante que usa Internet por ti, en tu ordenador.** Te dice si un mensaje es una estafa, te avisa cuando baja un precio, repite lo que le enseñas una vez y encuentra lo que está roto en una web.
+
+Es gratis, no hay que crear ninguna cuenta y funciona en Windows, Mac y Linux. Antes de comprar, enviar o borrar algo, siempre pregunta.
+
+*In English: Testarudo is a helper that uses the web for you, on your own computer. For now it only speaks Spanish.*
+
+![La página de Testarudo: una caja donde escribir lo que necesitas y ejemplos de lo que se le puede pedir](fotos/casa.jpg)
+
+## Empezar
+
+1. Instala [Node.js](https://nodejs.org), versión 22 o más nueva. Es el programa que lo hace funcionar.
+2. Abre una terminal. En Windows: tecla de Windows, escribe `cmd` y pulsa Intro.
+3. Pega esto y pulsa Intro:
+
+   ```sh
+   npx -y github:HugoCanas/testarudo#mejoras
+   ```
+
+Se abre su página en tu navegador. Ahí escribes lo que necesitas con tus palabras.
+
+> [!NOTE]
+> La primera vez tarda más, porque se descarga. Usa el Chrome o el Edge que ya tengas.
+
+## Qué puede hacer por ti
+
+| Quieres… | Escríbele, por ejemplo |
+|---|---|
+| Saber si un mensaje o una tienda son un engaño | ¿Me fío de este mensaje? Su paquete está retenido… |
+| Que te avise cuando pase algo en una web | Avísame cuando tienda.com/zapatillas baje de 50 € |
+| Que haga algo cada cierto tiempo * | Cada mañana a las 8 mira mi-periodico.com y hazme un resumen |
+| Una guía con fotos para enseñar a alguien | Hazme una guía de cómo se pide cita en mi-salud.es |
+| Que repita lo que ya le has enseñado | Descarga la factura |
+| Saber qué está roto en una web | Mira qué está roto en mi-web.com |
+
+\* Esto necesita una IA en tu ordenador. [Mira cómo se pone](#la-ia-si-la-quieres).
+
+### ¿Me fío?
+
+Pega un mensaje raro y te dice si es un engaño, por qué, y qué hacer. Si lleva un enlace, lo abre por ti en un navegador aparte y vacío, sin tus cuentas ni tus datos.
+
+![El resultado de un mensaje que pedía la tarjeta: «No te fíes», y debajo qué hacer paso a paso](fotos/mefio.jpg)
+
+> [!IMPORTANT]
+> No lo reconoce todo. «No veo nada raro» no quiere decir que sea de fiar. En España, el 017 de INCIBE ayuda gratis con estas dudas.
+
+### Enséñaselo una vez
+
+Haces algo tú, en una web o en un programa de Windows, y sale la guía con los pasos y las fotos, en una página y en PDF. Si era en una web, después puede repetirlo por ti con otros datos.
+
+### Lo que está roto en una web
+
+La abre en un ordenador y en un móvil, y en un minuto te enseña cada fallo con su foto y cómo se arregla. No necesita ninguna IA.
+
+![Tres fallos de una web de ejemplo: una foto que no se ve, un texto que pone «undefined km» y una tabla que no cabe en un móvil](fotos/vistazo.jpg)
+
+## Desde la terminal
+
+Escribe siempre `npx -y github:HugoCanas/testarudo#mejoras` y detrás una de estas:
+
+| Orden | Qué hace |
+|---|---|
+| `mira mi-web.com` | Busca lo que está roto |
+| `mefio "MENSAJE O WEB"` | Dice si es un engaño |
+| `avisa "CUANDO…"` | Te avisa cuando pase. Con `--siempre`, también si Testarudo está cerrado |
+| `cada "mañana a las 8…"` | Hace algo solo cada cierto tiempo |
+| `enseña mi-web.com` | Aprende algo viéndotelo hacer y saca la guía |
+| `haz` | Repite lo que le enseñaste |
+| `vigila GUÍA` | Comprueba que lo que le enseñaste sigue funcionando |
+| `movil` | Conecta tu móvil: te llegan los avisos y contestas desde ellos |
+| `extension` | Lo pone en Chrome, Edge o Brave |
+| `ayuda` | Las enseña todas |
+
+## La IA, si la quieres
+
+Para entender cualquier frase, resumir y hacer rutinas hace falta una IA en tu ordenador. Vale cualquiera de [Ollama](https://ollama.com) o [LM Studio](https://lmstudio.ai), que son gratis. Con esta orden mira cuáles tienes y elige la que mejor le va:
+
+```sh
+npx -y github:HugoCanas/testarudo#mejoras ia
+```
+
+### Con la IA que ya usas
+
+Claude Code, Cursor, VS Code y otras pueden usar Testarudo como herramienta. En Claude Code:
+
+```sh
+claude mcp add testarudo -- npx -y github:HugoCanas/testarudo#mejoras mcp
+```
+
+En las que se configuran con un archivo, suele ser así:
+
+```json
+{
+  "mcpServers": {
+    "testarudo": { "command": "npx", "args": ["-y", "github:HugoCanas/testarudo#mejoras", "mcp"] }
+  }
+}
+```
+
+## Tus datos
+
+Lo que haces se queda en tu ordenador. Algo sale solo en estos casos:
+
+- **Las webs que le pides abrir** reciben la visita, como si las abrieras tú. Abrir el enlace de un mensaje puede decirle a quien lo mandó que alguien lo ha abierto.
+- **En «¿Me fío?»** se pregunta al registro oficial de direcciones desde cuándo existe esa web. Solo se envía su nombre.
+- **Si conectas el móvil**, los avisos pasan por [ntfy](https://ntfy.sh). El nombre de tu canal es la llave: no se lo des a nadie. También puedes usar tu propio servidor.
+- **Si lo usas desde otra IA**, esa IA ve lo que Testarudo le cuenta.
+
+Tus datos guardados, como el nombre o el correo, no se le enseñan a ninguna IA.
+
+## Para quien programa
+
+- [AGENTS.md](AGENTS.md): cómo está hecho y cómo se prueban los cambios.
+- [LEEME.md](LEEME.md): las herramientas para trabajos de clase, como el manual, la memoria, la defensa y los exámenes.
