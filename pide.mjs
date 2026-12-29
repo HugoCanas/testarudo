@@ -8,7 +8,7 @@ import { basename, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { direccionDe, esDireccion } from './direcciones.mjs';
-import { dudaDe } from './enganos.mjs';
+import { dudaDe, enlacesDe } from './enganos.mjs';
 import { aFecha, parametros } from './haz.mjs';
 import { buscaIA, encoge, NO_HAY, turno } from './ia.mjs';
 import { di, IDIOMA, LENGUA } from './idioma.mjs';
@@ -101,6 +101,10 @@ const PROMETE = /\b(voy a|vamos a|d[eé]jame|ahora (abro|busco|miro)|un momento|
   SI = /^(s[ií]|vale|ok|okay|hazlo|adelante|dale|venga|claro|por supuesto|conf[ií]rm[ao](lo|la)?|env[ií]al[oa]|perfecto|de acuerdo|yes|yep|sure|do it|go ahead)([\s,.!]+(s[ií]|vale|ok|hazlo|adelante|dale|claro|que s[ií]|por favor|porfa|gracias|conf[ií]rm[ao](lo|la)?|env[ií]al[oa]|yes|please|do it|go ahead|thanks|thank you))*[\s.!]*$/iu,
   NO = /^(no|nop|mejor no|d[eé]jalo|cancela(lo|la|r)?|para|nope|don['’]?t( do it)?|stop|cancel( it)?)([\s,.!]+(no|gracias|lo hagas|d[eé]jalo|cancela(lo|la)?|para|mejor no|por favor|de momento|por ahora|thanks|thank you|please|don['’]?t))*[\s.!]*$/iu;
 
+/** Lo que tiene que haber dicho la persona para dejar algo puesto que siga solo. Más estrecho que para ofrecerlo: «cuánto cuesta cada noche» no lo pide. */
+const RATO = String.raw`(?:min\p{L}*|horas?|hours?|d[ií]as?|days?|mañanas?|mornings?|tardes?|afternoons?|semanas?|weeks?|mes(?:es)?|months?|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bados?|domingos?|(?:sun|mon|tues|wednes|thurs|fri|satur)days?)(?!\p{L})`, SOLO = {
+  rutina: { test: (t) => t.split('\n').some((x) => cuandoDe(x)) || new RegExp(String.raw`(?<!\p{L})(?:(?:cada|every|each)\s+(?:(?:\d+|medi[ao]|half an?|dos|tres|cuatro|seis|doce|two|three|other)\s+)?${RATO}|tod[oa]s l[oa]s\s+${RATO}|a diario|diariamente|daily|rutinas?|routines?|(?:mañana|hoy|esta (?:tarde|noche)|tomorrow|today|tonight)\s*,?\s*(?:a las?|at)\s+\d)`, 'iu').test(t) },
+  avisa: /av[ií]s[aeo]|pendiente|vigila|notif|alert|(let me know|tell me|warn me)\s+(when|if|once|as soon)/i };
 /** Las herramientas que se le dan a la IA para eso: cuantas menos, menos se lía. Las guías que más se parecen a lo que se pide, primero. */
 export function lasQueVan(tools, texto, memoria = 16000) {
   const q = propias(texto), poca = memoria < 8000, parecida = (t) => propias(`${t.title} ${t.description}`).filter((y) => q.some((w) => cerca(w, y))).length, guias = tools.filter((t) => t.carpeta).map((t, i) => [t, parecida(t), i]).toSorted((a, b) => b[1] - a[1] || a[2] - b[2]).slice(0, poca ? 3 : 8).map(([t]) => t), pega = (re) => re.test(texto);
@@ -116,18 +120,28 @@ export function lasQueVan(tools, texto, memoria = 16000) {
 export function charla({ m, mas = [], buscaIa = buscaIA, sale = () => {}, pregunta, trae, vueltas = 16 }) {
   let pasado = [], mensajes, dichas = '', leido = '', ia, espera, conIa = false, hizo = [];
   const todas = () => [...m.tools, ...mas], corte = (senal) => { if (senal?.aborted) throw Object.assign(new Error(di`Parado.`), { parado: true }); };
-  /** Lo que la IA no puede decidir sola, aunque se lo pida una web: abrir carpetas del ordenador, contestar por la persona o llevarse a otro sitio lo que se ha hablado. */
+  const casaDe = (u) => new URL(u).host.replace(/^www\./, ''), nombrada = (u) => dichas.includes(casaDe(u)) || leido.includes(u.replace(/\/$/, ''));
+  /** Una dirección que ni ha dicho la persona ni sale en lo leído se queda en la portada de ese sitio: en lo de detrás podría ir lo que se ha hablado. */
+  const recorta = (u) => { const h = casaDe(u); if (!leido || nombrada(u)) return u; if (h.length > 40 || h.split('.').length > 3) throw new Error(di`A esa dirección no voy: ni la ha pedido la persona ni sale en la página.`); return `${new URL(u).origin}/${/^(duckduckgo|google|bing)\./.test(h) ? new URL(u).search && `?q=${encodeURIComponent(new URL(u).searchParams.get('q') ?? '')}` : ''}`; };
+  /** Lo que la IA no puede decidir sola, aunque se lo pida una web: abrir carpetas del ordenador, contestar por la persona, dejar algo puesto que siga solo o llevarse a otro sitio lo que se ha hablado. */
   const cuida = (name, { confirma, ...args }) => {
+    if (SOLO[name] && Object.keys(args).length && !SOLO[name].test(dichas)) throw new Error(di`Eso no lo ha pedido la persona, así que no lo dejo puesto.`);
     for (const k of ['donde', 'carpeta', 'aviso']) { const v = args[k]; if (typeof v === 'string' && v && !esDireccion(v) && !direccionDe(v) && existsSync(v.trim()) && !dichas.includes(v.trim())) throw new Error(di`Esa carpeta no la ha nombrado la persona, así que no la abro.`); }
-    if (['navega', 'avisa'].includes(name) && args.donde && leido) { const u = direccionDe(args.donde.trim()), h = u && new URL(u).host.replace(/^www\./, ''); if (u && !dichas.includes(h) && !leido.includes(u.replace(/\/$/, ''))) { if (h.length > 40 || h.split('.').length > 3) throw new Error(di`A esa dirección no voy: ni la ha pedido la persona ni sale en la página.`); args.donde = `${new URL(u).origin}/${/^(duckduckgo|google|bing)\./.test(h) ? new URL(u).search && `?q=${encodeURIComponent(new URL(u).searchParams.get('q') ?? '')}` : ''}`; } }
+    for (const k of ['donde', 'aviso', ...(name === 'mefio' ? ['texto'] : [])]) { const u = typeof args[k] === 'string' && direccionDe(args[k].trim()); if (u && recorta(u) !== u) args[k] = recorta(u); }
+    if (name === 'mefio' && enlacesDe(args.texto).some((u) => recorta(u) !== u)) throw new Error(di`En «texto» pon el mensaje tal como lo ha escrito la persona: ese enlace no sale ni en lo que ha dicho ni en la página.`);
+    if (name === 'rutina' && args.que) {
+      const { rutas, webs } = sitiosDe(args.que), suyas = sitiosDe(dichas).rutas; if (rutas.some((x) => !suyas.includes(x))) throw new Error(di`Esa carpeta no la ha nombrado la persona, así que no la abro.`); if (webs.some((u) => recorta(u) !== u)) throw new Error(di`A esa dirección no voy: ni la ha pedido la persona ni sale en la página.`);
+      args.suyo = [...rutas, ...webs.filter((u) => dichas.includes(casaDe(u)))].join('\n'); // lo ha escrito la IA: cuando se haga, solo esto cuenta como dicho por la persona
+    }
     return args;
   };
-  async function usa({ name, arguments: args = {} }, senal, deIa) {
-    const t = todas().find((x) => x.name === name); if (!t) return { mal: true, texto: `${di`No existe la herramienta «${name}».`} ${di`Las que hay`}: ${todas().filter((x) => !x.sola).map((x) => x.name).join(', ')}` };
+  /** `ofrecidas` son las herramientas que se le han dado a la IA en este turno, si lo pide ella: otra no la puede usar. */
+  async function usa({ name, arguments: args = {} }, senal, ofrecidas) {
+    const t = todas().find((x) => x.name === name && (!ofrecidas || ofrecidas.some((y) => y.name === name))); if (!t) return { mal: true, texto: `${di`No existe la herramienta «${name}».`} ${di`Las que hay`}: ${(ofrecidas ?? todas().filter((x) => !x.sola)).map((x) => x.name).join(', ')}` };
     try {
-      const a = deIa ? cuida(name, args) : args; if (!t.sola) sale({ hace: name === 'navega' && a.donde ? di`Voy a ${a.donde.replace(/^https?:\/\/(www\.)?|\/$/g, '')}` : t.title });
+      const a = ofrecidas ? cuida(name, args) : args; if (!t.sola) sale({ hace: name === 'navega' && a.donde ? di`Voy a ${a.donde.replace(/^https?:\/\/(www\.)?|\/$/g, '')}` : t.title });
       const h = await Promise.race([t.haz(a, (x) => { if (!senal?.aborted) sale({ hace: String(x).trim() }); }, pregunta, senal), ...(senal ? [new Promise((ok, no) => { senal.addEventListener('abort', () => no(new Error(di`Parado.`)), { once: true }); })] : [])]), r = typeof h === 'string' ? { texto: h } : h; corte(senal);
-      if (['navega', 'revisa', 'repite', 'fallo'].includes(name) || t.carpeta) leido = `${leido}\n${r.texto}`.slice(-60000);
+      if (['navega', 'revisa', 'repite', 'fallo', 'mefio'].includes(name) || t.carpeta) leido = `${leido}\n${r.texto}`.slice(-60000);
       espera = ['pregunta', 'falta', 'elige', 'mal'].includes(r.vista?.estado) ? r.vista.id : t.sola && name !== 'contesta' ? espera : undefined; if (!t.sola) hizo.push(`${name}: ${corta(r.texto ?? '', 700)}`); return r;
     } catch (e) { corte(senal); return { mal: true, texto: di`No se ha podido: ${e.message}` }; }
   }
@@ -147,7 +161,7 @@ export function charla({ m, mas = [], buscaIa = buscaIA, sale = () => {}, pregun
       sosas = 0; suelta = 0.2; mensajes.push({ role: 'assistant', content: r.dice, tool_calls: r.llama });
       for (const x of r.llama) {
         const k = JSON.stringify([x.name, x.arguments]), van2 = (hechas.get(k) ?? 0) + 1; hechas.set(k, van2); if (van2 > 2) { repes++; suelta = 0.8; }
-        const h = van2 > 2 ? { mal: true, texto: di`Esto ya lo has hecho dos veces y sale lo mismo. Prueba otra cosa, o cuéntale a la persona lo que hay.` } : await usa(x, senal, true); usadas++;
+        const h = van2 > 2 ? { mal: true, texto: di`Esto ya lo has hecho dos veces y sale lo mismo. Prueba otra cosa, o cuéntale a la persona lo que hay.` } : await usa(x, senal, herramientas); usadas++;
         mensajes.push({ role: 'tool', id: x.id, name: x.name, content: corta(h.texto ?? '', Math.max(2500, ia.memoria * 0.9)) }); if (h.foto && !ia.sinOjos && ia.ojos) mensajes.push({ role: 'user', content: di`Esta es la foto.`, fotos: [Buffer.from(h.foto).toString('base64')] });
         if (h.vista) sale({ vista: h.vista, name: x.name, texto: h.texto }); if (espera) return undefined; // le toca a la persona
       }
@@ -159,11 +173,11 @@ export function charla({ m, mas = [], buscaIa = buscaIA, sale = () => {}, pregun
     get espera() { return espera; }, get ia() { return ia; }, get pasado() { return pasado; },
     /** Empieza de cero, sin acordarse de nada. */
     nueva() { pasado = []; mensajes = undefined; dichas = ''; leido = ''; espera = undefined; hizo = []; },
-    /** `directo` es una herramienta ya elegida, con sus datos: no hay nada que entender. */
-    async pide(texto, senal, directo) {
+    /** `directo` es una herramienta ya elegida, con sus datos: no hay nada que entender. `suyo` es lo que de verdad ha dicho la persona, si en el texto hay algo que ha escrito otro: una rutina que redactó la IA, o lo que se leyó la última vez. */
+    async pide(texto, senal, directo, suyo = texto) {
       const t = texto.trim(); if (!t) return;
       if (espera && (SI.test(t) || NO.test(t))) { sale({ yo: t }); await yo.contesta({ id: espera, si: SI.test(t) }, senal, true); return; } // contesta escribiendo
-      dichas += `\n${t}`; hizo = []; pasado.push({ yo: t, hizo: [], dice: '' }); conIa = false; const x = directo ?? entiende(t, todas());
+      dichas += `\n${suyo}`; if (suyo !== texto) leido += `\n${t}\n${sitiosDe(t).webs.join('\n')}`; hizo = []; pasado.push({ yo: t, hizo: [], dice: '' }); conIa = false; const x = directo ?? entiende(t, todas());
       if (x?.name) { const r = await usa({ name: x.name, arguments: x.args }, senal); if (r.vista) sale({ vista: r.vista, name: x.name, texto: r.texto }); else sale(r.mal ? { mal: r.texto } : { dice: r.texto }); cierra(''); return; }
       ia = await buscaIa(); corte(senal); if (!ia) { sale({ falta: true, duda: x?.duda }); cierra(''); return; }
       conIa = true; const de = pasado.slice(0, -1).length ? `${di`Lo que habéis hablado antes`}:\n${antes()}\n\n${di`Lo que te pide ahora`}: ` : ''; mensajes = [{ role: 'system', content: SISTEMA() }, { role: 'user', content: `${de}${t}` }];

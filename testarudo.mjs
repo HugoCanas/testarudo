@@ -1,6 +1,5 @@
 // Testarudo: una IA usa una web o una app de Android como una persona hasta encontrar lo que falla. node testarudo.mjs WEB o CARPETA... [vueltas] [--sigue] [--ia=…] [--modelo=…]
 // La IA es la que haya en el ordenador (Ollama, LM Studio… lo mira ia.mjs) o Hermes con Qwen4, si está instalado.
-import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, renameSync, writeFileSync } from 'node:fs';
 import { appendFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -17,6 +16,7 @@ import * as android from './manos-android.mjs';
 import * as manosWeb from './manos-web.mjs';
 import { conQue, ENVIA } from './formularios.mjs';
 import { cambios, corta, huella, localiza, mismo, resumen } from './pantalla.mjs';
+import { servidor } from './servidor.mjs';
 import { suma } from './usado.mjs';
 
 const ENTORNO = { ...process.env, HERMES_HOME: AJUSTES.datosHermes };
@@ -230,7 +230,7 @@ function manosPara(c, avisa = () => {}) {
 export function ofrece(c, avisa = () => {}, puerto = PUERTO) {
   let cola = Promise.resolve();
   const usa = manosPara(c, avisa), atiende = async (x) => { const { texto, foto, mal } = await usa({ name: x.name, arguments: x.arguments }); return { content: [{ type: 'text', text: texto }, ...(foto ? [{ type: 'image', data: foto.toString('base64'), mimeType: 'image/png' }] : [])], ...(mal && { isError: true }) }; };
-  const s = createServer(async (q, r) => {
+  const s = servidor(async (q, r) => {
     if (q.method !== 'POST' || q.headers.origin) return r.writeHead(405).end(); // con Origin es una página web, no Hermes
     let cuerpo = '';
     for await (const trozo of q) cuerpo += trozo;

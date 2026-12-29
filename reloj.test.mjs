@@ -29,3 +29,7 @@ it('el aviso sale en el sistema, diga lo que diga la web', { skip: (!DE_USAR || 
 });
 
 it('la orden lleva este mismo Node y la carpeta de la persona', async () => { const o = orden(); assert.equal(o[0], process.execPath); assert.ok(o.includes('--mira') && o.at(-1) === `--carpeta=${process.env.TESTARUDO_CARPETA}`); await readFile(o[1]); });
+
+it('la tarea del sistema va en el idioma de la persona, aunque los textos todavía salgan en español', () => {
+  const de = (idioma) => execFileSync(process.execPath, ['--input-type=module', '-e', `console.log((await import(${JSON.stringify(new URL('reloj.mjs', import.meta.url).href)})).orden().join('\\n'))`], { encoding: 'utf8', env: { ...process.env, TESTARUDO_IDIOMA: idioma } }).split('\n').find((x) => x.startsWith('--idioma')); assert.deepEqual([de('en-US'), de('ca-ES')], ['--idioma=en', '--idioma=es']);
+});

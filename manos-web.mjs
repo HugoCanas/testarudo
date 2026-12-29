@@ -4,7 +4,6 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { cp, readFile, rm, symlink, unlink } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { basename, extname, join, parse, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -12,7 +11,9 @@ import { lanza, pide } from './ajustes.mjs';
 import { nombreDe } from './codigo.mjs';
 import { motor } from './motor.mjs';
 import { cambiada, cambios, control, corta, distancia, distinta, firma, frase, fueraDe, hacia, llamado, localiza, LUGARES, molde, salto, sinCifras, TOCABLES, zona } from './pantalla.mjs';
+import { servidor } from './servidor.mjs';
 import { saltarina, sinUsar, vigila } from './usado.mjs';
+import { LENGUA_WEB } from './idioma.mjs';
 
 const moviles = new Map(), saltarinas = new Set(), cabeceras = new WeakMap(); // dónde hay una app de móvil hecha como web, y la carpeta con sus archivos; dónde hay una web de varias páginas; y lo que manda cada navegador en sus peticiones
 const PERMISOS = ['clipboard-read', 'clipboard-write'], DE_MOVIL = (u) => moviles.has(u.origin);
@@ -252,7 +253,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
   try {
     // Sin animaciones: un contador que sube despacio, o que espera a que bajes hasta él, se leería a medias y nunca saldría igual dos veces.
     // shortcut: lo que solo falla con las animaciones puestas no se ve. Al repasar un fallo sí se prueba con ellas (`movimiento`).
-    const ctx = await nav.newContext({ viewport: movil || moviles.has(casa) ? { width: 390, height: 844 } : { width: 1280, height: 800 }, locale: 'es-ES', reducedMotion: movimiento ? 'no-preference' : 'reduce', serviceWorkers: 'block', extraHTTPHeaders: suya, permissions: PERMISOS });
+    const ctx = await nav.newContext({ viewport: movil || moviles.has(casa) ? { width: 390, height: 844 } : { width: 1280, height: 800 }, locale: LENGUA_WEB, reducedMotion: movimiento ? 'no-preference' : 'reduce', serviceWorkers: 'block', extraHTTPHeaders: suya, permissions: PERMISOS });
     cabeceras.set(ctx, suya);
     // De casa no sale nada: ni páginas de fuera ni envíos a otros servidores (un formulario de contacto mandaría mensajes de verdad).
     await ctx.route((u) => (sinEnviar || callada || u.origin !== casa) && /^https?:$/.test(u.protocol), (r) => {
@@ -406,7 +407,7 @@ export const FOCOS = [
 export function sirve(raiz, { doble, puerto = 0 } = {}) {
   const mio = doble && motor(doble);
   const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.xml': 'application/xml', '.webmanifest': 'application/manifest+json', '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.wasm': 'application/wasm', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.webm': 'video/webm' };
-  const s = createServer(async (q, r) => {
+  const s = servidor(async (q, r) => {
     const aqui = `http://${q.headers.host}`; // desde el emulador, este PC se llama 10.0.2.2
     if (mio && !existsSync(join(raiz, new URL(q.url, aqui).pathname.slice(1) || 'index.html')) && (await mio.atiende(q, r, aqui))) return;
     const ruta = decodeURIComponent(new URL(q.url, 'http://x').pathname), archivo = resolve(raiz, `.${ruta.endsWith('/') ? `${ruta}index.html` : ruta}`);

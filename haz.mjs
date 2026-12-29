@@ -7,46 +7,29 @@ import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import { guardaEn, hoy, lanza, tira } from './ajustes.mjs';
+import { guardaEn, hoy, lanza, lanzaDeFuera, tira } from './ajustes.mjs';
 import { encargo, fechasEn, reparte } from './apuntes.mjs';
 import { DATOS, misDatos, recuerda, sesionDe } from './cuentas.mjs';
 import { deCasa } from './direcciones.mjs';
 import { frasea, TUYO } from './ensena.mjs';
-import { pesan, suenaA } from './escenas.mjs';
+import { suenaA } from './escenas.mjs';
 import { buscaIA, turno } from './ia.mjs';
-import { di, IDIOMA, LENGUA } from './idioma.mjs';
+import { di, LENGUA_WEB, SU_IDIOMA } from './idioma.mjs';
 import { OYE } from './oye.mjs';
 import { llamado as entrecomilla, sinCifras } from './pantalla.mjs';
+import { DE_ELLA, pasosDe } from './paradas.mjs';
 import { arregla, controles, loHecho, remedio, saca } from './remienda.mjs';
 import { anda, guiasDe, halla, misGuias, pausa, sitioDe } from './repite.mjs';
 
-export { arregla };
+export { arregla, DE_ELLA, pasosDe };
 
-export const DE_ELLA = new Set(['clave', 'codigo', 'tarjeta']); // esto lo escribe siempre la persona, en la propia web: ni se guarda ni se le pide a una IA
-const BUSCAR = /busca|search|find|consult|filtr/i, OTRA_VEZ = /repi|confirm|again|otra vez|verif/i, DE_AVISO = /cookie|acept|rechaz|consent|de acuerdo|entendid|agree|accept|reject|deny|decline|got it|allow|permit|cerrar|close|m[aá]s tarde|ahora no|not now|later|necesarias|necessary/i, FECHA = /^\d{4}-\d\d-\d\d$/;
+const OTRA_VEZ = /repi|confirm|again|otra vez|verif/i, DE_AVISO = /cookie|acept|rechaz|consent|de acuerdo|entendid|agree|accept|reject|deny|decline|got it|allow|permit|cerrar|close|m[aá]s tarde|ahora no|not now|later|necesarias|necessary/i, FECHA = /^\d{4}-\d\d-\d\d$/;
 const liso = (t) => String(t ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\d]+/gu, ' ').trim(), corta = (t, n = 80) => (t.length > n ? `${t.slice(0, n).trimEnd()}…` : t);
 const llamado = (en = '') => (/^(?:[a-z]+ )?"(.*)"(?: #\d+)?$/s.exec(en.split(' › ').at(-1))?.[1] ?? '').replace(/\s*[:*]+\s*$/, '').trim();
 /** Lo que se haría en ese paso, para decir antes de qué se ha parado: pulsar «Confirmar la cita». */
 export const queHaria = ({ dicho, paso }) => { const n = llamado(paso.en); return paso.accion === 'pulsa' && n && dicho === frasea(paso) ? di`pulsar «${n}»` : paso.accion === 'sube' ? di`subir el archivo` : paso.accion === 'tecla' && paso.texto === 'Enter' ? di`enviarlo` : `«${dicho}»`; };
 /** Un nombre que entiende cualquier programa: «Con quién» es con_quien. */
 export const apodo = (t, n = 40) => liso(t).replace(/[^a-z\d ]/g, '').trim().replace(/ +/g, '_').slice(0, n).replace(/_$/, '');
-
-/**
- * Los pasos de una guía, listos para darlos, y en cuáles hay que preguntar antes. Lo que se escribe y se manda con Intro son dos pasos, para poder pararse en medio.
- * `entrar` es de qué paso a cuál va lo de entrar con la cuenta: eso le toca a la persona, y con la sesión recordada no hace falta.
- */
-export function pasosDe(g) {
-  const l = g.escenas.flatMap((e) => e.pasos.map((x) => ({ ...x, url: e.url }))).flatMap((x, n) => (x.paso.accion === 'escribe' && x.paso.intro && x.envia && !BUSCAR.test(x.paso.en) && !/^searchbox/.test(x.paso.en) && !DE_ELLA.has(x.paso.dato)
-    ? [{ ...x, n, paso: { ...x.paso, intro: undefined }, envia: false, para: false }, { n, url: x.url, dicho: di`Pulsa la tecla Intro`, paso: { accion: 'tecla', en: '', texto: 'Enter' }, envia: true, para: true }] : [{ ...x, n }]));
-  let hasta = l.findLastIndex((x) => ['clave', 'codigo'].includes(x.paso.dato)), desde = hasta;
-  if (hasta >= 0) {
-    while (desde > 0 && ((l[desde - 1].paso.accion === 'escribe' && l[desde - 1].paso.dato) || (l[desde - 1].paso.accion === 'pulsa' && l[desde - 2]?.paso.accion === 'escribe' && l[desde - 2].paso.dato))) desde--; // también cuando el correo va en una página y la contraseña en otra
-    if (!l[hasta].paso.intro && l[hasta + 1]?.paso.accion === 'pulsa' && l[hasta + 1].url === l[hasta].url && !/^(checkbox|radio|switch) /.test(l[hasta + 1].paso.en)) hasta++;
-  }
-  const ultimo = l.findLastIndex((x) => ['pulsa', 'doble'].includes(x.paso.accion)), paran = new Set([...pesan(l), ...l.flatMap((x, i) => (x.para || x.paso.accion === 'sube' || (i === ultimo && suenaA(x.paso.en)) ? [i] : []))].filter((i) => i < desde || i > hasta || desde < 0));
-  if (!paran.size) { const i = l.findLastIndex((x, k) => x.envia && k > hasta && !BUSCAR.test(x.paso.en ?? '')); if (i >= 0) paran.add(i); } // ninguno tiene pinta de comprar ni de enviar, pero algo manda: se pregunta en el último
-  return { l, paran, entrar: { desde, hasta } };
-}
 
 /**
  * Lo que se puede cambiar cada vez: lo que se escribió, lo que se eligió entre varias cosas, cuántas veces se pulsó algo. Cada uno, { clave, nombre, pasos, dice, vale }, con lo que valía al enseñarlo.
@@ -86,18 +69,18 @@ export function cual(l, quiere, laPrimera) {
  * Los datos de una guía que salen de un correo o una nota: { clave: { vale, mira } }, con `mira` si no lo pone tal cual. `piensa(mensajes, forma)` le pregunta a una IA lo que no se ve sin pensar; sin ella también vale.
  */
 export async function conTexto(g, texto, piensa, hoyEs = new Date()) {
-  const l = parametros(g).filter((x) => !x.entra && !x.archivo), ingles = IDIOMA === 'en', campos = l.map((x) => ({ nombre: x.nombre || DATOS[x.dato] || '', auto: x.dato === 'cp' ? 'postal-code' : x.dato ?? '', tipo: x.fecha || x.dato === 'nacimiento' ? 'date' : x.opciones?.length ? 'select' : typeof x.vale === 'number' ? 'number' : 'text', ...(x.opciones?.length && { opciones: x.opciones, rotulos: x.opciones }) })), salen = reparte(texto, campos, hoyEs, ingles);
+  const l = parametros(g).filter((x) => !x.entra && !x.archivo), ingles = SU_IDIOMA === 'en', campos = l.map((x) => ({ nombre: x.nombre || DATOS[x.dato] || '', auto: x.dato === 'cp' ? 'postal-code' : x.dato ?? '', tipo: x.fecha || x.dato === 'nacimiento' ? 'date' : x.opciones?.length ? 'select' : typeof x.vale === 'number' ? 'number' : 'text', ...(x.opciones?.length && { opciones: x.opciones, rotulos: x.opciones }) })), salen = reparte(texto, campos, hoyEs, ingles);
   const fechas = fechasEn(texto, hoyEs, ingles), dia = (t) => /(?<!\p{L})(lunes|martes|miercoles|jueves|viernes|sabado|domingo|monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?!\p{L})/u.exec(liso(t))?.[1];
   l.forEach((x, i) => { // las opciones de un calendario cambian cada día: se busca el mismo día de la semana, aunque el número sea otro
     const suyo = fechas.length === 1 && dia(fechas[0].de), van = suyo && x.opciones?.some(dia) && !salen.some((y) => y.i === i) ? x.opciones.filter((o) => dia(o) === suyo) : undefined; if (van) salen.push({ i, valor: van.length === 1 ? van[0] : suyo, mira: true });
   });
-  const e = piensa && encargo(texto, campos, salen, hoyEs, IDIOMA); if (e) salen.push(...e.lee(await Promise.resolve(piensa(e.mensajes, e.forma)).catch(() => '')));
+  const e = piensa && encargo(texto, campos, salen, hoyEs, SU_IDIOMA); if (e) salen.push(...e.lee(await Promise.resolve(piensa(e.mensajes, e.forma)).catch(() => '')));
   return Object.fromEntries(salen.map((x) => [l[x.i].clave, { vale: l[x.i].opciones?.length || typeof x.valor === 'string' ? x.valor : x.dice, ...(x.mira && { mira: true }) }]));
 }
 /** Una fecha como la diría cualquiera: 15/3/2027, 15 de marzo, el jueves, mañana o hoy+7. */
 export function aFecha(t, hoyEs = new Date()) {
   const [, , mas] = /^\s*(hoy|today)\s*\+\s*(\d+)\s*$/i.exec(t) ?? []; if (mas) return hoy(new Date(hoyEs.getFullYear(), hoyEs.getMonth(), hoyEs.getDate() + Number(mas))).slice(0, 10);
-  const [x] = fechasEn(t, hoyEs, IDIOMA === 'en'), sin = (y) => liso(y).replace(/^(el|para el|on|the) /, ''); return x && sin(x.de) === sin(t) ? x.valor : t;
+  const [x] = fechasEn(t, hoyEs, SU_IDIOMA === 'en'), sin = (y) => liso(y).replace(/^(el|para el|on|the) /, ''); return x && sin(x.de) === sin(t) ? x.valor : t;
 }
 
 // Lo que se mira dentro de la página
@@ -167,8 +150,8 @@ export async function haz(carpeta, valores = {}, mas = {}) {
   const cierra = async () => { if (cerrado) return; cerrado = true; clearTimeout(reloj); await nav?.close().catch(() => {}); await sitio.cierra(); };
   senal?.addEventListener('abort', () => { cierra(); });
   try {
-    nav = await lanza({ headless: sinVentana || !ventana }); nav.on('disconnected', () => { cierra(); }); sesion = entrar.hasta >= 0 ? sesionDe(sitio.casa) : undefined;
-    const ctx = await nav.newContext({ viewport: { width: 1280, height: 800 }, locale: LENGUA, acceptDownloads: true, ...(sesion && { storageState: sesion }) }); let ya, recordar = true;
+    nav = await (deCasa(sitio.casa) ? lanza : lanzaDeFuera)({ headless: sinVentana || !ventana }); nav.on('disconnected', () => { cierra(); }); sesion = entrar.hasta >= 0 ? sesionDe(sitio.casa) : undefined;
+    const ctx = await nav.newContext({ viewport: { width: 1280, height: 800 }, locale: LENGUA_WEB, acceptDownloads: true, ...(sesion && { storageState: sesion }) }); let ya, recordar = true;
     await ctx.exposeBinding('testarudoSigue', (_, x) => { if (x.recuerda !== undefined) recordar = !!x.recuerda; if (x.ya) ya = true; });
     ctx.on('page', (x) => x.on('download', (d) => bajando.push((async () => { await mkdir(destino, { recursive: true }); const f = join(destino, d.suggestedFilename().replace(/[^\p{L}\d ._()-]/gu, '_').slice(-120) || 'archivo'); await d.saveAs(f); if (!archivos.includes(f)) archivos.push(f); })().catch(() => {}))));
     const acuerdate = () => ctx.storageState({ indexedDB: true }).then((s) => recuerda(sitio.casa, s)).catch((e) => avisa(e.message.split('\n')[0]));
@@ -242,9 +225,10 @@ export async function haz(carpeta, valores = {}, mas = {}) {
       const x = { estado, titulo: g.titulo, ...suyo, visto: await alQuedar?.(p), foto, fotoSin, ruta, texto, tapa, url: p.url(), avisos: avisos.splice(0), cambiados: [...cambiados], saltados: [...saltados], archivos: [...archivos], destino, segundos: Math.round((Date.now() - t0) / 100) / 10, pide: pide.map((q) => ({ clave: q.clave, nombre: q.nombre, valor: elegido.get(q.clave) ?? valor(q), ...(q.dato && !dado(q) && { tapado: TUYO[q.dato] }) })), cierra };
       await mkdir(destino, { recursive: true }); if (foto) await writeFile(ruta, foto); if (foto && estado !== 'hecho') paradas.push(ruta);
       await writeFile(join(destino, 'encargo.json'), JSON.stringify({ titulo: g.titulo, guia: resolve(carpeta), estado, seguro: x.seguro, dice: tapa(x.dice), cuando: new Date().toISOString(), url: x.url, valores: Object.fromEntries(pide.filter((q) => !q.dato).map((q) => [q.clave, elegido.get(q.clave) ?? valor(q)])), archivos: archivos.map((f) => basename(f)), foto: ruta && basename(ruta), texto: tapa(texto).slice(0, 3000) }, null, 1));
-      clearTimeout(reloj); if (estado === 'hecho') { for (const f of paradas) await unlink(f).catch(() => {}); if (ventana && !sinVentana) await pausa(2500); await cierra(); } else { reloj = setTimeout(cierra, espera); reloj.unref?.(); } return x;
+      if (cerrado && estado !== 'hecho') { await deja(); throw new Error(di`Se ha cerrado la ventana.`); } // la han parado mientras se hacía la foto
+      clearTimeout(reloj); if (estado === 'hecho') { for (const f of paradas) await unlink(f).catch(() => {}); if (ventana && !sinVentana) await pausa(2500); await cierra(); } else { reloj = setTimeout(deja, espera); /* nadie ha contestado */ reloj.unref?.(); } return x;
     }
-    const vuelve = (f) => async (x = {}) => { if (cerrado) throw new Error(di`Se ha cerrado sin hacer nada, porque ha pasado demasiado tiempo. Hay que empezar otra vez.`); clearTimeout(reloj); f(x); try { return await corre(actual, p); } catch (e) { await cierra(); throw e; } }, deja = async () => { await cierra(); if (!archivos.length) await tira(destino); /* la foto lleva sus datos */ return { estado: 'dejado', titulo: g.titulo, dice: di`No lo he hecho` }; };
+    const vuelve = (f) => async (x = {}) => { if (cerrado) throw new Error(di`Se ha cerrado sin hacer nada, porque ha pasado demasiado tiempo. Hay que empezar otra vez.`); clearTimeout(reloj); f(x); try { return await corre(actual, p); } catch (e) { await deja(); throw e; } }, deja = async () => { await cierra(); if (!archivos.length) await tira(destino); /* la foto lleva sus datos */ return { estado: 'dejado', titulo: g.titulo, dice: di`No lo he hecho` }; };
     const contesta = (d) => { if (d.type() !== 'confirm') { if (d.type() === 'alert') avisos.push(d.message()); return d.accept(); } if (dados.has(actual)) return d.accept(); preguntas.push(d.message()); return d.dismiss(); }; // «¿Seguro que quieres borrarlo?»: a eso solo dice que sí la persona
 
     const lee = () => p.evaluate(GRANDE).catch(() => []);

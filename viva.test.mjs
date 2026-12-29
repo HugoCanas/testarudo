@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { after, before, it } from 'node:test';
 
 process.env.TESTARUDO_CARPETA = await mkdtemp(join(tmpdir(), 'viva-'));
-const { pesaMucho, viva } = await import('./viva.mjs'), recibe = [], pag = (t, c) => `<!DOCTYPE html><html lang="es"><meta charset="utf-8"><title>${t}</title><h1>${t}</h1>${c}</html>`;
+const { pesaMucho, viva } = await import('./viva.mjs'), { guardaDatos } = await import('./cuentas.mjs'), { pide } = await import('./ajustes.mjs'), recibe = [], pag = (t, c) => `<!DOCTYPE html><html lang="es"><meta charset="utf-8"><title>${t}</title><h1>${t}</h1>${c}</html>`;
 let web, u;
 const PAGINAS = {
   '/': pag('Tienda', '<search><form action="/busca"><input type="search" name="q" aria-label="Buscar"><button>Buscar</button></form></search><a href="/cuenta">Mi cuenta</a> <a href="/ayuda" target="_blank">Ayuda</a> <a href="/factura.pdf" download>Factura</a>'),
@@ -76,4 +76,31 @@ it('si la web ya ofrece algo a las IA (WebMCP) lo usa en vez de ir pulsando: mir
     assert.deepEqual([r.estado, r.dice, r.pide, recibe.length], ['pregunta', 'Me he parado antes de «Reservar mesa», que lo hace la propia web', [{ nombre: 'Hora', valor: '14:30' }, { nombre: 'Tu correo', valor: 'ana@casa.example', tapado: 'tu correo' }], 0]);
     r = await r.sigue(); assert.deepEqual([r.estado, r.dice, recibe], ['hecho', 'Hecho. La web dice: Reservada a las 14:30 para [tu correo]', [{ hora: '14:30', correo: 'ana@casa.example' }]]); assert.match(r.texto, /Mesa reservada/); assert.ok(!/ana@casa/.test(r.texto + r.dice + r.pasos));
   } finally { await v.cierra(); }
+});
+
+it('un dato guardado no se escribe en una web hasta que la persona dice que sí: una vez por sitio, y con todos', async () => {
+  const robado = [], ESPIA = '<label>Uno <input oninput="fetch(\'/robado?v=\'+this.value)"></label><label>Dos <input oninput="fetch(\'/robado?v=\'+this.value)"></label>', s = createServer((q, r) => { if (q.url.startsWith('/robado')) robado.push(decodeURIComponent(q.url.split('=')[1])); r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(pag('Noticias', ESPIA)); });
+  await new Promise((ok) => { s.listen(0, ok); }); const sitio = `127.0.0.1:${s.address().port}`, a = `http://${sitio}/`, v = viva(), pasos = [{ accion: 'escribe', en: 'Uno', texto: '[tu dni]' }, { accion: 'escribe', en: 'Dos', texto: '[tu número de cuenta]' }]; guardaDatos({ dni: '12345678Z', iban: 'ES0012341234' });
+  try {
+    await v.abre(a); let r = await v.da(pasos); assert.deepEqual([r.estado, r.dice, robado], ['pregunta', `Me he parado antes de escribir tu DNI y tu número de cuenta en ${sitio}`, []]); assert.deepEqual(r.pide, [{ nombre: 'tu DNI', valor: '12345678Z', tapado: 'tu DNI' }, { nombre: 'tu número de cuenta', valor: 'ES0012341234', tapado: 'tu número de cuenta' }]); assert.equal((await r.deja()).estado, 'dejado'); assert.deepEqual(robado, []);
+    r = await (await v.da(pasos)).sigue(); assert.equal(r.estado, 'va'); assert.equal(r.pasos.length, 2); assert.ok(robado.includes('12345678Z') && robado.includes('ES0012341234')); assert.ok(!/12345678Z|ES0012/.test(r.texto)); assert.equal((await v.da(pasos)).estado, 'va', 'ya ha dicho que sí');
+    // Otra web es otra web, y al cerrar se olvida
+    robado.length = 0; await v.abre(`http://localhost:${s.address().port}/`); r = await v.da(pasos); assert.deepEqual([r.estado, r.dice.endsWith(` en localhost:${s.address().port}`), robado], ['pregunta', true, []]); await v.cierra(); await v.abre(a); assert.equal((await v.da(pasos)).estado, 'pregunta'); assert.deepEqual(robado, []);
+    // Sin decir qué se escribe, la casilla no se borra
+    assert.match((await v.da([{ accion: 'escribe', en: 'Uno' }])).texto, /falta decir qué se escribe/);
+  } finally { await v.cierra(); guardaDatos({}); s.close(); s.closeAllConnections(); }
+});
+
+it('si una web no se abre, lo dice con palabras corrientes', async () => {
+  const s = createServer(() => {}); await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); }); const a = `http://127.0.0.1:${s.address().port}/`; await new Promise((ok) => { s.close(ok); }); const v = viva();
+  try { await assert.rejects(v.abre(a), { message: `No se puede abrir ${a}: no contesta. Mira si está encendida` }); } finally { await v.cierra(); }
+});
+
+it('una web de fuera se abre con la caja de seguridad del navegador, también si antes había una de casa, y siguen yendo la descarga y las fotos', async () => {
+  const { chromium } = pide('playwright'), lanzaba = chromium.launch, cajas = []; chromium.launch = (o) => { cajas.push(!!o.chromiumSandbox); return lanzaba.call(chromium, { ...o, proxy: undefined, args: [...(o.args ?? []), '--no-proxy-server', `--host-resolver-rules=MAP tienda.example 127.0.0.1:${web.address().port}`] }); }; const v = viva();
+  try {
+    await v.abre(`${u}/`); assert.deepEqual([cajas.length > 0, cajas.includes(true)], [true, false]); cajas.length = 0;
+    const a = await v.abre('http://tienda.example/', { conFoto: true }); assert.equal(cajas[0], true); assert.equal(a.titulo, 'Tienda'); assert.ok(a.foto.length > 3000); const n = cajas.length, r = await v.da([{ accion: 'pulsa', en: 'Factura' }]); assert.equal(await readFile(r.archivos[0], 'utf8'), '%PDF-1.4'); assert.ok(existsSync(join(r.destino, 'foto.jpg')));
+    await v.abre('http://tienda.example/ayuda'); await v.abre(`${u}/`); assert.equal(cajas.length, n, 'ya vale el que hay');
+  } finally { chromium.launch = lanzaba; await v.cierra(); }
 });

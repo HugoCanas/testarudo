@@ -7,9 +7,9 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { aparte, lanza, tira } from './ajustes.mjs';
-import { consejos, descifra, dominioDe, enlacesDe, esDentro, juicio, letraPequena, miraDireccion, miraMensaje, trucos } from './enganos.mjs';
-import { deEdad, edadDe, enTexto, mefio, opina, sinTi } from './mefio.mjs';
+import { aparte, lanza, pide, tira } from './ajustes.mjs';
+import { consejos, descifra, dominioDe, enlacesDe, esDentro, juicio, letraPequena, miraDireccion, miraMensaje, SIN_CASA, trucos } from './enganos.mjs';
+import { deEdad, edadDe, enTexto, entra, leeFoto, mefio, opina, paraFuera, sinTi } from './mefio.mjs';
 
 const D = aparte('mefio-prueba'); after(() => tira(D));
 const deMensaje = (t) => juicio([...miraMensaje(t), ...enlacesDe(t).flatMap((u) => miraDireccion(u))]);
@@ -39,7 +39,7 @@ test('Lo que se firma en pequeño, las prisas y lo que se aconseja', () => {
 
 test('El enlace se abre sin nada de la persona, y a su casa no entra nadie', async () => {
   assert.deepEqual(sinTi('https://x.top/login?e=ana.ruiz%40gmail.com#ana@gmail.com'), { url: 'https://x.top/login?e=persona%40example.com#persona@example.com', cambiado: true }); const enClave = sinTi(`https://x.top/#${Buffer.from('ana.ruiz@gmail.com').toString('base64')}`); assert.ok(enClave.cambiado && !enClave.url.includes('YW5h')); assert.equal(sinTi('https://tienda.es/producto?id=123456789012').cambiado, false);
-  for (const h of ['localhost', '192.168.1.1', '10.0.0.4', '172.20.0.1', 'router.lan', '[::1]', '169.254.1.1', '[::ffff:c0a8:101]', '[fd00::1]']) assert.ok(esDentro(h), h); for (const h of ['example.com', '172.64.1.1', 'localhost.top', '8.8.8.8', 'fdroid.org', '10.pagos.top', '127.0.0.1.pagos.top', 'local.es']) assert.ok(!esDentro(h), h);
+  for (const h of ['localhost', '192.168.1.1', '10.0.0.4', '172.20.0.1', 'router.lan', '[::1]', '169.254.1.1', '[::ffff:c0a8:101]', '[fd00::1]', 'localhost.', 'x.localhost.', 'router.lan.']) assert.ok(esDentro(h), h); for (const h of ['example.com', '172.64.1.1', 'localhost.top', '8.8.8.8', 'fdroid.org', '10.pagos.top', '127.0.0.1.pagos.top', 'local.es']) assert.ok(!esDentro(h), h);
   const pedido = [], trae = async (u) => { pedido.push(u); return { ok: true, json: async () => (u.includes('iana.org') ? { services: [[['top'], ['https://rdap.ejemplo/']]] } : { events: [{ eventAction: 'last changed', eventDate: '2026-12-01T00:00:00Z' }, { eventAction: 'registration', eventDate: '2026-12-25T00:00:00Z' }] }) }; }, archivo = join(D, 'registros.json');
   assert.equal(+(await edadDe('rara.top', { trae, archivo })), Date.parse('2026-12-25')); await edadDe('otra.top', { trae, archivo }); assert.deepEqual(pedido, ['https://data.iana.org/rdap/dns.json', 'https://rdap.ejemplo/domain/rara.top', 'https://rdap.ejemplo/domain/otra.top'], 'la lista de registros se guarda'); assert.equal(await edadDe('algo.es', { trae, archivo }), undefined);
   assert.equal(await edadDe('x.top', { trae: async () => { throw new Error('sin Internet'); }, archivo }), undefined);
@@ -85,6 +85,9 @@ test('Abre cada enlace por ti: reconoce nueve trampas y no acusa a siete webs ho
 test('Lo que dice la IA solo puede hacer desconfiar más, y tiene que señalar la frase', async () => {
   const ia = { url: 'http://localhost/v1', modelo: 'x', casa: true, memoria: 8000 }, di1 = (j) => async () => ({ estado: 200, texto: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(j) } }] }) }), T = 'Soy el casero. Ingresa 600 € y te mando las llaves.';
   assert.equal((await opina(ia, T, { trae: di1({ pide: 'dinero', cita: 'Ingresa 600 €', porque: 'x', es: 'engaño' }) })).cita, 'Ingresa 600 €'); assert.equal((await opina(ia, T, { trae: di1({ pide: 'dinero', cita: 'Manda tu tarjeta', porque: 'x', es: 'engaño' }) })).cita, '', 'esa frase no está en el mensaje');
+  // Una IA pequeña lo escribe a su manera, y vale lo mismo
+  const j = '{"quiere":"dinero","cita":"Ingresa 600 €","motivo":"pide dinero por algo que no se ha visto","es":"engaño"}', tal = (t) => async () => ({ estado: 200, texto: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: t } }] }) }), limpia = await opina(ia, T, { trae: tal(j) }); assert.equal(limpia.es, 'engaño');
+  for (const t of [`\`\`\`json\n${j}\n\`\`\``, j.replace('"}', '",}')]) assert.deepEqual(await opina(ia, T, { trae: tal(t) }), limpia, t); assert.equal(await opina(ia, T, { trae: tal('{"es":"eng') }), undefined, 'a medias no vale'); assert.equal(await leeFoto(ia, Buffer.from('x'), { trae: tal('```json\n{"texto":"Hola"}\n```') }), 'Hola');
 });
 
 test('Con una IA: lee la foto de un mensaje, ve de quién es un logotipo, y nunca quita una sospecha', async () => {
@@ -101,4 +104,40 @@ test('Con una IA: lee la foto de un mensaje, ve de quién es un logotipo, y nunc
 test('Desde la terminal, sin abrir nada', async () => {
   const [codigo, dice] = await new Promise((ok) => { execFile(process.execPath, [fileURLToPath(new URL('mefio.mjs', import.meta.url)), '--sin-abrir', '--sin-ia', 'Correos: su paquete está retenido. Pague 1,99 € en https://correos-envio.top/p'], { env: { ...process.env, TESTARUDO_CARPETA: D } }, (e, t) => ok([e?.code ?? 0, t])); });
   assert.equal(codigo, 1); assert.match(dice, /NO TE FÍES[^]*correos-envio\.top no es suya[^]*017/);
+});
+
+test('Dos mensajes en el mismo minuto son dos informes', async () => {
+  const ahora = new Date(2026, 11, 29, 0, 27), destinos = join(D, 'seguidos'), [a, b] = [await mefio('Hola papá, he perdido el móvil y este es mi número nuevo. Necesito que me hagas una transferencia urgente', { destinos, ahora }), await mefio('Hola, mañana quedamos a las cinco', { destinos, ahora })];
+  assert.notEqual(a.carpeta, b.carpeta); assert.equal(JSON.parse(await readFile(join(a.carpeta, 'mefio.json'), 'utf8')).texto, a.texto);
+});
+
+test('A los aparatos de casa no se llega ni con una redirección, y se dice', async () => {
+  // Las reglas del navegador y esDentro dicen lo mismo
+  const reglas = SIN_CASA.split(', ').map((x) => new RegExp(`^${x.split(' ')[1].replace(/[.]/g, '\\.').replace(/\*/g, '.*').replace(/\?/g, '.?')}$`)), tapa = (x) => reglas.some((r) => r.test(x.replace(/[[\]]/g, '')));
+  for (const x of ['localhost', 'a.localhost', '192.168.1.1', '10.0.0.4', '172.20.0.1', '172.31.255.1', '0.0.0.0', '127.0.0.1', 'router.lan', 'nas.local', '[::1]', '[::]', '169.254.1.1', '[::ffff:c0a8:101]', '[fd00::1]', '[fe80::1]', 'example.com', '172.64.1.1', '172.32.0.1', 'localhost.top', '8.8.8.8', 'fdroid.org', '10.pagos.top', '127.0.0.1.pagos.top', 'local.es', '[2001:db8::1]', 'localhost.', 'a.localhost.', 'nas.local.', 'router.lan.', 'tele.home.', 'wiki.internal.', 'example.com.', 'localhost.top.']) assert.equal(tapa(x), esDentro(x), x);
+  const llega = [], router = createServer((q, r) => { llega.push(q.url); r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(h('Router', '<h1>Router de casa</h1><p>clave wifi 1234</p>')); }), fuera = createServer((q, r) => { const casa = `http://127.0.0.1:${router.address().port}`; if (q.url === '/va') return r.writeHead(302, { location: `${casa}/reinicia?si=1` }).end(); if (q.url.startsWith('/punto')) return r.writeHead(302, { location: `http://${q.url.slice(7)}localhost.:${router.address().port}/punto` }).end(); if (q.url === '/nas') return r.writeHead(302, { location: 'http://192.168.77.7/foto' }).end(); if (q.url === '/img') return r.writeHead(302, { location: `http://localhost:${router.address().port}/foto` }).end(); r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(h('Tienda', `<h1>Tienda</h1><p>Todo muy barato</p><img src="/img"><img src="/nas"><img src="${casa}/directa">${LEGAL}`)); });
+  await new Promise((ok) => { router.listen(0, '127.0.0.1', ok); }); await new Promise((ok) => { fuera.listen(0, '127.0.0.1', ok); });
+  const { chromium } = pide('playwright'), abre = chromium.launch, caja = process.env.TESTARUDO_SIN_CAJA; process.env.TESTARUDO_SIN_CAJA = '1'; // el navegador que abre él, con una web de fuera de mentira
+  chromium.launch = (o) => abre.call(chromium, { ...o, proxy: undefined, args: [...(o.args ?? []).map((x) => x.replace('--host-resolver-rules=', `--host-resolver-rules=MAP estafa.top 127.0.0.1:${fuera.address().port}, `)), '--no-proxy-server'] });
+  try {
+    const mira = (u) => mefio(u, { destinos: join(D, 'casa'), edad: async () => undefined }), r = await mira('http://estafa.top/va'); assert.deepEqual(llega, []); assert.match(enTexto(r), /acaba en un aparato de tu casa \(127\.0\.0\.1\)/); assert.ok(r.hechos.some((x) => x.id === 'casa')); assert.doesNotMatch(JSON.stringify(r), /1234/);
+    for (const x of ['', 'x.']) { const p = await mira(`http://estafa.top/punto/${x}`); assert.deepEqual(llega, [], 'con un punto al final es la misma casa'); assert.match(enTexto(p), /acaba en un aparato de tu casa/); }
+    const v = await mira('http://estafa.top/'); assert.equal(v.abiertas[0].titulo, 'Tienda'); assert.deepEqual(llega, []); assert.ok(v.hechos.some((x) => x.id === 'casa' && /192\.168\.77\.7/.test(x.dice)));
+    const suya = await mira(`http://127.0.0.1:${router.address().port}/`); assert.equal(suya.abiertas[0].titulo, 'Router', 'si es lo que se ha pedido mirar, sí se abre');
+  } finally { chromium.launch = abre; if (caja === undefined) delete process.env.TESTARUDO_SIN_CAJA; else process.env.TESTARUDO_SIN_CAJA = caja; for (const s of [router, fuera]) { s.close(); s.closeAllConnections(); } }
+});
+
+test('Si no hay Internet, lo dice, y no le echa la culpa a la web', async () => {
+  const nav = await lanza(), nuevo = nav.newContext; nav.newContext = async (o) => { const c = await nuevo.call(nav, o); await c.setOffline(true); return c; };
+  try { assert.equal((await entra(nav, 'http://127.0.0.1:9/')).cae, 'Ahora mismo no hay Internet, así que no he podido abrirla.'); } finally { await nav.close(); }
+});
+
+test('Si a Internet se sale por otro sitio, tampoco se le pide a él que entre en casa', async () => {
+  const pide1 = [], s = createServer((q, r) => { pide1.push(q.url); const a = q.url.split('?va=')[1]; if (a) return r.writeHead(302, { location: a }).end(); r.writeHead(200, { 'content-type': 'text/html' }).end(h('Tienda', 'Hola')); }); await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); });
+  const nav = await lanza(paraFuera(`http://127.0.0.1:${s.address().port}`));
+  try {
+    const v = await entra(nav, 'http://estafa.top/'); assert.equal(v.datos.titulo, 'Tienda', 'a lo de fuera sí se llega');
+    for (const x of ['192.168.1.1', 'nas.local', 'nas.local.', 'localhost:8123', 'localhost.:8123', '[fd00::1]', '[::1]:8123']) { const { cae, dentro } = await entra(nav, `http://estafa.top/?va=http://${x}/`); assert.match(cae, /acaba en un aparato de tu casa/, x); assert.equal([...dentro].length, 1, x); }
+    assert.ok(!pide1.some((x) => esDentro(new URL(x).hostname)), pide1.join());
+  } finally { await nav.close(); s.closeAllConnections(); s.close(); }
 });

@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MIO, tira } from './ajustes.mjs';
+import { candado, guardaEntero, MIO, tira } from './ajustes.mjs';
 import { notifica } from './avisame.mjs';
 import { haz } from './haz.mjs';
 import { buscaIA } from './ia.mjs';
@@ -48,14 +48,14 @@ export function diceCuando({ hora, dias, cada, una }) {
   return s.size === 7 ? di`cada día a las ${aHora(hora)}` : s.size === 5 && LABORABLES.every((d) => s.has(d)) ? di`de lunes a viernes a las ${aHora(hora)}` : di`cada ${enLista([...s].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(nombreDia))} a las ${aHora(hora)}`;
 }
 
-const DONDE = () => join(MIO, 'rutinas'), archivo = (id) => join(DONDE(), id, 'rutina.json'), guarda = (x) => writeFile(archivo(x.id), JSON.stringify(x, null, 1));
+const DONDE = () => join(MIO, 'rutinas'), archivo = (id) => join(DONDE(), id, 'rutina.json'), guarda = (x) => guardaEntero(archivo(x.id), JSON.stringify(x, null, 1));
 export const rutinas = () => { const d = DONDE(); return existsSync(d) ? readdirSync(d).map((id) => { try { return JSON.parse(readFileSync(archivo(id), 'utf8')); } catch { return undefined; } }).filter(Boolean).sort((a, b) => Date.parse(b.hecha) - Date.parse(a.hecha)) : []; };
 export const quitaRutina = async (id) => { if (!rutinas().some((x) => x.id === id)) return false; await tira(join(DONDE(), id)); return true; };
-/** Apunta una: `que` es lo que se pide con palabras, o `guia`, lo que ya se le ha enseñado, con sus `valores`. */
-export async function nuevaRutina({ que, guia, valores, hora, dias, cada, una }) {
+/** Apunta una: `que` es lo que se pide con palabras, o `guia`, lo que ya se le ha enseñado, con sus `valores`. Si `que` lo ha redactado una IA, `suyo` es lo que de eso había dicho la persona. */
+export async function nuevaRutina({ que, suyo, guia, valores, hora, dias, cada, una }) {
   if (!guia && !String(que ?? '').trim()) throw new Error(di`Dime qué hay que hacer: «cada mañana a las 8 mira mi-periodico.com y hazme un resumen».`); if (guia && !existsSync(join(guia, 'guia.json'))) throw new Error(di`No encuentro esa guía.`);
   if (!una && !cada && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(hora ?? '')) throw new Error(di`La hora se escribe así: 08:30.`); if (cada && !(cada >= 30)) throw new Error(di`Como mucho, cada media hora.`);
-  const l = una || cada ? undefined : [...new Set((dias?.length ? dias : TODOS).map(Number))].filter((d) => d >= 0 && d < 7), x = { id: Date.now().toString(36), que: String(que ?? '').trim(), ...(guia && { guia: resolve(guia), valores, titulo: JSON.parse(readFileSync(join(guia, 'guia.json'), 'utf8')).titulo }), ...(una ? { una } : cada ? { cada: Math.round(cada) } : { hora: hora.padStart(5, '0'), dias: l }), hecha: new Date().toISOString(), activa: true };
+  const l = una || cada ? undefined : [...new Set((dias?.length ? dias : TODOS).map(Number))].filter((d) => d >= 0 && d < 7), x = { id: Date.now().toString(36), que: String(que ?? '').trim(), ...(suyo !== undefined && { suyo }), ...(guia && { guia: resolve(guia), valores, titulo: JSON.parse(readFileSync(join(guia, 'guia.json'), 'utf8')).titulo }), ...(una ? { una } : cada ? { cada: Math.round(cada) } : { hora: hora.padStart(5, '0'), dias: l }), hecha: new Date().toISOString(), activa: true };
   x.proxima = siguiente(x); if (!x.proxima) throw new Error(di`Esa hora ya ha pasado.`); await mkdir(join(DONDE(), x.id), { recursive: true, mode: 0o700 }); await guarda(x);
   return { x, dice: `${di`Hecho: lo haré ${diceCuando(x)}.`}${una ? '' : ` ${di`La primera vez, ${new Date(x.proxima).toLocaleString(LENGUA, { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })}.`}`}` };
 }
@@ -75,7 +75,7 @@ export async function hazla(x, { ia = buscaIA, avisa = () => {}, senal } = {}) {
   const conMemoria = (t) => ({ ...t, async haz(...a) { const r = await t.haz(...a), u = r?.texto && !r.mal && /^\S.*?(https?:\/\/\S+)/.exec(r.texto)?.[1]; if (!u) return r; const { hay, dice, titulares } = loNuevo(r.texto, leido[u] ? undefined : deAntes[u]); if (titulares) { compara = true; nuevos.push(...titulares); } leido[u] = [...new Set([...(leido[u] ?? []), ...hay])].slice(0, 400); return dice ? { ...r, texto: `${r.texto}\n\n${dice}` } : r; } });
   const c = charla({ m: { get tools() { return m.tools.filter((t) => !['ensena', 'avisa', 'rutina', 'prueba', 'boton'].includes(t.name)).map((t) => (t.name === 'navega' ? conMemoria(t) : t)); }, cierra: m.cierra }, buscaIa: async () => suya, sale(y) { if (y.hace) avisa(y.hace); if (y.dice) dichos.push(y.dice); if (y.mal) mal = y.mal; if (y.vista) vista = y.vista; } });
   try {
-    await c.pide([x.que, di`Esto te lo pide cada cierto tiempo y ahora no está delante: no le preguntes nada, hazlo y cuéntale el resultado.`, x.ultima?.estado === 'hecho' ? di`La última vez le contaste esto: «${corta(x.ultima.dice, 1000)}». Al abrir cada página verás qué hay nuevo desde entonces: empieza por eso.` : ''].filter(Boolean).join('\n\n'), senal);
+    await c.pide([x.que, di`Esto te lo pide cada cierto tiempo y ahora no está delante: no le preguntes nada, hazlo y cuéntale el resultado.`, x.ultima?.estado === 'hecho' ? di`La última vez le contaste esto: «${corta(x.ultima.dice, 1000)}». Al abrir cada página verás qué hay nuevo desde entonces: empieza por eso.` : ''].filter(Boolean).join('\n\n'), senal, undefined, x.suyo ?? x.que); // ni lo que redactó una IA ni lo de la última vez cuentan como dicho por la persona
     const foto = c.espera && vista?.id ? await m.tools.find((t) => t.name === 've').haz({ id: vista.id }).then((r) => r.foto, () => undefined) : undefined; if (c.espera) return { estado: 'espera', dice: vista?.dice ?? '', foto }; if (dichos.length && Object.keys(leido).length) await writeFile(join(DONDE(), x.id, 'leido.json'), JSON.stringify(Object.fromEntries(Object.entries(leido).slice(0, 20)))); const novedad = compara && /resum|noticia|nuev|noved|anunci|summar|news?\b|latest/i.test(x.que) ? (nuevos.length ? `**${di`Nuevo desde la última vez`}:** ${nuevos.slice(0, 3).join(' · ')}${nuevos.length > 3 ? '…' : ''}\n\n` : `${di`Nada nuevo desde la última vez.`}\n\n`) : ''; // que quede claro aunque la IA no lo diga
     return dichos.length ? { estado: 'hecho', dice: `${novedad}${dichos.at(-1)}` } : { estado: 'mal', dice: mal ?? di`No ha contado nada` };
   } finally { await c.cierra(); }
@@ -91,13 +91,19 @@ export async function delMovil({ ia = buscaIA, avisa = () => {}, senal } = {}) {
 export async function apunta(id, { estado, dice = '', foto }) { const x = rutinas().find((y) => y.id === id); if (!x) return; if (foto) await writeFile(join(DONDE(), id, 'foto.jpg'), foto); await guarda({ ...x, ultima: { estado, dice: corta(dice, 8000), cuando: new Date().toISOString(), foto: !!foto } }); }
 /** Hace las que tocan, o solo `cual`, y avisa de cada una. `haga` es cómo se hace una: en la portada, las guías van a la cola, donde la persona puede contestar. */
 export async function tanda({ cual, ahora = Date.now(), ia = buscaIA, avisale = notifica, avisa = () => {}, senal, enlace, haga = hazla } = {}) {
-  const l = rutinas().filter((x) => (cual ? x.id === cual : x.activa && x.proxima <= ahora)), salen = [];
-  for (const x of l) {
-    if (!cual) { x.proxima = siguiente(x, Math.max(ahora, Date.now())); if (!x.proxima) x.activa = false; await guarda(x); } // antes de empezar: si se corta a medias, no se repite sin parar
-    const r = await haga(x, { ia, avisa, senal }).catch((e) => ({ estado: 'mal', dice: e.message })), sinIa = r.estado === 'sin ia' && !cual && (x.intentos ?? 0) < 3; if (!rutinas().some((y) => y.id === x.id)) continue; // la ha quitado mientras tanto
-    if (sinIa) { x.intentos = (x.intentos ?? 0) + 1; x.proxima = Math.min(x.proxima ?? Infinity, Date.now() + 10 * 60000); x.activa = true; await guarda(x); continue; } // el ordenador se acaba de encender y la IA todavía no: se vuelve a probar en un rato
-    delete x.intentos; await guarda(x); await apunta(x.id, r); salen.push({ x, ...r });
-    const nombre = corta(x.titulo ?? x.que, 60); await avisale({ titulo: r.estado === 'hecho' ? di`Ya está: ${nombre}` : r.estado === 'espera' ? di`Falta que digas que sí: ${nombre}` : r.estado === 'dejado' ? di`Lo he dejado sin hacer: ${nombre}` : di`No ha podido ser: ${nombre}`, texto: r.dice ?? '', donde: enlace?.(x) }, { x, estado: r.estado });
+  const leToca = (x) => x.activa && x.proxima <= ahora, van = (x) => (cual ? x.id === cual : leToca(x)), salen = [], pasaTurno = (x) => { x.proxima = siguiente(x, Math.max(ahora, Date.now())); if (!x.proxima) x.activa = false; };
+  for (const { id } of rutinas().filter(van)) {
+    const mira = () => rutinas().find((x) => x.id === id && van(x)); if (!mira()) continue; // puede que la acabe de hacer otro Testarudo que esté abierto, o que ya no esté
+    const suelta = await candado(join(DONDE(), id, 'haciendo')); if (!suelta) { if (cual) throw new Error(di`Ya la está haciendo otra ventana de Testarudo.`); continue; }
+    try {
+      const x = mira(); if (!x) continue; const tocaba = leToca(x);
+      if (!cual) { pasaTurno(x); await guarda(x); } // antes de empezar: si se corta a medias, no se repite sin parar
+      const r = await haga(x, { ia, avisa, senal }).catch((e) => ({ estado: 'mal', dice: e.message })), sinIa = r.estado === 'sin ia' && !cual && (x.intentos ?? 0) < 3; if (!rutinas().some((y) => y.id === x.id)) continue; // la ha quitado mientras tanto
+      if (sinIa) { x.intentos = (x.intentos ?? 0) + 1; x.proxima = Math.min(x.proxima ?? Infinity, Date.now() + 10 * 60000); x.activa = true; await guarda(x); continue; } // el ordenador se acaba de encender y la IA todavía no: se vuelve a probar en un rato
+      if (cual && tocaba && r.estado !== 'sin ia') pasaTurno(x); // «hazla ahora» cuando ya le tocaba: esa era su vez
+      delete x.intentos; await guarda(x); await apunta(x.id, r); salen.push({ x, ...r });
+      const nombre = corta(x.titulo ?? x.que, 60); await avisale({ titulo: r.estado === 'hecho' ? di`Ya está: ${nombre}` : r.estado === 'espera' ? di`Falta que digas que sí: ${nombre}` : r.estado === 'dejado' ? di`Lo he dejado sin hacer: ${nombre}` : di`No ha podido ser: ${nombre}`, texto: r.dice ?? '', donde: enlace?.(x) }, { x, estado: r.estado });
+    } finally { await suelta(); }
   }
   return salen;
 }

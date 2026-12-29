@@ -9,18 +9,18 @@
 // testarudo movil --quita                 lo apaga
 import { randomInt } from 'node:crypto';
 import { readFileSync, realpathSync, rmSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as pausa } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { MIO } from './ajustes.mjs';
+import { guardaEntero, MIO } from './ajustes.mjs';
 import { di } from './idioma.mjs';
 import { enLetras } from './qr.mjs';
 
 const ARCHIVO = () => join(MIO, 'movil.json'), LETRAS = 'abcdefghjkmnpqrstuvwxyz23456789', azar = (n) => Array.from({ length: n }, () => LETRAS[randomInt(LETRAS.length)]).join(''), corta = (t, n) => (t.length > n ? `${t.slice(0, n).trimEnd()}…` : t), MIA = 'ram'; // la marca de lo que manda Testarudo: en el móvil sale como 🐏
 /** Cómo está puesto: { servidor, canal, vuelta, detalle, pide, visto }. Nada, si no lo ha encendido. */
 export const elMovil = () => { try { return JSON.parse(readFileSync(ARCHIVO(), 'utf8')); } catch { return undefined; } };
-const guarda = async (m) => { await mkdir(MIO, { recursive: true, mode: 0o700 }); await writeFile(ARCHIVO(), JSON.stringify(m, null, 1), { mode: 0o600 }); return m; };
+const guarda = async (m) => { await mkdir(MIO, { recursive: true, mode: 0o700 }); await guardaEntero(ARCHIVO(), JSON.stringify(m, null, 1), { mode: 0o600 }); return m; };
 /** Lo enciende, o cambia cómo está. Sin letras que se confundan y en grupos, por si hay que escribirlo a mano. */
 export async function enciende({ servidor, detalle, pide } = {}) {
   const antes = elMovil(); let s = (servidor ?? antes?.servidor ?? 'https://ntfy.sh').trim().replace(/\/+$/, ''); if (!/^https?:\/\//.test(s)) s = `https://${s}`; if (!URL.canParse(s)) throw new Error(di`Esa dirección no está bien escrita.`);
@@ -44,30 +44,30 @@ const limpio = (t) => t.replace(/\*\*(.+?)\*\*/g, '$1').replace(/^#+ /gm, '');
 /** Un aviso al móvil. Si la persona ha pedido que no se cuente nada, solo dice que lo hay. */
 export const alMovil = ({ titulo, texto = '', donde, ...mas }, m = elMovil()) => { if (!m) return undefined; const web = /^https?:/.test(donde ?? '') && !/^https?:\/\/(127\.|localhost)/.test(donde) && donde; return deja(m, m.detalle ? { title: corta(titulo, 200), message: corta(limpio(texto), 1500) || titulo, ...(web && { click: web, actions: [{ action: 'view', label: di`Abrir`, url: web }] }), ...mas } : { title: 'Testarudo', message: di`Hay algo nuevo. Míralo en el ordenador.` }); };
 
-/** Lo que va llegando a un canal, uno a uno. Si se corta, sigue por donde iba. */
+/** Lo que va llegando a un canal, uno a uno: hasta que no se acaba con uno no se pasa al siguiente. Si se corta, sigue por donde iba. */
 export async function escucha(m, canal, alLlegar, { desde = Math.floor(Date.now() / 1000), senal, alConectar } = {}) {
   let ultimo = desde, espera = 1000;
   while (!senal?.aborted) {
     const corta1 = new AbortController(), fuera = () => corta1.abort(); senal?.addEventListener('abort', fuera); let reloj; const vive = () => { clearTimeout(reloj); reloj = setTimeout(fuera, 120000); }; vive(); // cada poco manda un latido: si calla dos minutos, es que se ha cortado
     try {
       const r = await fetch(`${m.servidor}/${canal}/json?since=${ultimo}`, { signal: corta1.signal }); if (!r.ok) throw new Error(String(r.status)); let resto = ''; const lee = new TextDecoder();
-      for await (const c of r.body) { vive(); resto += lee.decode(c, { stream: true }); const l = resto.split('\n'); resto = l.pop(); for (const y of l) { if (!y.trim()) continue; const x = JSON.parse(y); if (x.event === 'open') { espera = 1000; alConectar?.(); } if (x.event !== 'message') continue; ultimo = x.id; alLlegar(x); } }
+      for await (const c of r.body) { vive(); resto += lee.decode(c, { stream: true }); const l = resto.split('\n'); resto = l.pop(); for (const y of l) { if (!y.trim()) continue; const x = JSON.parse(y); if (x.event === 'open') { espera = 1000; alConectar?.(); } if (x.event !== 'message') continue; ultimo = x.id; await alLlegar(x); } }
     } catch { /* sin red, o cortado: se vuelve a intentar */ } finally { clearTimeout(reloj); senal?.removeEventListener('abort', fuera); }
     if (!senal?.aborted) await pausa(espera, undefined, { signal: senal }).catch(() => {}); espera = Math.min(espera * 2, 60000);
   }
 }
-/** Pregunta algo en el móvil, con botones, y espera. Devuelve cuál ha pulsado (0, 1…), o nada si no contesta. Cada pregunta lleva su contraseña, de un solo uso. */
-export async function pregunta({ titulo, texto, opciones, tope = 15 * 60000, senal }, m = elMovil()) {
+/** Pregunta algo en el móvil, con botones, y espera. Devuelve cuál ha pulsado (0, 1…), o nada si no contesta. `alSalir` se llama en cuanto la pregunta ha salido. Cada pregunta lleva su contraseña, de un solo uso. */
+export async function pregunta({ titulo, texto, opciones, tope = 15 * 60000, senal, alSalir }, m = elMovil()) {
   if (!m?.detalle) return undefined; const llave = azar(20), corta1 = new AbortController(), fin = () => corta1.abort(), reloj = setTimeout(fin, tope); senal?.addEventListener('abort', fin, { once: true }); let dicho;
   let conectado; const listo = new Promise((ok) => { conectado = ok; }), oye = escucha(m, m.vuelta, (x) => { const n = /^([a-z\d]{20}) (\d)$/.exec(x.message ?? ''); if (n?.[1] === llave && Number(n[2]) < opciones.length) { dicho = Number(n[2]); fin(); } }, { senal: corta1.signal, alConectar: () => conectado() });
   await Promise.race([listo, oye, pausa(10000)]); let puesto; // primero se pone a escuchar: si no, una respuesta muy rápida se perdería
-  try { puesto = await alMovil({ titulo, texto, priority: 4, actions: opciones.slice(0, 3).map((label, i) => ({ action: 'http', label: corta(label, 40), url: `${m.servidor}/${m.vuelta}`, method: 'POST', body: `${llave} ${i}`, clear: true })) }, m); } catch (e) { fin(); clearTimeout(reloj); throw e; }
+  try { puesto = await alMovil({ titulo, texto, priority: 4, actions: opciones.slice(0, 3).map((label, i) => ({ action: 'http', label: corta(label, 40), url: `${m.servidor}/${m.vuelta}`, method: 'POST', body: `${llave} ${i}`, clear: true })) }, m); alSalir?.(); } catch (e) { fin(); clearTimeout(reloj); throw e; }
   await oye; clearTimeout(reloj); if (dicho === undefined && !senal?.aborted) await alMovil({ titulo, texto: di`Ya no lo espero: ha pasado demasiado tiempo. No he hecho nada.`, sequence_id: puesto.id, priority: 2 }, m).catch(() => {}); return dicho;
 }
 /** Lo que la persona escribe en el canal, y no lo que manda Testarudo. */
-export const encargos = (alLlegar, { senal, m = elMovil() } = {}) => escucha(m, m.canal, async (x) => { await guarda({ ...elMovil(), desde: x.id }); if (!x.tags?.includes(MIA) && x.message?.trim()) alLlegar(x.message.trim()); }, { desde: m.desde, senal });
+export const encargos = (alLlegar, { senal, m = elMovil() } = {}) => escucha(m, m.canal, async (x) => { const hay = elMovil(); if (hay?.canal !== m.canal) return; await guarda({ ...hay, desde: x.id }); if (!x.tags?.includes(MIA) && x.message?.trim()) alLlegar(x.message.trim()); }, { desde: m.desde, senal });
 /** Los que han llegado mientras no había nadie escuchando. */
-export async function encargosDeAntes(m = elMovil()) { if (!m?.pide) return []; const r = await fetch(`${m.servidor}/${m.canal}/json?poll=1&since=${m.desde}`, { signal: AbortSignal.timeout(15000) }), l = (await r.text()).split('\n').filter((y) => y.trim()).map((y) => JSON.parse(y)).filter((x) => x.event === 'message'); if (l.length) await guarda({ ...elMovil(), desde: l.at(-1).id }); return l.filter((x) => !x.tags?.includes(MIA) && x.message?.trim()).map((x) => x.message.trim()); }
+export async function encargosDeAntes(m = elMovil()) { if (!m?.pide) return []; const r = await fetch(`${m.servidor}/${m.canal}/json?poll=1&since=${m.desde}`, { signal: AbortSignal.timeout(15000) }), l = (await r.text()).split('\n').filter((y) => y.trim()).map((y) => JSON.parse(y)).filter((x) => x.event === 'message'); const hay = elMovil(); if (l.length && hay) await guarda({ ...hay, desde: l.at(-1).id }); return l.filter((x) => !x.tags?.includes(MIA) && x.message?.trim()).map((x) => x.message.trim()); }
 
 const DECIDE = ['pregunta', 'elige'];
 /** Lo que se ha parado a falta de la persona, preguntado en el móvil: { si } o { valor }. Nada, si no contesta a tiempo o ya lo ha hecho en el ordenador (`sigueViva`). */

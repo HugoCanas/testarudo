@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -11,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { it } from 'node:test';
 
 process.env.TESTARUDO_CARPETA = await mkdtemp(join(tmpdir(), 'mcp-suyo-')); // lo que se haga aquí no se mezcla con lo de verdad
-const [{ atiende }, { sirve }, { guardaDatos }, { haz }, { leeDe, vistaSesion }] = await Promise.all([import('./mcp.mjs'), import('./manos-web.mjs'), import('./cuentas.mjs'), import('./haz.mjs'), import('./vistas.mjs')]);
+const [{ atiende, maletin }, { sirve }, { guardaDatos }, { haz }, { leeDe, vistaSesion }] = await Promise.all([import('./mcp.mjs'), import('./manos-web.mjs'), import('./cuentas.mjs'), import('./haz.mjs'), import('./vistas.mjs')]);
 
 /** Una IA de mentira: habla el protocolo igual que las de verdad. */
 function ia(entra, sale) {
@@ -43,8 +44,18 @@ it('una IA cualquiera prueba una web, apunta un fallo demostrado, y no puede dec
     await writeFile(join(d, 'index.html'), TIENDA(true));
     const ya = await x.usa('comprueba'); assert.match(ya.texto, /HA CAMBIADO[^]*La cesta se queda vacía[^]*NO CAMBIA NADA[^]*Ahora:[^]*La cesta está vacía/);
     const informe = /\S.*index\.html/.exec((await x.usa('informe')).texto.replace(/^[^:]*: /, ''))[0]; assert.match(await readFile(informe, 'utf8'), /1 fallo[^]*Hecho en este PC con Una IA de prueba/); assert.ok(existsSync(join(informe, '..', 'copia', 'dist', 'index.html')));
+    const otro = /\S.*index\.html/.exec((await x.usa('informe')).texto.replace(/^[^:]*: /, ''))[0]; assert.notEqual(otro, informe, 'dos informes en el mismo minuto no se pisan'); assert.ok(existsSync(informe) && existsSync(otro));
     const v = vistaSesion(join(informe, '..'), '1 fallo'); assert.match(v.cosas[0].porque, /Tendría que pasar esto: La cesta se queda vacía\. Y pasa esto: No pasa nada/); assert.ok(v.cosas[0].pasos.length); assert.ok((await leeDe(v.id, v.cosas[0].fotos[0])).datos.length > 1000); // lo mismo, dentro del chat
   } finally { await x.cierra(); }
+});
+
+it('a quien tiene el ordenador en inglés se le abren las webs en inglés, también para hacer la guía', async () => {
+  const lenguas = [], s = createServer((q, r) => { if (q.url === '/') lenguas.push(q.headers['accept-language']); r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<!DOCTYPE html><title>Hola</title><button onclick="this.textContent=\'Hecho\'">Sigue</button>'); }); await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); });
+  const h = spawn(process.execPath, [fileURLToPath(new URL('mcp.mjs', import.meta.url))], { env: { ...process.env, TESTARUDO_IDIOMA: 'en', TESTARUDO_CARPETA: await mkdtemp(join(tmpdir(), 'mcp-ingles-')) }, stdio: ['pipe', 'pipe', 'inherit'] }), x = ia(h.stdin, h.stdout), fin = new Promise((ok) => { h.on('close', ok); });
+  try {
+    await x.saluda(); await x.usa('abre', { donde: `http://127.0.0.1:${s.address().port}/` }); await x.usa('usar', { pasos: [{ accion: 'pulsa', en: 'Sigue' }] }); const g = await x.usa('guia', { titulo: 'Seguir', pasada: 2 }); assert.match(g.texto, /index\.html|\.html/);
+    assert.ok(lenguas.length >= 3); assert.match(lenguas[0], /^en-GB/, 'al abrirla'); assert.match(lenguas.at(-1), /^en-GB/, 'al hacer la guía'); // las de en medio las abre manos-web.mjs
+  } finally { h.stdin.end(); await fin; s.closeAllConnections(); s.close(); }
 });
 
 it('hace la guía de lo que ha averiguado, sin enviar nada en una web publicada, y le cambia los textos', async () => {
@@ -95,4 +106,73 @@ it('arranca como lo arranca la IA: por su salida solo van mensajes, y se cierra 
   const d = await mkdtemp(join(tmpdir(), 'mcp-sitio-')), h = spawn(process.execPath, [fileURLToPath(new URL('entra.mjs', import.meta.url)), 'mcp', await tienda(true)], { cwd: d, stdio: ['pipe', 'pipe', 'pipe'] }), x = ia(h.stdin, h.stdout), fin = new Promise((ok) => h.on('close', ok));
   const hola = await x.saluda(); assert.equal(hola.serverInfo.name, 'testarudo'); assert.match((await x.usa('usar', { pasos: [{ accion: 'pulsa', en: 'Vaciar la cesta' }] })).texto, /La cesta está vacía/, 'con la web puesta al arrancar no hace falta abrirla');
   h.stdin.end(); assert.equal(await fin, 0);
+});
+
+const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+
+it('lo que se miró hace un rato se vuelve a mirar, y dice a qué hora; lo que hace algo no se repite', async () => {
+  const d = await mkdtemp(join(tmpdir(), 'rato-')), de = { revisa: 0, ensena: 0 }; let web = 'ROTO'; await mkdir(join(d, 'g')); await writeFile(join(d, 'g', 'guia.json'), JSON.stringify({ escenas: [{ pasos: [{ dicho: 'Pulsa «Citas»' }] }] }));
+  const x = conecta({ plazo: 60, fresco: 300, revision: async () => { de.revisa++; const titulo = web; await pausa(150); return { destino: d, titulo, pagina: 'x.html' }; }, hazlo: async () => { de.ensena++; await pausa(150); return { destino: join(d, 'g'), html: 'h', pdf: 'p' }; } }), a = { donde: 'mi-web.com' };
+  try {
+    await x.saluda(); assert.match((await x.usa('revisa', a)).texto, /^Todavía está en ello/); await pausa(600); web = 'ARREGLADO';
+    let r; for (let i = 0; i < 9 && (r = await x.usa('revisa', a)).texto.startsWith('Todavía'); i++); assert.match(r.texto, /^ARREGLADO\.[^]*Mirado a las \d+:\d\d/); assert.equal(de.revisa, 2);
+    // Aunque sea de ahora mismo, si entre medias se ha usado otra cosa
+    assert.match((await x.usa('revisa', a)).texto, /^Todavía/); await pausa(200); web = 'OTRA VEZ'; await x.usa('rutina'); for (let i = 0; i < 9 && (r = await x.usa('revisa', a)).texto.startsWith('Todavía'); i++); assert.match(r.texto, /^OTRA VEZ/);
+    // A la persona no se le abre la ventana dos veces
+    const e = { donde: 'mi-web.com', titulo: 'Pedir cita' }; assert.match((await x.usa('ensena', e)).texto, /^Todavía/); await pausa(600); assert.match((await x.usa('ensena', e)).texto, /^Guía hecha/); assert.equal(de.ensena, 1);
+  } finally { await x.cierra(); }
+});
+
+it('al parar una revisión o una ventana, lo siguiente no espera; y si algo espera, dice a qué', async () => {
+  const senales = [], nunca = ({ senal, avisa }) => { senales.push(senal); avisa('Hazlo en la ventana'); return new Promise(() => {}); }, [a, b] = [new PassThrough(), new PassThrough()], s = atiende(a, b, { plazo: 150, revision: (_, mas) => nunca(mas), hazlo: nunca }), x = ia(a, b);
+  const viva = setInterval(() => {}, 1000), para = (id) => a.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id } })}\n`);
+  try {
+    await x.saluda(); // saludar es la 1
+    for (const [i, [name, args]] of [['ensena', { donde: 'mi-web.com', titulo: 'Pedir cita' }], ['revisa', { donde: 'mi-web.com' }]].entries()) {
+      assert.match((await x.usa(name, args)).texto, /^Todavía está en ello/); assert.match((await x.usa('avisa')).texto, new RegExp(`^Todavía no ha empezado: antes tiene que acabar «${name}» \\(Hazlo en la ventana\\)`));
+      const id = 2 + i * 4 + 2; x.pide('tools/call', { name, arguments: args }); await pausa(30); para(id); assert.equal((await x.usa('avisa')).texto, 'No estoy pendiente de nada.'); assert.equal(senales[i].aborted, true);
+    }
+  } finally { clearInterval(viva); await s.cierra(); }
+});
+
+it('si un dato falta, sobra o está mal, lo dice en vez de contestar otra cosa; y lo que se entiende se arregla', async () => {
+  const x = conecta();
+  try {
+    await x.saluda(); const mal = async (name, a, re) => { const r = await x.usa(name, a); assert.equal(r.mal, true, name); assert.match(r.texto, re); };
+    await mal('avisa', { condicion: 'baje de 50' }, /^A «avisa» le sobra «condicion»\. Lo que admite: donde, cuando, guia/); await mal('rutina', { hora: '8', que: 'x', cuando: 'hoy' }, /le sobra «cuando»/); await mal('boton', {}, /^Falta «carpeta»: La carpeta de la web\.$/); await mal('fallo', {}, /^Falta «aviso»/); await mal('usar', {}, /^Falta «pasos»/); await mal('guia', { titulo: 'x' }, /^Falta «pasada»/);
+    await mal('usar', { pasos: [{ accion: 'escribe', en: 'Nombre' }, { accion: 'vuela' }, { en: 'Guardar' }, { accion: 'pulsa', en: 'Guardar', donde: 'arriba' }] }, /^Al paso 1 le falta «texto»[^]*\nEn el paso 2, no existe la acción «vuela»\. Las que hay: [^]*\nAl paso 3 le falta «accion»[^]*\nAl paso 4 le sobra «donde»/); await mal('retoca', { guia: 'x', idioma: 'fr' }, /«idioma» no se entiende\. Es esto: es, en/); await mal('rutina', { que: 'x', hora: '08:30', dias: 'lunes' }, /«dias» no se entiende/);
+    // Las IA pequeñas llaman a las cosas de otra manera, y hay programas que mandan algo aunque no haga falta nada
+    assert.equal((await x.usa('abre', { donde: await tienda(true) })).mal, undefined); for (const a of [{ pasos: [{ action: 'click', target: 'Vaciar la cesta' }] }, { pasos: '[{"accion":"pulsa","en":"Vaciar la cesta"}]' }, { accion: 'pulsa', en: 'Vaciar la cesta' }]) assert.match((await x.usa('usar', a)).texto, /La cesta está vacía/, JSON.stringify(a)); assert.match((await x.usa('comprueba', { random_string: '' })).texto, /No hay ningún fallo/);
+  } finally { await x.cierra(); }
+});
+
+it('todas dicen si son de riesgo, y solo las que lo son', async () => {
+  const x = conecta();
+  try {
+    await x.saluda({ extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } }); const { result: { tools } } = await x.pide('tools/list'); assert.ok(tools.some((t) => t.name === 'contesta') && tools.some((t) => t.name.startsWith('haz_')));
+    for (const { name, annotations: a } of tools) { assert.equal(typeof a.readOnlyHint, 'boolean', name); assert.equal(typeof a.openWorldHint, 'boolean', name); assert.ok(a.readOnlyHint || typeof a.destructiveHint === 'boolean', name); }
+    assert.deepEqual(tools.filter((t) => t.annotations.destructiveHint && !t.name.startsWith('haz_')).map((t) => t.name), ['usar', 'fallo', 'retoca', 'navega', 'avisa', 'rutina', 'contesta']); assert.deepEqual(tools.filter((t) => t.annotations.readOnlyHint && !t.name.startsWith('haz_')).map((t) => t.name), ['comprueba', 'revisa', 'mefio', 've']);
+  } finally { await x.cierra(); }
+});
+
+it('parar vale también después de haber dicho que sí, y lo que se deja a medias no deja la foto con los datos', async () => {
+  const recibe = [], s = createServer((q, r) => { if (q.method === 'POST') recibe.push(q.url); const web = `<!DOCTYPE html><html lang="es"><meta charset="utf-8"><title>Mesa</title><h1>Mesa</h1><label>Hora <input></label><button onclick="fetch('/m',{method:'POST'});setTimeout(()=>{plano.hidden=false},1500)">Reservar</button><button id="plano" hidden onclick="fetch('/final',{method:'POST'})">Ver el plano</button></html>`; r.writeHead(200, { 'content-type': 'text/html' }).end(q.url === '/robots.txt' ? '' : web); });
+  await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); }); const u = `http://127.0.0.1:${s.address().port}/`, d = join(process.env.TESTARUDO_CARPETA, 'guias', 'reservar-mesa-2026-01-03-10-00'), p = (accion, en, mas) => ({ dicho: `${accion} ${en}`, paso: { accion, en, sel: '', ...mas }, caja: null }), encargos = async () => (await readdir(join(process.env.TESTARUDO_CARPETA, 'encargos')).catch(() => [])).filter((f) => f.startsWith('reservar-mesa'));
+  await mkdir(d, { recursive: true }); await writeFile(join(d, 'guia.json'), JSON.stringify({ titulo: 'Reservar mesa', donde: u, escenas: [{ url: u, pasos: [p('escribe', 'textbox "Hora"', { texto: '14:30' }), { ...p('pulsa', 'button "Reservar"'), envia: true }, p('pulsa', 'button "Ver el plano"')] }], final: {} }));
+  const m = maletin({ conVista: () => true }), de = (n) => m.tools.find((t) => t.name === n), nada = () => {};
+  try {
+    // La guía: se para, dice que sí con otra señal, y se arrepiente
+    const [uno, dos] = [new AbortController(), new AbortController()], r = await de('haz_reservar_mesa').haz({}, nada, undefined, uno.signal); assert.equal(r.vista.estado, 'pregunta'); assert.equal((await encargos()).length, 1);
+    const q = de('contesta').haz({ id: r.vista.id, si: true }, nada, undefined, dos.signal).catch((e) => e); while (!recibe.length) await pausa(20); dos.abort(); await q; await pausa(2500); assert.deepEqual(recibe, ['/m']); assert.deepEqual(await encargos(), []);
+    // La misma web, paso a paso
+    recibe.length = 0; const tres = new AbortController(), n = await de('navega').haz({ donde: u, pasos: [{ accion: 'escribe', en: 'Hora', texto: '14:30' }, { accion: 'pulsa', en: 'Reservar' }, { accion: 'espera', texto: '1500' }, { accion: 'pulsa', en: 'Ver el plano' }] }, nada, undefined, uno.signal); assert.equal(n.vista.estado, 'pregunta');
+    const w = de('contesta').haz({ id: n.vista.id, si: true }, nada, undefined, tres.signal).catch((e) => e); while (!recibe.length) await pausa(20); tres.abort(); await w; await pausa(2500); assert.deepEqual(recibe, ['/m']);
+    // Lo que esperaba respuesta: al empezar otra vez, y al cerrar
+    await de('haz_reservar_mesa').haz({}, nada); assert.equal((await encargos()).length, 1); await de('haz_reservar_mesa').haz({}, nada); assert.equal((await encargos()).length, 1); await m.cierra(); assert.deepEqual(await encargos(), []);
+  } finally { await m.cierra(); s.close(); s.closeAllConnections(); await rm(d, { recursive: true }); }
+});
+
+it('si una web no se abre, dice por qué con palabras corrientes', async () => {
+  const s = createServer(() => {}); await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); }); const u = `http://127.0.0.1:${s.address().port}/`; await new Promise((ok) => { s.close(ok); }); const x = conecta();
+  try { await x.saluda(); assert.equal((await x.usa('abre', { donde: u })).texto, `No se ha podido: No se puede abrir ${u}: no contesta. Mira si está encendida`); } finally { await x.cierra(); }
 });

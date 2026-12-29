@@ -46,6 +46,15 @@ it('en un chat que enseña pantallas, la persona escribe lo suyo, elige y confir
   } finally { await b.close(); await c.cierra(); }
 });
 
+it('con el teclado: al contestar, el foco pasa a lo que ha salido; y el borde de las casillas se ve', async () => {
+  let ok; const b = await lanza(), c = chat({ capabilities: UI, encarga: async () => ({ estado: 'falta', titulo: 'Encargar pan', falta: [{ clave: 'cuantos', nombre: 'Cuántos' }], dice: 'Falta «Cuántos»', pide: [], sigue: async () => ({ estado: 'pregunta', titulo: 'Encargar pan', dice: 'Me he parado', pide: [], sigue: () => new Promise((si) => { ok = () => si({ estado: 'hecho', seguro: true, titulo: 'Encargar pan', dice: 'Hecho', pide: [], avisos: [], archivos: [], tapa: (t) => t }); }), tapa: (t) => t, texto: '' }) }) });
+  try {
+    await c.saluda(); const { m } = await enseña(b, c, await c.usa('haz_encargar_pan')), foco = () => m.evaluate(() => document.activeElement.tagName); await m.getByLabel('Cuántos').waitFor(); assert.equal(await foco(), 'BODY', 'al salir no se lo quita a nadie');
+    for (const esquema of ['light', 'dark']) { const [borde, fondo] = await m.getByLabel('Cuántos').evaluate((e, x) => { document.documentElement.style.colorScheme = x; const s = getComputedStyle(e), g = document.createElement('canvas').getContext('2d'), luz = (color) => { g.fillStyle = color; g.fillRect(0, 0, 1, 1); const [r, v, a] = [...g.getImageData(0, 0, 1, 1).data].map((n) => { const y = n / 255; return y <= 0.04045 ? y / 12.92 : ((y + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * v + 0.0722 * a; }; return [luz(s.borderTopColor), luz(s.backgroundColor)]; }, esquema); assert.ok((Math.max(borde, fondo) + 0.05) / (Math.min(borde, fondo) + 0.05) >= 3, esquema); }
+    await m.getByLabel('Cuántos').fill('3'); await m.getByLabel('Cuántos').press('Enter'); await m.getByRole('button', { name: 'Sí, hazlo' }).waitFor(); assert.equal(await foco(), 'H1'); await m.locator('body').press('Tab'); await m.getByRole('button', { name: 'Sí, hazlo' }).press('Enter'); await hasta(() => ok); ok(); await m.getByText('Hecho.').waitFor(); assert.equal(await foco(), 'H1');
+  } finally { await b.close(); await c.cierra(); }
+});
+
 it('la guía y los fallos se ven en el chat, y desde ahí se le pide a la IA que lo haga o que lo arregle', async () => {
   const b = await lanza(), c = chat({ capabilities: UI, revision: async () => { const d = join(SUYO, 'vistazos', 'panes-1'); await mkdir(d, { recursive: true }); await writeFile(join(d, 'roto-1.jpg'), 'foto'); await writeFile(join(d, 'para-tu-ia.txt'), 'lista'); await writeFile(join(d, 'vistazo.json'), JSON.stringify({ titulo: 'Hay 1 cosa rota', nombre: 'panes', avisos: [{ que: 'Hay enlaces que no llevan a ningún sitio', roto: true, porque: 'Quien los pulse no llega.', arreglo: 'Corrige la dirección.', sitios: [{ pagina: '/tartas', quien: 'el enlace «Tartas»', dice: 'da 404', foto: 'roto-1.jpg' }] }] })); return { titulo: 'Hay 1 cosa rota', destino: d, pagina: join(d, 'index.html') }; } });
   try {

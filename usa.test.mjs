@@ -20,7 +20,11 @@ it('entiende los pasos escritos a mano y en JSON', () => {
 it('usa la web desde la terminal, y de un fallo que se repite deja el vídeo', async () => {
   const mira = await corre(WEB); assert.equal(mira.codigo, 0); assert.match(mira.dice, /button "Añadir a 3 €"/); const pasos = ['escribe:Cuántos=2', 'pulsa:Añadir a 3 €'], r = await corre(WEB, ...pasos, `--foto=${join(D, 'f.jpg')}`); assert.match(r.dice, /Total: 0 € → Total: 3 €/); assert.ok(existsSync(join(D, 'f.jpg')));
   const f = await corre(WEB, ...pasos, '--fallo=El total no cuenta la cantidad', '--promesa=Total: 3 €', '--esperado=6 €', '--obtenido=3 €', '--seguro'); assert.equal(f.codigo, 0, f.dice); assert.match(f.dice, /Informe hecho, con un fallo: .*index\.html/); const d = /con un fallo: (.*)index\.html/.exec(f.dice)[1]; assert.ok((await readdir(d, { recursive: true })).some((x) => /\.(webm|mp4)$/.test(x)), 'con su vídeo');
-  const mal = await corre(WEB, 'pulsa:No está'); assert.match(mal.dice, /No está/); assert.equal((await corre()).codigo, 1);
+  const mal = await corre(WEB, 'pulsa:No está'); assert.match(mal.dice, /No está/); assert.equal(mal.codigo, 1); assert.equal((await corre(WEB, 'click:Añadir a 3 €')).codigo, 1); assert.equal(r.codigo, 0); assert.equal((await corre()).codigo, 1);
+});
+
+it('si lo que se demuestra es que un paso no se puede dar, acaba bien', async () => {
+  const f = await corre(WEB, 'pulsa:Quitar', '--fallo=No se puede quitar nada', '--promesa=La compra', '--esperado=Un botón para quitar', '--obtenido=No hay ninguno', '--seguro'); assert.match(f.dice, /Informe hecho, con un fallo/); assert.equal(f.codigo, 0, f.dice);
 });
 
 it('la habilidad cumple las normas, y solo nombra órdenes y pasos que existen', () => {

@@ -3,6 +3,7 @@
 // testarudo usa mi-web.com                                               lo que hay en la pantalla, con palabras
 // testarudo usa mi-web.com "escribe:Nombre=Ana" "pulsa:Guardar"          hace esos pasos, siempre desde cero, y cuenta qué cambia en cada uno
 //    --foto=pantalla.jpg     guarda cómo queda      --envia    en una web publicada, enviar de verdad (sin esto no se envía nada)
+// Si un paso no se ha podido dar, acaba con el código 1
 //    --guia="Pedir cita"     hace la guía con fotos de esos pasos
 //    --fallo="El total no cuenta la cantidad" --esperado="6,00 €" --obtenido="3,00 €" [--promesa="Total"] [--paso=2] [--seguro]     repite los pasos dos veces y, si vuelve a salir, lo deja demostrado con un vídeo
 // Los pasos también valen en JSON, en un archivo .json o por la entrada (-): [{ "accion": "pulsa", "en": "Guardar" }]
@@ -26,11 +27,11 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
   try {
     if (!donde) throw new Error(di`Falta la web: testarudo usa mi-web.com "escribe:Nombre=Ana" "pulsa:Guardar"`);
     const pasos = pasosDe(resto), a = await usa('abre', { donde, envia: args.includes('--envia') }); if (!pasos.length) console.log(a.texto ?? a);
-    const r = pasos.length ? await usa('usar', { pasos, pantalla: true, foto: !!op('foto') }) : a; if (pasos.length) console.log(r.texto ?? r); if (op('foto') && r.foto) { await writeFile(op('foto'), r.foto); console.log(`\n${di`La foto`}: ${op('foto')}`); }
+    const r = pasos.length ? await usa('usar', { pasos, pantalla: true, foto: !!op('foto') }) : a; if (pasos.length) { console.log(r.texto ?? r); if (m.abierta().c.pasadas.at(-1)?.hechos.at(-1)?.error) process.exitCode = 1; } if (op('foto') && r.foto) { await writeFile(op('foto'), r.foto); console.log(`\n${di`La foto`}: ${op('foto')}`); }
     if (op('guia')) { const g = await usa('guia', { titulo: op('guia'), pasada: 2, ...(op('que') && { que: op('que') }) }); console.log(`\n${g.texto ?? g}`); }
     if (op('fallo')) {
       const que = { titulo: op('fallo'), pasada: 2, paso: NUMERO.test(op('paso')) ? Number(op('paso')) : pasos.length, promesa: op('promesa') ?? op('esperado') ?? op('fallo'), esperado: op('esperado') ?? '', obtenido: op('obtenido') ?? '' }, apuntados = () => m.abierta().c.fallos.length; let f = await usa('apuntar', que); if (!apuntados() && args.includes('--seguro')) f = await usa('apuntar', que); console.log(`\n${f.texto ?? f}`);
-      if (apuntados()) console.log(`\n${(await usa('informe', {})).texto}`); else { console.log(di`Si después de pensarlo sigue siendo un fallo, repítelo con --seguro.`); process.exitCode = 1; }
+      if (apuntados()) { console.log(`\n${(await usa('informe', {})).texto}`); process.exitCode = 0; /* que ese paso no se pueda dar es lo que se quería demostrar */ } else { console.log(di`Si después de pensarlo sigue siendo un fallo, repítelo con --seguro.`); process.exitCode = 1; }
     }
   } catch (e) { console.log(`\n${e.message}`); process.exitCode = 1; }
   await m.cierra(); process.exit();

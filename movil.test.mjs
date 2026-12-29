@@ -8,7 +8,7 @@ import { after, before, it } from 'node:test';
 import { setTimeout as pausa } from 'node:timers/promises';
 
 process.env.TESTARUDO_CARPETA = await mkdtemp(join(tmpdir(), 'movil-'));
-const D = process.env.TESTARUDO_CARPETA, [{ alMovil, apaga, elMovil, enciende, encargosDeAntes, enlaces, escucha, pregunta }, { tablero }, { lanza }, { casa }, { delMovil, nuevaRutina, quitaRutina, rutinas, tanda }, { olvidalo, pendiente, pendientes }] = await Promise.all(['./movil.mjs', './qr.mjs', './ajustes.mjs', './casa.mjs', './rutinas.mjs', './avisame.mjs'].map((x) => import(x)));
+const D = process.env.TESTARUDO_CARPETA, [{ alMovil, apaga, elMovil, enciende, encargos, encargosDeAntes, enlaces, escucha, pregunta }, { tablero }, { lanza }, { casa }, { delMovil, nuevaRutina, quitaRutina, rutinas, tanda }, { olvidalo, pendiente, pendientes }] = await Promise.all(['./movil.mjs', './qr.mjs', './ajustes.mjs', './casa.mjs', './rutinas.mjs', './avisame.mjs'].map((x) => import(x)));
 // Un ntfy de mentira: guarda lo que le dejan en cada canal y se lo pasa a quien escucha
 const mensajes = [], oyen = new Set(); let n = 0, corta = false;
 const ntfy = createServer(async (q, r) => {
@@ -71,4 +71,19 @@ it('cuando sale un hueco se coge desde el móvil, y una rutina se confirma allí
   } finally { c.cierra(); c = undefined; await olvidalo(a.id); }
   const { x: r } = await nuevaRutina({ guia: join(D, 'guias', 'pan'), valores: { cuantas: '4' }, hora: '8:00' }), va = tanda({ cual: r.id, ia: async () => undefined, avisale: async () => {} }), y = await t.llega(/Cuántas: 4/); await t.pulsa(y, 'Sí, hazlo'); assert.equal((await va)[0].estado, 'hecho'); assert.deepEqual(recibe.splice(0), ['n=4']); assert.equal(rutinas()[0].ultima.estado, 'hecho'); await quitaRutina(r.id);
   await enciende({ pide: true }); await t.escribe('Encarga 6 de pan'); const va2 = delMovil({ ia: async () => undefined }); await t.pulsa(await t.llega(/Cuántas: 6/), 'Sí, hazlo'); assert.equal(await va2, 1); assert.deepEqual(recibe.splice(0), ['n=6']); assert.equal(await delMovil({ ia: async () => undefined }), 0, 'no lo hace dos veces'); t.para(); t = undefined; apaga();
+});
+
+it('si el hueco no se ha podido contar en el móvil no se da por avisado, y se vuelve a intentar', { skip: !!process.env.NTFY }, async () => {
+  const m = await enciende({ servidor: S }); await writeFile(join(D, 'mio', 'movil.json'), JSON.stringify({ ...m, pausa: 20 })); const t = await telefono(); huecos = ''; const { a } = await pendiente({ guia: join(D, 'guias', 'cita') }), ve = () => pendientes().find((x) => x.id === a.id), ponlo = (x) => writeFile(join(D, 'mio', 'pendientes', a.id, 'aviso.json'), JSON.stringify({ ...ve(), ...x })); huecos = '<option value="">Elige</option><option>Jueves 7</option>'; corta = true;
+  const c = await casa({ puerto: 0, suyo: D, reloj, cadaCuanto: 200, avisale: async ({ sinMovil }) => !!(await sinMovil), buscaIa: async () => undefined, ias: async () => [] });
+  try {
+    await ponlo({ proxima: 0 }); for (let i = 0; i < 300 && !ve().sinAviso && !ve().avisado; i++) await pausa(100); assert.deepEqual([ve().avisado, ve().activa, ve().sinAviso?.veces], [undefined, true, 1]);
+    corta = false; await ponlo({ proxima: 0 }); const x = await t.llega(/Ya se puede: Pedir cita/); for (let i = 0; i < 100 && !ve().avisado; i++) await pausa(50); assert.ok(ve().avisado, 'sin esperar a que conteste'); await t.pulsa(x, 'Ahora no');
+  } finally { corta = false; c.cierra(); t.para(); await olvidalo(a.id); huecos = ''; apaga(); }
+});
+
+it('si llegan varios juntos se guarda por cuál va, y si se apaga mientras tanto no se vuelve a encender solo', { skip: !!process.env.NTFY }, async () => {
+  const juntos = (ids) => createServer((q, r) => { r.writeHead(200); r.write(ids.map((id) => `${JSON.stringify({ id, event: 'message', message: id })}\n`).join('')); }), con = async (ids, alLlegar, mira) => { const s = juntos(ids), para = new AbortController(); await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); }); try { await enciende({ servidor: `http://127.0.0.1:${s.address().port}`, pide: true }); encargos(alLlegar, { senal: para.signal }); await mira(); } finally { para.abort(); s.close(); s.closeAllConnections(); apaga(); } };
+  for (let i = 0; i < 12; i++) { const l = []; await con(['a', 'b', 'c'], (x) => l.push(x), async () => { while (l.length < 3) await pausa(5); await pausa(20); assert.deepEqual([l, elMovil().desde], [['a', 'b', 'c'], 'c']); }); }
+  const l = []; await con(['a', 'b'], (x) => { l.push(x); apaga(); }, async () => { await pausa(400); assert.deepEqual([l, elMovil()], [['a'], undefined]); });
 });

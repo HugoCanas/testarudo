@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { abreFuera, aparte, guardaEn, hoy, lanza, tira } from './ajustes.mjs';
 import { frasea } from './ensena.mjs';
-import { di, IDIOMA, LENGUA } from './idioma.mjs';
+import { di, IDIOMA, LENGUA, LENGUA_WEB } from './idioma.mjs';
 import { COPIA, pagina, seguro } from './informe.mjs';
 import { aria, prepara } from './manos-web.mjs';
 import { corta, firma, sinCifras } from './pantalla.mjs';
@@ -55,7 +55,7 @@ const casi = (a, b) => { const x = (t) => sinCifras(t.replace(/^(Uncaught )?(\(i
 async function repasa(fallo, casa, { envia, ventana, datos, tope }) {
   const nav = await lanza({ headless: !ventana }), { vista, dedo, oscuro, lengua } = fallo.equipo, errores = [], fallan = [], escenas = [], base = new URL(casa).origin; let paso = 0, piden = 0, antes;
   try {
-    const ctx = await nav.newContext({ viewport: { width: vista[0], height: vista[1] }, colorScheme: oscuro ? 'dark' : 'light', locale: lengua ?? LENGUA, ...(dedo && { hasTouch: true, isMobile: vista[0] < 1000 }) });
+    const ctx = await nav.newContext({ viewport: { width: vista[0], height: vista[1] }, colorScheme: oscuro ? 'dark' : 'light', locale: lengua ?? LENGUA_WEB, ...(dedo && { hasTouch: true, isMobile: vista[0] < 1000 }) });
     const mete = (l, x, igual) => { if (!l.some(igual)) l.push({ ...x, tras: paso }); }, corto = (u) => (u.startsWith(base) ? u.slice(base.length) : u).slice(0, 300);
     ctx.on('page', (p) => {
       p.on('pageerror', (e) => mete(errores, { dice: e.message.split('\n')[0].slice(0, 300), sitio: /\(?((?:https?|file):\/\/[^\s)]+:\d+:\d+)\)?/.exec(e.stack ?? '')?.[1].replace(base, '') }, (x) => x.dice === e.message.split('\n')[0].slice(0, 300)));

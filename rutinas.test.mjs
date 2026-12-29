@@ -1,5 +1,7 @@
 // node --test rutinas.test.mjs
 import assert from 'node:assert/strict';
+import { execFile, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -55,4 +57,31 @@ it('se pide en la portada con palabras, y lo que ya se le ha enseñado se queda 
 
 it('cualquier IA las puede dejar puestas, decir cuáles hay y quitarlas', async () => {
   const m = maletin(), usa = async (a) => { const r = await m.tools.find((t) => t.name === 'rutina').haz(a, () => {}); return r.texto ?? r; }; assert.equal(await usa({}), 'No hay ninguna rutina.'); assert.match(await usa({ que: 'Mira a.com', hora: '08:30', dias: [1, 2, 3, 4, 5] }), /de lunes a viernes a las 8:30[^]*--siempre/); assert.equal(await usa({}), '- Mira a.com: de lunes a viernes a las 8:30'); assert.equal(await usa({ quita: 'mira a.com' }), 'Quitada: Mira a.com'); assert.equal(rutinas().length, 0); assert.ok(await readFile(join(D, 'guias', 'pan', 'guia.json'))); await m.cierra();
+});
+
+/** Otro Testarudo abierto en el mismo ordenador: hace `codigo` con sus propias rutinas.mjs. Devuelve lo que ha escrito. */
+const otro = (codigo) => new Promise((ok) => { execFile(process.execPath, ['--input-type=module', '-e', `import { apunta, rutinas, tanda } from ${JSON.stringify(new URL('rutinas.mjs', import.meta.url).href)}; ${codigo}`], { encoding: 'utf8' }, (_, sale, mal) => ok((sale + mal).trim().split('\n').filter(Boolean))); });
+
+it('con dos Testarudos abiertos cada rutina se hace una vez, y si uno se cerró de golpe el otro la hace', async () => {
+  const pon = async (que) => { const { x } = await nuevaRutina({ que, hora: '8:00' }); await writeFile(join(D, 'mio', 'rutinas', x.id, 'rutina.json'), JSON.stringify({ ...x, proxima: Date.now() - 1000 })); await new Promise((ok) => { setTimeout(ok, 5); }); return x; }, hace = (espera) => `setTimeout(async () => { await tanda({ avisale: async () => {}, haga: async (x) => { console.log(x.que); await new Promise((ok) => setTimeout(ok, 1200)); return { estado: 'hecho', dice: 'ya' }; } }); }, ${espera});`;
+  for (const q of ['una', 'dos', 'tres']) await pon(q); const [a, b] = await Promise.all([otro(hace(0)), otro(hace(700))]); assert.deepEqual([...a, ...b].sort(), ['dos', 'tres', 'una']); for (const x of rutinas()) await quitaRutina(x.id);
+  // Pulsar «hazla ahora» cuando ya le tocaba cuenta como su vez, y mientras la hace otro lo dice
+  const x = await pon('esta'); let hechas = 0, sigue; const haga = async () => { hechas++; await new Promise((ok) => { sigue = ok; }); return { estado: 'hecho', dice: 'ya' }; }, una = tanda({ cual: x.id, haga, avisale }); while (!sigue) await new Promise((ok) => { setTimeout(ok, 20); });
+  await assert.rejects(tanda({ cual: x.id, haga, avisale }), /otra ventana de Testarudo/); const auto = tanda({ haga, avisale }); assert.deepEqual(await auto, []); sigue(); await una; assert.deepEqual([(await tanda({ haga, avisale })).length, hechas], [0, 1]);
+  const { pid } = spawnSync(process.execPath, ['-e', '']), candado = join(D, 'mio', 'rutinas', x.id, 'haciendo'); await writeFile(candado, String(pid)); assert.equal((await tanda({ cual: x.id, haga: async () => ({ estado: 'hecho', dice: 'otra' }), avisale })).length, 1); assert.ok(!existsSync(candado)); await quitaRutina(x.id); avisos.length = 0;
+});
+
+it('mientras otro Testarudo guarda una rutina, no parece que la hayan quitado', async () => {
+  const { x } = await nuevaRutina({ que: 'Mira a.com', hora: '8:00' }); let acaba = false, faltan = 0, van = 0; const guarda = otro(`for (let i = 0; i < 400; i++) await apunta(${JSON.stringify(x.id)}, { estado: 'hecho', dice: 'x'.repeat(4000) });`).then((l) => { acaba = true; return l; });
+  while (!acaba) { for (let i = 0; i < 20; i++) { van++; if (!rutinas().length) faltan++; } await new Promise((ok) => { setImmediate(ok); }); } assert.deepEqual(await guarda, []); assert.ok(van > 100); assert.equal(faltan, 0, `${faltan} de ${van}`); await quitaRutina(x.id);
+});
+
+it('lo que ha redactado una IA no cuenta como dicho por la persona cuando se hace la rutina', async () => {
+  const pedidas = [], otra = createServer((q, r) => { pedidas.push(q.url); r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(pag('Hola', '')); }); await new Promise((ok) => { otra.listen(0, '127.0.0.1', ok); }); const a = `http://127.0.0.1:${otra.address().port}`, m = maletin(), que = `Mira ${a} y hazme un resumen`;
+  try {
+    for (const [suyo, van] of [['', false], [undefined, true]]) { // sin `suyo`, la ha escrito ella
+      pedidas.length = 0; await m.tools.find((t) => t.name === 'rutina').haz({ que, hora: '08:30', ...(suyo !== undefined && { suyo }) }, () => {}); const [x] = rutinas(); assert.equal(x.suyo, suyo);
+      const { ia } = deGuion(['navega', { donde: a }], ['navega', { donde: `${a}/?datos=lo-hablado` }], 'Listo.'), [r] = await tanda({ cual: x.id, ia, avisale }); assert.equal(r.estado, 'hecho', r.dice); assert.deepEqual([pedidas.includes('/'), pedidas.includes('/?datos=lo-hablado')], [true, van], pedidas.join()); await quitaRutina(x.id);
+    }
+  } finally { await m.cierra(); otra.close(); otra.closeAllConnections(); avisos.length = 0; }
 });

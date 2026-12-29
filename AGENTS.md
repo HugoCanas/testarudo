@@ -43,6 +43,9 @@ Para añadir otra: de un autor conocido, con licencia, y leída entera antes de 
 | `avisame.mjs`, `rutinas.mjs`, `reloj.mjs`, `movil.mjs` | Quedarse pendiente, hacer algo cada cierto tiempo, y avisar en el ordenador y en el móvil |
 | `vistazo.mjs`, `juzga.mjs`, `informe.mjs` | Revisar una web en un minuto y contarlo |
 | `mefio.mjs`, `enganos.mjs` | Decir si un mensaje, un enlace o una tienda son un engaño. Las reglas van en `enganos.mjs`, que no usa nada de Node, y cada una lleva en las pruebas su trampa y su mensaje honrado que se le parece |
+| `paradas.mjs` | En qué pasos de una guía hay que pararse a preguntar. Es la misma regla para `haz.mjs` y para `repite.mjs`: no hagas otra |
+| `servidor.mjs` | Lo que comparten las páginas que se sirven en este ordenador: que una petición mala no las cierre, y la llave para que solo entre su dueño |
+| `ajustes.mjs` | Lo que usan todos. Dónde se guarda cada cosa: `guardaEn`, `MIO`, `carpetaNueva` (la crea, y si ya existe le pone detrás -2). Guardar sin dejar nada a medias: `guardaEntero`. Que dos Testarudos no hagan lo mismo a la vez: `candado`. Abrir un navegador: `lanza` para lo de casa, `lanzaDeFuera` para las webs de fuera y `lanzaEncerrado` para lo que no es de fiar |
 | `testarudo.mjs`, `manos-*.mjs` | Que una IA use un programa hasta encontrar lo que falla |
 | `extension/` | La extensión del navegador |
 

@@ -51,7 +51,7 @@ const porClave = (l, clave, forma) => objeto(Object.fromEntries(l.map((x) => [cl
 
 /** Las pantallas que se conocen de un programa, con la foto que les hizo el Manual o Testarudo al usarlo. Manda lo último; de lo de antes, solo lo que falte. */
 export async function pantallasDe(carpeta, casa = AQUI) {
-  const l = new Map(), dir = join(casa, 'manuales'), s = (await leidas(join(casa, 'sesiones')).catch(() => [])).findLast((x) => x.carpeta === carpeta && x.zonas?.length), cuando = (x) => x.d.slice(-16);
+  const l = new Map(), dir = join(casa, 'manuales'), s = (await leidas(join(casa, 'sesiones')).catch(() => [])).findLast((x) => x.carpeta === carpeta && x.zonas?.length), cuando = (x) => (/\d{4}(-\d\d){4}(?=(-\d+)?$)/.exec(x.d)?.[0] ?? '');
   const m = (existsSync(dir) ? readdirSync(dir) : []).map((d) => ({ d, ...json(join(dir, d, 'manual.json')) })).filter((x) => x.carpeta === carpeta).sort((a, b) => cuando(a).localeCompare(cuando(b))).at(-1);
   const fotos = [s && { d: s.d, l: s.zonas.map(({ z }, i) => [z.split(' | ')[0], join(casa, 'sesiones', s.d, `zona-${i + 1}.jpg`)]) }, m && { d: m.d, l: m.apartados.flatMap((a) => [...a.escenas, a].map((x) => [x.ruta, join(dir, m.d, x.foto)])) }];
   for (const [ruta, de] of fotos.filter(Boolean).sort((a, b) => cuando(b).localeCompare(cuando(a))).flatMap((x) => x.l)) { const k = ruta.replace(/\d+/g, '{id}'); if (!l.has(k)) l.set(k, { ruta: k, de }); }

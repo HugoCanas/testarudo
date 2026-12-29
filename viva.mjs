@@ -2,13 +2,13 @@
 // Lo que hace queda apuntado: se puede guardar como guía, y desde entonces se repite solo, sin IA y con otros datos.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { guardaEn, hoy, lanza, tira } from './ajustes.mjs';
+import { guardaEn, hoy, lanza, lanzaDeFuera, tira } from './ajustes.mjs';
 import { misDatos } from './cuentas.mjs';
-import { deCasa } from './direcciones.mjs';
+import { deCasa, porQueNoAbre } from './direcciones.mjs';
 import { TUYO } from './ensena.mjs';
 import { suenaA } from './escenas.mjs';
 import { apodo, DE_ELLA, HAY_PANTALLA, PIDE_PERSONA, retrata, tapador } from './haz.mjs';
-import { di, LENGUA } from './idioma.mjs';
+import { di, LENGUA, LENGUA_WEB } from './idioma.mjs';
 import { vetos } from './juzga.mjs';
 import { ACCIONES, aria, busca, dicho, porque } from './manos-web.mjs';
 import { cambios, firma, llamado, resumen } from './pantalla.mjs';
@@ -35,16 +35,18 @@ export const pesaMucho = (nombre, { enlace, busca, manda, post, cajas }, lleva) 
  * La web que hay abierta. `abre(donde)` va a esa dirección y `da(pasos)` hace cosas en ella. Las dos devuelven en qué ha quedado, como haz():
  *   va        `texto` es lo que ha pasado y lo que se ve ahora, para la IA
  *   pregunta  el paso siguiente compra, envía o borra: `sigue()` lo da y `deja()` no
+ *             también si va a escribir datos que la persona tiene guardados en un sitio en el que aún no ha dicho que sí
  *   falta     se ha pedido un dato de la persona que no está guardado: `falta` dice cuál, y `sigue()` lo pone cuando lo haya dado
  * La IA no ve los datos de la persona: los pide como [tu correo], y los pone Testarudo.
  */
 export function viva({ sinVentana = !HAY_PANTALLA, ventana = false, avisa = () => {}, cabe = 6000, destinos = guardaEn('encargos'), quieto = 600000 } = {}) {
-  let nav, ctx, p, reloj, inicio = '', dados = [], permiso = false, sale = '', mios = {}, archivos = [], destino, puestos = new Map();
+  let nav, encerrado, ctx, p, reloj, inicio = '', dados = [], permiso = false, sale = '', mios = {}, archivos = [], destino, puestos = new Map();
+  const permitidos = new Set(); // en qué sitio ha dicho la persona que se puede escribir cada dato suyo
   const avisos = [], bajando = [], suyos = () => Object.entries({ ...misDatos(), ...mios }).filter(([k]) => puestos.has(k)).map(([k, v]) => [v, k]), tapa = (t) => tapador(suyos())(t);
-  const cierra = async () => { clearTimeout(reloj); const n = nav; nav = p = undefined; await n?.close().catch(() => {}); };
+  const cierra = async () => { clearTimeout(reloj); const n = nav; nav = p = undefined; permitidos.clear(); await n?.close().catch(() => {}); };
   const carpeta = async () => { destino ??= join(destinos, `${apodo(new URL(inicio || 'http://web').hostname.replace(/^www\./, ''), 30).replaceAll('_', '-')}-${hoy()}-${String(Date.now() % 60000).padStart(5, '0')}`); await mkdir(destino, { recursive: true }); return destino; };
-  async function empieza() {
-    nav = await lanza({ headless: sinVentana || !ventana }); ctx = await nav.newContext({ viewport: { width: 1280, height: 800 }, locale: LENGUA, acceptDownloads: true, reducedMotion: 'reduce' }); await ctx.addInitScript(ofrecidas);
+  async function empieza(fuera) {
+    nav = await (fuera ? lanzaDeFuera : lanza)({ headless: sinVentana || !ventana }); encerrado = fuera; ctx = await nav.newContext({ viewport: { width: 1280, height: 800 }, locale: LENGUA_WEB, acceptDownloads: true, reducedMotion: 'reduce' }); await ctx.addInitScript(ofrecidas);
     ctx.on('page', (x) => {
       x.setDefaultTimeout(5000); if (p) p = x; // lo que se abre en otra pestaña se sigue en ella
       x.on('close', () => { if (p === x) p = ctx.pages().at(-1); });
@@ -69,6 +71,7 @@ export function viva({ sinVentana = !HAY_PANTALLA, ventana = false, avisa = () =
   const foto = (aqui) => retrata(p, Object.entries({ ...misDatos(), ...mios }).map(([k, v]) => [v, k]), aqui);
   const descansa = () => { clearTimeout(reloj); reloj = setTimeout(cierra, quieto); reloj.unref?.(); };
   const titulo = async () => corta((await p.title().catch(() => '')) || new URL(p.url()).host, 80), sitio = () => new URL(p.url()).host.replace(/^www\./, ''), conTodo = async (x, aqui) => ({ titulo: await titulo(), sitio: sitio(), tapa, url: p.url(), avisos: avisos.splice(0), archivos: [...archivos], pide: lleva(), destino, cierra, ...x, ...(await foto(aqui)) });
+  const deSitio = (u) => new URL(u).host.replace(/^www\./, ''), permite = (claves, donde) => { for (const k of claves) permitidos.add(`${donde} ${k}`); };
   /** Lo que se ha escrito y elegido en esta página, para enseñárselo a la persona. */
   const lleva = () => { const m = new Map(); for (const { paso: x, dato, url } of dados) if (['escribe', 'elige'].includes(x.accion) && url === p.url()) m.set(x.en, { nombre: llamado(x.en).replace(/^«|»$/g, ''), valor: dato ? { ...misDatos(), ...mios }[dato] : x.texto, ...(dato && { tapado: TUYO[dato] }) }); return [...m.values()]; };
   /** Se apunta como algo hecho, con su foto, para poder mirarlo otro día. */
@@ -77,9 +80,9 @@ export function viva({ sinVentana = !HAY_PANTALLA, ventana = false, avisa = () =
   const yo = {
     get abierta() { return !!p; }, get url() { return p?.url(); }, get inicio() { return inicio; }, get dados() { return dados.map(({ paso, dato, pregunto, cookies }) => ({ paso, dato, pregunto, cookies })); }, cierra,
     async abre(u, { conFoto } = {}) {
-      if (!p) await empieza(); descansa(); avisa(di`Abro ${u}`);
-      if (!deCasa(u)) { const r = await ctx.request.get(new URL('/robots.txt', u).href, { timeout: 8000 }).catch(() => undefined); if (r?.ok() && /text\/plain/.test(r.headers()['content-type'] ?? '') && vetos(await r.text())('/')) throw new Error(di`${new URL(u).host} pide que no entren programas, así que ahí no entro.`); }
-      const r = await p.goto(u, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch((e) => { throw new Error(di`No se puede abrir ${u}: ${/ERR_[A-Z_]+/.exec(e.message)?.[0] ?? e.message.split('\n')[0]}`); });
+      const fuera = !deCasa(u); if (p && fuera && !encerrado) await cierra(); /* el de casa no lleva la caja de seguridad */ if (!p) await empieza(fuera); descansa(); avisa(di`Abro ${u}`);
+      if (fuera) { const r = await ctx.request.get(new URL('/robots.txt', u).href, { timeout: 8000 }).catch(() => undefined); if (r?.ok() && /text\/plain/.test(r.headers()['content-type'] ?? '') && vetos(await r.text())('/')) throw new Error(di`${new URL(u).host} pide que no entren programas, así que ahí no entro.`); }
+      const r = await p.goto(u, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch((e) => { throw new Error(di`No se puede abrir ${u}: ${porQueNoAbre(e)}`); });
       if ([401, 403, 429].includes(r?.status())) throw new Error(di`${new URL(u).host} no deja entrar a los programas automáticos (contesta ${r.status()}).`);
       inicio = u; dados = []; puestos = new Map(); let l = await mira();
       const quita = l.find((e) => e.rol === 'button' && COOKIES.test(e.nombre.trim())); if (quita) { const [b] = await busca(p, `button "${quita.nombre}"`, l, 'pulsa').catch(() => []); if (await b?.click({ timeout: 2000 }).then(() => true, () => false)) { dados.push({ paso: { accion: 'pulsa', en: `button "${quita.nombre}"` }, url: p.url(), cookies: true }); l = await mira(); } } // el aviso de las cookies: siempre que no
@@ -91,7 +94,7 @@ export function viva({ sinVentana = !HAY_PANTALLA, ventana = false, avisa = () =
       if (!p) throw new Error(di`Primero hay que abrir una web, con «donde».`); descansa(); let l = await mira(), dijo; const url0 = p.url();
       for (const [i, crudo] of pasos.entries()) {
         if (i < desde) continue;
-        const paso = { ...crudo }, seguro = vale && i === desde, donde = p.url(), sigue = async (x = {}) => { Object.assign(mios, x.datos); return yo.da(pasos, { desde: i, vale: x.datos ? false : true, contado, conFoto }); }, deja = async () => ({ estado: 'dejado', titulo: await titulo(), dice: di`No lo he hecho` });
+        const paso = { ...crudo }, seguro = vale && i === desde, donde = p.url(), sigue = async (x = {}) => { Object.assign(mios, x.datos); if (x.datos) permite(Object.keys(x.datos), deSitio(donde)); /* los acaba de dar para esta web */ return yo.da(pasos, { desde: i, vale: x.datos ? false : true, contado, conFoto }); }, deja = async () => ({ estado: 'dejado', titulo: await titulo(), dice: di`No lo he hecho` });
         if (!PUEDE.includes(paso.accion)) throw new Error(di`No sé hacer «${paso.accion}». Lo que sé: ${PUEDE.join(', ')}`);
         const faltan = (claves) => { const tiene = { ...misDatos(), ...mios }, no = [...new Set([...claves, ...pasos.slice(i + 1).map((x) => datoDe(x.texto))].filter((k) => k && !DE_ELLA.has(k) && !tiene[k]))]; return conTodo({ estado: 'falta', falta: no.map((k) => ({ clave: k, nombre: TUYO[k], dato: k })), dice: di`Falta ${new Intl.ListFormat(LENGUA).format(no.map((k) => TUYO[k]))}`, sigue, deja }); }; // todos los que hagan falta, de una vez
         if (paso.accion === 'usa') { // algo que ofrece la propia web
@@ -106,13 +109,18 @@ export function viva({ sinVentana = !HAY_PANTALLA, ventana = false, avisa = () =
         // Lo que es de la persona se pide por su nombre: [tu correo]
         const dato = datoDe(paso.texto); let falla, corto; const digo = () => dicho({ ...paso, ...(dato && { texto: `[${TUYO[dato]}]` }), ...(corto && { en: `"${corto}"` }) });
         if (dato && DE_ELLA.has(dato)) throw new Error(di`Eso solo lo puede escribir la persona. Que entre ella: dile que te lo enseñe una vez con «ensena».`);
-        const suyo = dato && { ...misDatos(), ...mios }[dato]; if (dato && !suyo) return faltan([dato]);
+        const tieneYa = (k) => ({ ...misDatos(), ...mios })[k], suyo = dato && tieneYa(dato); if (dato && !suyo) return faltan([dato]);
         try {
           const encuentra = async (en, accion) => { for (let k = 0; ; k++) try { return await busca(p, en, l, accion); } catch (e) { if (k > 7) throw e; await pausa(300); l = await aria(p); } };
           if (!SIN_SITIO.has(paso.accion) && paso.accion !== 'rueda' && !paso.en) throw new Error('falta decir dónde, en «en»');
+          if (paso.accion === 'escribe' && paso.texto === undefined) throw new Error(di`falta decir qué se escribe, en «texto»`);
           const [en, e] = paso.en && !SIN_SITIO.has(paso.accion) ? await encuentra(paso.en, paso.accion) : [], intro = paso.accion === 'tecla' && /^(enter|intro)$/i.test(paso.texto?.trim() ?? ''), toca = paso.accion === 'pulsa' ? en : intro ? p.locator(':focus') : undefined;
           if (paso.accion === 'pulsa' && en) { const [t = ''] = ((await en.evaluate((x) => x.innerText).catch(() => '')) ?? '').trim().split('\n'); if (t.length > 1 && e?.nombre.length > t.length) corto = t.trim(); } // «Pedir cita», y no todo lo que pone debajo
           if (e) paso.en = `${e.rol} "${e.nombre}"${/#\d+\s*$/.exec(paso.en)?.[0] ?? ''}`.replace(/ ""(?= #)/, '');
+          if (suyo) { // una web se puede quedar con lo que se escribe sin que nadie pulse «Enviar»: antes de escribir lo guardado, pregunta una vez por todo lo que falta
+            const ahi = sitio(), claves = [...new Set(pasos.slice(i).map((x) => datoDe(x.texto)))].filter((k) => k && !DE_ELLA.has(k) && tieneYa(k) && !permitidos.has(`${ahi} ${k}`));
+            if (claves.includes(dato)) return conTodo({ estado: 'pregunta', dice: di`Me he parado antes de escribir ${new Intl.ListFormat(LENGUA).format(claves.map((k) => TUYO[k]))} en ${ahi}`, pide: [...lleva(), ...claves.map((k) => ({ nombre: TUYO[k], valor: tieneYa(k), tapado: TUYO[k] }))], texto: tapa(contado.join('\n')), sigue: async () => { permite(claves, ahi); return yo.da(pasos, { desde: i, contado, conFoto }); }, deja }, en);
+          }
           if (toca && !seguro) { const es = await toca.evaluate(QUE_ES).catch(() => ({})); if (pesaMucho(paso.en ?? '', es, dados.some((x) => ['escribe', 'elige'].includes(x.paso.accion)))) { if (await humano()) { contado.push(`✘ ${digo()}: ${SOLO_ELLA()}`); break; } await toca.scrollIntoViewIfNeeded().catch(() => {}); return conTodo({ estado: 'pregunta', dice: intro ? di`Me he parado antes de enviarlo` : di`Me he parado antes de pulsar ${corto ? `«${corto}»` : llamado(paso.en)}`, texto: tapa(contado.join('\n')), sigue, deja }, toca); } }
           avisa(tapa(digo())); if (suyo) puestos.set(dato, suyo); permiso = seguro; sale = '';
           await ACCIONES[paso.accion](p, en, { ...paso, ...(suyo && { texto: suyo }) }, encuentra); await pausa(120);

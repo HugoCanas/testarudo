@@ -100,7 +100,9 @@ export function dominioDe(host = '') {
   const l = h.split('.'); return l.slice(l.length > 2 && l.at(-1).length === 2 && DOBLES.test(l.at(-2)) ? -3 : -2).join('.');
 }
 /** Las direcciones que solo existen dentro de una casa o de una empresa. Tiene que serlo entera: «localhost.top» y «10.pagos.top» son de fuera. */
-export const esDentro = (h) => /^localhost$|\.(localhost|local|lan|home|internal)$/i.test(h) || (/^\d+(\.\d+){3}$/.test(h) && /^(0|10|127)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\./.test(h)) || /^\[(::1?\]|::ffff:|fe80:|f[cd][\da-f]{2}:)/i.test(h);
+export const esDentro = (h) => /^localhost\.?$|\.(localhost|local|lan|home|internal)\.?$/i.test(h) || (/^\d+(\.\d+){3}$/.test(h) && /^(0|10|127)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\./.test(h)) || /^\[(::1?\]|::ffff:|fe80:|f[cd][\da-f]{2}:)/i.test(h);
+/** Lo mismo, dicho para el navegador: que no encuentre ninguna, aunque a una web de fuera la redirijan allí. Cada `???` son hasta tres cifras: con un solo asterisco se taparía también «10.pagos.top». */
+export const SIN_CASA = [...['localhost', '*.localhost', '*.local', '*.lan', '*.home', '*.internal'].flatMap((x) => [x, `${x}.`]), ...['0', '10', '127'].map((x) => `${x}.???.???.???`), ...['192.168', '169.254', ...Array.from({ length: 16 }, (_, i) => `172.${16 + i}`)].map((x) => `${x}.???.???`), '::', '::1', '::ffff:*', 'fe80:*', 'fc??:*', 'fd??:*'].map((x) => `MAP ${x} ~NOTFOUND`).join(', ');
 /** Si esa dirección es de la marca. */
 export const esDe = (m, host) => { const d = dominioDe(host); return m.dominios.some((x) => d === x || host === x || host.endsWith(`.${x}`)) || (m.paises && m.dominios.some((x) => new RegExp(`^${x.split('.')[0]}\\.(com|[a-z]{2}|com?\\.[a-z]{2})$`).test(d))); };
 /** «xn--pypal-4ve» como se lee: pаypal, con una a que no es una a (RFC 3492). */

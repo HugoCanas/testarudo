@@ -45,6 +45,8 @@ Si ya tienes las herramientas de Testarudo por MCP (`abre`, `usar`, `apuntar`…
 
    Prueba también lo que hace la gente: dejar cosas vacías, repetir, recargar (`recarga`), volver atrás (`atras`), usarla en un móvil (`ventana:390x800`) y solo con el teclado (`tecla:Tab`).
 
+   Si un paso no se ha podido dar, la orden acaba con código 1. Que acabe con 0 solo quiere decir que se han dado todos: si la web hace lo que promete, lo tienes que mirar tú.
+
 3. **Demuestra el fallo antes de arreglarlo.** Repite los mismos pasos con el fallo detrás. Si vuelve a salir dos veces, deja un vídeo:
 
    ```sh

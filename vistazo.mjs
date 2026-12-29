@@ -6,17 +6,18 @@ import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { abreFuera, aparte, guardaEn, hoy, lanza, pide, tira } from './ajustes.mjs';
+import { abreFuera, aparte, guardaEn, hoy, lanza, lanzaDeFuera, pide, tira } from './ajustes.mjs';
 import { secretos } from './codigo.mjs';
 import { ayudas, falsos, recoge, sobra } from './dentro.mjs';
 import { claveDe, deCasa, direccionDe, esDireccion } from './direcciones.mjs';
 import { DICHO, ENVIA, envia, losQueHay, probables } from './formularios.mjs';
+import { LENGUA_WEB } from './idioma.mjs';
 import { cuantos, MIRADO, pintaVistazo, seguro } from './informe.mjs';
 import { deAxe, deLoLeido, deSiMisma, NO_TOCAR, sinTitulo, vetos } from './juzga.mjs';
 import { prepara } from './manos-web.mjs';
 import { corta, sinCifras } from './pantalla.mjs';
 import { conHerramienta, noLee, ofrecidas, paraOfrecer, queOfrece, quienEntra } from './paraia.mjs';
-import { cuaderno } from './testarudo.mjs';
+import { cuaderno, web } from './testarudo.mjs';
 
 export { claveDe, deCasa, direccionDe, esDireccion, vetos };
 
@@ -54,15 +55,17 @@ export function compara(antes, { salen, paginas, pulsados, conAxe }) {
   return { cuando: antes.acaba, arreglado: [...new Map(antes.salen.filter((x) => igual(x.tipo) && vistas.has(x.pagina) && !ahora.has(quees(x))).map((x) => [quees(x), { tipo: x.tipo, quien: x.quien, dice: x.dice, pagina: x.pagina }])).values()] };
 }
 
-/** Mira la web de `donde` y deja en `destino` una página que lo cuenta. Con `pulsa` toca también cada botón. Si no es una `copia` hecha para esto, no envía nada ni sigue los enlaces al pulsarlos: podría haber datos de verdad detrás. `varias` dice que es una carpeta con varias páginas, y no una app que las pinta todas desde la misma. Con `publica` hace como si no estuviera en este ordenador. `antes` es lo que dejó guardado la otra vez, para decir qué ha cambiado. */
-export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, publica, antes, carpeta, avisado = aQuien, avisa = console.log, tope = TOPE, plazo = 45000 }) {
+/** Mira la web de `donde` y deja en `destino` una página que lo cuenta. Con `pulsa` toca también cada botón. Si no es una `copia` hecha para esto, no envía nada ni sigue los enlaces al pulsarlos: podría haber datos de verdad detrás. `varias` dice que es una carpeta con varias páginas, y no una app que las pinta todas desde la misma. Con `publica` hace como si no estuviera en este ordenador. `antes` es lo que dejó guardado la otra vez, para decir qué ha cambiado. Si se corta con `senal`, cierra sus navegadores y no pide nada más. */
+export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, publica, antes, carpeta, avisado = aQuien, avisa = console.log, tope = TOPE, plazo = 45000, senal }) {
   const t0 = Date.now(), salen = [], paginas = [], enlaces = new Map(), pesos = new Map(), codigos = new Map(), fotos = {}, retratos = new Set(), fallan = new Map(), noLlegan = new Set(), formularios = new Map(), paraIa = { herramientas: [], formularios: [] }; // los del pie salen en todas las páginas: basta con probarlos una vez
   let inicio = new URL(donde).href, casa, casera;
   const corto = (u) => { const x = new URL(u, inicio); if (x.origin !== casa) return corta(x.href, 90); try { return decodeURIComponent(x.pathname + x.search + (x.hash.startsWith('#/') ? x.hash : '')); } catch { return x.pathname; } }, sale = (tipo, x) => { salen.push({ tipo, ...x }); return salen.at(-1); }, noVa = (texto) => Object.assign(new Error(texto), { portada: true });
   await mkdir(destino, { recursive: true });
-  const nav = await lanza({ args: ['--disable-lcd-text'] }), comun = { locale: 'es-ES', reducedMotion: 'reduce', serviceWorkers: 'block' };
+  const siguen = () => { if (senal?.aborted) throw new Error('Parado.'); }; siguen();
+  const nav = await (deCasa(inicio) ? lanza : lanzaDeFuera)({ args: ['--disable-lcd-text'] }), abiertos = new Set([nav]), cierraTodo = () => { for (const n of abiertos) n.close().catch(() => {}); }, comun = { locale: LENGUA_WEB, reducedMotion: 'reduce', serviceWorkers: 'block' };
+  senal?.addEventListener('abort', cierraTodo, { once: true });
   try {
-    const [pc, movil] = await Promise.all([nav.newContext({ ...comun, viewport: { width: 1280, height: 800 } }), nav.newContext({ ...comun, viewport: { width: MOVIL, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 })]), api = pc.request;
+    siguen(); const [pc, movil] = await Promise.all([nav.newContext({ ...comun, viewport: { width: 1280, height: 800 } }), nav.newContext({ ...comun, viewport: { width: MOVIL, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 })]), api = pc.request;
     await Promise.all([pc, movil].flatMap((c) => [c.addInitScript(ayudas), c.addInitScript(ofrecidas)]));
     inicio = await api.get(inicio, { timeout: 15000 }).then((r) => (r.ok() ? r.url() : inicio), () => inicio); // mi-web.com suele llevar a www.mi-web.com
     casa = new URL(inicio).origin; casera = !publica && deCasa(inicio);
@@ -223,7 +226,7 @@ export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, pu
     await mira(inicio); apunta();
     if (cola.length) avisa(`Abrir las páginas a las que lleva (${cola.length} por ahora)…`);
     await Promise.all([1, 2, 3].map(async () => { for (;;) { const u = cola.shift(); if (!u) { if (!abiertas) return; await new Promise((ok) => setTimeout(ok, 80)); continue; } abiertas++; try { await mira(u); apunta(); } catch (e) { mal ??= e; } finally { abiertas--; } } }));
-    if (mal && !paginas.length) throw mal;
+    siguen(); if (mal && !paginas.length) throw mal;
 
     // Los enlaces que no se han abierto: se pregunta si están, sin abrirlos. Solo cuenta como roto lo que falla dos veces
     const vistasYa = new Set(paginas.map((x) => sinIndice(x.url))), sigue = [...enlaces.keys()].filter((u) => !vistasYa.has(sinIndice(u)) && !fallan.has(u) && !NO_TOCAR.test(u) && !new URL(u).hash.startsWith('#/')), dentro = sigue.filter((u) => new URL(u).origin === casa && !vetada(new URL(u).pathname + new URL(u).search)).slice(0, 80), fuera = sigue.filter((u) => new URL(u).origin !== casa).slice(0, 40);
@@ -255,11 +258,12 @@ export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, pu
       if (r.que === 'error') sale('pulsar', { pagina, quien: `${quien}, al enviarlo relleno`, dice: r.dice, sel: x.sel }); else if (DICHO[r.que]) sale('formulario', { pagina, quien, dice: DICHO[r.que](r, x.boton.dice), sel: x.sel });
     } }));
 
-    let pulsados;
+    let pulsados; siguen();
     if (pulsa) {
       avisa(`Pulsar cada botón de la portada, en el PC y en el móvil${copia ? '' : ', sin enviar nada'}…`);
       const abre = salen.filter((x) => ['abrir', 'consola'].includes(x.tipo)), ERROR = /^ERROR de la página: /; pulsados = true;
-      await cuaderno(inicio).barre(({ en, movil, hecho, dice }) => {
+      const manos = { ...web, async pasada(u, pasos, mas) { siguen(); return web.pasada(u, pasos, { ...mas, async mira(p) { const n = p.context().browser(); abiertos.add(n); if (senal?.aborted) await n.close(); } }); } }; // cada pasada abre su propio navegador: hay que saber cuál es para poder cerrarlo
+      await cuaderno(inicio, manos).barre(({ en, movil, hecho, dice }) => {
         if (hecho.sucesos.some((x) => /^BLOQUEADO/.test(x))) return; // lo que no ha podido enviar no es culpa suya
         const [, rol, texto = '', n] = /^(\S+) "(.*)"(?: #(\d+))?$/s.exec(en) ?? [], [con, sin] = DE_ROL[rol] ?? ['', 'algo sin nombre'], solo = texto.replace(/\p{Co}/gu, '').trim(), quien = `${solo ? `${con} «${corta(solo, 60)}»`.trim() : sin}${movil ? ', en el móvil' : ''}`;
         const error = hecho.sucesos.find((x) => ERROR.test(x) && !INOCENTES.test(x.replace(ERROR, '')) && !abre.some((y) => y.dice.startsWith(x.replace(ERROR, '')))), pon = (tipo, dice) => sale(tipo, { pagina: hola, quien, dice, en: [rol, texto, n], enMovil: movil });
@@ -267,7 +271,7 @@ export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, pu
         else if (/lo tapa/.test(dice)) pon('tapado', /lo tapa <[^>]*>/.exec(dice)?.[0]);
         else if (salen.some((x) => x.tipo === 'ancla' && quien.toLowerCase().startsWith(x.quien.toLowerCase()))) return;
         else if (/no lleva a ningún sitio/.test(dice)) pon('ancla'); else if (/^NO CAMBIA NADA/m.test(dice)) pon('nada');
-      }, { hasta: Date.now() + plazo, mas: { sinEnviar: !copia }, directo: true, salta: (e) => !copia && (e.rol === 'link' || NO_TOCAR.test(e.nombre)) }).catch((e) => { pulsados = false; avisa(`No he podido pulsar los botones: ${e.message.split('\n')[0]}`); });
+      }, { hasta: Date.now() + plazo, mas: { sinEnviar: !copia }, directo: true, salta: (e) => !copia && (e.rol === 'link' || NO_TOCAR.test(e.nombre)) }).catch((e) => { siguen(); pulsados = false; avisa(`No he podido pulsar los botones: ${e.message.split('\n')[0]}`); });
     }
 
     // Los enlaces rotos y los botones que fallan se enseñan en su sitio: se vuelve a abrir la página en la que están. Y se comprueba otra vez
@@ -282,9 +286,9 @@ export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, pu
         }
       } catch { /* sin foto también se entiende */ } finally { await p.close(); }
     }));
-    const quedan = salen.filter((x) => !noCuentan.has(x)), otra = antes?.tipos && compara(antes, { salen: quedan, paginas, pulsados, conAxe: !!AXE });
+    siguen(); const quedan = salen.filter((x) => !noCuentan.has(x)), otra = antes?.tipos && compara(antes, { salen: quedan, paginas, pulsados, conAxe: !!AXE });
     await writeFile(join(destino, 'vistazo.json'), JSON.stringify({ nombre: nombre ?? claveDe(inicio), donde: nombre ? undefined : inicio, carpeta, tipos: MIRADO, antes: otra, paginas: paginas.map(({ url, pagina, titulo }) => ({ url: nombre ? pagina : url, pagina, titulo })), enlaces: enlaces.size, noLlegan: [...noLlegan], sinRed, paraIa, formularios: probados.length, salen: quedan.map(({ en, enMovil, ...x }) => ({ ...x, ...(x.html && { html: secretos(x.html).reduce((t, s) => t.replaceAll(s.clave, `${s.clave.slice(0, 6)}…`), x.html) }) })), pulsados, copia, conAxe: !!AXE, clave: paginas.some((x) => x.clave), segundos: Math.round((Date.now() - t0) / 1000), acaba: new Date().toISOString() }, null, 1));
-  } finally { await nav.close(); }
+  } catch (e) { siguen(); throw e; } finally { senal?.removeEventListener('abort', cierraTodo); await nav.close(); }
   return pintaVistazo(destino);
 }
 
@@ -294,12 +298,12 @@ async function ultima(carpetas, clave) {
   return l.length ? JSON.parse(await readFile(join(carpetas, l.at(-1), 'vistazo.json'), 'utf8')) : undefined;
 }
 /** Revisa lo que se le diga, la dirección de una web o la carpeta de un proyecto, y lo deja guardado con su fecha. Una carpeta se compila aparte: la suya no se toca. */
-export async function revisa(que, { pulsa, tope, avisa = console.log, carpetas = guardaEn('vistazos') } = {}) {
-  const clave = claveDe(que), destino = join(carpetas, `${clave}-${hoy()}`), antes = await ultima(carpetas, clave); let copia, casa;
+export async function revisa(que, { pulsa, tope, avisa = console.log, carpetas = guardaEn('vistazos'), senal } = {}) {
+  const clave = claveDe(que), destino = join(carpetas, `${clave}-${hoy()}`), antes = await ultima(carpetas, clave), nueva = !existsSync(destino); let copia, casa;
   try {
     if (!esDireccion(que)) { avisa('Preparar una copia de la web…'); copia = aparte('vistazo'); casa = await prepara(que, copia); }
-    return { destino, ...(await vistazo({ donde: casa?.donde ?? que, nombre: casa && clave, carpeta: casa && resolve(que), antes, copia: !!casa, destino, pulsa: !!casa || deCasa(que) || pulsa, varias: !!casa && sonVarias(join(copia, 'dist')), tope, avisa })) };
-  } finally { casa?.cierra(); await tira(copia); }
+    return { destino, ...(await vistazo({ donde: casa?.donde ?? que, nombre: casa && clave, carpeta: casa && resolve(que), antes, copia: !!casa, destino, pulsa: !!casa || deCasa(que) || pulsa, varias: !!casa && sonVarias(join(copia, 'dist')), tope, avisa, senal })) };
+  } catch (e) { if (senal?.aborted && nueva) await tira(destino); /* a medias no sirve */ throw e; } finally { casa?.cierra(); await tira(copia); }
 }
 
 /** Lo mismo que enseña la página, en datos: para otro programa. */

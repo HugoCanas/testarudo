@@ -108,6 +108,8 @@ export function flojo(t) {
   };
   const v = valor(); if (typeof v !== 'object') throw new Error('JSON'); return v;
 }
+/** El JSON que hay en lo que ha contestado, aunque venga entre ```json y ```. Nada, si no lo hay. */
+export const leeJSON = (dice) => { try { return flojo(/\{[\s\S]*/.exec(dice)?.[0] ?? ''); } catch { return undefined; } };
 /** Si la IA escribe lo que quiere hacer en vez de pedirlo, se busca en su texto. Cada familia lo escribe a su manera. */
 export function delTexto(t, nombres) {
   const l = [], pon = (name, args) => { if (nombres.includes(name)) l.push({ name, arguments: args ?? {} }); }, mira = (x) => { for (const y of [x].flat()) if (y && typeof y === 'object') pon(y.name ?? y.tool ?? y.function?.name ?? y.function ?? y.herramienta, y.arguments ?? y.parameters ?? y.args ?? y.input ?? y.function?.arguments ?? y.argumentos); }, lee = (x) => { try { mira(flojo(x)); } catch { /* no era eso */ } };
@@ -131,8 +133,8 @@ export function endereza(args, forma) {
     if (f.type === 'integer' || f.type === 'number') return Number.isFinite(Number(v)) ? Number(v) : undefined;
     if (f.type === 'boolean') return v === true || /^(true|si|sí|1)$/i.test(v);
     if (f.type === 'object') {
-      let o = v; if (typeof o === 'string') { const [, x, resto = ''] = /^\s*[-\d.)\s]*(\S+)\s*:?\s*([\s\S]*)$/.exec(o) ?? [], accion = ACCION[x?.toLowerCase()] ?? x?.toLowerCase(), limpio = resto.replace(/^["«'](.*)["»']$/, '$1'); if (!f.properties?.accion?.enum?.includes(accion)) return undefined; const [, dato, donde] = accion === 'escribe' ? /^["«'](.+?)["»'] en ["«']?(.+?)["»']?$/.exec(resto) ?? [] : []; o = { accion, ...(donde ? { en: donde, texto: dato } : /^(tecla|teclea|espera|ventana|rueda|reloj|conexion|ubicacion)$/.test(accion) ? { texto: limpio } : limpio && { en: limpio }) }; }
-      if (!f.properties?.accion) return o;
+      let o = v; if (/^\s*\{/.test(o)) try { o = flojo(o); } catch { /* no era un JSON */ } if (typeof o === 'string') { const [, x, resto = ''] = /^\s*[-\d.)\s]*(\S+)\s*:?\s*([\s\S]*)$/.exec(o) ?? [], accion = ACCION[x?.toLowerCase()] ?? x?.toLowerCase(), limpio = resto.replace(/^["«'](.*)["»']$/, '$1'); if (!f.properties?.accion?.enum?.includes(accion)) return undefined; const [, dato, donde] = accion === 'escribe' ? /^["«'](.+?)["»'] en ["«']?(.+?)["»']?$/.exec(resto) ?? [] : []; o = { accion, ...(donde ? { en: donde, texto: dato } : /^(tecla|teclea|espera|ventana|rueda|reloj|conexion|ubicacion)$/.test(accion) ? { texto: limpio } : limpio && { en: limpio }) }; }
+      if (!f.properties?.accion) return typeof o === 'object' && !Array.isArray(o) ? o : undefined;
       o = Object.fromEntries(Object.entries(o).map(([k, x]) => [f.properties[k] ? k : DE_OTRO[k] ?? k, x])); if (typeof o.accion === 'string' && !f.properties.accion.enum.includes(o.accion)) o.accion = ACCION[o.accion.toLowerCase()] ?? o.accion;
       return Object.fromEntries(Object.entries(o).filter(([k, x]) => f.properties[k] && x !== null).map(([k, x]) => [k, typeof x === 'object' ? JSON.stringify(x) : String(x)]));
     }

@@ -1,14 +1,15 @@
 // node --test avisame.test.mjs
 import assert from 'node:assert/strict';
+import { execFile, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, it } from 'node:test';
 
 process.env.TESTARUDO_CARPETA = await mkdtemp(join(tmpdir(), 'avisa-'));
-const D = process.env.TESTARUDO_CARPETA, [{ numeroDe, olvidalo, pasada, pendiente, pendientes, precioDe, reglaDe }, { lanza }, { casa }, { entiende }, { maletin }] = await Promise.all([import('./avisame.mjs'), import('./ajustes.mjs'), import('./casa.mjs'), import('./pide.mjs'), import('./mcp.mjs')]);
+const D = process.env.TESTARUDO_CARPETA, [{ notifica, numeroDe, olvidalo, pasada, pendiente, pendientes, precioDe, reglaDe }, { lanza, pide }, { casa }, { entiende }, { maletin }] = await Promise.all([import('./avisame.mjs'), import('./ajustes.mjs'), import('./casa.mjs'), import('./pide.mjs'), import('./mcp.mjs')]);
 
 /** Una tienda, un tablón y una consulta que van cambiando durante la prueba. */
 const es = { precio: '79,00', queda: false, lista: '', notas: [], hueco: false, visitas: 0, codigo: 200 }, manda = [];
@@ -107,4 +108,37 @@ it('donde no se puede mirar lo dice, y si falla se espera más cada vez', async 
   await assert.rejects(pendiente({ cuando: 'cambie', donde: `${u}/pone` }), /quiere comprobar que eres una persona/); await assert.rejects(pendiente({ cuando: 'cambie', donde: `${u}/nada` }), /error 404/); await assert.rejects(pendiente({ cuando: 'cambie', donde: 'esto no es' }), /en qué web/); await assert.rejects(pendiente({ cuando: '', donde: `${u}/tablon` }), /de qué te aviso/); assert.equal(pendientes().length, 0);
   avisos.length = 0; const { a } = await pendiente({ cuando: 'cambie', donde: `${u}/tablon`, cada: 10 }); es.codigo = 500; const espera = []; for (let i = 0; i < 5; i++) { await mira(a); const [x] = pendientes(); espera.push(Math.round((x.proxima - Date.now()) / 60000)); } assert.ok(espera.every((n, i) => !i || n > espera[i - 1]), String(espera)); assert.deepEqual(avisos.map((x) => x.titulo), ['No consigo mirar «Tablón de 1.º»'], 'solo se queja una vez');
   es.codigo = 200; const [x] = await mira(a); assert.deepEqual([x.pasa, pendientes()[0].fallos, pendientes()[0].mal], [false, 0, undefined]); es.codigo = 403; await mira(a); assert.match(pendientes()[0].mal, /no deja entrar/); await olvidalo(a.id);
+});
+
+const PUERTA = join(D, 'mio', 'pendientes.mirando'), enDisco = async (a, mas) => writeFile(join(D, 'mio', 'pendientes', a.id, 'aviso.json'), JSON.stringify({ ...pendientes().find((x) => x.id === a.id), ...mas }));
+
+it('si el que miraba se cerró de golpe se mira igual, y si otro está mirando se dice', async () => {
+  es.codigo = 200; es.precio = '79,00'; const { a } = await pendiente({ cuando: 'baje de 50 €', donde: `${u}/zapas` }), { pid } = spawnSync(process.execPath, ['-e', '']); await writeFile(PUERTA, String(pid)); const t = Date.now(); assert.equal((await mira(a)).length, 1); assert.ok(Date.now() - t < 20000); assert.ok(!existsSync(PUERTA));
+  await enDisco(a, { proxima: 0 }); await writeFile(PUERTA, String(pid)); assert.equal((await pasada({ avisale })).length, 1, 'la automática también');
+  await enDisco(a, { proxima: 0 }); await writeFile(PUERTA, String(process.ppid)); assert.deepEqual(await pasada({ avisale }), []); assert.equal(await readFile(PUERTA, 'utf8'), String(process.ppid), 'el candado de otro no se toca'); await rm(PUERTA); await olvidalo(a.id); avisos.length = 0;
+});
+
+it('si el aviso no sale por ningún lado no lo da por hecho: lo repite sin volver a mirar la web, y al final lo deja dicho', async () => {
+  es.precio = '79,00'; const una = async () => { es.precio = '79,00'; const { a } = await pendiente({ cuando: 'baje de 50 €', donde: `${u}/zapas` }); es.precio = '45,00'; return a; }, ve = (a) => pendientes().find((x) => x.id === a.id); let sale = false, van = 0; const falla = async (x) => { van++; avisos.push(x); return sale; }, luego = () => pasada({ avisale: falla, ahora: Date.now() + 6 * 60000 });
+  const a = await una(); avisos.length = 0; await mira(a, { avisale: falla }); assert.deepEqual([ve(a).activa, ve(a).avisado, van], [true, undefined, 1]); es.precio = '99,00'; sale = true; await luego(); assert.deepEqual([ve(a).activa, !!ve(a).avisado, van, ve(a).sinAviso], [false, true, 2, undefined]); assert.deepEqual(avisos[1], avisos[0]); await luego(); assert.equal(van, 2); await olvidalo(a.id);
+  const b = await una(); sale = false; van = 0; await mira(b, { avisale: falla }); for (let i = 0; i < 7; i++) { await enDisco(b, { proxima: 0 }); await pasada({ avisale: falla }); } assert.deepEqual([van, ve(b).activa, ve(b).avisado, ve(b).mal], [5, false, undefined, 'Ha pasado, pero no te lo he podido avisar: 45,00 €']);
+  const lista = await new Promise((ok) => { execFile(process.execPath, ['avisame.mjs'], { cwd: new URL('.', import.meta.url), encoding: 'utf8', env: { ...process.env, TESTARUDO_IDIOMA: 'es' } }, (_, t) => ok(t)); }); assert.match(lista, /^ +Ha pasado, pero no te lo he podido avisar: 45,00 €$/m); assert.doesNotMatch(lista, /Ya te avisé/); await olvidalo(b.id); avisos.length = 0;
+});
+
+it('el aviso ha salido si llega al ordenador o al móvil', { skip: process.platform !== 'linux' || !!(process.env.DISPLAY || process.env.WAYLAND_DISPLAY) }, async () => {
+  let va = true; const s = createServer((q, r) => { r.writeHead(va ? 200 : 403).end('{}'); }), f = join(D, 'mio', 'movil.json'), error = console.error; await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); }); console.error = () => {};
+  try { assert.equal(await notifica({ titulo: 'x' }), false); await writeFile(f, JSON.stringify({ servidor: `http://127.0.0.1:${s.address().port}`, canal: 'c', detalle: true })); assert.equal(await notifica({ titulo: 'x' }), true); assert.equal(await notifica({ titulo: 'x', sinMovil: true }), true, 'del móvil se encarga otro'); assert.equal(await notifica({ titulo: 'x', sinMovil: Promise.resolve(false) }), false, 'el otro no ha podido'); va = false; assert.equal(await notifica({ titulo: 'x' }), false); } finally { console.error = error; await rm(f, { force: true }); s.close(); s.closeAllConnections(); }
+});
+
+it('dos que miran lo mismo a la vez: una novedad es un solo aviso, y se guarda lo que ha visto cada uno', async () => {
+  es.notas = []; const { a } = await pendiente({ cuando: 'cambie', donde: `${u}/tablon` }), z = (await pendiente({ cuando: 'ponga Cerrado', donde: `${u}/zapas` }).catch((e) => e)).a; avisos.length = 0; es.notas = ['Mañana hay fiesta']; const veces = () => pendientes().find((x) => x.id === a.id).veces.length, habia = veces();
+  await enDisco(a, { proxima: 0 }); await enDisco(z, { proxima: Date.now() + 9e8 }); const una = pasada({ avisale }); while (!existsSync(PUERTA)) await new Promise((ok) => { setTimeout(ok, 5); }); await Promise.all([una, mira(a)]); assert.deepEqual([avisos.length, veces() - habia], [1, 2]);
+  // Y lo que se avisa una sola vez tampoco se repite
+  es.precio = '79,00'; const b = (await pendiente({ cuando: 'baje de 50 €', donde: `${u}/zapas` })).a; es.precio = '45,00'; avisos.length = 0; await enDisco(a, { proxima: Date.now() + 9e8 }); await enDisco(b, { proxima: 0 }); const otra = pasada({ avisale }); while (!existsSync(PUERTA)) await new Promise((ok) => { setTimeout(ok, 5); }); const [, [x]] = await Promise.all([otra, mira(b)]); assert.deepEqual([avisos.length, x.pasa, x.vio], [1, true, '45,00 €']); for (const y of pendientes()) await olvidalo(y.id); avisos.length = 0;
+});
+
+it('una web que no se abre se cuenta con palabras, y las de fuera se abren encerradas', async () => {
+  const s = createServer(); await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); }); const { port } = s.address(); await new Promise((ok) => { s.close(ok); }); await assert.rejects(pendiente({ cuando: 'cambie', donde: `http://127.0.0.1:${port}/` }), (e) => /no contesta\. Mira si está encendida/.test(e.message) && !/ERR_/.test(e.message));
+  const { chromium } = pide('playwright'), abre = chromium.launch, caja = process.env.TESTARUDO_SIN_CAJA, van = []; delete process.env.TESTARUDO_SIN_CAJA; chromium.launch = async (o) => { van.push(!!o.chromiumSandbox); throw new Error('hasta aquí'); };
+  try { for (const donde of [`${u}/zapas`, 'https://tienda.example/']) await assert.rejects(pendiente({ cuando: 'cambie', donde }), /hasta aquí/); assert.deepEqual(van, [false, true]); } finally { chromium.launch = abre; if (caja !== undefined) process.env.TESTARUDO_SIN_CAJA = caja; }
 });

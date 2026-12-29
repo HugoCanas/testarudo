@@ -6,12 +6,12 @@ import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { di, IDIOMA } from './idioma.mjs';
+import { di, SU_IDIOMA } from './idioma.mjs';
 
 export const NOMBRE = 'testarudo-avisos';
 const MINUTOS = 10, corre = (que, args) => new Promise((ok) => { execFile(que, args, { windowsHide: true, timeout: 40000 }, (e, sale, mal) => ok({ bien: !e, dice: `${sale}${mal}`.trim() || e?.message || '' })); });
 /** Lo que se ejecuta cada vez: este mismo programa, con su Node, sin ventana. */
-export const orden = () => [process.execPath, join(dirname(fileURLToPath(import.meta.url)), 'avisame.mjs'), '--mira', `--idioma=${IDIOMA}`, ...(process.env.TESTARUDO_CARPETA ? [`--carpeta=${process.env.TESTARUDO_CARPETA}`] : [])];
+export const orden = () => [process.execPath, join(dirname(fileURLToPath(import.meta.url)), 'avisame.mjs'), '--mira', `--idioma=${SU_IDIOMA}`, ...(process.env.TESTARUDO_CARPETA ? [`--carpeta=${process.env.TESTARUDO_CARPETA}`] : [])];
 
 const xml = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), ps = (t) => `'${String(t).replaceAll("'", "''")}'`, powershell = (t) => corre('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop';${t}`]);
 const DE_MAC = join(homedir(), 'Library', 'LaunchAgents', `${NOMBRE}.plist`), DE_LINUX = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'systemd', 'user'), usuario = () => `gui/${process.getuid()}`;
