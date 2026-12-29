@@ -1,11 +1,14 @@
 // node --test vistazo.test.mjs
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it as prueba } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { pide } from './ajustes.mjs';
 import { secretos } from './codigo.mjs';
 import { sirve } from './manos-web.mjs';
@@ -79,6 +82,16 @@ it('se acuerda de la otra vez: dice qué se ha arreglado y qué es nuevo, y se l
   assert.deepEqual([r.rotas, r.nuevas, r.arregladas], [1, 1, 1]); assert.match(html, /1 cosa arreglada y 1 cosa nueva/); assert.match(html, /Se leen cosas que no tendrían que salir <span class="estado duda">Nuevo/); assert.match(html, /<h2>Arreglado desde (el|las) [^]*El enlace «Rebajas»: \/no\.html no existe/);
   assert.deepEqual([datos.arreglado.map((x) => x.tipo), datos.avisos.map((x) => [x.tipo, x.roto, x.sitios[0].quien, x.sitios[0].nuevo])], [['pagina'], [['relleno', true, '«Precio: undefined €»', true]]]);
   assert.match(resumen({ ...datos, nombre: '<b>x' }), /^## &#60;b&#62;x: Hay 1 cosa rota\n\n<details open><summary><b>✘ Se leen cosas/);
+});
+
+it('si la otra vez se miró en el otro idioma, lo de siempre no sale como nuevo, y lo arreglado se cuenta en el de ahora', async () => {
+  const d = await mkdtemp(join(tmpdir(), 'idiomas-')), web = join(d, 'mi-web'), pon = (t) => writeFile(join(web, 'index.html'), `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Vite App</title></head><body style="font:18px sans-serif"><h1>Tienda</h1><p>${FRASE}</p><button class="x"></button><p style="color:#bbb">Casi no se lee</p><ul><div>Mal puesto</div></ul><div style="width:1500px">Ancha</div>
+<form action="#"><h2>Escríbenos</h2><label>Correo <input type="email" name="c"></label><button>Mandar</button></form><img src="no.png" width="90" height="90"><button onclick="noHay()">Pagar</button><footer>© 2019 Tienda</footer><script>otraCosa.sale()</script>${t}</body></html>`);
+  await mkdir(web); await pon('<a href="/no.html">Rebajas</a>'); const mira = async (idioma) => { const { stdout } = await promisify(execFile)(process.execPath, [fileURLToPath(new URL('vistazo.mjs', import.meta.url)), web, '--json', `--idioma=${idioma}`], { env: { ...process.env, TESTARUDO_CARPETA: d }, maxBuffer: 1e8 }), datos = JSON.parse(stdout), f = join(datos.pagina, '..', 'vistazo.json'), j = JSON.parse(await readFile(f, 'utf8')); return { f, j, nuevas: j.salen.filter((x) => x.nuevo).map((x) => `${x.tipo} ${x.quien} ${x.dice}`) }; };
+  const a = await mira('en'); assert.ok(new Set(a.j.salen.map((x) => x.tipo)).size > 9, [...new Set(a.j.salen.map((x) => x.tipo))].join()); assert.match(JSON.stringify(a.j.salen), /The link “Rebajas”/i);
+  // Una memoria de antes no decía en qué idioma estaba, ni la regla de axe
+  await writeFile(a.f, JSON.stringify({ ...a.j, idioma: undefined, salen: a.j.salen.map(({ otro, regla, ...x }) => x) })); const b = await mira('es'); assert.deepEqual([b.nuevas, b.j.antes.arreglado], [[], []]);
+  await pon('<p>Precio: undefined €</p>'); const c = await mira('en'); assert.deepEqual(c.nuevas.map((x) => x.split(' ')[0]), ['relleno']); assert.equal(c.j.antes.arreglado.length, 1); assert.match(c.j.antes.arreglado[0].quien, /^the link “Rebajas”$/i); assert.doesNotMatch(c.j.antes.arreglado[0].dice, /no existe/);
 });
 
 it('de una web que está bien no dice nada, aunque lleve cosas que lo parecen', async () => {

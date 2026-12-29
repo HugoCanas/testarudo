@@ -58,7 +58,7 @@ const DE_AXE = { 'color-contrast': 'contraste', 'image-alt': 'alt', 'role-img-al
 export function deAxe(regla, n, [quien, html] = [], di = TAL_CUAL) {
   const tipo = DE_AXE[regla.id] ?? 'accesible', d = regla.id === 'color-contrast' && n.any[0]?.data, sel = n.target.flat().at(-1);
   if (tipo === '' || !['critical', 'serious'].includes(regla.impact) || (d && !(d.contrastRatio < Number.parseFloat(d.expectedContrastRatio) * 0.9))) return undefined; // si casi llega, no se nota
-  return [tipo, { quien: /^html/.test(sel) ? undefined : quien || undefined, dice: d ? di`se lee a ${String(d.contrastRatio).replace('.', di`,`)} y hace falta ${String(d.expectedContrastRatio).replace(':1', '').replace('.', di`,`)}` : tipo === 'accesible' ? regla.help : undefined, html, sel }];
+  return [tipo, { quien: /^html/.test(sel) ? undefined : quien || undefined, dice: d ? di`se lee a ${String(d.contrastRatio).replace('.', di`,`)} y hace falta ${String(d.expectedContrastRatio).replace(':1', '').replace('.', di`,`)}` : tipo === 'accesible' ? regla.help : undefined, regla: tipo === 'accesible' ? regla.id : undefined, html, sel }];
 }
 /** Lo que se lee en ella y no tendría que estar, sus faltas y sus fotos. `corto` dice una dirección en pocas letras, y `pesa` lo que ocupa cada una. */
 export const deLoLeido = ({ sueltos, faltas, imagenes }, { corto, pesa, di = TAL_CUAL }) => [
