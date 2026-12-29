@@ -18,6 +18,7 @@ export const AJUSTES = {
   pdf: 'C:/Program Files/Git/mingw64/bin/pdftotext.exe',
   android: join(CASA, 'Android', 'Sdk'), java: 'C:\\Program Files\\Android\\Android Studio\\jbr\\bin',
   modulos: 'D:\\IA\\tareas\\reparto\\node_modules', // los de un proyecto de Vite con sus pruebas: solo hacen falta para probar Testarudo
+  carpeta: undefined, // dónde dejar lo que se hace. Lo pone windows/instala.ps1: en lo instalado no puede ser al lado del programa, que se cambia entero al ponerlo al día
   ...(existsSync(suyos) ? JSON.parse(readFileSync(suyos, 'utf8')) : {}),
 };
 const AQUI = fileURLToPath(new URL('node_modules', import.meta.url));
@@ -53,8 +54,8 @@ const DE_AQUI = dirname(fileURLToPath(import.meta.url));
 /** Una carpeta en la que tenga sentido dejar algo: no la raíz del disco ni las de Windows, que es donde arrancan a veces los programas que abre otro. */
 const sirve = (d) => { try { accessSync(d, constants.W_OK); return parse(d).root !== d && !/[\\/]Windows([\\/]|$)/i.test(d); } catch { return false; } };
 const CARPETA = process.env.TESTARUDO_CARPETA ?? process.argv.find((x) => x.startsWith('--carpeta='))?.slice(10);
-/** Dónde se deja lo que se hace: aquí mismo o, si se ha abierto con npx, en una carpeta «testarudo» donde esté la persona. */
-export const SUYO = CARPETA ?? (/[\\/]node_modules[\\/]/.test(DE_AQUI) ? join(sirve(process.cwd()) ? process.cwd() : homedir(), 'testarudo') : DE_AQUI);
+/** Dónde se deja lo que se hace: aquí mismo, donde diga ajustes.json o, si se ha abierto con npx, en una carpeta «testarudo» donde esté la persona. */
+export const SUYO = CARPETA ?? AJUSTES.carpeta ?? (/[\\/]node_modules[\\/]/.test(DE_AQUI) ? join(sirve(process.cwd()) ? process.cwd() : homedir(), 'testarudo') : DE_AQUI);
 /** La carpeta de esa clase de cosas (vistazos, guias…). Si está dentro de un proyecto de la persona, su Git no la ve. */
 export const guardaEn = (clase, suyo = SUYO) => { if (suyo !== DE_AQUI && !existsSync(join(suyo, '.gitignore'))) { mkdirSync(suyo, { recursive: true }); writeFileSync(join(suyo, '.gitignore'), '*\n'); } return join(suyo, clase); };
 /** Donde se queda lo que es de la persona (sus datos, las webs en las que ha entrado): en su sitio de cada sistema, nunca dentro de un proyecto. TESTARUDO_MIO es para lo que abre la página, que guarda lo que hace en otro sitio pero usa los mismos datos. */
