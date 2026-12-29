@@ -104,6 +104,7 @@ dialog label.marca{display:flex;gap:.6rem;align-items:start;font-weight:400}dial
 <p class="otra" id="solo" hidden><label><input type="checkbox" id="siempre"> {{Hacerlo también cuando Testarudo esté cerrado}}</label></p>
 <section id="marcha" hidden><h2 tabindex="-1">{{En marcha}}</h2><ul class="lista marcha"></ul></section>
 <section id="hechos" hidden><h2 tabindex="-1">{{Lo que ya has hecho}}</h2><ul class="lista"></ul><div><p class="otra"><button type="button" id="mios">{{Tus datos guardados}}</button></p><p class="mal" role="alert" hidden></p></div></section>
+<p class="otra" id="adios"><span>{{Puedes cerrar esta pestaña: Testarudo sigue en marcha, pendiente de lo que le has pedido.}}</span> <button type="button" id="cierra">{{Cerrar Testarudo}}</button></p>
 <p class="oido" id="dice" role="status"></p>
 </main><script type="module">
 /*DI*/
@@ -302,5 +303,6 @@ for (const d of document.querySelectorAll('dialog')) {
   d.querySelector('[type=file]')?.addEventListener('change', async (ev) => { const [f] = ev.target.files; if (f) d.querySelector('[name=aviso]').value = await f.text(); });
   d.addEventListener('submit', async (ev) => { ev.preventDefault(); const f = ev.target; if (await manda('haz', { que: f.dataset.que, ...Object.fromEntries([...f.elements].filter((e) => e.name).map((e) => [e.name, e.value])) }, d)) { d.close(); $('#marcha').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } });
 }
+$('#cierra').addEventListener('click', async () => { if ($('.marcha .gira') && !confirm(di`Está haciendo algo, y se quedará a medias. ¿Lo cierro?`)) return; const r = await trae('cierra', undefined, conDatos({})); if (r?.ok) { clearTimeout(reloj); mira(); scrollTo({ top: 0 }); } });
 mira(); quien();
 </script></body></html>
