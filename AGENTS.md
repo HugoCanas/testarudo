@@ -15,6 +15,21 @@ node --test --test-name-pattern="móvil" movil.test.mjs
 - Las pruebas no salen a Internet: levantan una web de mentira y una IA de mentira. Las que tocan el sistema (el reloj de `reloj.test.mjs`) solo corren en GitHub.
 - Si cambias `frases.mjs`, `escenas.mjs`, `hoja.mjs`, `retoca.mjs`, `juzga.mjs`, `dentro.mjs`, `oye.mjs` o `casillas.mjs`, ejecuta después `node extension.mjs`: la extensión del navegador lleva una copia.
 
+## Antes de hacer algo nuevo: busca si hay una habilidad
+
+Es una norma del dueño del proyecto. Antes de implementar algo nuevo usa la habilidad `find-skills`, y sigue la que mejor le vaya. Las que ya están en `.claude/skills/`:
+
+| Para | Habilidad |
+|---|---|
+| Las páginas: que se entiendan, se vean bien y las use cualquiera | `web-design-guidelines`, `accessibility`, `frontend-design` |
+| La extensión del navegador | `chrome-extensions` |
+| Las herramientas para otras IA (`mcp.mjs`) | `mcp-builder` |
+| Ordenar el código por dentro | `improve-codebase-architecture`, `codebase-design` |
+| La portada del repositorio | `create-readme` |
+| Lo que corre en GitHub | `github-actions-hardening` |
+
+Para añadir otra: de un autor conocido, con licencia, y leída entera antes de instalarla (`DISABLE_TELEMETRY=1 npx skills add DE/QUIEN --skill CUAL -a claude-code --copy`). Apúntala en `.claude/skills/LICENCIAS.md`. Si una habilidad y este archivo dicen cosas distintas, manda este archivo.
+
 ## Dónde está cada cosa
 
 | Archivo | Qué hace |
