@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer, get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -216,6 +216,29 @@ it('mientras trabaja, la lista se puede usar: no se cierra «Más», no se pierd
     // Al quitar una, el foco no se pierde
     await mas.focus(); await p.keyboard.press('Enter'); await fila.getByRole('button', { name: 'Quitar de la lista' }).focus(); await p.keyboard.press('Enter'); await fila.waitFor({ state: 'detached' }); assert.equal(await foco(), 'Lo que ya has hecho');
   } finally { await n.close(); c.cierra(); }
+});
+
+it('lo pendiente y las rutinas también se pueden usar mientras cambian: se queda el foco, lo abierto y lo ya leído', async () => {
+  const { nuevaRutina, quitaRutina } = await import('./rutinas.mjs'), { olvidalo } = await import('./avisame.mjs'), { x: r } = await nuevaRutina({ que: 'cuéntame algo', hora: '8:00' }), rutina = join(MIO, 'rutinas', r.id, 'rutina.json'), d = (id) => join(MIO, 'pendientes', id, 'aviso.json');
+  const cambia = async (f, x) => { await writeFile(`${f}.t`, JSON.stringify({ ...JSON.parse(await readFile(f, 'utf8')), ...x })); await rename(`${f}.t`, f); };
+  for (const id of ['b1', 'b2']) { await mkdir(join(d(id), '..'), { recursive: true }); await writeFile(d(id), JSON.stringify({ id, titulo: `El parque ${id}`, cuando: 'ponga «Abierto»', donde: 'http://127.0.0.1:9/', regla: { tipo: 'sale', texto: 'Abierto' }, cada: 60, hecha: new Date().toISOString(), activa: true, fallos: 0, veces: [], vio: 'Todavía no', miro: new Date(Date.now() - 6e5).toISOString(), proxima: Date.now() + 9e8 })); }
+  await cambia(rutina, { ultima: { cuando: new Date().toISOString(), estado: 'hecho', dice: 'Hoy hace **sol**' } });
+  const { c } = await conGuias([], { avisale: async () => {}, buscaIa: async () => undefined }), n = await lanza();
+  try {
+    const p = await n.newPage(); await p.goto(c.url); const uno = p.locator('#espera li', { hasText: 'El parque b1' }), dos = p.locator('#espera li', { hasText: 'El parque b2' }), suya = p.locator('#rutinas li'), foco = () => p.evaluate(() => document.activeElement.textContent); await uno.waitFor(); await suya.getByText('sol').waitFor();
+    // Una avisa de un fallo; la otra cambia: ni se vuelve a poner lo que ya estaba, ni se vuelve a leer
+    await uno.getByRole('button', { name: 'Mirar ahora' }).focus(); await p.evaluate(() => { window.puesto = []; new MutationObserver((l) => { for (const m of l) for (const x of m.addedNodes) if (x.nodeType === 1) window.puesto.push(x.outerHTML.slice(0, 80)); }).observe(document.querySelector('main'), { childList: true, subtree: true }); for (const x of document.querySelectorAll('#espera li, #rutinas li')) x.laDeAntes = true; });
+    await suya.getByText('Lo último').click(); assert.equal(await suya.locator('details').evaluate((e) => e.open), false); await uno.getByRole('button', { name: 'Ya no hace falta' }).focus();
+    await cambia(d('b2'), { vio: 'Todavía cerrado' }); await cambia(d('b1'), { vio: 'Cerrado por obras' }); await cambia(rutina, { activa: false }); await uno.getByText('Ahora: Cerrado por obras (hace 10 minutos)').waitFor({ timeout: 15000 }); await dos.getByText('Todavía cerrado').waitFor(); await suya.getByText('Terminada').waitFor({ timeout: 15000 });
+    assert.equal(await foco(), 'Ya no hace falta'); assert.equal(await suya.locator('details').evaluate((e) => e.open), false, 'lo que ha cerrado se queda cerrado'); assert.deepEqual(await p.evaluate(() => window.puesto), []); assert.equal(await p.evaluate(() => [...document.querySelectorAll('#espera li, #rutinas li')].every((x) => x.laDeAntes)), true);
+    // Si la rutina vuelve a contar algo, eso sí se abre
+    await cambia(rutina, { ultima: { cuando: new Date(Date.now() + 1000).toISOString(), estado: 'hecho', dice: 'Hoy llueve' } }); await suya.getByText('Hoy llueve').waitFor({ timeout: 15000 });
+    // El tiempo que hace se pone al día solo, aunque no haya cambiado nada más
+    await p.evaluate(() => { const de = Date.now; Date.now = () => de() + 5 * 60000; }); await uno.getByText('hace 15 minutos').waitFor({ timeout: 15000 });
+    // Mientras mira, el botón no suelta el foco, y al quitar una el foco va al título
+    const mira = uno.getByRole('button', { name: 'Mirar ahora' }); await mira.focus(); await p.keyboard.press('Enter'); await uno.getByText('No he podido mirarlo').waitFor({ timeout: 30000 }); assert.equal(await foco(), 'Mirar ahora'); assert.equal(await mira.isEnabled(), true);
+    await uno.getByRole('button', { name: 'Ya no hace falta' }).focus(); await p.keyboard.press('Enter'); await uno.waitFor({ state: 'detached' }); assert.equal(await foco(), 'Pendiente de');
+  } finally { await n.close(); c.cierra(); await olvidalo('b1'); await olvidalo('b2'); await quitaRutina(r.id); }
 });
 
 it('si algo falla o Testarudo está cerrado, se dice donde se mira, y al volver se quita', async () => {
