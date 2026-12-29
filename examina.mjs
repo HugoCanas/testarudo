@@ -114,7 +114,7 @@ export async function examina({ texto, hoja, carpeta, destino, avisa = console.l
   const ronda = async (tocan, vez) => {
     for (let i = 0; i < tocan.length; i += TANDA) {
       const estos = tocan.slice(i, i + TANDA), m = mesa(c, cod, lista, estos);
-      const h = await manda(m, destino, `${vez}-${i / TANDA + 1}`, encargo(nombre, texto, lista, estos, nota), TURNOS, (que, a) => avisa(que === 'dictamen' ? `   ${a.punto}. ${a.resultado}: ${a.porque}` : `   ${que} ${a.pasos?.map(manos.dicho).join(' · ').slice(0, 140) ?? a.archivo ?? a.texto ?? ''}`));
+      const h = await manda(m, destino, `${vez}-${i / TANDA + 1}`, encargo(nombre, texto, lista, estos, nota), TURNOS, (que, a) => avisa(que === 'dictamen' ? `   ${a.punto}. ${a.resultado}: ${a.porque}` : `   ${que} ${a.pasos?.map((x) => manos.dicho(x)).join(' · ').slice(0, 140) ?? a.archivo ?? a.texto ?? ''}`));
       if (h.corte) avisa(`   Se ha cortado: ${h.corte}`);
       if (manos.apaga) await manos.apaga(); // el emulador coge más memoria cuanto más rato lleva
     }

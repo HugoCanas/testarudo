@@ -18,7 +18,8 @@ it('la tarea del sistema mira lo que toca con Testarudo cerrado, y se quita sin 
   try {
     await pon(); assert.equal(await puesto(), true); await pon(); // ponerla dos veces no hace dos
     const ya = { win32: ['schtasks.exe', ['/Run', '/TN', NOMBRE]], darwin: ['launchctl', ['kickstart', `gui/${process.getuid?.()}/${NOMBRE}`]], linux: ['systemctl', ['--user', 'start', '--no-block', `${NOMBRE}.service`]] }[process.platform]; execFileSync(...ya, { stdio: 'inherit' }); // sin esperar a la media hora
-    for (let i = 0; i < 120 && pendientes()[0].activa; i++) await pausa(500); const [a] = pendientes(); console.log(JSON.stringify(a)); assert.deepEqual([a.activa, a.vio], [false, 'Abierto']);
+    for (let i = 0; i < 120 && pendientes()[0].activa && !pendientes()[0].sinAviso; i++) await pausa(500); const [a] = pendientes(); console.log(JSON.stringify(a)); assert.equal(a.vio, 'Abierto');
+    if (process.platform === 'linux') assert.deepEqual([a.activa, a.sinAviso?.veces], [true, 1], 'el Linux de GitHub no tiene pantalla: el aviso no ha salido, así que no se da por hecho'); else assert.equal(a.activa, false);
   } finally { await quita(); web.close(); web.closeAllConnections(); }
   assert.equal(await puesto(), false);
 });
@@ -29,3 +30,7 @@ it('el aviso sale en el sistema, diga lo que diga la web', { skip: (!DE_USAR || 
 });
 
 it('la orden lleva este mismo Node y la carpeta de la persona', async () => { const o = orden(); assert.equal(o[0], process.execPath); assert.ok(o.includes('--mira') && o.at(-1) === `--carpeta=${process.env.TESTARUDO_CARPETA}`); await readFile(o[1]); });
+
+it('la tarea del sistema va en el idioma de la persona, aunque los textos todavía salgan en español', () => {
+  const de = (idioma) => execFileSync(process.execPath, ['--input-type=module', '-e', `console.log((await import(${JSON.stringify(new URL('reloj.mjs', import.meta.url).href)})).orden().join('\\n'))`], { encoding: 'utf8', env: { ...process.env, TESTARUDO_IDIOMA: idioma } }).split('\n').find((x) => x.startsWith('--idioma')); assert.deepEqual([de('en-US'), de('ca-ES')], ['--idioma=en', '--idioma=es']);
+});

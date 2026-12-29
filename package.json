@@ -5,6 +5,7 @@
   "private": true,
   "desde": "github:HugoCanas/testarudo#mejoras",
   "type": "module",
+  "license": "MIT",
   "engines": { "node": ">=22" },
   "bin": { "testarudo": "entra.mjs" },
   "scripts": { "test": "node --test \"*.test.mjs\"" },

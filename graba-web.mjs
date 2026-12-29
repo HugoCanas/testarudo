@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { join } from 'node:path';
 import { ffmpeg } from './ajustes.mjs';
+import { di } from './idioma.mjs';
 import { dicho, pasada } from './manos-web.mjs';
 import { mismo } from './pantalla.mjs';
 
@@ -44,7 +45,7 @@ async function filma(p) {
     for (let t = fotos[0].t, i = 0; t < acaba; t += 40) { while (fotos[i + 1]?.t <= t) i++; if (!ff.stdin.write(Buffer.from(fotos[i].data, 'base64'))) await once(ff.stdin, 'drain'); }
     ff.stdin.end();
     const [salida] = await once(ff, 'close');
-    if (salida) throw new Error(`No se ha podido hacer el vídeo ${archivo}`);
+    if (salida) throw new Error(di`No se ha podido hacer el vídeo ${archivo}`);
     return fotos[0].t;
   };
 }
@@ -67,7 +68,7 @@ export async function graba(url, f, carpeta, nombre) {
         if (t) await capa(p, { x: t.vx, y: t.vy, clic: true });
       }
       if (momento === 'despues') await p.waitForTimeout(pausa * 0.6);
-      if (momento === 'fin') { tiempos.push(Date.now()); await capa(p, { fin: [[f.pedido ? 'Se pedía:' : 'Tendría que pasar:', f.esperado], ...(f.obtenido ? [['Pasa:', f.obtenido]] : [])] }); await p.waitForTimeout(4200); tiempos.acaba = Date.now(); }
+      if (momento === 'fin') { tiempos.push(Date.now()); await capa(p, { fin: [[f.pedido ? di`Se pedía:` : di`Tendría que pasar:`, f.esperado], ...(f.obtenido ? [[di`Pasa:`, f.obtenido]] : [])] }); await p.waitForTimeout(4200); tiempos.acaba = Date.now(); }
     } }), igual = mismo(r, f);
     if (!v || igual) { const empieza = await guarda(join(carpeta, `${nombre}.webm`), tiempos.acaba); v = { tiempos: tiempos.map((t) => (t - empieza) / 1000), igual, video: `${nombre}.webm`, ancho: mide.width, alto: mide.height }; }
     if (igual) break;

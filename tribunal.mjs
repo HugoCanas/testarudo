@@ -2,10 +2,10 @@
 // node tribunal.mjs CARPETA
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { codigo, PRUEBA, nombreDe } from './codigo.mjs';
+import { servidor } from './servidor.mjs';
 import { enciende, llano, pregunta } from './testarudo.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url)), PUERTO = 5330, TANTAS = 10, TOPE = 150000; // letras de código: unas 42.000 fichas de las 64.000 que le caben a Qwen4
@@ -117,7 +117,7 @@ export async function tribunal(carpeta, { puerto = PUERTO, guarda = join(AQUI, '
   };
   empieza();
   const web = await readFile(join(AQUI, 'tribunal.html'));
-  const s = createServer(async (q, r) => {
+  const s = servidor(async (q, r) => {
     const da = (x, n = 200) => r.writeHead(n, { 'content-type': 'application/json' }).end(JSON.stringify(x));
     if (q.headers.host !== `127.0.0.1:${s.address().port}` || (q.headers.origin && q.headers.origin !== `http://${q.headers.host}`)) return r.writeHead(403).end(); // solo esta página, no otra que esté abierta en el navegador
     if (q.url === '/') return r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(web);

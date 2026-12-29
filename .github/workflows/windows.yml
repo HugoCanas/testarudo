@@ -6,8 +6,8 @@ jobs:
   prueba:
     runs-on: ${{ matrix.en }}
     timeout-minutes: 15
-    strategy: { fail-fast: false, matrix: { en: [windows-2025, windows-2022, macos-latest, ubuntu-24.04] } }
-    env: { TESTARUDO_IDIOMA: es, TESTARUDO_CUENTA: 1 }
+    strategy: { fail-fast: false, matrix: { en: [windows-2025, windows-2022] } }
+    env: { TESTARUDO_IDIOMA: es, TESTARUDO_CUENTA: 1, TESTARUDO_FOTOS: sale }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -17,7 +17,7 @@ jobs:
       - run: mkdir sale
       - name: Prueba
         continue-on-error: true
-        run: node --test --test-reporter=spec reloj.test.mjs
+        run: node --test --test-concurrency=1 --test-reporter=spec manos-windows.test.mjs ventanas.test.mjs
       - name: Pantalla
         if: runner.os == 'Windows'
         shell: powershell

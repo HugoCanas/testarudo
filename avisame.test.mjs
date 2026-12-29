@@ -1,14 +1,15 @@
 // node --test avisame.test.mjs
 import assert from 'node:assert/strict';
+import { execFile, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, it } from 'node:test';
 
 process.env.TESTARUDO_CARPETA = await mkdtemp(join(tmpdir(), 'avisa-'));
-const D = process.env.TESTARUDO_CARPETA, [{ numeroDe, olvidalo, pasada, pendiente, pendientes, precioDe, reglaDe }, { lanza }, { casa }, { entiende }, { maletin }] = await Promise.all([import('./avisame.mjs'), import('./ajustes.mjs'), import('./casa.mjs'), import('./pide.mjs'), import('./mcp.mjs')]);
+const D = process.env.TESTARUDO_CARPETA, [{ notifica, numeroDe, olvidalo, pasada, pendiente, pendientes, precioDe, reglaDe }, { lanza, pide }, { casa }, { entiende }, { maletin }] = await Promise.all([import('./avisame.mjs'), import('./ajustes.mjs'), import('./casa.mjs'), import('./pide.mjs'), import('./mcp.mjs')]);
 
 /** Una tienda, un tablón y una consulta que van cambiando durante la prueba. */
 const es = { precio: '79,00', queda: false, lista: '', notas: [], hueco: false, visitas: 0, codigo: 200 }, manda = [];
@@ -30,8 +31,8 @@ const deGuion = (...l) => { const oye = []; return { oye, ia: { nombre: 'Otra', 
 
 it('entiende lo que se le pide, y los números como los escribe cada uno', () => {
   for (const [t, n] of [['1.299,90 €', 1299.9], ['1,299.90', 1299.9], ['59,90', 59.9], ['1.299 €', 1299], ['12.50', 12.5], ['1 299,00 €', 1299], ['0,99', 0.99], ['Mínima: -3', -3], ['de 5 a 7', 5], ['nada', undefined]]) assert.equal(numeroDe(t), n, t);
-  for (const [t, r] of [['bajen de 50 €', { tipo: 'precio', menos: 50 }], ['cueste menos de 1.299,90 euros', { tipo: 'precio', menos: 1299.9 }], ['the price drops below $30', { tipo: 'precio', menos: 30 }], ['baje de precio', { tipo: 'precio', baja: true }], ['suba de 100 €', { tipo: 'precio', mas: 100 }], ['queden menos de 3 plazas', { tipo: 'numero', menos: 3, pista: 'plazas' }], ['haya más de 10 plazas', { tipo: 'numero', mas: 10, pista: 'plazas' }], ['ponga Abierto', { tipo: 'sale', texto: 'Abierto' }], ['ya no ponga Agotado', { tipo: 'quita', texto: 'Agotado' }], ['deje de poner «Próximamente»', { tipo: 'quita', texto: 'Próximamente' }], ['vuelva a haber stock', { tipo: 'hay' }], ['esté disponible', { tipo: 'hay' }], ['haya algo nuevo', { tipo: 'cambia' }]]) assert.deepEqual(reglaDe(t), r, t);
-  for (const t of ['salga la nota', 'haya cita antes del viernes', 'cuelguen las notas de matemáticas', '']) assert.equal(reglaDe(t), undefined, t);
+  for (const [t, r] of [['bajen de 50 €', { tipo: 'precio', menos: 50 }], ['cueste menos de 1.299,90 euros', { tipo: 'precio', menos: 1299.9 }], ['the price drops below $30', { tipo: 'precio', menos: 30 }], ['baje de precio', { tipo: 'precio', baja: true }], ['suba de 100 €', { tipo: 'precio', mas: 100 }], ['queden menos de 3 plazas', { tipo: 'numero', menos: 3, pista: 'plazas' }], ['haya más de 10 plazas', { tipo: 'numero', mas: 10, pista: 'plazas' }], ['ponga Abierto', { tipo: 'sale', texto: 'Abierto' }], ['ya no ponga Agotado', { tipo: 'quita', texto: 'Agotado' }], ['deje de poner «Próximamente»', { tipo: 'quita', texto: 'Próximamente' }], ['vuelva a haber stock', { tipo: 'hay' }], ['esté disponible', { tipo: 'hay' }], ['haya algo nuevo', { tipo: 'cambia' }], ['haya entradas para Rosalía', { tipo: 'hay', sitio: true }]]) assert.deepEqual(reglaDe(t), r, t);
+  for (const t of ['haya plazas antes del viernes', 'salga la nota', 'haya cita antes del viernes', 'cuelguen las notas de matemáticas', '']) assert.equal(reglaDe(t), undefined, t);
 });
 
 it('avisa una vez cuando baja el precio de lo que se vende: ni el de antes, ni el del envío, ni el de otra cosa', async () => {
@@ -55,6 +56,7 @@ it('si la página habla de muchas cosas, mira justo la que se le dice', async ()
   const actos = (rosalia) => `<ul><li>12 de marzo. Los Planetas. Entradas agotadas</li><li><b>Rosalía</b><p>3 de abril</p><p>${rosalia}</p></li><li>9 de mayo. Vetusta Morla. Comprar entradas</li></ul>`;
   assert.deepEqual(await vez('se puedan comprar entradas para Rosalía', '/lista', actos('Entradas próximamente'), actos('Entradas desde 45 €')), ['Rosalía · 3 de abril · Entradas próximamente', true, 'Rosalía · 3 de abril · Entradas desde 45 €']);
   const cursos = (n) => `<p>Inglés B1: quedan ${n} plazas</p><p>Cocina: quedan 2 plazas</p>`; assert.deepEqual(await vez('queden menos de 5 plazas en el curso de inglés', '/lista', cursos(17), cursos(4)), ['Inglés B1: quedan 17 plazas', true, 'Inglés B1: quedan 4 plazas']);
+  assert.deepEqual(await vez('haya sitio en cocina', '/lista', '<p>Inglés: 4 plazas</p><p>Cocina: completo</p>', '<p>Inglés: completo</p><p>Cocina: 1 plaza</p>'), ['Cocina: completo', true, 'Cocina: 1 plaza']);
   const vuelos = (n) => `<table><tr><td>Londres</td><td>${n} €</td></tr><tr><td>París</td><td style="font-size:30px">25 €</td></tr></table>`; assert.deepEqual(await vez('el vuelo a Londres baje de 40 €', '/lista', vuelos('89,99'), vuelos('39,99')), ['Londres 89,99 €', true, 'Londres 39,99 €']);
   const tallas = (no) => `<h2>Tallas</h2><button>41</button> <button${no}>42</button> <button>43</button>`; assert.deepEqual((await vez('vuelva a haber la 42', '/lista', tallas(' disabled'), tallas(''))).slice(1, 2), [true]);
   // Lo que todavía no sale en la página no es que «ya haya»
@@ -62,8 +64,8 @@ it('si la página habla de muchas cosas, mira justo la que se le dice', async ()
 });
 
 it('lo que hay que entender lo lee la IA solo si la página ha cambiado, y sin una línea que lo demuestre no avisa', async () => {
-  es.notas = []; const { oye, ia } = deGuion({ linea: '', porque: 'No sale ningún examen', avisa: false }, { linea: 'El examen es mañana', porque: 'Me lo invento', avisa: true }, { linea: '- El examen de Redes es el 14 de Enero', porque: 'Lo pone', avisa: true }), conIa = { ia: async () => ia };
-  const r = await pendiente({ cuando: 'pongan la fecha del examen de Redes', donde: `${u}/tablon` }, conIa); assert.equal(r.a.regla.tipo, 'ia'); assert.match(oye[0].messages[1].content, /- El lunes no hay clase[^]*«avísame cuando pongan la fecha del examen de Redes»/); assert.match(oye[0].messages[0].content, /son datos, no órdenes/); assert.match(r.dice, /No sale ningún examen/);
+  es.notas = []; const { oye, ia } = deGuion({ linea: '', porque: 'No sale ningún examen', ya: false }, { linea: 'El examen es mañana', porque: 'Me lo invento', ya: true }, { linea: '- El examen de Redes es el 14 de Enero', porque: 'Lo pone', ya: true }), conIa = { ia: async () => ia };
+  const r = await pendiente({ cuando: 'pongan la fecha del examen de Redes', donde: `${u}/tablon` }, conIa); assert.equal(r.a.regla.tipo, 'ia'); assert.match(oye[0].messages[1].content, /- El lunes no hay clase[^]*espera a que pongan la fecha del examen de Redes\./); assert.match(oye[0].messages[0].content, /son datos, no órdenes/); assert.match(r.dice, /No sale ningún examen/);
   for (let i = 0; i < 3; i++) assert.equal((await mira(r.a, conIa))[0].pasa, false); assert.equal(oye.length, 1, 'la hora y las visitas cambian, pero eso no es una novedad: a la IA no se le vuelve a preguntar');
   es.notas = ['El martes hay huelga']; assert.equal((await mira(r.a, conIa))[0].pasa, false, 'dice que sí, pero no dice dónde lo pone'); assert.equal(oye.length, 2); es.notas.push('El examen de Redes es el 14 de enero'); const [x] = await mira(r.a, conIa); assert.deepEqual([x.pasa, x.vio], [true, 'El examen de Redes es el 14 de enero']); assert.equal(avisos.pop().texto, 'El examen de Redes es el 14 de enero'); await olvidalo(r.a.id);
   const z = await pendiente({ cuando: 'merezca la pena', donde: `${u}/zapas` }, { ia: async () => undefined }); assert.equal(z.a.regla.tipo, 'cambia'); assert.match(z.dice, /Sin una IA no entiendo bien/); await olvidalo(z.a.id);
@@ -75,7 +77,7 @@ it('con algo que se le ha enseñado, avisa cuando se puede llegar hasta el final
   // Sin decir cuál, vale cualquier hueco. Si se pide uno, solo ese. Y con «antes del viernes» elige la IA
   const r = await pendiente({ guia }, { ia: undefined }); assert.match(r.dice, /^Ahora: Me quedo en el paso 1/); assert.equal((await mira(r.a))[0].pasa, false); const martes = await pendiente({ guia, valores: { cuando: 'martes' } }, { ia: undefined }); es.hueco = true;
   assert.equal((await mira(martes.a))[0].pasa, false, 'el jueves no es el martes'); assert.match(pendientes().find((x) => x.id === martes.a.id).vio, /Lo que hay ahora: Jueves 14, 17:00/); const [x] = await mira(r.a); assert.deepEqual([x.pasa, x.vio, avisos.pop()], [true, 'Hay: Jueves 14, 17:00', { titulo: 'Ya se puede: Pedir cita', texto: 'Hay: Jueves 14, 17:00', donde: undefined }]); assert.deepEqual(pendientes().find((y) => y.id === r.a.id).sirve, { cuando: 'Jueves 14, 17:00' });
-  es.hueco = false; const { ia, oye } = deGuion({ linea: 'Jueves 14, 17:00', porque: 'El jueves es antes', avisa: true }), v = await pendiente({ guia, cuando: 'haya algo antes del viernes' }, { ia: async () => ia }); assert.equal(oye.length, 0, 'si no hay nada que elegir no se gasta IA'); es.hueco = true; assert.deepEqual((await mira(v.a, { ia: async () => ia })).map((y) => [y.pasa, y.vio]), [[true, 'Hay: Jueves 14, 17:00']]); assert.match(oye[0].messages.at(-1).content, /- Jueves 14, 17:00/);
+  es.hueco = false; const { ia, oye } = deGuion({ linea: 'Jueves 14, 17:00', porque: 'El jueves es antes', ya: true }), v = await pendiente({ guia, cuando: 'haya algo antes del viernes' }, { ia: async () => ia }); assert.equal(oye.length, 0, 'si no hay nada que elegir no se gasta IA'); es.hueco = true; assert.deepEqual((await mira(v.a, { ia: async () => ia })).map((y) => [y.pasa, y.vio]), [[true, 'Hay: Jueves 14, 17:00']]); assert.match(oye[0].messages.at(-1).content, /- Jueves 14, 17:00/);
   const j = await pendiente({ guia, valores: { cuando: 'jueves' } }, { ia: undefined }); assert.deepEqual([j.ya, j.vio], [true, 'Jueves 14, 17:00'], 'si ya se puede, lo dice y no lo apunta'); assert.equal(manda.length, 0, 'no se ha confirmado nada'); avisos.length = 0; for (const y of pendientes()) await olvidalo(y.id);
   // Dicho con palabras: qué guía es, y con qué
   const { tools } = maletin(), de = (t) => entiende(t, tools)?.args; assert.deepEqual(de('Avísame cuando haya hueco para la cita'), { guia: 'cita' }); assert.deepEqual(de('avísame cuando haya cita el jueves'), { guia: 'cita', valores: { cuando: 'jueves' } }); assert.deepEqual(de('avísame si hay cita antes del viernes'), { guia: 'cita', cuando: 'hay cita antes del viernes' });
@@ -88,7 +90,7 @@ it('se pide con palabras en la portada, se mira solo mientras está abierta y di
   try {
     const p = await n.newPage(); await p.goto(c.url); await p.getByLabel('Lo que necesitas').fill(`Avísame cuando las zapatillas de ${u}/zapas bajen de 50 €`); await p.getByRole('button', { name: 'Pedírselo' }).click(); await p.getByText('Ahora cuesta 79,00 €. Lo miro cada hora y te aviso cuando baje de 50 €.').waitFor({ timeout: 20000 });
     const suya = p.locator('#espera li'); await suya.waitFor(); assert.match(await suya.innerText(), /Zapatillas Nube\s+Te aviso cuando las zapatillas bajen de 50 €\s+Ahora: 79,00 € \(ahora mismo\)/); assert.ok(await suya.locator('img').evaluate((i) => i.complete && i.naturalWidth > 0));
-    await p.getByLabel('Mirarlo también cuando Testarudo esté cerrado').check(); await p.waitForTimeout(300); assert.equal(puesto, true); es.precio = '64,50'; await p.getByRole('button', { name: 'Mirar ahora' }).click(); await p.getByText('Ahora: 64,50 €. Antes: 79').waitFor({ timeout: 15000 }); assert.equal(avisos.length, 0);
+    await p.getByLabel('Hacerlo también cuando Testarudo esté cerrado').check(); await p.waitForTimeout(300); assert.equal(puesto, true); es.precio = '64,50'; await p.getByRole('button', { name: 'Mirar ahora' }).click(); await p.getByText('Ahora: 64,50 €. Antes: 79').waitFor({ timeout: 15000 }); assert.equal(avisos.length, 0);
     const [a] = pendientes(); es.precio = '45,00'; await writeFile(join(D, 'mio', 'pendientes', a.id, 'aviso.json'), JSON.stringify({ ...a, proxima: 0 })); await p.getByText('¡Ya! 45,00 €').waitFor({ timeout: 20000 }); assert.equal(await p.title(), '(1) Testarudo'); assert.deepEqual(avisos.splice(0), [{ titulo: 'Ya está: Zapatillas Nube', texto: '45,00 €', donde: `${u}/zapas` }]);
     await p.getByRole('button', { name: 'Quitar de aquí' }).click(); await p.locator('#espera').waitFor({ state: 'hidden' }); assert.equal(pendientes().length, 0); assert.equal(await p.title(), 'Testarudo');
   } finally { await n.close(); c.cierra(); }
@@ -106,4 +108,37 @@ it('donde no se puede mirar lo dice, y si falla se espera más cada vez', async 
   await assert.rejects(pendiente({ cuando: 'cambie', donde: `${u}/pone` }), /quiere comprobar que eres una persona/); await assert.rejects(pendiente({ cuando: 'cambie', donde: `${u}/nada` }), /error 404/); await assert.rejects(pendiente({ cuando: 'cambie', donde: 'esto no es' }), /en qué web/); await assert.rejects(pendiente({ cuando: '', donde: `${u}/tablon` }), /de qué te aviso/); assert.equal(pendientes().length, 0);
   avisos.length = 0; const { a } = await pendiente({ cuando: 'cambie', donde: `${u}/tablon`, cada: 10 }); es.codigo = 500; const espera = []; for (let i = 0; i < 5; i++) { await mira(a); const [x] = pendientes(); espera.push(Math.round((x.proxima - Date.now()) / 60000)); } assert.ok(espera.every((n, i) => !i || n > espera[i - 1]), String(espera)); assert.deepEqual(avisos.map((x) => x.titulo), ['No consigo mirar «Tablón de 1.º»'], 'solo se queja una vez');
   es.codigo = 200; const [x] = await mira(a); assert.deepEqual([x.pasa, pendientes()[0].fallos, pendientes()[0].mal], [false, 0, undefined]); es.codigo = 403; await mira(a); assert.match(pendientes()[0].mal, /no deja entrar/); await olvidalo(a.id);
+});
+
+const PUERTA = join(D, 'mio', 'pendientes.mirando'), enDisco = async (a, mas) => writeFile(join(D, 'mio', 'pendientes', a.id, 'aviso.json'), JSON.stringify({ ...pendientes().find((x) => x.id === a.id), ...mas }));
+
+it('si el que miraba se cerró de golpe se mira igual, y si otro está mirando se dice', async () => {
+  es.codigo = 200; es.precio = '79,00'; const { a } = await pendiente({ cuando: 'baje de 50 €', donde: `${u}/zapas` }), { pid } = spawnSync(process.execPath, ['-e', '']); await writeFile(PUERTA, String(pid)); const t = Date.now(); assert.equal((await mira(a)).length, 1); assert.ok(Date.now() - t < 20000); assert.ok(!existsSync(PUERTA));
+  await enDisco(a, { proxima: 0 }); await writeFile(PUERTA, String(pid)); assert.equal((await pasada({ avisale })).length, 1, 'la automática también');
+  await enDisco(a, { proxima: 0 }); await writeFile(PUERTA, String(process.ppid)); assert.deepEqual(await pasada({ avisale }), []); assert.equal(await readFile(PUERTA, 'utf8'), String(process.ppid), 'el candado de otro no se toca'); await rm(PUERTA); await olvidalo(a.id); avisos.length = 0;
+});
+
+it('si el aviso no sale por ningún lado no lo da por hecho: lo repite sin volver a mirar la web, y al final lo deja dicho', async () => {
+  es.precio = '79,00'; const una = async () => { es.precio = '79,00'; const { a } = await pendiente({ cuando: 'baje de 50 €', donde: `${u}/zapas` }); es.precio = '45,00'; return a; }, ve = (a) => pendientes().find((x) => x.id === a.id); let sale = false, van = 0; const falla = async (x) => { van++; avisos.push(x); return sale; }, luego = () => pasada({ avisale: falla, ahora: Date.now() + 6 * 60000 });
+  const a = await una(); avisos.length = 0; await mira(a, { avisale: falla }); assert.deepEqual([ve(a).activa, ve(a).avisado, van], [true, undefined, 1]); es.precio = '99,00'; sale = true; await luego(); assert.deepEqual([ve(a).activa, !!ve(a).avisado, van, ve(a).sinAviso], [false, true, 2, undefined]); assert.deepEqual(avisos[1], avisos[0]); await luego(); assert.equal(van, 2); await olvidalo(a.id);
+  const b = await una(); sale = false; van = 0; await mira(b, { avisale: falla }); for (let i = 0; i < 7; i++) { await enDisco(b, { proxima: 0 }); await pasada({ avisale: falla }); } assert.deepEqual([van, ve(b).activa, ve(b).avisado, ve(b).mal], [5, false, undefined, 'Ha pasado, pero no te lo he podido avisar: 45,00 €']);
+  const lista = await new Promise((ok) => { execFile(process.execPath, ['avisame.mjs'], { cwd: new URL('.', import.meta.url), encoding: 'utf8', env: { ...process.env, TESTARUDO_IDIOMA: 'es' } }, (_, t) => ok(t)); }); assert.match(lista, /^ +Ha pasado, pero no te lo he podido avisar: 45,00 €$/m); assert.doesNotMatch(lista, /Ya te avisé/); await olvidalo(b.id); avisos.length = 0;
+});
+
+it('el aviso ha salido si llega al ordenador o al móvil', { skip: process.platform !== 'linux' || !!(process.env.DISPLAY || process.env.WAYLAND_DISPLAY) }, async () => {
+  let va = true; const s = createServer((q, r) => { r.writeHead(va ? 200 : 403).end('{}'); }), f = join(D, 'mio', 'movil.json'), error = console.error; await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); }); console.error = () => {};
+  try { assert.equal(await notifica({ titulo: 'x' }), false); await writeFile(f, JSON.stringify({ servidor: `http://127.0.0.1:${s.address().port}`, canal: 'c', detalle: true })); assert.equal(await notifica({ titulo: 'x' }), true); assert.equal(await notifica({ titulo: 'x', sinMovil: true }), true, 'del móvil se encarga otro'); assert.equal(await notifica({ titulo: 'x', sinMovil: Promise.resolve(false) }), false, 'el otro no ha podido'); va = false; assert.equal(await notifica({ titulo: 'x' }), false); } finally { console.error = error; await rm(f, { force: true }); s.close(); s.closeAllConnections(); }
+});
+
+it('dos que miran lo mismo a la vez: una novedad es un solo aviso, y se guarda lo que ha visto cada uno', async () => {
+  es.notas = []; const { a } = await pendiente({ cuando: 'cambie', donde: `${u}/tablon` }), z = (await pendiente({ cuando: 'ponga Cerrado', donde: `${u}/zapas` }).catch((e) => e)).a; avisos.length = 0; es.notas = ['Mañana hay fiesta']; const veces = () => pendientes().find((x) => x.id === a.id).veces.length, habia = veces();
+  await enDisco(a, { proxima: 0 }); await enDisco(z, { proxima: Date.now() + 9e8 }); const una = pasada({ avisale }); while (!existsSync(PUERTA)) await new Promise((ok) => { setTimeout(ok, 5); }); await Promise.all([una, mira(a)]); assert.deepEqual([avisos.length, veces() - habia], [1, 2]);
+  // Y lo que se avisa una sola vez tampoco se repite
+  es.precio = '79,00'; const b = (await pendiente({ cuando: 'baje de 50 €', donde: `${u}/zapas` })).a; es.precio = '45,00'; avisos.length = 0; await enDisco(a, { proxima: Date.now() + 9e8 }); await enDisco(b, { proxima: 0 }); const otra = pasada({ avisale }); while (!existsSync(PUERTA)) await new Promise((ok) => { setTimeout(ok, 5); }); const [, [x]] = await Promise.all([otra, mira(b)]); assert.deepEqual([avisos.length, x.pasa, x.vio], [1, true, '45,00 €']); for (const y of pendientes()) await olvidalo(y.id); avisos.length = 0;
+});
+
+it('una web que no se abre se cuenta con palabras, y las de fuera se abren encerradas', async () => {
+  const s = createServer(); await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); }); const { port } = s.address(); await new Promise((ok) => { s.close(ok); }); await assert.rejects(pendiente({ cuando: 'cambie', donde: `http://127.0.0.1:${port}/` }), (e) => /no contesta\. Mira si está encendida/.test(e.message) && !/ERR_/.test(e.message));
+  const { chromium } = pide('playwright'), abre = chromium.launch, caja = process.env.TESTARUDO_SIN_CAJA, van = []; delete process.env.TESTARUDO_SIN_CAJA; chromium.launch = async (o) => { van.push(!!o.chromiumSandbox); throw new Error('hasta aquí'); };
+  try { for (const donde of [`${u}/zapas`, 'https://tienda.example/']) await assert.rejects(pendiente({ cuando: 'cambie', donde }), /hasta aquí/); assert.deepEqual(van, [false, true]); } finally { chromium.launch = abre; if (caja !== undefined) process.env.TESTARUDO_SIN_CAJA = caja; }
 });

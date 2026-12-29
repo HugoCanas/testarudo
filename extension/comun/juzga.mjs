@@ -1,5 +1,8 @@
 // De lo que se ve en una página, qué está mal y con qué palabras se cuenta. Sin pedir nada de fuera, porque lo usan Vistazo y la extensión del navegador.
 
+import { traductor } from './frases.mjs';
+
+const TAL_CUAL = traductor({});
 /** Lo que puede salir en un vistazo, en el orden en que se enseña: si está roto, cómo se llama, por qué importa y cómo se arregla. */
 export const VE = {
   clave: [true, 'Hay una clave secreta a la vista', 'Cualquiera que abra la web puede copiarla y usarla. Si es de pago, la pagas tú.', 'Anúlala en la página donde la creaste y haz otra. La nueva va en tu servidor, nunca en el código que recibe el navegador.'],
@@ -52,36 +55,45 @@ export const VE = {
 
 const DE_AXE = { 'color-contrast': 'contraste', 'image-alt': 'alt', 'role-img-alt': 'alt', 'svg-img-alt': 'alt', 'input-image-alt': 'alt', 'button-name': 'nombre', 'link-name': 'nombre', label: 'nombre', 'select-name': 'nombre', 'input-button-name': 'nombre', 'aria-input-field-name': 'nombre', 'aria-command-name': 'nombre', 'aria-toggle-field-name': 'nombre', 'aria-progressbar-name': 'nombre', 'aria-meter-name': 'nombre', 'aria-dialog-name': 'nombre', 'frame-title': 'nombre', 'html-has-lang': 'lengua', 'html-lang-valid': 'lengua', 'document-title': '', 'meta-viewport': 'zoom' }; // lo del título lo miramos aquí
 /** De lo que dice axe-core, lo que de verdad se nota: [qué es, sus datos], o nada. `e` es cómo se llama y cómo está escrito, visto en la página. */
-export function deAxe(regla, n, [quien, html] = []) {
+export function deAxe(regla, n, [quien, html] = [], di = TAL_CUAL) {
   const tipo = DE_AXE[regla.id] ?? 'accesible', d = regla.id === 'color-contrast' && n.any[0]?.data, sel = n.target.flat().at(-1);
   if (tipo === '' || !['critical', 'serious'].includes(regla.impact) || (d && !(d.contrastRatio < Number.parseFloat(d.expectedContrastRatio) * 0.9))) return undefined; // si casi llega, no se nota
-  return [tipo, { quien: /^html/.test(sel) ? undefined : quien || undefined, dice: d ? `se lee a ${String(d.contrastRatio).replace('.', ',')} y hace falta ${String(d.expectedContrastRatio).replace(':1', '').replace('.', ',')}` : tipo === 'accesible' ? regla.help : undefined, html, sel }];
+  return [tipo, { quien: /^html/.test(sel) ? undefined : quien || undefined, dice: d ? di`se lee a ${String(d.contrastRatio).replace('.', di`,`)} y hace falta ${String(d.expectedContrastRatio).replace(':1', '').replace('.', di`,`)}` : tipo === 'accesible' ? regla.help : undefined, html, sel }];
 }
 /** Lo que se lee en ella y no tendría que estar, sus faltas y sus fotos. `corto` dice una dirección en pocas letras, y `pesa` lo que ocupa cada una. */
-export const deLoLeido = ({ sueltos, faltas, imagenes }, { corto, pesa }) => [
-  ...sueltos.map((x) => ['relleno', { quien: `«${x.texto}»`, sel: x.sel }]), ...faltas.map((x) => ['faltas', { quien: `«${x.mal}»`, dice: `se escribe «${x.bien}»`, sel: x.sel }]),
-  ...imagenes.filter((x) => x.rota).map((x) => ['imagen', { dice: /^(data|blob):/.test(x.src) ? 'Una foto incrustada en la página' : corto(x.src), sel: x.sel, src: x.src }]),
+export const deLoLeido = ({ sueltos, faltas, imagenes }, { corto, pesa, di = TAL_CUAL }) => [
+  ...sueltos.map((x) => ['relleno', { quien: `«${x.texto}»`, sel: x.sel }]), ...faltas.map((x) => ['faltas', { quien: `«${x.mal}»`, dice: di`se escribe «${x.bien}»`, sel: x.sel }]),
+  ...imagenes.filter((x) => x.rota).map((x) => ['imagen', { dice: /^(data|blob):/.test(x.src) ? di`Una foto incrustada en la página` : corto(x.src), sel: x.sel, src: x.src }]),
   ...imagenes.filter((x) => pesa(x.src) > 4e5 && x.seVe > 0 && x.mide > x.seVe * 2.4).map((x) => ['pesada', { dice: corto(x.src), pesa: pesa(x.src), mide: x.mide, seVe: x.seVe, sel: x.sel }])];
 /** Si el nombre de la pestaña no dice nada: vacío, o el que trae la herramienta con la que se hizo. */
 export const sinTitulo = (t) => !t || /^(vite( ?\+ ?\w+)*|react app|document|documento|untitled.*|sin t[ií]tulo|index|webpack app|ionic app|create next app|new project|my app)$/i.test(t);
 /** Lo que una página dice de sí misma: su nombre, cómo sale al compartirla, en qué idioma está. `casera` es que está en este ordenador, y `portada`, que es la primera que se abre. */
-export function deSiMisma(x, { casera, portada, hoy = new Date() }) {
+export function deSiMisma(x, { casera, portada, hoy = new Date(), di = TAL_CUAL }) {
   const l = [], sale = (tipo, y = {}) => l.push([tipo, y]), { es, en } = x, hay = es > en * 4 && es > 25 ? 'es' : en > es * 4 && en > 25 ? 'en' : '', dice = x.lengua.slice(0, 2).toLowerCase(), viejo = x.anio && x.anio < hoy.getFullYear() - (hoy.getMonth() < 2 ? 1 : 0);
-  if (sinTitulo(x.titulo)) sale('titulo', { dice: x.titulo ? `Se llama «${x.titulo}»` : 'No tiene nombre' });
+  if (sinTitulo(x.titulo)) sale('titulo', { dice: x.titulo ? di`Se llama «${x.titulo}»` : di`No tiene nombre` });
   if (!x.movil) sale('movil');
   if (x.raro) sale('doctype');
   if (x.noindex && !casera) sale('noindex');
-  if (hay && ['es', 'en'].includes(dice) && dice !== hay) sale('idioma', { dice: `Pone lang="${x.lengua}" y está en ${hay === 'es' ? 'español' : 'inglés'}` });
-  if (portada && viejo) sale('viejo', { dice: `Pone ${x.anio}` });
+  if (hay && ['es', 'en'].includes(dice) && dice !== hay) sale('idioma', { dice: di`Pone lang="${x.lengua}" y está en ${hay === 'es' ? di`español` : di`inglés`}` });
+  if (portada && viejo) sale('viejo', { dice: di`Pone ${x.anio}` });
   if (portada && !x.descripcion) sale('descripcion');
   if (portada && !x.foto) sale('compartir');
-  if (portada && /\/vite\.svg$/.test(x.icono)) sale('icono', { dice: 'Es el que trae Vite' });
+  if (portada && /\/vite\.svg$/.test(x.icono)) sale('icono', { dice: di`Es el que trae Vite` });
   return l;
 }
 
 const SECRETAS = [['de una IA', /\bsk-[\w-]{20,}/g, (t) => /\d/.test(t) && /[A-Z]/.test(t) && /[a-z]/.test(t.slice(3))], ['de GitHub', /\b(?:ghp|gho|github_pat)_\w{20,}/g], ['de Amazon', /\bAKIA[0-9A-Z]{16}\b/g], ['de Stripe', /\b[sr]k_live_\w{20,}/g], ['privada', /-----BEGIN [A-Z ]*PRIVATE KEY-----/g], ['de administrador de Supabase', /\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]{10,}/g, (t) => { try { return JSON.parse(Buffer.from(t.split('.')[1], 'base64url')).role === 'service_role'; } catch { return false; } }]];
 /** Las claves que hay en ese texto y no tendría que ver nadie: de qué son y dónde empiezan. Una clase de CSS que se llama sk-algo no cuenta. */
 export const secretos = (t) => SECRETAS.flatMap(([de, r, si = () => true]) => [...t.matchAll(r)].filter((m) => si(m[0])).map((m) => ({ de, clave: m[0], sitio: m.index })));
+
+/** Cómo se llama una cosa de la página, que desde dentro viene dicho en español (`llama`, en dentro.mjs), en el idioma de ese `di`. */
+const NOMBRES = ['el enlace', 'el botón', 'la tabla', 'el código', 'el formulario', 'el menú', 'la foto', 'la casilla', 'la pestaña', 'el interruptor'], SIN_NOMBRE = ['un enlace sin texto', 'un botón sin texto', 'una tabla', 'un trozo de código', 'un formulario', 'un menú', 'algo incrustado de otra web', 'un vídeo', 'un dibujo', 'una foto incrustada en la página', 'una casilla', 'una pestaña sin texto', 'un interruptor sin nombre', 'una casilla sin nombre', 'algo sin nombre'];
+export const nombra = (t, di = TAL_CUAL) => {
+  if (!t || SIN_NOMBRE.includes(t)) return t && di(t); const [, que, dice] = /^(\p{L}+ \p{L}+) «([^]*)»$/u.exec(t) ?? [], [, solo] = /^«([^]*)»$/.exec(t) ?? [], [, caja] = /^una caja (<[^]*>)$/.exec(t) ?? [];
+  return NOMBRES.includes(que) ? di(`${que} «{0}»`, dice) : solo !== undefined ? di`«${solo}»` : caja ? di`una caja ${caja}` : t;
+};
+/** Las frases que se buscan sin estar escritas en un di`…`: la prueba de en.mjs mira que estén todas. */
+export const SUELTAS = [...Object.values(VE).flatMap(([, ...l]) => l), ...SECRETAS.map(([de]) => de), ...NOMBRES.map((x) => `${x} «{0}»`), ...SIN_NOMBRE];
 
 /** Si esa dirección es de este mismo ordenador. */
 export const deCasa = (u) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(u).hostname);

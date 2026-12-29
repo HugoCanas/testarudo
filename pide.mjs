@@ -8,19 +8,21 @@ import { basename, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { direccionDe, esDireccion } from './direcciones.mjs';
+import { dudaDe, enlacesDe } from './enganos.mjs';
 import { aFecha, parametros } from './haz.mjs';
 import { buscaIA, encoge, NO_HAY, turno } from './ia.mjs';
 import { di, IDIOMA, LENGUA } from './idioma.mjs';
 import { maletin } from './mcp.mjs';
+import { cuandoDe } from './rutinas.mjs';
 
 const corta = (t, n) => (t.length > n ? `${t.slice(0, n).trimEnd()}…` : t), liso = (t) => String(t ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\d]+/gu, ' ').trim(), palabras = (t) => liso(t).split(' ').filter(Boolean), lista = (t) => new Set(t.split(' '));
 
 // Lo que se entiende sin IA. Solo cuando no queda ninguna palabra sin entender: si hay duda, que lo piense la IA
 const SITIO = /https?:\/\/[^\s«»"'<>]+|(?<![\p{L}\d@./\\-])(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|[\p{L}\d-]+(?:\.[\p{L}\d-]+)*\.\p{L}{2,})(?::\d+)?(?:[/?#][^\s«»"'<>]*)?/giu, DE_ARCHIVO = /^[^/]+\.(html?|m?js|css|json|txt|eml|pdf|png|jpe?g|webp|docx?|xlsx?|pptx?|zip|java|md|py|sql|csv|xml|cs|php|ts)$/i;
 const RUTA = /["«']((?:[a-z]:[\\/]|~?[\\/]|\.{1,2}[\\/])[^"»']+)["»']|(?<=^|\s)((?:[a-z]:[\\/]|~[\\/]|\/(?=\w)|\.{1,2}[\\/])[^\s"«»]+)/giu;
-const RELLENO = lista('por favor porfa porfavor hola oye testarudo puedes podrias podras quiero quisiera querria necesito gustaria que le la el lo los las un una unos unas mi mis tu tus me te se esta este esto esa ese web webs pagina paginas sitio direccion en de del a al ante con para y e o si hay algo hoy ahora ya es son como estan entera todo toda gracias ha he please hi hello hey can could would you i we want need like to the an my this that site website page of in on for and if there is are anything something now thanks thank it its me with');
+const RELLENO = lista('what s whats which with por favor porfa porfavor hola oye testarudo puedes podrias podras quiero quisiera querria necesito gustaria que le la el lo los las un una unos unas mi mis tu tus me te se esta este esto esa ese web webs pagina paginas sitio direccion en de del a al ante con para y e o si hay algo hoy ahora ya es son como estan entera todo toda gracias ha he please hi hello hey can could would you i we want need like to the an my this that site website page of in on for and if there is are anything something now thanks thank it its me with');
 const MIRA = lista('mira mirar mirame mires mire revisa revisar revisame revises revision repasa repasar comprueba comprobar analiza analizar examina chequea echa echale vistazo encuentra encontrar dime ver roto rota rotos rotas fallo fallos error errores falla fallan problema problemas mal funciona funcionan va van bien check review scan inspect look at find broken bug bugs errors issue issues problems wrong works working work');
-const HAZ = lista('haz hazme hazlo hazla hacer hagas pide pideme pidas saca sacame coge cogeme reserva reservame encarga encargame compra comprame manda mandame envia busca buscame descarga descargame baja bajame apunta apuntame rellena rellename otra vez do make get book order buy send again por'), COMO = lista('como ensename ensena ensename muestra muestrame pasos guia explica explicame how show steps guide explain teach'), SIGUE = lista('sigue siguen todavia aun funciona funcionando valiendo vale va still works working'), GUIA = lista('guia manual tutorial instrucciones guide walkthrough');
+const HAZ = lista('haz hazme hazlo hazla hacer hagas pide pideme pidas saca sacame coge cogeme reserva reservame encarga encargame compra comprame manda mandame envia busca buscame descarga descargame baja bajame apunta apuntame rellena rellename otra vez do make get book order buy send again por'), COMO = lista('como ensename ensena ensename muestra muestrame pasos guia explica explicame how show me steps guide explain teach'), SIGUE = lista('sigue siguen todavia aun funciona funcionando valiendo vale va still works working'), GUIA = lista('guia manual tutorial instrucciones guide walkthrough');
 const cerca = (a, b) => a === b || (Math.min(a.length, b.length) > 3 && a.slice(0, Math.max(4, Math.min(a.length, b.length) - 2)) === b.slice(0, Math.max(4, Math.min(a.length, b.length) - 2)));
 const propias = (t) => palabras(t).filter((x) => !RELLENO.has(x)), leeGuia = (d) => JSON.parse(readFileSync(join(d, 'guia.json'), 'utf8'));
 
@@ -51,6 +53,10 @@ function datosDe(g, quedan, texto) {
  * Si solo se entiende una parte, `duda` dice cuál: con una IA lo piensa ella, y sin ninguna se enseña para que lo acabe la persona.
  */
 export function entiende(texto, tools = []) {
+  const duda = tools.some((t) => t.name === 'mefio') && dudaDe(texto); if (duda) return { name: 'mefio', args: { texto: duda } }; // «¿me fío de esto?», o un mensaje raro pegado sin más
+  const rato = tools.some((t) => t.name === 'rutina') && cuandoDe(texto); if (rato) { // «cada mañana a las 8…»: con la guía, si es algo que ya se le ha enseñado, y si no, con la IA cuando toque
+    const { que, ...cuando } = rato; if (!que) return undefined; const x = entiende(que, tools.filter((t) => t.name !== 'rutina')), t = x?.name && tools.find((y) => y.name === x.name && y.carpeta); return { name: 'rutina', args: { ...cuando, ...(t ? { guia: basename(t.carpeta), ...(Object.keys(x.args).length && { valores: x.args }) } : { que }) } };
+  }
   const { rutas, webs, resto } = sitiosDe(texto), suyas = propias(resto), sitio = webs[0] ?? rutas[0], solo = webs.length + rutas.length === 1, hay = (n) => tools.some((t) => t.name === n), host = (u) => u && new URL(u).host.replace(/^www\./, '');
   const pide = AVISA.exec(texto.trim()); if (pide && hay('avisa')) { // «avísame cuando…»: con la web delante, o con algo que ya se le ha enseñado
     const { webs: w, resto: r } = sitiosDe(texto.trim().slice(pide[0].length)), cuando = r.replace(/\s+/g, ' ').replace(/\s*[,:(]*\s*\b(?:de|en|a|del|la (?:web|p[aá]gina)(?: de)?|on|in|at|from|of)?[\s:)]*$/iu, '').replace(/[\s:,;(]+$/, '').replace(/\b(?:de|en|on|in|at|from|of) (?=(?:baj|cuest|pon|cambi|valg|vuelv|hay|est|sal|quit|drop|cost|go|is\b|are\b|chang)\p{L}*)/iu, '').trim();
@@ -89,15 +95,21 @@ const DICHO = { navega: () => di`Hace cualquier cosa en una web: buscar algo, le
   revisa: () => di`Solo para saber si una web está bien hecha: busca enlaces y botones que no van, errores y textos que no se leen. No sirve para buscar ni leer nada en ella: para eso, «navega».`, ensena: () => di`Abre una ventana para que la persona haga ella algo una vez, y desde entonces lo sabes hacer tú. Es lo que hay que usar si hace falta entrar con su cuenta, o si te pide una guía de cómo se hace algo.`,
   retoca: () => di`Enseña una guía ya hecha, paso a paso y con fotos: para «¿cómo se hacía…?». También cambia sus textos.`, repite: () => di`Comprueba si una guía ya hecha sigue funcionando.`, aprende: () => di`Guarda lo último que has hecho con «navega», para que la próxima vez se haga solo. Solo si la persona te lo pide.`,
   avisa: () => di`Para «avísame cuando…»: se queda mirando una página y avisa a la persona cuando pase eso. En «donde», la página exacta en la que se ve; si no la sabes, llega antes con «navega» y no pongas «donde». En «cuando», la condición con sus palabras.` };
+DICHO.programa = () => di`Hace cosas en un programa del ordenador de la persona, como el Bloc de notas o Word. Primero di cuál en «programa», con el nombre que le ha dado ella: devuelve lo que se ve en su ventana. Después, en «pasos», lo que quieras hacer. Si un paso guarda, envía o borra algo, se para sola y contesta la persona. Para las webs, «navega».`;
+DICHO.mefio = () => di`Para saber si un mensaje, un enlace o una tienda son de fiar o un engaño. En «texto», el mensaje entero que ha pegado la persona, o la dirección. Lo mira y lo abre por ella con cuidado: no lo abras tú con «navega».`;
 const PROMETE = /\b(voy a|vamos a|d[eé]jame|ahora (abro|busco|miro)|un momento|let me|i['’]?ll|i will|going to)\b/i,
   // Un sí o un no a secas. «Sí, pero el martes» no es un sí: es otro encargo, y lo tiene que entender la IA
   SI = /^(s[ií]|vale|ok|okay|hazlo|adelante|dale|venga|claro|por supuesto|conf[ií]rm[ao](lo|la)?|env[ií]al[oa]|perfecto|de acuerdo|yes|yep|sure|do it|go ahead)([\s,.!]+(s[ií]|vale|ok|hazlo|adelante|dale|claro|que s[ií]|por favor|porfa|gracias|conf[ií]rm[ao](lo|la)?|env[ií]al[oa]|yes|please|do it|go ahead|thanks|thank you))*[\s.!]*$/iu,
   NO = /^(no|nop|mejor no|d[eé]jalo|cancela(lo|la|r)?|para|nope|don['’]?t( do it)?|stop|cancel( it)?)([\s,.!]+(no|gracias|lo hagas|d[eé]jalo|cancela(lo|la)?|para|mejor no|por favor|de momento|por ahora|thanks|thank you|please|don['’]?t))*[\s.!]*$/iu;
 
+/** Lo que tiene que haber dicho la persona para dejar algo puesto que siga solo. Más estrecho que para ofrecerlo: «cuánto cuesta cada noche» no lo pide. */
+const RATO = String.raw`(?:min\p{L}*|horas?|hours?|d[ií]as?|days?|mañanas?|mornings?|tardes?|afternoons?|semanas?|weeks?|mes(?:es)?|months?|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bados?|domingos?|(?:sun|mon|tues|wednes|thurs|fri|satur)days?)(?!\p{L})`, SOLO = {
+  rutina: { test: (t) => t.split('\n').some((x) => cuandoDe(x)) || new RegExp(String.raw`(?<!\p{L})(?:(?:cada|every|each)\s+(?:(?:\d+|medi[ao]|half an?|dos|tres|cuatro|seis|doce|two|three|other)\s+)?${RATO}|tod[oa]s l[oa]s\s+${RATO}|a diario|diariamente|daily|rutinas?|routines?|(?:mañana|hoy|esta (?:tarde|noche)|tomorrow|today|tonight)\s*,?\s*(?:a las?|at)\s+\d)`, 'iu').test(t) },
+  avisa: /av[ií]s[aeo]|pendiente|vigila|notif|alert|(let me know|tell me|warn me)\s+(when|if|once|as soon)/i };
 /** Las herramientas que se le dan a la IA para eso: cuantas menos, menos se lía. Las guías que más se parecen a lo que se pide, primero. */
 export function lasQueVan(tools, texto, memoria = 16000) {
   const q = propias(texto), poca = memoria < 8000, parecida = (t) => propias(`${t.title} ${t.description}`).filter((y) => q.some((w) => cerca(w, y))).length, guias = tools.filter((t) => t.carpeta).map((t, i) => [t, parecida(t), i]).toSorted((a, b) => b[1] - a[1] || a[2] - b[2]).slice(0, poca ? 3 : 8).map(([t]) => t), pega = (re) => re.test(texto);
-  const sueltas = tools.filter((t) => !t.carpeta && !t.sola && !FUERA.has(t.name) && (!['boton', 'fallo'].includes(t.name) || pega(/bot[oó]n|aviso|algo no va|fallo|button|report|bug/i)) && (t.name !== 'avisa' || pega(/av[ií]s|pendiente|vigila|notif|alert|let me know|tell me/i)) && (!poca || ['navega', 'revisa', 'avisa'].includes(t.name)));
+  const sueltas = tools.filter((t) => !t.carpeta && !t.sola && !FUERA.has(t.name) && (!['boton', 'fallo'].includes(t.name) || pega(/bot[oó]n|aviso|algo no va|fallo|button|report|bug/i)) && (t.name !== 'avisa' || pega(/av[ií]s|pendiente|vigila|notif|alert|let me know|tell me/i)) && (t.name !== 'programa' || pega(/programa|aplicaci|\bapps?\b|ventana|escritorio|carpeta|archivo|documento|bloc de notas|word|excel|powerpoint|outlook|paint|calculadora|explorador|libreoffice|program|desktop|window|folder|\bfile|document|notepad|calculator/i)) && (t.name !== 'mefio' || pega(/f[ií][oa]|estafa|timo|fraude|enga[ñn]|phishing|verdad|fals[oa]|sospech|raro|scam|legit|trust|fake/i)) && (t.name !== 'rutina' || pega(/\bcada\b|tod[oa]s l[oa]s|rutina|a las \d|diario|every|each|daily|routine/i)) && (!poca || ['navega', 'programa', 'revisa', 'avisa', 'rutina', 'mefio'].includes(t.name)));
   return [...guias, ...sueltas].map(({ name, description, inputSchema }) => ({ name, description: DICHO[name]?.() ?? (poca ? corta(description.split(/(?<=[.:])\s/).slice(0, 2).join(' '), 260) : description), inputSchema }));
 }
 
@@ -109,18 +121,30 @@ export function lasQueVan(tools, texto, memoria = 16000) {
 export function charla({ m, mas = [], buscaIa = buscaIA, sale = () => {}, pregunta, trae, vueltas = 16 }) {
   let pasado = [], mensajes, dichas = '', leido = '', ia, espera, conIa = false, hizo = [];
   const todas = () => [...m.tools, ...mas], corte = (senal) => { if (senal?.aborted) throw Object.assign(new Error(di`Parado.`), { parado: true }); };
-  /** Lo que la IA no puede decidir sola, aunque se lo pida una web: abrir carpetas del ordenador, contestar por la persona o llevarse a otro sitio lo que se ha hablado. */
+  const casaDe = (u) => new URL(u).host.replace(/^www\./, ''), nombrada = (u) => dichas.includes(casaDe(u)) || leido.includes(u.replace(/\/$/, ''));
+  const nombrado = (p) => ` ${liso(dichas)} `.includes(` ${liso(p)} `);
+  /** Una dirección que ni ha dicho la persona ni sale en lo leído se queda en la portada de ese sitio: en lo de detrás podría ir lo que se ha hablado. */
+  const recorta = (u) => { const h = casaDe(u); if (!leido || nombrada(u)) return u; if (h.length > 40 || h.split('.').length > 3) throw new Error(di`A esa dirección no voy: ni la ha pedido la persona ni sale en la página.`); return `${new URL(u).origin}/${/^(duckduckgo|google|bing)\./.test(h) ? new URL(u).search && `?q=${encodeURIComponent(new URL(u).searchParams.get('q') ?? '')}` : ''}`; };
+  /** Lo que la IA no puede decidir sola, aunque se lo pida una web: abrir carpetas del ordenador, contestar por la persona, dejar algo puesto que siga solo o llevarse a otro sitio lo que se ha hablado. */
   const cuida = (name, { confirma, ...args }) => {
+    if (SOLO[name] && Object.keys(args).length && !SOLO[name].test(dichas)) throw new Error(di`Eso no lo ha pedido la persona, así que no lo dejo puesto.`);
+    if (name === 'programa') return { ...args, suyo: !!args.programa && nombrado(args.programa) }; // si lo ha nombrado ella, no hay que preguntarle si se puede mirar
     for (const k of ['donde', 'carpeta', 'aviso']) { const v = args[k]; if (typeof v === 'string' && v && !esDireccion(v) && !direccionDe(v) && existsSync(v.trim()) && !dichas.includes(v.trim())) throw new Error(di`Esa carpeta no la ha nombrado la persona, así que no la abro.`); }
-    if (['navega', 'avisa'].includes(name) && args.donde && leido) { const u = direccionDe(args.donde.trim()), h = u && new URL(u).host.replace(/^www\./, ''); if (u && !dichas.includes(h) && !leido.includes(u.replace(/\/$/, ''))) { if (h.length > 40 || h.split('.').length > 3) throw new Error(di`A esa dirección no voy: ni la ha pedido la persona ni sale en la página.`); args.donde = `${new URL(u).origin}/${/^(duckduckgo|google|bing)\./.test(h) ? new URL(u).search && `?q=${encodeURIComponent(new URL(u).searchParams.get('q') ?? '')}` : ''}`; } }
+    for (const k of ['donde', 'aviso', ...(name === 'mefio' ? ['texto'] : [])]) { const u = typeof args[k] === 'string' && direccionDe(args[k].trim()); if (u && recorta(u) !== u) args[k] = recorta(u); }
+    if (name === 'mefio' && enlacesDe(args.texto).some((u) => recorta(u) !== u)) throw new Error(di`En «texto» pon el mensaje tal como lo ha escrito la persona: ese enlace no sale ni en lo que ha dicho ni en la página.`);
+    if (name === 'rutina' && args.que) {
+      const { rutas, webs } = sitiosDe(args.que), suyas = sitiosDe(dichas).rutas; if (rutas.some((x) => !suyas.includes(x))) throw new Error(di`Esa carpeta no la ha nombrado la persona, así que no la abro.`); if (webs.some((u) => recorta(u) !== u)) throw new Error(di`A esa dirección no voy: ni la ha pedido la persona ni sale en la página.`);
+      args.suyo = [...rutas, ...webs.filter((u) => dichas.includes(casaDe(u)))].join('\n'); // lo ha escrito la IA: cuando se haga, solo esto cuenta como dicho por la persona
+    }
     return args;
   };
-  async function usa({ name, arguments: args = {} }, senal, deIa) {
-    const t = todas().find((x) => x.name === name); if (!t) return { mal: true, texto: `${di`No existe la herramienta «${name}».`} ${di`Las que hay`}: ${todas().filter((x) => !x.sola).map((x) => x.name).join(', ')}` };
+  /** `ofrecidas` son las herramientas que se le han dado a la IA en este turno, si lo pide ella: otra no la puede usar. */
+  async function usa({ name, arguments: args = {} }, senal, ofrecidas) {
+    const t = todas().find((x) => x.name === name && (!ofrecidas || ofrecidas.some((y) => y.name === name))); if (!t) return { mal: true, texto: `${di`No existe la herramienta «${name}».`} ${di`Las que hay`}: ${(ofrecidas ?? todas().filter((x) => !x.sola)).map((x) => x.name).join(', ')}` };
     try {
-      const a = deIa ? cuida(name, args) : args; if (!t.sola) sale({ hace: name === 'navega' && a.donde ? di`Voy a ${a.donde.replace(/^https?:\/\/(www\.)?|\/$/g, '')}` : t.title });
+      const a = ofrecidas ? cuida(name, args) : args; if (!t.sola) sale({ hace: name === 'navega' && a.donde ? di`Voy a ${a.donde.replace(/^https?:\/\/(www\.)?|\/$/g, '')}` : t.title });
       const h = await Promise.race([t.haz(a, (x) => { if (!senal?.aborted) sale({ hace: String(x).trim() }); }, pregunta, senal), ...(senal ? [new Promise((ok, no) => { senal.addEventListener('abort', () => no(new Error(di`Parado.`)), { once: true }); })] : [])]), r = typeof h === 'string' ? { texto: h } : h; corte(senal);
-      if (['navega', 'revisa', 'repite', 'fallo'].includes(name) || t.carpeta) leido = `${leido}\n${r.texto}`.slice(-60000);
+      if (['navega', 'programa', 'revisa', 'repite', 'fallo', 'mefio'].includes(name) || t.carpeta) leido = `${leido}\n${r.texto}`.slice(-60000);
       espera = ['pregunta', 'falta', 'elige', 'mal'].includes(r.vista?.estado) ? r.vista.id : t.sola && name !== 'contesta' ? espera : undefined; if (!t.sola) hizo.push(`${name}: ${corta(r.texto ?? '', 700)}`); return r;
     } catch (e) { corte(senal); return { mal: true, texto: di`No se ha podido: ${e.message}` }; }
   }
@@ -140,9 +164,9 @@ export function charla({ m, mas = [], buscaIa = buscaIA, sale = () => {}, pregun
       sosas = 0; suelta = 0.2; mensajes.push({ role: 'assistant', content: r.dice, tool_calls: r.llama });
       for (const x of r.llama) {
         const k = JSON.stringify([x.name, x.arguments]), van2 = (hechas.get(k) ?? 0) + 1; hechas.set(k, van2); if (van2 > 2) { repes++; suelta = 0.8; }
-        const h = van2 > 2 ? { mal: true, texto: di`Esto ya lo has hecho dos veces y sale lo mismo. Prueba otra cosa, o cuéntale a la persona lo que hay.` } : await usa(x, senal, true); usadas++;
+        const h = van2 > 2 ? { mal: true, texto: di`Esto ya lo has hecho dos veces y sale lo mismo. Prueba otra cosa, o cuéntale a la persona lo que hay.` } : await usa(x, senal, herramientas); usadas++;
         mensajes.push({ role: 'tool', id: x.id, name: x.name, content: corta(h.texto ?? '', Math.max(2500, ia.memoria * 0.9)) }); if (h.foto && !ia.sinOjos && ia.ojos) mensajes.push({ role: 'user', content: di`Esta es la foto.`, fotos: [Buffer.from(h.foto).toString('base64')] });
-        if (h.vista) sale({ vista: h.vista, name: x.name }); if (espera) return undefined; // le toca a la persona
+        if (h.vista) sale({ vista: h.vista, name: x.name, texto: h.texto }); if (espera) return undefined; // le toca a la persona
       }
       if (repes > 3) break; herramientas = van();
     }
@@ -152,11 +176,12 @@ export function charla({ m, mas = [], buscaIa = buscaIA, sale = () => {}, pregun
     get espera() { return espera; }, get ia() { return ia; }, get pasado() { return pasado; },
     /** Empieza de cero, sin acordarse de nada. */
     nueva() { pasado = []; mensajes = undefined; dichas = ''; leido = ''; espera = undefined; hizo = []; },
-    async pide(texto, senal) {
+    /** `directo` es una herramienta ya elegida, con sus datos: no hay nada que entender. `suyo` es lo que de verdad ha dicho la persona, si en el texto hay algo que ha escrito otro: una rutina que redactó la IA, o lo que se leyó la última vez. */
+    async pide(texto, senal, directo, suyo = texto) {
       const t = texto.trim(); if (!t) return;
       if (espera && (SI.test(t) || NO.test(t))) { sale({ yo: t }); await yo.contesta({ id: espera, si: SI.test(t) }, senal, true); return; } // contesta escribiendo
-      dichas += `\n${t}`; hizo = []; pasado.push({ yo: t, hizo: [], dice: '' }); conIa = false; const x = entiende(t, todas());
-      if (x?.name) { const r = await usa({ name: x.name, arguments: x.args }, senal); if (r.vista) sale({ vista: r.vista, name: x.name }); else sale(r.mal ? { mal: r.texto } : { dice: r.texto }); cierra(''); return; }
+      dichas += `\n${suyo}`; if (suyo !== texto) leido += `\n${t}\n${sitiosDe(t).webs.join('\n')}`; hizo = []; pasado.push({ yo: t, hizo: [], dice: '' }); conIa = false; const x = directo ?? entiende(t, todas());
+      if (x?.name) { const r = await usa({ name: x.name, arguments: x.args }, senal); if (r.vista) sale({ vista: r.vista, name: x.name, texto: r.texto }); else sale(r.mal ? { mal: r.texto } : { dice: r.texto }); cierra(''); return; }
       ia = await buscaIa(); corte(senal); if (!ia) { sale({ falta: true, duda: x?.duda }); cierra(''); return; }
       conIa = true; const de = pasado.slice(0, -1).length ? `${di`Lo que habéis hablado antes`}:\n${antes()}\n\n${di`Lo que te pide ahora`}: ` : ''; mensajes = [{ role: 'system', content: SISTEMA() }, { role: 'user', content: `${de}${t}` }];
       cierra(await piensa(t, senal));
@@ -176,7 +201,7 @@ export function charla({ m, mas = [], buscaIa = buscaIA, sale = () => {}, pregun
 /** Sin IA y sin haberlo entendido: qué se puede hacer. */
 export const sinIa = (duda, tools = []) => [duda?.cuales ? `${di`¿Cuál de estas?`} ${duda.cuales.map((t) => `«${t}»`).join(', ')}` : duda?.faltan ? di`Sé hacer «${tools.find((t) => t.carpeta === duda.carpeta)?.title}», pero esto no lo he entendido: ${duda.faltan.join(', ')}.` : '', di`Para entender cualquier cosa me hace falta una IA.`].filter(Boolean).join('\n');
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) (async () => { // sin esperarlo aquí: lo que carga después puede necesitar este mismo archivo, y se quedarían esperándose los dos
   const dicho = process.argv.slice(2).filter((x) => !x.startsWith('--')).join(' '), consola = process.stdin.isTTY && process.stdout.isTTY ? createInterface({ input: process.stdin, output: process.stdout }) : undefined, corta2 = new AbortController(); let mal = 0, van = '';
   /** Lo que hay que preguntarle a la persona: si sí o si no, cuál de una lista, o un dato. */
   const pregunta = async ({ message, requestedSchema: { properties = {} } }) => {
@@ -184,7 +209,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     for (const [k, x] of l) { if (x.enum) x.enum.forEach((o, i) => console.log(`  ${i + 1}. ${o}`)); const v = (await consola.question(`${x.title}${x.type === 'boolean' ? ` ${di`[S/n]`}` : ''}: `)).trim(); if (x.type === 'boolean') content[k] = !/^n/i.test(v); else if (!v) return { action: 'cancel' }; else content[k] = x.enum ? x.enum[Number(v) - 1] ?? v : v; }
     return { action: 'accept', content };
   };
-  const m = maletin({ quien: () => 'Testarudo' }), c = charla({ m, ...(consola && { pregunta }), sale({ dice, hace, mal: no, falta, duda }) { if (hace && hace !== van) { van = hace; console.log(`   ${hace}`); } if (dice) console.log(`\n${dice}\n`); if (no) { mal = 1; console.log(`\n${no}\n`); } if (falta) { mal = 1; console.log(`\n${sinIa(duda, m.tools)}\n\n${NO_HAY()}\n`); } } });
+  const m = maletin({ quien: () => 'Testarudo', ia: buscaIA }), c = charla({ m, ...(consola && { pregunta }), sale({ dice, hace, mal: no, falta, duda }) { if (hace && hace !== van) { van = hace; console.log(`   ${hace}`); } if (dice) console.log(`\n${dice}\n`); if (no) { mal = 1; console.log(`\n${no}\n`); } if (falta) { mal = 1; console.log(`\n${sinIa(duda, m.tools)}\n\n${NO_HAY()}\n`); } } });
   process.on('SIGINT', () => { corta2.abort(); m.cierra().finally(() => process.exit(130)); });
   try {
     if (dicho) await c.pide(dicho, corta2.signal);
@@ -192,4 +217,4 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     else for (console.log(di`Dime qué necesitas, con tus palabras. Para acabar, pulsa Intro sin escribir nada.`); ;) { const t = (await consola.question('\n> ')).trim(); if (!t) break; await c.pide(t, corta2.signal).catch((e) => console.log(`\n${e.message}`)); }
   } catch (e) { mal = 1; console.log(`\n${e.message}`); }
   consola?.close(); await m.cierra(); process.exit(mal);
-}
+})();

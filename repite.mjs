@@ -8,12 +8,15 @@ import { fileURLToPath } from 'node:url';
 import { cadaDia } from './accion.mjs';
 import { aparte, guardaEn, hoy, lanza, tira } from './ajustes.mjs';
 import { guiasApuntadas } from './cuentas.mjs';
+import { porQueNoAbre } from './direcciones.mjs';
 import { frasea, grabadora, redacta, TUYO } from './ensena.mjs';
+import { suenaA } from './escenas.mjs';
 import { guardaGuia } from './guia.mjs';
 import { buscaIA } from './ia.mjs';
-import { di, IDIOMA, LENGUA } from './idioma.mjs';
+import { di, IDIOMA, LENGUA, LENGUA_WEB } from './idioma.mjs';
 import { ACCIONES, aria, busca, porque, prepara } from './manos-web.mjs';
 import { llamado, sinCifras } from './pantalla.mjs';
+import { pasosDe } from './paradas.mjs';
 import { DE_PRUEBA } from './prueba.mjs';
 import { arregla, comoAntes, controles, loHecho, remedio, saca } from './remienda.mjs';
 import { direccionDe, revisa } from './vistazo.mjs';
@@ -73,7 +76,7 @@ export async function anda(ctx, casa, pasos, { datos = process.env, tope, oido, 
   const hojas = [], ojo = (p) => { hojas.push(p); p.setDefaultTimeout(5000); if (!CON_OJO.has(p)) { CON_OJO.add(p); p.on('dialog', (d) => Promise.resolve(contesta(d)).catch(() => {})); } p.on('close', () => hojas.splice(hojas.indexOf(p), 1)); };
   ctx.on('page', ojo); let p = en; if (en) for (const x of ctx.pages()) ojo(x); else { p = await ctx.newPage(); await oido?.engancha(p); }
   if (!en) try { const r = await p.goto(casa, { waitUntil: 'domcontentloaded', timeout: 30000 }); if (r?.status() >= 400) return { p, noAbre: di`La web contesta con un error ${r.status()}` }; }
-  catch (e) { return { p, noAbre: di`No se puede abrir ${casa}: ${/ERR_[A-Z_]+/.exec(e.message)?.[0] ?? e.message.split('\n')[0]}` }; }
+  catch (e) { return { p, noAbre: di`No se puede abrir ${casa}: ${porQueNoAbre(e)}` }; }
   for (let i = desde; i < pasos.length; i++) try {
     const otro = await mira(p, i); if (otro?.salta !== undefined) { i = otro.salta - 1; p = hojas.at(-1) ?? p; continue; } const paso = otro?.paso ?? pasos[i];
     const { l, ahora } = ['ve', 'atras', 'recarga', 'tecla'].includes(paso.accion) ? {} : await halla(p, paso, otro?.tope ?? tope), antes = frasea(paso), luego = ahora && frasea({ ...paso, en: ahora, letrero: undefined }); if (ahora && antes !== luego) cambia({ paso: i + 1, antes, ahora: luego });
@@ -83,7 +86,7 @@ export async function anda(ctx, casa, pasos, { datos = process.env, tope, oido, 
     if (paso.pestana) for (let k = 0; k < 40 && hojas.length === habia; k++) await pausa(100);
     p = hojas.at(-1) ?? p; await p.waitForLoadState('domcontentloaded').catch(() => {}); await pausa(oido ? 350 : calma);
     if (await tras(p, i)) return { p, parado: i };
-  } catch (e) { return { p, mal: { i, porque: porque(e) } }; }
+  } catch (e) { return { p, mal: { i, porque: porque(e, di) } }; }
   return { p };
 }
 
@@ -107,7 +110,7 @@ export async function repite(carpeta, { alDia, cura, toca = !process.env.CI, ia 
     r = await unaVez(carpeta, { ...mas, no, ia: ia = typeof ia === 'function' ? aLaPrimera(ia) : ia, cura }); primero ??= r.antes ?? r; const u = r.curas?.at(-1); if (r.bien || !u) break;
     probados.push(u.cambia ?? u.abre); no.set(u.i, [...(no.get(u.i) ?? []), probados.at(-1)]);
   }
-  if (!r.bien) return { ...primero, ...(probados.length && { dice: `${primero.dice}. ${di`He probado con ${new Intl.ListFormat(LENGUA).format([...new Set(probados)].map(llamado))}, y no es lo mismo`}` }) };
+  if (!r.bien) return { ...primero, ...(probados.length && { dice: `${primero.dice}. ${di`He probado con ${new Intl.ListFormat(LENGUA).format([...new Set(probados)].map((x) => llamado(x)))}, y no es lo mismo`}` }) };
   const { curas = [], antes: _, ...x } = r; if (!curas.length && !(toca && (alDia || r.cambiados.length))) return x;
   if (!toca) return { ...x, dice: di`La web ha cambiado: he llegado hasta el final, pero no con los mismos botones` };
   if (curas.length) { const m = new Map(); for (const c of curas) m.set(c.i, { ...m.get(c.i), ...(c.cambia && { ahora: c.cambia, sel: c.sel }), ...(c.antes && { antes: c.antes }) }); await arregla(carpeta, m); }
@@ -120,10 +123,11 @@ const aLaPrimera = (f) => { let ya; return () => (ya ??= Promise.resolve(f()).ca
 
 async function unaVez(carpeta, { alDia, ventana, datos = process.env, donde, avisa = () => {}, tope, cura, no = new Map(), ia } = {}) {
   const g = JSON.parse(await readFile(join(carpeta, 'guia.json'), 'utf8')), todos = g.escenas.flatMap((e) => e.pasos), t0 = Date.now(), errores = [], cambiados = [], curas = [], curados = [], sitio = await sitioDe(g, donde), { casa } = sitio; let nav, atasco;
+  const { l, paran } = pasosDe(g), paradas = new Set([...paran].map((i) => l[i].n)), para = (i) => !!todos[i].para || paradas.has(i) || curas.some((c) => c.i === i && c.cambia && suenaA(c.cambia)); // lo que se escribe y se manda con Intro cuenta entero: ni se escribe
   try {
     nav = await lanza({ headless: !ventana });
-    const ctx = await nav.newContext({ viewport: { width: 1280, height: 800 }, locale: LENGUA }); ctx.on('page', (x) => x.on('pageerror', (e) => errores.push(e.message.split('\n')[0])));
-    const pasos = todos.map((x) => x.paso), oido = alDia && (await grabadora(ctx, { fiate: true, avisa })), ops = { datos, tope, oido, para: (i) => todos[i].para, cambia: (x) => cambiados.push(x) }; let { p, parado, mal, noAbre } = await anda(ctx, casa, pasos, ops);
+    const ctx = await nav.newContext({ viewport: { width: 1280, height: 800 }, locale: LENGUA_WEB }); ctx.on('page', (x) => x.on('pageerror', (e) => errores.push(e.message.split('\n')[0])));
+    const pasos = todos.map((x) => x.paso), oido = alDia && (await grabadora(ctx, { fiate: true, avisa })), ops = { datos, tope, oido, para, cambia: (x) => cambiados.push(x) }; let { p, parado, mal, noAbre } = await anda(ctx, casa, pasos, ops);
     for (let vez = 0; cura && mal && vez < 8 && curas.length < 4; vez++) {
       let { i } = mal; const marco = () => (pasos[i].marco && p.frames().find((f) => f.url().startsWith(pasos[i].marco))) || p, hay = await controles(marco()), queda = JSON.stringify([p.url(), hay.map((x) => x.en)]), u = curas.at(-1), noEra = (c) => no.set(c.i, [...(no.get(c.i) ?? []), c.cambia ?? c.abre]);
       if (u?.queda === queda && i > u.i) { curas.pop(); curados.pop(); noEra(u); i = u.i; pasos[i] = todos[i].paso; } // no ha hecho nada: no era ese
@@ -146,26 +150,30 @@ async function unaVez(carpeta, { alDia, ventana, datos = process.env, donde, avi
 
 /** La guía de antes con las fotos de ahora. Los textos que retocó la persona se quedan, y desde donde se ha parado se queda lo de antes. */
 async function alDiaDe(carpeta, g, visto, parado) {
-  const viejos = g.escenas.flatMap((e) => e.pasos), quedan = parado === undefined ? viejos.length : parado + 1, van = visto.escenas.flatMap((e) => e.pasos).length;
+  const viejos = g.escenas.flatMap((e) => e.pasos), quedan = parado === undefined ? viejos.length : viejos[parado].paso.accion === 'tecla' ? parado : parado + 1, van = visto.escenas.flatMap((e) => e.pasos).length;
   if (van !== quedan) throw new Error(di`No se han podido hacer las fotos otra vez: han salido ${van} pasos y tenían que ser ${quedan}. La guía se queda como estaba`);
   const nueva = redacta(visto, g), lee = async (e) => ({ ...e, tapa: [], ...(e.foto && { foto: await readFile(join(carpeta, e.foto)) }) }); let i = 0;
-  for (const e of nueva.escenas) for (const p of e.pasos) { const v = viejos[i++]; if (!v) continue; if (v.dicho !== frasea(v.paso) || frasea(v.paso) === p.dicho) p.dicho = v.dicho; if (v.para) p.para = true; else delete p.para; p.paso = { ...p.paso, ...(v.paso.dato && { dato: v.paso.dato, texto: undefined }) }; }
-  let k = 0; const resto = []; for (const e of g.escenas) { k += e.pasos.length; if (parado !== undefined && k > parado + 1) resto.push(await lee({ ...e, pasos: e.pasos.slice(Math.max(0, e.pasos.length - (k - parado - 1))) })); }
+  for (const e of nueva.escenas) for (const p of e.pasos) { const v = viejos[i++]; if (!v) continue; if (i - 1 === parado) { if (v.envia) p.envia = true; if (!['pulsa', 'doble'].includes(v.paso.accion)) { p.paso = v.paso; p.dicho = v.dicho; } } /* no se ha dado: solo se ha señalado */ if (v.dicho !== frasea(v.paso) || frasea(v.paso) === p.dicho) p.dicho = v.dicho; if (v.para) p.para = true; else delete p.para; p.paso = { ...p.paso, ...(v.paso.dato && { dato: v.paso.dato, texto: undefined }) }; }
+  let k = 0; const resto = []; for (const e of g.escenas) { k += e.pasos.length; if (parado !== undefined && k > quedan) resto.push(await lee({ ...e, pasos: e.pasos.slice(Math.max(0, e.pasos.length - (k - quedan))) })); }
   await guardaGuia(carpeta, { ...g, hecha: nueva.hecha, escenas: [...nueva.escenas, ...resto], final: parado === undefined ? { ...nueva.final, dicho: g.final.dicho } : await lee(g.final) });
 }
 
-const ACCION = (guias, paquete) => `# Hecho por Testarudo: cada mañana repite estas guías y, si algo ha dejado de funcionar, GitHub te manda un correo.
+const ACCION = (guias, paquete) => `# ${di`Hecho por Testarudo: cada mañana repite estas guías y, si algo ha dejado de funcionar, GitHub te manda un correo.`}
 name: ${di`Vigilante`}
 on:
   schedule:
     - cron: '17 6 * * *'
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   vigila:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: 24

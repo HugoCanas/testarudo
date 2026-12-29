@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><link rel="icon" href="data:,"><title>{{Enséñaselo una vez}}</title>
 <style>
-:root{color-scheme:light dark;--fondo:light-dark(#fff,#14161b);--tinta:light-dark(#1a1d24,#eceef2);--floja:light-dark(#555b68,#a7adba);--raya:light-dark(#d8dbe2,#30343f);--plano:light-dark(#f2f4f7,#1d2129);--marca:light-dark(#1f4fd1,#3d6cf0);--rojo:#c4231a}
+:root{color-scheme:light dark;--fondo:light-dark(#fff,#14161b);--tinta:light-dark(#1a1d24,#eceef2);--floja:light-dark(#555b68,#a7adba);--raya:light-dark(#d8dbe2,#30343f);--borde:light-dark(#868d9b,#6b7382);--plano:light-dark(#f2f4f7,#1d2129);--marca:light-dark(#1f4fd1,#3d6cf0);--rojo:#c4231a}
 *{box-sizing:border-box}
 body{margin:0;background:var(--fondo);color:var(--tinta);font:1.0625rem/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
 main{width:min(76rem,100% - 2.5rem);margin-inline:auto;padding-block:clamp(2rem,6vw,4.5rem) 7rem}
@@ -10,7 +10,7 @@ h1{font:700 clamp(2.4rem,6vw,4rem)/1.02 "Segoe UI Variable Display","Segoe UI",s
 .entrada{margin:1rem 0 2.5rem;font-size:1.25rem;line-height:1.45;color:var(--floja);max-width:46ch;text-wrap:pretty}
 form{display:grid;gap:1.5rem;max-width:36rem}
 label{display:grid;gap:.4rem;font-weight:600}label small{font-weight:400;color:var(--floja);font-size:1rem}
-input[type=text]{font:inherit;font-size:1.1875rem;color:inherit;background:var(--fondo);border:1.5px solid var(--raya);border-radius:9px;padding:.75rem .9rem;width:100%}
+input[type=text]{font:inherit;font-size:1.1875rem;color:inherit;background:var(--fondo);border:1.5px solid var(--borde);border-radius:9px;padding:.75rem .9rem;width:100%}
 input[type=text]:hover{border-color:var(--floja)}
 button{font:inherit;font-size:1.0625rem;font-weight:600;line-height:1.2;color:inherit;background:var(--plano);border:0;border-radius:9px;padding:.8rem 1.2rem;cursor:pointer}
 button:hover{background:light-dark(#e4e8ef,#2a303b)}
@@ -52,13 +52,16 @@ let e, chica, puesta;
 
 // Los mandos: en una ventanita que se queda siempre encima y, si el navegador no sabe hacerla, aquí
 const MESA = `body{margin:0;padding:1rem;font:1rem/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;display:grid;grid-template-rows:auto 1fr auto;gap:.75rem;height:100vh;box-sizing:border-box}h1{font-size:1.125rem;margin:0;display:flex;gap:.5rem;align-items:center}h1::before{content:"";width:.7rem;height:.7rem;border-radius:50%;background:#d32f22}h1.quieto::before{background:#9aa1ae}ol{margin:0;padding-inline-start:1.6rem;overflow:auto;align-content:start}li{padding-block:.15rem;overflow-wrap:anywhere}li:last-child{font-weight:600}.nada{color:light-dark(#555b68,#a7adba);margin:0}.mandos{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}button{font:inherit;font-size:1rem;font-weight:600;line-height:1.2;padding:.65rem;border:0;border-radius:8px;background:light-dark(#eef1f5,#2a303b);color:inherit;cursor:pointer}.va{grid-column:1/-1;background:#1f4fd1;color:#fff}:focus-visible{outline:3px solid #1f4fd1;outline-offset:2px}:root{color-scheme:light dark}`;
-const mandos = () => el('div', { className: 'mandos' }, el('button', { type: 'button', textContent: di`Quitar el último`, onclick: () => pide('quita'), disabled: !e.dichos.length }), el('button', { type: 'button', textContent: e.pausado ? di`Seguir` : di`Pausa`, onclick: () => pide('pausa') }), el('button', { type: 'button', className: 'va', textContent: di`Terminar`, onclick: () => pide('acaba') }));
-const lista = () => (e.dichos.length ? el('ol', { className: 'dichos' }, ...e.dichos.map((t) => el('li', {}, el('span', { textContent: t })))) : el('p', { className: 'nada', textContent: di`Todavía no has hecho nada.` }));
+/** Los pasos y los mandos, en ese sitio. Se hacen una vez y luego solo se cambian, para que el foco del teclado no se pierda con cada paso. */
+function ponEn(sitio, ...antes) {
+  if (!$('.mandos', sitio)) sitio.replaceChildren(...antes, el('ol', { className: 'dichos' }), el('p', { className: 'nada', textContent: di`Todavía no has hecho nada.` }), el('div', { className: 'mandos' }, ...[[di`Quitar el último`, 'quita'], ['', 'pausa'], [di`Terminar`, 'acaba', 'va']].map(([textContent, que, className = '']) => el('button', { type: 'button', textContent, className, onclick: () => pide(que) }))));
+  const [quita, pausa] = sitio.querySelectorAll('.mandos button'), ol = $('.dichos', sitio), hay = !!e.dichos.length;
+  ol.replaceChildren(...e.dichos.map((t) => el('li', {}, el('span', { textContent: t })))); ol.hidden = !hay; $('.nada', sitio).hidden = hay; pausa.textContent = e.pausado ? di`Seguir` : di`Pausa`;
+  if (!hay && quita.matches(':focus')) pausa.focus(); quita.disabled = !hay; ol.scrollTop = ol.scrollHeight;
+}
 function pon() {
-  $('#graba .mesa').replaceChildren(lista(), mandos());
-  if (!chica || chica.closed) return;
-  chica.document.body.replaceChildren(el('h1', { textContent: e.pausado ? di`En pausa` : di`Grabando`, className: e.pausado ? 'quieto' : '' }), lista(), mandos());
-  const l = $('ol', chica.document); if (l) l.scrollTop = l.scrollHeight;
+  ponEn($('#graba .mesa')); if (!chica || chica.closed) return;
+  ponEn(chica.document.body, el('h1')); const h = $('h1', chica.document); h.textContent = e.pausado ? di`En pausa` : di`Grabando`; h.className = e.pausado ? 'quieto' : '';
 }
 const programa = () => $('form').en.value === 'programa';
 $('fieldset').addEventListener('change', () => { $('.en-web').hidden = programa(); $('form').donde.required = !programa(); $('.mal').hidden = true; });

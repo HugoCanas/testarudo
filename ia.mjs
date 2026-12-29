@@ -64,7 +64,7 @@ export async function buscaIA({ pedida = bandera('ia') ?? process.env.TESTARUDO_
   let l;
   if (de) {
     const c = conocidas.find((x) => x.nombre.toLowerCase().replace(/\W/g, '') === de.toLowerCase().replace(/\W/g, '')), url = c?.url ?? (/^https?:/.test(de) ? de : `http://${de}`).replace(/\/+$/, '').replace(/^(https?:\/\/[^/]+)$/, '$1/v1'), x = una({ url }), m = await modelosDe(x, 5000);
-    if (!m && pedida) throw new Error(di`En ${url} no contesta ninguna IA. ${x.llave || deCasa(url) ? '' : 'Si hace falta una llave, déjala en la variable TESTARUDO_LLAVE.'}`.trim());
+    if (!m && pedida) throw new Error(di`En ${url} no contesta ninguna IA. ${x.llave || deCasa(url) ? '' : di`Si hace falta una llave, déjala en la variable TESTARUDO_LLAVE.`}`.trim());
     l = m ? [{ ...x, ...m }] : [];
   }
   l = l?.length ? l : await lasQueHay(conocidas).then((v) => v.map(una));
@@ -108,6 +108,8 @@ export function flojo(t) {
   };
   const v = valor(); if (typeof v !== 'object') throw new Error('JSON'); return v;
 }
+/** El JSON que hay en lo que ha contestado, aunque venga entre ```json y ```. Nada, si no lo hay. */
+export const leeJSON = (dice) => { try { return flojo(/\{[\s\S]*/.exec(dice)?.[0] ?? ''); } catch { return undefined; } };
 /** Si la IA escribe lo que quiere hacer en vez de pedirlo, se busca en su texto. Cada familia lo escribe a su manera. */
 export function delTexto(t, nombres) {
   const l = [], pon = (name, args) => { if (nombres.includes(name)) l.push({ name, arguments: args ?? {} }); }, mira = (x) => { for (const y of [x].flat()) if (y && typeof y === 'object') pon(y.name ?? y.tool ?? y.function?.name ?? y.function ?? y.herramienta, y.arguments ?? y.parameters ?? y.args ?? y.input ?? y.function?.arguments ?? y.argumentos); }, lee = (x) => { try { mira(flojo(x)); } catch { /* no era eso */ } };
@@ -131,8 +133,8 @@ export function endereza(args, forma) {
     if (f.type === 'integer' || f.type === 'number') return Number.isFinite(Number(v)) ? Number(v) : undefined;
     if (f.type === 'boolean') return v === true || /^(true|si|sí|1)$/i.test(v);
     if (f.type === 'object') {
-      let o = v; if (typeof o === 'string') { const [, x, resto = ''] = /^\s*[-\d.)\s]*(\S+)\s*:?\s*([\s\S]*)$/.exec(o) ?? [], accion = ACCION[x?.toLowerCase()] ?? x?.toLowerCase(), limpio = resto.replace(/^["«'](.*)["»']$/, '$1'); if (!f.properties?.accion?.enum?.includes(accion)) return undefined; const [, dato, donde] = accion === 'escribe' ? /^["«'](.+?)["»'] en ["«']?(.+?)["»']?$/.exec(resto) ?? [] : []; o = { accion, ...(donde ? { en: donde, texto: dato } : /^(tecla|teclea|espera|ventana|rueda|reloj|conexion|ubicacion)$/.test(accion) ? { texto: limpio } : limpio && { en: limpio }) }; }
-      if (!f.properties?.accion) return o;
+      let o = v; if (/^\s*\{/.test(o)) try { o = flojo(o); } catch { /* no era un JSON */ } if (typeof o === 'string') { const [, x, resto = ''] = /^\s*[-\d.)\s]*(\S+)\s*:?\s*([\s\S]*)$/.exec(o) ?? [], accion = ACCION[x?.toLowerCase()] ?? x?.toLowerCase(), limpio = resto.replace(/^["«'](.*)["»']$/, '$1'); if (!f.properties?.accion?.enum?.includes(accion)) return undefined; const [, dato, donde] = accion === 'escribe' ? /^["«'](.+?)["»'] en ["«']?(.+?)["»']?$/.exec(resto) ?? [] : []; o = { accion, ...(donde ? { en: donde, texto: dato } : /^(tecla|teclea|espera|ventana|rueda|reloj|conexion|ubicacion)$/.test(accion) ? { texto: limpio } : limpio && { en: limpio }) }; }
+      if (!f.properties?.accion) return typeof o === 'object' && !Array.isArray(o) ? o : undefined;
       o = Object.fromEntries(Object.entries(o).map(([k, x]) => [f.properties[k] ? k : DE_OTRO[k] ?? k, x])); if (typeof o.accion === 'string' && !f.properties.accion.enum.includes(o.accion)) o.accion = ACCION[o.accion.toLowerCase()] ?? o.accion;
       return Object.fromEntries(Object.entries(o).filter(([k, x]) => f.properties[k] && x !== null).map(([k, x]) => [k, typeof x === 'object' ? JSON.stringify(x) : String(x)]));
     }
@@ -185,7 +187,7 @@ export function encoge(mensajes, tope, nota = '') {
   return true;
 }
 
-const SISTEMA = () => `${di`Usas programas como una persona hasta encontrar lo que falla. Trabajas solo con las herramientas: en cada mensaje llama a una y espera su resultado. No inventes lo que no hayas visto en un resultado.`} ${IDIOMA === 'en' ? 'Write every title, expected and obtained text in English.' : 'Contesta siempre en español.'}`;
+const SISTEMA = () => `${di`Usas programas como una persona hasta encontrar lo que falla. Trabajas solo con las herramientas: en cada mensaje llama a una y espera su resultado. No inventes lo que no hayas visto en un resultado.`} ${di`Contesta siempre en español.`}`;
 /** Le da el encargo y la deja hacer hasta que diga FIN, se quede sin turnos o se atasque. `usa` hace lo que pide: { name, arguments } → { texto, foto }. Devuelve lo mismo que hermes(). */
 export async function encarga(ia, texto, turnos, { registro, herramientas, usa, resumen = () => '', avisa = () => {}, trae, tope = 60 * 60000 }) {
   const sale = registro && createWriteStream(registro), anota = (x) => sale?.write(`${JSON.stringify(x)}\n`), empieza = Date.now(), t = { leido: 0, recordado: 0, escrito: 0, leyendo: 0, escribiendo: 0 };

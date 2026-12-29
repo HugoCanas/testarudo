@@ -1,6 +1,5 @@
 // Testarudo: una IA usa una web o una app de Android como una persona hasta encontrar lo que falla. node testarudo.mjs WEB o CARPETA... [vueltas] [--sigue] [--ia=…] [--modelo=…]
 // La IA es la que haya en el ordenador (Ollama, LM Studio… lo mira ia.mjs) o Hermes con Qwen4, si está instalado.
-import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, renameSync, writeFileSync } from 'node:fs';
 import { appendFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -17,6 +16,7 @@ import * as android from './manos-android.mjs';
 import * as manosWeb from './manos-web.mjs';
 import { conQue, ENVIA } from './formularios.mjs';
 import { cambios, corta, huella, localiza, mismo, resumen } from './pantalla.mjs';
+import { servidor } from './servidor.mjs';
 import { suma } from './usado.mjs';
 
 const ENTORNO = { ...process.env, HERMES_HOME: AJUSTES.datosHermes };
@@ -101,7 +101,7 @@ export function cuaderno(donde, manos = web, promesas = '', previo = {}) {
       const rectas = pasadas.filter((r) => r.hechos.length && !cae(r) && !r.hechos.some((h) => h.error || ['gira', 'sal', 'aspecto'].includes(h.paso.accion))), girado = new Set(), caidas = new Set(fallos.map(cae)), apuntadas = new Set(caidas), vistas = new Set(), raros = [];
       for (let vez = 0, r, desde = 0; vez < 15; vez++) {
         if (!r) {
-          const faltan = (x) => new Set(x.hechos.map(nombra).filter((y) => !girado.has(y))).size;
+          const faltan = (x) => new Set(x.hechos.map((x) => nombra(x)).filter((y) => !girado.has(y))).size;
           r = rectas.sort((a, b) => faltan(b) - faltan(a) || a.hechos.length - b.hechos.length)[0]; desde = 0; // la que toca más cosas que aún no se han probado girando
           if (!r || !faltan(r)) break;
           r.hechos.forEach((h) => girado.add(nombra(h)));
@@ -119,12 +119,12 @@ export function cuaderno(donde, manos = web, promesas = '', previo = {}) {
         for (let i = desde; i < sigue; i++) {
           const luego = giros[i].at(-1)?.texto === 'vertical' && t.hechos[sitio[i] + giros[i].length]?.pantalla, todo = luego ? sueltos(cambios(r.hechos[i].pantalla, luego)) : [], idos = todo.filter((x) => /^− (alert)?dialog/.test(x));
           const c = (idos.length ? idos : todo).filter((x) => { const q = idos.length ? r.hechos[i].zona + x : x; return !vistas.has(q) && vistas.add(q); }).sort((a, b) => b.includes(' → ') - a.includes(' → '));
-          if (c.length) raros.push(`${suyos.slice(0, i + 1).slice(-2).map(dicho).join(' · ')} → ${corta(c.slice(0, 4).join('; '), 300)}${c.length > 4 ? ` y ${c.length - 4} cambios más` : ''}`);
+          if (c.length) raros.push(`${suyos.slice(0, i + 1).slice(-2).map((x) => dicho(x)).join(' · ')} → ${corta(c.slice(0, 4).join('; '), 300)}${c.length > 4 ? ` y ${c.length - 4} cambios más` : ''}`);
           if (idos.length) sigue = i + 1; // sin ese diálogo, lo que viene detrás ya es otra cosa: se repite sin girar hasta aquí
         }
         const k = sitio.findLastIndex((x) => x <= fin), alGirar = fin > sitio[k];
         const seCae = async (l) => cae(await prueba(l.flatMap((x) => x.paso ?? []))) === causa;
-        if (causa && !caidas.has(causa) && caidas.add(causa) && !(await seCae(pasos.slice(0, fin + 1).map((paso) => ({ paso }))))) raros.push(`${suyos.slice(0, k + 1).slice(-3).map(dicho).join(' · ')} → Una vez ha pasado esto y al repetirlo no: ${causa}`);
+        if (causa && !caidas.has(causa) && caidas.add(causa) && !(await seCae(pasos.slice(0, fin + 1).map((paso) => ({ paso }))))) raros.push(`${suyos.slice(0, k + 1).slice(-3).map((x) => dicho(x)).join(' · ')} → Una vez ha pasado esto y al repetirlo no: ${causa}`);
         else if (causa && !apuntadas.has(causa)) {
           apuntadas.add(causa);
           const esta = (en, l) => { try { return !!localiza(en, l).e; } catch { return false; } };
@@ -230,7 +230,7 @@ function manosPara(c, avisa = () => {}) {
 export function ofrece(c, avisa = () => {}, puerto = PUERTO) {
   let cola = Promise.resolve();
   const usa = manosPara(c, avisa), atiende = async (x) => { const { texto, foto, mal } = await usa({ name: x.name, arguments: x.arguments }); return { content: [{ type: 'text', text: texto }, ...(foto ? [{ type: 'image', data: foto.toString('base64'), mimeType: 'image/png' }] : [])], ...(mal && { isError: true }) }; };
-  const s = createServer(async (q, r) => {
+  const s = servidor(async (q, r) => {
     if (q.method !== 'POST' || q.headers.origin) return r.writeHead(405).end(); // con Origin es una página web, no Hermes
     let cuerpo = '';
     for await (const trozo of q) cuerpo += trozo;
@@ -408,7 +408,7 @@ export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = fa
   const nadie = () => { try { return c.cuentas.size ? codigo?.(c.cuentas) : undefined; } catch { return undefined; } }; // lo que no ha ejecutado nadie de su código. Es un extra: si no se puede saber, se sigue igual
   if (previa) avisa(`Sigo por donde iba: ${hechas} de ${focos.length} vueltas hechas y ${c.fallos.length} fallos apuntados`);
   const libre = (n) => (['hermes', 'ia'].some((x) => existsSync(join(destino, `${x}-${n}.jsonl`))) ? libre(`${n}b`) : `${n}`); // el registro de antes no se pisa
-  const cuentaLo = (que, a, t) => { guarda(); avisa(que === 'apuntar' ? `   ${/^Se repite/.test(t) ? '✖ fallo' : '– descartado'}: ${a.titulo}` : `   ${a.pasos?.map(manos.dicho).join(' · ').slice(0, 150) || 'mira la pantalla'}`); };
+  const cuentaLo = (que, a, t) => { guarda(); avisa(que === 'apuntar' ? `   ${/^Se repite/.test(t) ? '✖ fallo' : '– descartado'}: ${a.titulo}` : `   ${a.pasos?.map((x) => manos.dicho(x)).join(' · ').slice(0, 150) || 'mira la pantalla'}`); };
   let mcp;
   try {
     if (quien.hermes) { mcp = await ofrece(c, cuentaLo, puerto); await paraHermes(); }
@@ -439,7 +439,7 @@ export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = fa
   return { c, quien: quien.quien, destino, nombre, carpeta, donde, cierra, vueltas: focos.length, hechas, corte, tiempos, codigo: nadie(), minutos: (Date.now() - empieza) / 60000 };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) (async () => { // sin esperarlo aquí: lo que carga después puede necesitar este mismo archivo, y se quedarían esperándose los dos
   const [abre, arregla, sigue, pistas] = ['--abre', '--arregla', '--sigue', '--pistas'].map((x) => process.argv.includes(x)), carpetas = process.argv.slice(2).filter((x) => !x.startsWith('--')), vueltas = /^\d+$/.test(carpetas.at(-1)) ? Number(carpetas.pop()) : undefined;
   const sesiones = guardaEn('sesiones');
   if (!carpetas.length) { console.log('Escribe detrás la dirección de una web (mi-web.com, localhost:5173) o la carpeta de un proyecto.'); process.exit(1); }
@@ -469,4 +469,4 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   await android.apaga();
   console.log(`\nTodas: ${join(sesiones, 'index.html')}`);
   if (abre && hecho !== undefined) abreFuera(hecho ?? join(sesiones, 'index.html'));
-}
+})();

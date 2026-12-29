@@ -4,15 +4,17 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { cp, readFile, rm, symlink, unlink } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { basename, extname, join, parse, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { lanza, pide } from './ajustes.mjs';
 import { nombreDe } from './codigo.mjs';
+import { traductor } from './frases.mjs';
 import { motor } from './motor.mjs';
 import { cambiada, cambios, control, corta, distancia, distinta, firma, frase, fueraDe, hacia, llamado, localiza, LUGARES, molde, salto, sinCifras, TOCABLES, zona } from './pantalla.mjs';
+import { servidor } from './servidor.mjs';
 import { saltarina, sinUsar, vigila } from './usado.mjs';
+import { LENGUA_WEB } from './idioma.mjs';
 
 const moviles = new Map(), saltarinas = new Set(), cabeceras = new WeakMap(); // dónde hay una app de móvil hecha como web, y la carpeta con sus archivos; dónde hay una web de varias páginas; y lo que manda cada navegador en sus peticiones
 const PERMISOS = ['clipboard-read', 'clipboard-write'], DE_MOVIL = (u) => moviles.has(u.origin);
@@ -55,15 +57,16 @@ export async function busca(p, en, entradas, accion) {
   throw nada;
 }
 
-export const porque = (error) => {
+const TAL_CUAL = traductor({}); // la prueba larga y Vistazo leen estas frases en español; quien las enseña, las pide en su idioma
+export const porque = (error, di = TAL_CUAL) => {
   const t = String(error.message ?? error);
-  if (/not enabled/.test(t)) return 'no se puede: está desactivado';
+  if (/not enabled/.test(t)) return di`no se puede: está desactivado`;
   const tapa = /^[^<\n]*<([^>\n]{1,120})>[^\n]*intercepts pointer events/m.exec(t);
-  if (tapa) return `no se puede pulsar: lo tapa <${tapa[1]}>`;
-  if (/not visible|outside of the viewport/.test(t)) return 'no se puede: no se ve en la pantalla';
-  if (/Malformed value/.test(t)) return 'esa caja no admite ese texto: las fechas se escriben 2027-03-15 y las horas 18:30';
-  if (/ERR_INTERNET_DISCONNECTED/.test(t)) return 'sin conexión no se puede abrir la página';
-  if (/^(locator|page|elementHandle)?\.?\w*:? ?Timeout \d+ms/.test(t)) return 'no responde: puede que ya no esté en la pantalla. Pide la pantalla para verlo';
+  if (tapa) return di`no se puede pulsar: lo tapa <${tapa[1]}>`;
+  if (/not visible|outside of the viewport/.test(t)) return di`no se puede: no se ve en la pantalla`;
+  if (/Malformed value/.test(t)) return di`esa caja no admite ese texto: las fechas se escriben 2027-03-15 y las horas 18:30`;
+  if (/ERR_INTERNET_DISCONNECTED/.test(t)) return di`sin conexión no se puede abrir la página`;
+  if (/^(locator|page|elementHandle)?\.?\w*:? ?Timeout \d+ms/.test(t)) return di`no responde: puede que ya no esté en la pantalla. Pide la pantalla para verlo`;
   return t.split('\n')[0].replace(/^(locator|page|keyboard)\.\w+: /, '');
 };
 
@@ -146,11 +149,11 @@ const derecho = (p) => {
 };
 
 /** El paso, dicho para una persona. */
-export function dicho({ accion, en = '', texto = '', a = '', archivo }) {
-  const e = llamado(en), t = `«${texto}»`;
-  const con = conTecla(texto).length ? ` con ${texto} pulsada` : '', d = distancia(a);
-  return { pulsa: `Pulsa ${e}${con}`, menu: `Haz clic derecho en ${e}`, pasa: `Pasa el ratón por encima de ${e}`, rueda: DE_LADO.test(texto) ? `Desliza de lado${en ? ` ${e}` : ''} para ver lo de la ${DE_LADO.exec(texto)[0].toLowerCase()}` : `Gira la rueda hacia ${/arriba/i.test(texto) ? 'arriba' : 'abajo'}${en ? ` sobre ${e}` : ''}`, doble: `Haz doble clic en ${e}`, escribe: texto ? `En ${e} escribe ${t}` : `Borra lo que pone en ${e}`, teclea: `Teclea ${t}`, tecla: `Pulsa la tecla ${texto}`, elige: `En ${e} elige ${t}`,
-    arrastra: `Arrastra ${e} ${d ? hacia(d) : `hasta ${llamado(a)}`}${con}`, sube: `Pulsa ${e} y elige un archivo ${archivo ?? 'datos.csv'} con ${t}`, recarga: 'Recarga la página', atras: 'Vuelve atrás en el navegador', espera: `Espera ${texto || 1} s`, ventana: `Pon la ventana a ${texto}`, conexion: CORTADA.test(texto) ? 'Quita la conexión a Internet' : 'Vuelve a poner la conexión a Internet', ubicacion: /\d/.test(texto) ? `Ponte en ${texto}` : 'No des permiso para saber dónde estás', reloj: `Adelanta el reloj ${texto}`, agita: 'Agita el móvil', lee: `Mira ${e}` }[accion] ?? accion;
+export function dicho({ accion, en = '', texto = '', a = '', archivo }, di = TAL_CUAL) {
+  const e = llamado(en, di), t = di`«${texto}»`;
+  const con = conTecla(texto).length ? di` con ${texto} pulsada` : '', d = distancia(a);
+  return { pulsa: di`Pulsa ${e}${con}`, menu: di`Haz clic derecho en ${e}`, pasa: di`Pasa el ratón por encima de ${e}`, rueda: DE_LADO.test(texto) ? `Desliza de lado${en ? ` ${e}` : ''} para ver lo de la ${DE_LADO.exec(texto)[0].toLowerCase()}` : `Gira la rueda hacia ${/arriba/i.test(texto) ? 'arriba' : 'abajo'}${en ? ` sobre ${e}` : ''}`, doble: di`Haz doble clic en ${e}`, escribe: texto ? di`En ${e} escribe ${t}` : di`Borra lo que pone en ${e}`, teclea: di`Teclea ${t}`, tecla: di`Pulsa la tecla ${texto}`, elige: di`En ${e} elige ${t}`,
+    arrastra: d ? `Arrastra ${e} ${hacia(d)}${con}` : di`Arrastra ${e} hasta ${llamado(a, di)}${con}`, sube: di`Pulsa ${e} y elige un archivo ${archivo ?? 'datos.csv'} con ${t}`, recarga: di`Recarga la página`, atras: di`Vuelve atrás en el navegador`, espera: di`Espera ${texto || 1} s`, ventana: di`Pon la ventana a ${texto}`, conexion: CORTADA.test(texto) ? 'Quita la conexión a Internet' : 'Vuelve a poner la conexión a Internet', ubicacion: /\d/.test(texto) ? `Ponte en ${texto}` : 'No des permiso para saber dónde estás', reloj: `Adelanta el reloj ${texto}`, agita: 'Agita el móvil', lee: di`Mira ${e}` }[accion] ?? accion;
 }
 
 export const aria = async (p, solos) => lineas(await p.locator('body').ariaSnapshot().catch(() => '')).map((e) => (solos?.has(molde(e)) ? { ...e, nombre: sinCifras(e.nombre), valor: sinCifras(e.valor) } : e));
@@ -252,7 +255,7 @@ export async function pasada(url, pasos, { sabidos = 0, mira, solos, repasa, mov
   try {
     // Sin animaciones: un contador que sube despacio, o que espera a que bajes hasta él, se leería a medias y nunca saldría igual dos veces.
     // shortcut: lo que solo falla con las animaciones puestas no se ve. Al repasar un fallo sí se prueba con ellas (`movimiento`).
-    const ctx = await nav.newContext({ viewport: movil || moviles.has(casa) ? { width: 390, height: 844 } : { width: 1280, height: 800 }, locale: 'es-ES', reducedMotion: movimiento ? 'no-preference' : 'reduce', serviceWorkers: 'block', extraHTTPHeaders: suya, permissions: PERMISOS });
+    const ctx = await nav.newContext({ viewport: movil || moviles.has(casa) ? { width: 390, height: 844 } : { width: 1280, height: 800 }, locale: LENGUA_WEB, reducedMotion: movimiento ? 'no-preference' : 'reduce', serviceWorkers: 'block', extraHTTPHeaders: suya, permissions: PERMISOS });
     cabeceras.set(ctx, suya);
     // De casa no sale nada: ni páginas de fuera ni envíos a otros servidores (un formulario de contacto mandaría mensajes de verdad).
     await ctx.route((u) => (sinEnviar || callada || u.origin !== casa) && /^https?:$/.test(u.protocol), (r) => {
@@ -406,7 +409,7 @@ export const FOCOS = [
 export function sirve(raiz, { doble, puerto = 0 } = {}) {
   const mio = doble && motor(doble);
   const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.xml': 'application/xml', '.webmanifest': 'application/manifest+json', '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.wasm': 'application/wasm', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.webm': 'video/webm' };
-  const s = createServer(async (q, r) => {
+  const s = servidor(async (q, r) => {
     const aqui = `http://${q.headers.host}`; // desde el emulador, este PC se llama 10.0.2.2
     if (mio && !existsSync(join(raiz, new URL(q.url, aqui).pathname.slice(1) || 'index.html')) && (await mio.atiende(q, r, aqui))) return;
     const ruta = decodeURIComponent(new URL(q.url, 'http://x').pathname), archivo = resolve(raiz, `.${ruta.endsWith('/') ? `${ruta}index.html` : ruta}`);

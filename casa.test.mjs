@@ -1,15 +1,16 @@
 // node --test casa.test.mjs
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createServer, get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { it } from 'node:test';
 
 process.env.TESTARUDO_CARPETA ??= await mkdtemp(join(tmpdir(), 'casa-suyo-')); // los datos guardados de prueba, aparte de los de verdad
-const [{ lanza }, { casa, TRABAJOS }, { misDatos }, { haz }] = await Promise.all([import('./ajustes.mjs'), import('./casa.mjs'), import('./cuentas.mjs'), import('./haz.mjs')]);
+const [{ lanza, MIO, pide }, { casa, hechos, TRABAJOS }, { guiasApuntadas, misDatos, olvida, sesionDe }, { haz }] = await Promise.all([import('./ajustes.mjs'), import('./casa.mjs'), import('./cuentas.mjs'), import('./haz.mjs')]);
 
 const AQUI = fileURLToPath(new URL('.', import.meta.url)), orden = (...a) => spawnSync(process.execPath, [join(AQUI, 'entra.mjs'), ...a], { encoding: 'utf8' });
 
@@ -19,7 +20,7 @@ it('se escribe una web, se elige qué hacer y sale el resultado, sin que otra we
   await writeFile(falso, `import { mkdirSync, writeFileSync } from 'node:fs'; const [, , donde] = process.argv; console.log('Abriendo ' + donde); await new Promise((ok) => setTimeout(ok, 600)); if (/rota/.test(donde)) { console.log('No se puede abrir'); process.exit(1); } const d = ${JSON.stringify(suyo)} + '/vistazos/mia-2'; mkdirSync(d, { recursive: true }); writeFileSync(d + '/index.html', '<h1>Informe</h1>'); writeFileSync(d + '/vistazo.json', JSON.stringify({ nombre: 'mi-web.com', titulo: 'Hay 2 cosas rotas', rotas: 2, donde, acaba: new Date().toISOString() }));`);
   const c = await casa({ puerto: 0, suyo, trabajos: { mira: ({ donde }) => [falso, donde], ensena: ({ donde }) => [falso, donde] } }), n = await lanza();
   try {
-    const p = await n.newPage(); await p.goto(c.url); await p.getByRole('link', { name: 'Encargar pan' }).waitFor(); assert.match(await p.locator('#hechos').innerText(), /Guía de 3 pasos/);
+    const p = await n.newPage(); await p.goto(c.url); await p.getByRole('link', { name: 'Encargar pan' }).waitFor(); assert.match(await p.locator('#hechos').innerText(), /Guía de 3 pasos/); await p.getByRole('button', { name: /¿Me fío de este mensaje\?/ }).waitFor();
     // Lo que no es una web lo dice, y no hace nada
     await p.getByLabel('Lo que necesitas').fill('mi web'); await p.getByRole('button', { name: 'Buscar lo que está roto' }).click(); assert.match(await p.getByRole('alert').innerText(), /No encuentro «mi web»/); assert.equal(c.cola.length, 0);
     await p.getByLabel('Lo que necesitas').fill('mira mi-web.com, por favor'); await p.getByRole('button', { name: 'Buscar lo que está roto' }).click(); // la web se saca de la frase
@@ -70,11 +71,13 @@ it('una guía se hace desde aquí con otros datos: pregunta antes de enviar, con
   const suyo = await mkdtemp(join(tmpdir(), 'casa-')), web = join(suyo, 'panes'), guia = join(suyo, 'guias', 'encargar-pan-2026-01-01-10-00'), paso = (accion, en, mas, dicho) => ({ dicho, paso: { accion, en, sel: '', ...mas }, caja: null }); await mkdir(web); await mkdir(guia, { recursive: true });
   await writeFile(join(web, 'index.html'), `<!DOCTYPE html><html lang="es"><meta charset="utf-8"><title>Panes</title><h1>Encarga tu pan</h1><form onsubmit="event.preventDefault();document.body.innerHTML='<h1>Encargo hecho</h1><p>'+q.value+' para '+m.value+'</p>'"><label>Qué pan <select id="q"><option>Hogaza</option><option>Barra</option></select></label><label>Correo <input id="m" type="email"></label><button>Encargar</button></form>`);
   await writeFile(join(guia, 'guia.json'), JSON.stringify({ titulo: 'Encargar pan', hecha: '2026-01-01T10:00:00Z', carpeta: web, escenas: [{ url: 'http://127.0.0.1/', pasos: [paso('elige', 'combobox "Qué pan"', { texto: 'Hogaza', entre: { es: 'Hogaza', nombres: ['Hogaza', 'Barra'] } }, 'En «Qué pan» elige «Hogaza»'), paso('escribe', 'textbox "Correo"', { dato: 'correo' }, 'En «Correo» escribe tu correo'), { ...paso('pulsa', 'button "Encargar"', {}, 'Pulsa «Encargar»'), envia: true, para: true }] }], final: { titulares: ['Encargo hecho'] } }));
-  const c = await casa({ puerto: 0, suyo, encarga: (d, v, mas) => haz(d, v, { ...mas, tope: 1500 }) }), n = await lanza();
+  const c = await casa({ puerto: 0, suyo, buscaIa: async () => undefined, encarga: (d, v, mas) => haz(d, v, { ...mas, tope: 1500 }) }), n = await lanza();
   try {
     const p = await n.newPage(), d = p.getByRole('dialog'), suya = p.locator('#hechos li', { hasText: 'Guía de 3 pasos' }); await p.goto(c.url); await suya.getByRole('button', { name: 'Hacerlo' }).click();
     await d.getByText('Antes de pulsar «Encargar» me paro').waitFor(); assert.equal(await d.getByLabel('Qué pan').inputValue(), 'Hogaza'); await d.getByLabel('Qué pan').fill('bollo'); await d.getByRole('button', { name: 'Empezar' }).click(); assert.equal(await d.getByLabel('Correo').evaluate((e) => e.validity.valueMissing), true, 'el correo hay que ponerlo');
-    await d.getByLabel('Correo').fill('ana@correo.example'); await d.getByLabel('Guardar mis datos').check(); await d.getByRole('button', { name: 'Empezar' }).click();
+    // Pegando un correo se rellenan solas, y lo que no pone tal cual queda marcado
+    await d.getByText('Rellenarlo con un correo').click(); await d.getByLabel('Pega aquí el texto').fill('Hola, soy Ana. Quería dos barras, y mi correo es ana@correo.example'); await d.getByRole('button', { name: 'Rellenar' }).click(); await d.getByText('He puesto 2 datos').waitFor(); assert.deepEqual([await d.getByLabel('Qué pan').inputValue(), await d.getByLabel('Correo').inputValue()], ['Barra', 'ana@correo.example']); assert.equal(await d.locator('label[data-mira]').count(), 1);
+    await d.getByLabel('Qué pan').fill('bollo'); await d.getByLabel('Guardar mis datos').check(); await d.getByRole('button', { name: 'Empezar' }).click();
     // Pide un pan que ya no hay: se elige otro, enseña lo que va a mandar y no lo manda hasta que se le dice que sí
     await p.getByText('No está «bollo»').waitFor({ timeout: 15000 }); await p.getByLabel('¿Cuál quieres?').selectOption('Barra'); await p.getByRole('button', { name: 'Seguir con este' }).click(); await p.getByRole('button', { name: 'Sí, hazlo' }).waitFor({ timeout: 8000 });
     assert.match(await p.locator('.parado').innerText(), /Me he parado antes de pulsar «Encargar»[^]*Qué pan\s+Barra\s+Correo\s+ana@correo\.example/); assert.ok(await p.locator('.parado img').evaluate((e) => e.decode().then(() => e.naturalWidth > 600)));
@@ -89,4 +92,171 @@ it('una sola orden para todo, y cuando no la entiende explica las que hay', asyn
   const [ayuda, mal, version, falta] = [orden('ayuda'), orden('patata'), orden('--version'), orden('mira')];
   assert.match(ayuda.stdout, /testarudo enseña/); assert.equal(ayuda.status, 0); assert.match(mal.stdout, /No sé qué es «patata»[^]*testarudo mira/); assert.equal(mal.status, 1); assert.match(version.stdout, /^\d+\.\d+\.\d+\n$/); assert.match(falta.stdout, /Escribe detrás la dirección/); assert.equal(falta.status, 1, 'el resultado de la herramienta llega entero');
   assert.match(orden('vigila', 'no-existe').stdout, /qué guía quieres repetir/);
+});
+
+/** Una casa con sus guías ya hechas, y un trabajo que escribe una línea cada poco. */
+const conGuias = async (nombres, mas = {}) => {
+  const suyo = await mkdtemp(join(tmpdir(), 'casa-')), falso = join(suyo, 'falso.mjs'), paso = (accion, en, x) => ({ dicho: en, paso: { accion, en, sel: '', ...x }, caja: null });
+  for (const [i, titulo] of nombres.entries()) { const d = join(suyo, 'guias', `g-${i}`); await mkdir(d, { recursive: true }); await writeFile(join(d, 'guia.json'), JSON.stringify({ titulo, hecha: new Date(Date.UTC(2026, 0, 28 - i)).toISOString(), donde: 'http://127.0.0.1:9/', escenas: [{ url: 'http://127.0.0.1:9/', pasos: [paso('escribe', 'textbox "Qué pan"', { texto: 'Hogaza' }), paso('pulsa', 'button "Mirar"')] }], final: {} })); }
+  await writeFile(falso, `for (let i = 0; i < 60; i++) { console.log('Mirando la página ' + i); await new Promise((ok) => setTimeout(ok, 500)); }`);
+  return { suyo, c: await casa({ puerto: 0, suyo, ias: async () => [], buscaIa: async () => undefined, trabajos: { mira: () => [falso], repite: () => [falso] }, ...mas }) };
+};
+const manda = (c, ruta, x) => fetch(c.url + ruta, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(x) }).then(async (r) => ({ estado: r.status, ...(await r.json().catch(() => ({}))) })), espera = async (que, veces = 100) => { for (let i = 0; i < veces; i++) { const x = await que(); if (x) return x; await new Promise((ok) => setTimeout(ok, 50)); } return assert.fail(`no llega: ${que}`); };
+
+it('una petición que sale mal no cierra Testarudo', async () => {
+  const { c, suyo } = await conGuias(['Encargar pan', 'Pedir cita']);
+  try {
+    const { origin } = new URL(c.url), sigue = async () => assert.equal((await fetch(`${c.url}estado`)).status, 200);
+    for (const u of [`${origin}/%`, `${origin}//`, `${c.url}%`]) { assert.ok((await fetch(u)).status >= 400); await sigue(); }
+    await manda(c, 'para', null); await sigue();
+    assert.deepEqual(await manda(c, 'abre', { id: 'guias/g-1', que: 'pdf' }), { estado: 400, fallo: 'Eso ya no está.' }); await sigue();
+    await writeFile(join(suyo, 'papelera'), 'no es una carpeta'); const r = await manda(c, 'quita', { id: 'guias/g-1' }); assert.equal(r.estado, 500); assert.match(r.fallo, /^No se ha podido: /); await sigue();
+    await rm(join(suyo, 'guias', 'g-0'), { recursive: true }); for (const ruta of ['hazlo', 'reparte', 'abre']) assert.deepEqual(await manda(c, ruta, { id: 'guias/g-0', texto: 'hola' }), { estado: 400, fallo: 'Eso ya no está.' }, ruta); await sigue();
+  } finally { c.cierra(); }
+});
+
+it('una carpeta mal guardada se salta, y las demás salen', async () => {
+  const { c, suyo } = await conGuias(['Encargar pan']); c.cierra(); await mkdir(join(suyo, 'guias', 'rota')); await writeFile(join(suyo, 'guias', 'rota', 'guia.json'), '{"titulo":"a medias"}');
+  assert.deepEqual((await hechos(suyo)).map((x) => x.nombre), ['Encargar pan']);
+});
+
+it('con la IA del navegador, dos preguntas a la vez se contestan las dos, y la que espera se puede parar', async () => {
+  const { c } = await conGuias(['Encargar pan']), estado = () => fetch(`${c.url}estado`).then((r) => r.json()), piensa = (menos) => espera(async () => { const { piensa: p } = (await estado()).charla; return p && p.id !== menos && p; }), sinIr = () => espera(async () => !(await estado()).charla.va);
+  try {
+    await manda(c, 'pide', { texto: 'cuéntame algo del pan de centeno', navegador: true }); const una = await piensa();
+    const reparto = manda(c, 'reparte', { id: 'guias/g-0', texto: 'Quería una barra de las de siempre' }); await new Promise((ok) => setTimeout(ok, 300)); assert.equal((await piensa()).id, una.id, 'la segunda espera a que acabe la primera');
+    await manda(c, 'pensado', { id: una.id, texto: 'El centeno es denso.' }); await sinIr(); assert.match(JSON.stringify((await estado()).charla.turnos), /El centeno es denso/);
+    const dos = await piensa(una.id); await manda(c, 'pide', { texto: 'y del de espelta', navegador: true }); await new Promise((ok) => setTimeout(ok, 300)); await manda(c, 'calla', {}); await sinIr(); assert.equal((await piensa()).id, dos.id, 'parar la que espera no toca la otra');
+    await manda(c, 'pensado', { id: dos.id, texto: '{}' }); assert.equal((await reparto).estado, 200); assert.equal((await estado()).charla.piensa, undefined);
+  } finally { c.cierra(); }
+});
+
+it('sin la llave de la persona no se lee ni se manda nada, y abrirla no la enseña', async () => {
+  const { c, suyo } = await conGuias(['Encargar pan']), { origin } = new URL(c.url), n = await lanza();
+  try {
+    for (const ruta of ['', 'mios', 'estado', 'ver/guias/g-0/guia.json', `${'a'.repeat(43)}/mios`]) assert.equal((await fetch(`${origin}/${ruta}`)).status, 403, ruta);
+    assert.equal((await fetch(`${origin}/pide`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"texto":"hola"}' })).status, 403); assert.equal((await fetch(`${c.url}mios`)).status, 200);
+    // En Linux y en Mac, lo que se le pasa al sistema es un archivo que solo puede leer la persona; en Windows nadie más ve lo que se abre
+    const { entrada, llave } = await import('./servidor.mjs'); assert.equal(await entrada(c.url, 'win32'), c.url); assert.equal(llave(), llave(), 'es siempre la misma: la página abierta sigue valiendo al volver');
+    const f = await entrada(c.url, 'linux'); await entrada(c.url, 'linux'); assert.equal(f, join(MIO, 'abre.html'), 'va con la llave, y no con lo que se hace'); assert.ok(!existsSync(join(suyo, 'mio'))); assert.ok(!f.includes(llave())); if (process.platform !== 'win32') for (const x of [f, join(process.env.TESTARUDO_CARPETA, 'mio', 'llave')]) assert.equal((await stat(x)).mode & 0o777, 0o600);
+    const p = await n.newPage(); await p.goto(`file://${f}`); await p.waitForURL(c.url); await p.getByRole('link', { name: 'Encargar pan' }).waitFor();
+    // Una vez abierta, los avisos y la dirección de siempre también llevan a ella
+    await p.goto(`${origin}/#espera`); await p.getByRole('link', { name: 'Encargar pan' }).waitFor(); assert.equal(p.url(), `${c.url}#espera`);
+  } finally { await n.close(); c.cierra(); }
+});
+
+it('si el sitio de siempre lo tiene otro programa se abre al lado, y si es el suyo no se abre dos veces', async () => {
+  const { esMia } = await import('./servidor.mjs'), { c } = await conGuias([]), { origin } = new URL(c.url);
+  try { assert.equal(await esMia(`${origin}/`), true); } finally { c.cierra(); }
+  const otro = createServer((q, r) => r.end('hola')); await new Promise((ok) => { otro.listen(0, '127.0.0.1', ok); }); assert.equal(await esMia(`http://127.0.0.1:${otro.address().port}/`), false); otro.close(); otro.closeAllConnections();
+});
+
+it('otro programa que pasa la pregunta al Testarudo de verdad no se hace pasar por él', async () => {
+  const { esMia } = await import('./servidor.mjs'), { c } = await conGuias([]), { origin, port } = new URL(c.url), otro = createServer((q, r) => { get({ host: '127.0.0.1', port, path: q.url, headers: { host: `127.0.0.1:${port}` } }, (x) => x.pipe(r)); });
+  try { await new Promise((ok) => { otro.listen(0, '127.0.0.1', ok); }); assert.equal(await esMia(`${origin}/`), true); assert.equal(await esMia(`http://127.0.0.1:${otro.address().port}/`), false); } finally { c.cierra(); otro.close(); otro.closeAllConnections(); }
+});
+
+it('la llave no llega a otro programa del mismo ordenador, y la de un sitio no abre el de al lado', async () => {
+  const { llave } = await import('./servidor.mjs'), [{ c }, { c: c2 }] = await Promise.all([conGuias(['Encargar pan']), conGuias([])]), suya = (u) => new URL(u).pathname.split('/')[1], oye = [], otro = createServer((q, r) => { oye.push(`${q.url} ${JSON.stringify(q.headers)}`); r.end('hola'); }), n = await lanza();
+  try {
+    assert.match(suya(c.url), /^[\w-]{43}$/); assert.equal((await fetch(`${new URL(c2.url).origin}/${suya(c.url)}/estado`)).status, 403); assert.ok(!c.url.includes(llave()), 'la de verdad no sale de su archivo'); assert.equal((await fetch(c.url)).headers.get('set-cookie'), null);
+    await new Promise((ok) => { otro.listen(0, '127.0.0.1', ok); }); const ctx = await n.newContext(), p = await ctx.newPage(); await p.goto(c.url); await p.getByRole('link', { name: 'Encargar pan' }).waitFor(); await p.goto(`http://127.0.0.1:${otro.address().port}/`); assert.ok(oye.length); assert.ok(!oye.join().includes(suya(c.url)), oye.join('\n')); assert.deepEqual(await ctx.cookies(), []);
+    // Un navegador que no ha entrado se queda fuera
+    const q = await (await n.newContext()).newPage(); await q.goto(`${new URL(c.url).origin}/#espera`); await q.getByText('Esta página solo se abre desde Testarudo').waitFor(); await q.waitForTimeout(300); assert.equal(q.url(), `${new URL(c.url).origin}/#espera`);
+  } finally { await n.close(); c.cierra(); c2.cierra(); otro.close(); otro.closeAllConnections(); }
+});
+
+it('abrirlo varias veces no va dejando carpetas', { skip: process.platform !== 'linux' }, async () => {
+  const d = await mkdtemp(join(tmpdir(), 'casa-')), suyo = join(d, 'suyo'), mio = join(d, 'mio'), bin = join(d, 'bin'); await mkdir(suyo); await mkdir(bin); await writeFile(join(bin, 'xdg-open'), `#!/bin/sh\necho "$1" >> '${d}/abierto'\n`, { mode: 0o755 });
+  for (let i = 1; i <= 3; i++) {
+    let dice = ''; const h = spawn(process.execPath, [join(AQUI, 'casa.mjs')], { env: { ...process.env, HOME: d, PATH: `${bin}:${process.env.PATH}`, TESTARUDO_CARPETA: suyo, TESTARUDO_MIO: mio, TESTARUDO_IDIOMA: 'es' } }); for (const s of [h.stdout, h.stderr]) s.on('data', (x) => { dice += x; });
+    try { await espera(async () => (await readFile(join(d, 'abierto'), 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).length === i, 400); assert.doesNotMatch(dice, /ENOTEMPTY|Error/); } finally { const fin = new Promise((ok) => { h.on('close', ok); }); h.kill(); await fin; }
+  }
+  assert.deepEqual((await readdir(suyo)).filter((x) => x.startsWith('mio')), []); assert.deepEqual([...new Set((await readFile(join(d, 'abierto'), 'utf8')).trim().split('\n'))], [join(mio, 'abre.html')]);
+});
+
+it('lo del otro sitio se aparta sin borrarlo aunque ya se apartara algo en ese minuto, y nunca se sube', async () => {
+  const { traeLoViejo } = await import('./cuentas.mjs'), suyo = await mkdtemp(join(tmpdir(), 'casa-')), viejo = join(suyo, 'mio');
+  for (const x of ['uno', 'dos', 'tres']) { await mkdir(viejo); await writeFile(join(viejo, 'suyo.txt'), x); traeLoViejo(viejo); }
+  const l = await readdir(suyo); assert.equal(l.length, 3); assert.deepEqual((await Promise.all(l.map((x) => readFile(join(suyo, x, 'suyo.txt'), 'utf8')))).toSorted(), ['dos', 'tres', 'uno']); assert.ok(l.every((x) => x.startsWith('mio-de-antes-')));
+  assert.match(await readFile(join(AQUI, '.gitignore'), 'utf8'), /^mio-de-antes-\*\/$/m);
+});
+
+it('si «Mirar ahora» o «Hacerla ahora» no se puede, se dice en su fila, y al volver a probar se quita', async () => {
+  const { nuevaRutina, quitaRutina } = await import('./rutinas.mjs'), { olvidalo } = await import('./avisame.mjs'), { chromium } = pide('playwright'), { x: r } = await nuevaRutina({ que: 'cuéntame algo', hora: '8:00' }), candado = join(MIO, 'rutinas', r.id, 'haciendo'), d = join(MIO, 'pendientes', 'a1');
+  await mkdir(d, { recursive: true }); await writeFile(join(d, 'aviso.json'), JSON.stringify({ id: 'a1', titulo: 'El parque', cuando: 'ponga «Abierto»', donde: 'http://127.0.0.1:9/', regla: { tipo: 'sale', texto: 'Abierto' }, cada: 60, hecha: new Date().toISOString(), activa: true, fallos: 0, veces: [], vio: 'Todavía no', miro: new Date().toISOString(), proxima: Date.now() + 9e8 }));
+  const { c } = await conGuias([], { avisale: async () => {}, buscaIa: async () => undefined }), n = await lanza(), abre = chromium.launch;
+  try {
+    const p = await n.newPage(); await p.goto(c.url); const rutina = p.locator('#rutinas li'), parque = p.locator('#espera li'); await rutina.waitFor(); await writeFile(candado, String(process.ppid));
+    await rutina.getByRole('button', { name: 'Hacerla ahora' }).click(); await rutina.getByRole('alert').getByText('Ya la está haciendo otra ventana de Testarudo.').waitFor(); assert.equal(await rutina.getByRole('button', { name: 'Hacerla ahora' }).isEnabled(), true, 'se puede volver a probar');
+    await rm(candado); await rutina.getByRole('button', { name: 'Hacerla ahora' }).click(); await rutina.getByText('No ha podido ser').first().waitFor(); assert.equal(await rutina.getByRole('alert').count(), 0);
+    chromium.launch = async () => { throw new Error('No encuentro el navegador'); }; await parque.getByRole('button', { name: 'Mirar ahora' }).click(); await parque.getByRole('alert').getByText('No encuentro el navegador').waitFor(); assert.equal(await parque.getByRole('button', { name: 'Mirar ahora' }).isEnabled(), true);
+    chromium.launch = abre; await parque.getByRole('button', { name: 'Mirar ahora' }).click(); await parque.getByText('No he podido mirarlo').waitFor(); assert.equal(await parque.getByRole('alert').count(), 0);
+    // Y si ya había pasado, «Volver a mirar» también lo cuenta
+    await writeFile(join(d, 'aviso.json'), JSON.stringify({ ...JSON.parse(await readFile(join(d, 'aviso.json'), 'utf8')), mal: undefined, vio: 'Abierto', avisado: new Date().toISOString(), activa: false })); await parque.getByText('¡Ya! Abierto').waitFor(); await parque.getByRole('button', { name: 'Volver a mirar' }).click(); await parque.getByRole('alert').getByText('No he podido mirarlo').waitFor();
+  } finally { chromium.launch = abre; await n.close(); c.cierra(); await olvidalo('a1'); await quitaRutina(r.id); }
+});
+
+it('mientras trabaja, la lista se puede usar: no se cierra «Más», no se pierde el foco ni lo elegido, y solo se lee lo que importa', async () => {
+  let sigue; const encarga = async () => ({ estado: 'elige', dice: 'No está «bollo»', hay: ['Hogaza', 'Barra', 'Centeno'], dato: { nombre: 'Qué pan' }, sigue: async (x) => { sigue = x; return { estado: 'dejado', dice: '' }; }, deja: async () => ({ estado: 'dejado', dice: '' }) });
+  const { c } = await conGuias(['Encargar pan', 'Pedir cita', 'Mirar el tiempo'], { encarga }), n = await lanza();
+  try {
+    const p = await n.newPage(); await p.goto(c.url); const fila = p.locator('#hechos li', { hasText: 'Pedir cita' }), mas = fila.locator('summary'), foco = () => p.evaluate(() => document.activeElement.textContent); await fila.waitFor();
+    await manda(c, 'haz', { que: 'mira', donde: 'mi-web.com' }); await manda(c, 'hazlo', { id: 'guias/g-0', valores: {} }); const cual = p.getByLabel('¿Cuál quieres?'); await cual.waitFor(); await cual.selectOption('Centeno');
+    await mas.focus(); await p.keyboard.press('Enter'); const pre = p.locator('.marcha pre'), antes = await pre.innerText(); await p.waitForFunction((x) => document.querySelector('.marcha pre').textContent !== x, antes); await p.waitForTimeout(2000);
+    assert.equal(await cual.inputValue(), 'Centeno'); assert.equal(await fila.locator('details').evaluate((e) => e.open), true); assert.equal(await foco(), 'Más');
+    const para = p.getByRole('button', { name: 'Parar' }); await para.focus(); await p.waitForTimeout(1500); assert.equal(await foco(), 'Parar');
+    // Se lee que empieza y que se ha parado, no cada línea
+    assert.equal(await p.locator('#marcha[aria-live], #marcha [aria-live]').count(), 0); const dice = p.locator('#dice'); assert.equal(await dice.getAttribute('role'), 'status'); assert.match(await dice.textContent(), /«Encargar pan» se ha parado: falta que contestes/);
+    await p.evaluate(() => { window.leidos = 0; new MutationObserver(() => { window.leidos++; }).observe(document.querySelector('#dice'), { childList: true, characterData: true, subtree: true }); }); await p.waitForTimeout(1500); assert.equal(await p.evaluate(() => window.leidos), 0);
+    await p.getByRole('button', { name: 'Seguir con este' }).click(); await p.waitForFunction(() => /Encargar pan» se queda sin hacer/.test(document.querySelector('#dice').textContent)); assert.deepEqual(sigue, { valor: 'Centeno' });
+    // «Más» se cierra con Escape, y pulsando fuera
+    await mas.click(); if (!(await fila.locator('details').evaluate((e) => e.open))) await mas.click(); await fila.getByRole('button', { name: 'Abrir la carpeta' }).focus(); await p.keyboard.press('Escape'); assert.equal(await fila.locator('details').evaluate((e) => e.open), false); assert.equal(await foco(), 'Más');
+    await mas.click(); await p.locator('h1').click(); assert.equal(await fila.locator('details').evaluate((e) => e.open), false);
+    // Al quitar una, el foco no se pierde
+    await mas.focus(); await p.keyboard.press('Enter'); await fila.getByRole('button', { name: 'Quitar de la lista' }).focus(); await p.keyboard.press('Enter'); await fila.waitFor({ state: 'detached' }); assert.equal(await foco(), 'Lo que ya has hecho');
+  } finally { await n.close(); c.cierra(); }
+});
+
+it('si algo falla o Testarudo está cerrado, se dice donde se mira, y al volver se quita', async () => {
+  const { c, suyo } = await conGuias(Array.from({ length: 12 }, (_, i) => `Guía ${i}`)), n = await lanza(), fallos = [], CERRADO = 'Testarudo está cerrado. Vuelve a abrirlo y sigue por aquí.';
+  try {
+    const p = await n.newPage(); p.on('pageerror', (e) => fallos.push(e.message)); await p.goto(c.url); const fila = p.locator('#hechos li', { hasText: 'Guía 11' }), arriba = p.locator('main>form>.mal'), seVe = (l) => espera(() => l.evaluate((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; }));
+    await fila.waitFor(); await rm(join(suyo, 'guias', 'g-11'), { recursive: true }); for (const name of ['Hacerlo', 'Ver el PDF']) { await fila.getByRole('button', { name }).click(); const m = fila.getByRole('alert'); await m.getByText('Eso ya no está.').waitFor(); assert.ok(await seVe(m), name); }
+    assert.equal(await arriba.isVisible(), false);
+    // Cerrado: cada botón lo dice
+    await p.route(/\/(estado|movil|mios|campos|haz|ias|abre)(\?|$)/, (r) => r.abort()); await p.getByRole('button', { name: 'Conectar el móvil' }).click(); await arriba.getByText(CERRADO).waitFor(); assert.ok(await seVe(arriba));
+    await p.locator('#mios').click(); const m = p.locator('#hechos>div .mal'); await m.getByText(CERRADO).waitFor(); assert.ok(await seVe(m)); const otra = p.locator('#hechos li', { hasText: 'Guía 3' }); await otra.getByRole('button', { name: 'Hacerlo' }).click(); await otra.getByText(CERRADO).waitFor();
+    await p.locator('#prueba').click(); const d = p.getByRole('dialog'); await d.getByText(CERRADO).waitFor(); await d.getByRole('button', { name: 'Cancelar' }).click();
+    await p.getByRole('button', { name: 'Poner el botón «Algo no va»' }).click(); await d.getByLabel('La carpeta de tu web').fill('x'); await d.getByRole('button', { name: 'Ponerlo' }).click(); await d.getByText(CERRADO).waitFor(); assert.deepEqual(fallos, []);
+    // Ha vuelto
+    await p.unroute(/\/(estado|movil|mios|campos|haz|ias|abre)(\?|$)/); await arriba.waitFor({ state: 'hidden', timeout: 9000 }); assert.equal(await p.getByText(CERRADO).count(), 0);
+  } finally { await n.close(); c.cierra(); }
+});
+
+it('las casillas se ven, y un nombre largo no ensancha la página en el móvil', async () => {
+  const { c } = await conGuias(['https://unadireccionmuylargasinespacios.example.com/loquesea/masymas/esto-no-cabe-en-ningun-sitio.html']), n = await lanza();
+  try {
+    const p = await n.newPage({ viewport: { width: 320, height: 800 } }); await p.goto(c.url); await p.locator('#hechos li').waitFor(); await p.evaluate(() => document.querySelector('#hechos li p').append('x'.repeat(200))); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 320);
+    for (const colorScheme of ['light', 'dark']) {
+      await p.emulateMedia({ colorScheme }); const razones = await p.evaluate(() => { const luz = (c) => { const [r, g, b] = c.match(/[\d.]+/g).map((x) => { const v = x / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }; return ['.pide textarea', '#d-pon input', '#d-prueba select', '#d-llega textarea'].map((x) => { const s = getComputedStyle(document.querySelector(x)), l = [luz(s.borderTopColor), luz(s.backgroundColor)]; return (Math.max(...l) + 0.05) / (Math.min(...l) + 0.05); }); });
+      assert.ok(razones.every((x) => x >= 3), `${colorScheme}: ${razones}`);
+    }
+  } finally { await n.close(); c.cierra(); }
+});
+
+it('lo que se abre desde la página usa los mismos datos de la persona, y lo que se quedó en el otro sitio se trae', async () => {
+  const suyo = await mkdtemp(join(tmpdir(), 'casa-')), viejo = join(suyo, 'mio'), falso = join(suyo, 'falso.mjs'), guia = join(suyo, 'guias', 'g-1'); await mkdir(join(viejo, 'cuentas'), { recursive: true }); await mkdir(guia, { recursive: true });
+  await writeFile(join(guia, 'guia.json'), JSON.stringify({ titulo: 'Pan', hecha: '2026-01-01T10:00:00Z', donde: 'http://127.0.0.1:9/', escenas: [], final: {} })); await writeFile(join(viejo, 'cuentas', 'banco.example'), '{"cookies":[]}'); await writeFile(join(viejo, 'guias.json'), JSON.stringify([guia]));
+  await writeFile(falso, `const { MIO, SUYO } = await import(${JSON.stringify(new URL('ajustes.mjs', import.meta.url).href)}); console.log('MIO=' + MIO); console.log('SUYO=' + SUYO);`);
+  const c = await casa({ puerto: 0, suyo, ias: async () => [], buscaIa: async () => undefined, trabajos: { mira: () => [falso] } });
+  try {
+    assert.deepEqual([sesionDe('https://banco.example/'), guiasApuntadas().includes(guia), existsSync(viejo)], [{ cookies: [] }, true, false]); if (process.platform !== 'win32') assert.equal((await stat(join(MIO, 'cuentas', 'banco.example'))).mode & 0o777, 0o600);
+    await manda(c, 'haz', { que: 'mira', donde: 'mi-web.com' }); await espera(() => c.cola[0]?.acaba); assert.deepEqual(c.cola[0].dice.trim().split('\n'), [`MIO=${MIO}`, `SUYO=${suyo}`]);
+  } finally { olvida('banco.example'); c.cierra(); }
+});
+
+it('al parar un encargo que esperaba, no queda en el disco la foto con los datos', async () => {
+  const hace = [], c1 = await conGuias(['Encargar pan'], { encarga: async () => ({ estado: 'pregunta', dice: 'Me he parado', pide: [], sigue: async () => {}, deja: async () => { hace.push('deja'); }, cierra: async () => { hace.push('cierra'); } }) }), { c } = c1;
+  try { await manda(c, 'hazlo', { id: 'guias/g-0', valores: {} }); await espera(() => c.cola[0]?.r); await manda(c, 'para', { n: c.cola[0].n }); assert.deepEqual([hace, c.cola.length], [['deja'], 0]); } finally { c.cierra(); }
 });

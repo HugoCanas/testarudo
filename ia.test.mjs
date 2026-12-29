@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
-import { buscaIA, delTexto, elige, encarga, encoge, endereza, examina, flojo, prepara, turno } from './ia.mjs';
+import { buscaIA, delTexto, elige, encarga, encoge, endereza, examina, flojo, leeJSON, prepara, turno } from './ia.mjs';
 import { cuaderno, sesion } from './testarudo.mjs';
 
 /** Una IA de mentira. `contesta` recibe la ruta y lo que se le manda, y devuelve lo que diría. */
@@ -16,6 +16,7 @@ async function falsa(contesta) {
 const USAR = cuaderno('').herramientas[0].inputSchema;
 
 it('lee con paciencia lo que escribe una IA pequeña', () => {
+  for (const t of ['{"es":"raro"}', 'Aquí va:\n```json\n{"es":"raro"}\n```', '{"es":"raro",}']) assert.deepEqual(leeJSON(t), { es: 'raro' }, t); for (const t of ['no lo sé', '', undefined]) assert.equal(leeJSON(t), undefined);
   assert.deepEqual(flojo(`{'pasos': [{accion: "pulsa", "en": 'Sí, seguir',}, ], "foto": True, "n": 3`), { pasos: [{ accion: 'pulsa', en: 'Sí, seguir' }], foto: true, n: 3 });
   assert.deepEqual(flojo('{"a": "con \\"comillas\\" y \\u00f1", "b": '), { a: 'con "comillas" y ñ' }); assert.throws(() => flojo('hola'), /JSON/);
   const n = ['usar', 'apuntar'], quiere = [{ name: 'usar', arguments: { pasos: [{ accion: 'pulsa', en: 'Pagar' }] } }], j = JSON.stringify(quiere[0]);
@@ -24,6 +25,9 @@ it('lee con paciencia lo que escribe una IA pequeña', () => {
   assert.deepEqual([delTexto('He usado la web y va bien. FIN', n), delTexto(j.replace('usar', 'otra'), n)], [[], []]);
   for (const x of [{ pasos: '[{"accion":"escribe","en":"Correo","texto":"a@b.es"}]' }, { pasos: { action: 'fill', target: 'Correo', value: 'a@b.es' } }, '{"pasos":[{"accion":"escribe","en":"Correo","texto":"a@b.es"}]}', { accion: 'escribe', en: 'Correo', texto: 'a@b.es' }, { pasos: ['escribe "a@b.es" en Correo'] }]) assert.deepEqual(endereza(x, USAR), { pasos: [{ accion: 'escribe', en: 'Correo', texto: 'a@b.es' }] }, JSON.stringify(x));
   assert.deepEqual(endereza({ pasos: ['pulsa «Pagar»', 'tecla Enter'], desde: '2', foto: 'false', raro: 1 }, USAR), { pasos: [{ accion: 'pulsa', en: 'Pagar' }, { accion: 'tecla', texto: 'Enter' }], desde: 2, foto: false }); assert.deepEqual(endereza(null, USAR), {});
+  assert.deepEqual(endereza({ pasos: ['{"action":"click","target":"Pagar"}'] }, USAR), { pasos: [{ accion: 'pulsa', en: 'Pagar' }] }, 'un paso escrito como JSON');
+  // Un dato con lo que haga falta dentro, como «valores», también puede llegar escrito
+  const AVISA = { type: 'object', properties: { valores: { type: 'object' } } }; for (const v of [{ cuando: 'jueves' }, '{"cuando":"jueves"}', " {'cuando': 'jueves',}"]) assert.deepEqual(endereza({ valores: v }, AVISA), { valores: { cuando: 'jueves' } }, JSON.stringify(v)); for (const v of ['el jueves', '["jueves"]', ['jueves'], 3]) assert.deepEqual(endereza({ valores: v }, AVISA), {}, JSON.stringify(v));
 });
 
 it('encuentra la IA que haya, elige la que mejor vale y no guarda ninguna llave', async () => {

@@ -12,7 +12,7 @@ import { di } from './idioma.mjs';
 import { OYE, oyeErrores, sinSuyo } from './oye.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url)), SUYA = join(AQUI, 'extension');
-const COMUNES = ['casillas.mjs', 'en.mjs', 'escenas.mjs', 'frases.mjs', 'hoja.mjs', 'juzga.mjs', 'retoca.mjs']; // los que no necesitan nada de fuera
+const COMUNES = ['apuntes.mjs', 'casillas.mjs', 'en.mjs', 'enganos.mjs', 'escenas.mjs', 'frases.mjs', 'hoja.mjs', 'juzga.mjs', 'retoca.mjs']; // los que no necesitan nada de fuera
 const HECHO = '// Hecho por extension.mjs con los trozos de Testarudo: no lo cambies aquí.\n';
 
 /** Lo que corre en las pestañas que se graban: oye lo que se hace y avisa de cada cambio, para saber cuándo hacer la foto. */
@@ -41,8 +41,9 @@ const errores = (oyeErrores, sinSuyo) => { if (!window.testarudoErrores) { windo
 /** Los archivos que salen de los del programa: { ruta: contenido }. */
 export function compartidos() {
   const version = JSON.parse(readFileSync(join(AQUI, 'package.json'), 'utf8')).version, axe = createRequire(import.meta.url), manifiesto = {
-    manifest_version: 3, name: 'Testarudo', version, description: '__MSG_dice__', default_locale: 'es', minimum_chrome_version: '116', icons: Object.fromEntries([16, 32, 48, 128].map((n) => [n, `iconos/${n}.png`])),
-    action: { default_title: 'Testarudo' }, side_panel: { default_path: 'panel.html' }, background: { service_worker: 'fondo.js' }, permissions: ['sidePanel', 'scripting'], optional_host_permissions: ['<all_urls>'] };
+    manifest_version: 3, name: 'Testarudo', version, description: '__MSG_dice__', default_locale: 'es', minimum_chrome_version: '123', icons: Object.fromEntries([16, 32, 48, 128].map((n) => [n, `iconos/${n}.png`])),
+    action: { default_title: 'Testarudo' }, side_panel: { default_path: 'panel.html' }, background: { service_worker: 'fondo.js' }, // 123: el primero que entiende light-dark(). unlimitedStorage: que el navegador no borre las guías si falta sitio
+    permissions: ['sidePanel', 'scripting', 'unlimitedStorage'], optional_host_permissions: ['<all_urls>'] };
   return {
     'manifest.json': `${JSON.stringify(manifiesto, null, 2)}\n`,
     '_locales/es/messages.json': `${JSON.stringify({ dice: { message: 'Haz algo en una web y queda explicado con fotos, cuenta un fallo con sus pasos y revisa la página que estás viendo.' } }, null, 2)}\n`,

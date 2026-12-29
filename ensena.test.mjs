@@ -1,11 +1,12 @@
 // node --test ensena.test.mjs
 import assert from 'node:assert/strict';
 import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, it } from 'node:test';
-import { pide } from './ajustes.mjs';
-import { dondePara, ensena, frasea } from './ensena.mjs';
+import { lanza, pide } from './ajustes.mjs';
+import { carpetaGuia, dondePara, ensena, frasea } from './ensena.mjs';
 import { enGitHub, guiasDe, repite } from './repite.mjs';
 import { sirve } from './manos-web.mjs';
 
@@ -88,6 +89,40 @@ it('la pone al día: fotos nuevas, y los textos que retocó la persona se quedan
   assert.ok(!vieja.equals(await foto())); const [x, y] = [50, (8 * 800) / g.escenas[1].mide[1]]; assert.ok(color(await foto(), x, y)[1] > 90 && color(await foto(), x, y)[0] < 60, 'sale la cabecera verde de ahora');
   assert.equal(g.escenas.at(-1).pasos.at(-1).para, true); assert.ok(g.escenas.at(-1).pasos.at(-1).caja, 'el botón que no pulsa también sale marcado');
   assert.doesNotMatch(JSON.stringify(g), /prueba@example|otra"/);
+});
+
+it('si la web no se abre, lo dice con palabras corrientes', async () => {
+  const s = createServer(); await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); }); const donde = `http://127.0.0.1:${s.address().port}/`; await new Promise((ok) => { s.close(ok); }); // ahí ya no hay nadie
+  const { chromium } = pide('playwright'), lanzaba = chromium.launch; let nav; chromium.launch = async (...x) => { nav = await lanzaba.apply(chromium, x); return nav; };
+  try {
+    const acaba = ensena({ donde, titulo: 'x', carpetas, sinVentana: true, avisa: () => {}, alGrabar: async () => {} }); let m; for (let i = 0; !(m = nav?.contexts()[0]?.pages()[0]) && i < 100; i++) await new Promise((ok) => { setTimeout(ok, 100); });
+    const mal = m.locator('.mal'); await mal.waitFor({ timeout: 20000 }); const dicho = await mal.innerText(); await m.close(); await acaba; assert.match(dicho, /^No se puede abrir http.*: no contesta/); assert.doesNotMatch(dicho, /ERR_/);
+  } finally { chromium.launch = lanzaba; }
+});
+it('si se cancela mientras se graba, se cierra la ventana y no queda ninguna guía a medias', async () => {
+  const { chromium } = pide('playwright'), lanzaba = chromium.launch, navs = [], senal = new AbortController(), suyas = await mkdtemp(join(tmpdir(), 'cancela-')); chromium.launch = async (...x) => { const n = await lanzaba.apply(chromium, x); navs.push(n); return n; };
+  try {
+    await assert.rejects(ensena({ donde: w.url, titulo: 'x', carpetas: suyas, sinVentana: true, avisa: () => {}, senal: senal.signal, async alGrabar(p) { await p.waitForTimeout(250); await p.locator('nav a').first().evaluate((e) => { e.closest('ul').style.display = 'block'; }); await p.getByRole('link', { name: 'Panes de hoy' }).click({ delay: 40 }); await p.waitForTimeout(400); senal.abort(); } }), /^Error: Parado\.$/);
+    await new Promise((ok) => { setTimeout(ok, 1500); }); assert.deepEqual([navs.length, navs[0].isConnected(), await readdir(suyas)], [1, false, []]); await assert.rejects(ensena({ sinVentana: true, senal: senal.signal }), /Parado/); assert.ok(navs.every((n) => !n.isConnected()));
+  } finally { chromium.launch = lanzaba; }
+});
+it('si cierra la ventana de Testarudo mientras graba, lo que ya había hecho se guarda como guía', async () => {
+  const suyas = await mkdtemp(join(tmpdir(), 'cierra-')), x = await ensena({ donde: w.url, titulo: 'x', carpetas: suyas, sinVentana: true, avisa: () => {}, async alGrabar(p) { await p.waitForTimeout(250); await p.getByText('Tienda').hover(); await p.getByRole('link', { name: 'Panes de hoy' }).click({ delay: 40 }); await p.waitForTimeout(400); p.context().browser().contexts()[0].pages()[0].close(); } });
+  assert.deepEqual(JSON.parse(await readFile(join(x.destino, 'guia.json'), 'utf8')).escenas.flatMap((e) => e.pasos.map((y) => y.dicho)), ['Pulsa «Panes de hoy»']);
+});
+it('dos guías que se llaman igual no van a la misma carpeta, aunque se pidan a la vez', () => { const [a, b] = [1, 2].map(() => carpetaGuia('Pedir pan', carpetas)); assert.equal(b, `${a}-2`); });
+it('se ve dónde se escribe, y con el teclado no se pierde el sitio al pausar', async () => {
+  const nav = await lanza({ headless: true }); try {
+    for (const colorScheme of ['light', 'dark']) {
+      const p = await (await nav.newContext({ colorScheme })).newPage(), html = (await readFile(new URL('ensena.html', import.meta.url), 'utf8')).replace(/\{\{(.+?)\}\}/g, '$1').replace('/*DI*/', 'const di = (t, ...v) => t.raw.reduce((s, x, i) => s + v[i - 1] + x);');
+      await p.route('https://testarudo.local/**', (r) => r.fulfill(r.request().url().endsWith('.mjs') ? { contentType: 'text/javascript', body: 'export const retoca = () => {};' } : { contentType: 'text/html; charset=utf-8', body: html })); await p.goto('https://testarudo.local/');
+      const contraste = await p.locator('[name=titulo]').evaluate((e) => { const s = getComputedStyle(e), luz = (c) => c.match(/[\d.]+/g).slice(0, 3).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0), [a, b] = [luz(s.borderTopColor), luz(s.backgroundColor)].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05); });
+      assert.ok(contraste >= 3, `el borde de la casilla, en ${colorScheme}: ${contraste.toFixed(2)} a 1`);
+      const foco = () => p.evaluate(() => document.activeElement.textContent), pinta = (mas) => p.evaluate((x) => window.pinta(x), { fase: 'graba', titulo: 'x', donde: '', dichos: ['Pulsa «Uno»'], ...mas });
+      await p.evaluate(() => { window.testarudoPide = async () => {}; }); await pinta(); await p.locator('.mandos button', { hasText: 'Pausa' }).focus(); await pinta({ pausado: true }); assert.equal(await foco(), 'Seguir'); await pinta({ dichos: ['Pulsa «Uno»', 'Pulsa «Dos»'] }); assert.equal(await foco(), 'Pausa'); assert.deepEqual(await p.locator('.dichos li').allInnerTexts(), ['Pulsa «Uno»', 'Pulsa «Dos»']);
+      await p.locator('.mandos button', { hasText: 'Quitar' }).focus(); await pinta({ dichos: [] }); assert.equal(await foco(), 'Pausa'); assert.ok(await p.getByText('Todavía no has hecho nada.').isVisible());
+    }
+  } finally { await nav.close(); }
 });
 
 it('se puede dejar en GitHub para que la repita cada mañana', async () => {

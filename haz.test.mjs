@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -10,7 +10,7 @@ import { after, before, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 process.env.TESTARUDO_CARPETA = await mkdtemp(join(tmpdir(), 'haz-suyo-')); // lo que se guarde aquí no se mezcla con lo de verdad
-const [{ aFecha, cual, habilidad, haz: deVerdad, herramientaDe, laQueSeLlama, parametros, pasosDe, sabe }, { ensena }, { guardaDatos, misDatos, olvida, recordadas, recuerda }, { pide }] = await Promise.all([import('./haz.mjs'), import('./ensena.mjs'), import('./cuentas.mjs'), import('./ajustes.mjs')]);
+const [{ aFecha, conTexto, cual, habilidad, haz: deVerdad, herramientaDe, laQueSeLlama, parametros, pasosDe, sabe }, { ensena }, { guardaDatos, misDatos, olvida, recordadas, recuerda }, { pide }] = await Promise.all([import('./haz.mjs'), import('./ensena.mjs'), import('./cuentas.mjs'), import('./ajustes.mjs')]);
 const { jpegjs } = pide('playwright-core/lib/utilsBundle');
 
 /** Un club de verdad, en pequeño: aviso de cookies, hay que entrar con la cuenta, el buscador de pueblos propone, pregunta «¿Seguro?» y al final se descarga un justificante. */
@@ -109,7 +109,52 @@ it('se le pide con su nombre desde la terminal, y se lleva a otra IA como habili
   const d = await habilidad(carpeta, await mkdtemp(join(tmpdir(), 'habil-'))), md = await readFile(join(d, 'SKILL.md'), 'utf8'); assert.equal(basename(d), 'reservar-una-pista'); assert.match(md, /^---\nname: reservar-una-pista\ndescription: "Hace «Reservar una pista»[^\n]*"\n---\n[^]*haz \. --pueblo="bilbao" --dia="Martes 5" --nota="Con luz"[^]*Se para antes de pulsar «(?:Reservar pista|Confirmar)»[^]*\| `--dia` \|[^\n]*Lunes 4 · Martes 5 · Jueves 7/); assert.equal(laQueSeLlama(d).g.titulo, 'Reservar una pista'); assert.deepEqual((await readdir(d)).sort(), ['SKILL.md', 'guia.json']);
 });
 
+it('saca de un correo los datos de una guía, y si el día ha cambiado de número lo busca por su nombre', async () => {
+  const paso = (accion, en, mas) => ({ dicho: '', paso: { accion, en, ...mas } }), g = { titulo: 'Pedir cita', donde: 'https://salud.example', escenas: [{ url: 'https://salud.example/', pasos: [paso('elige', 'combobox "Con quién"', { texto: 'Medicina de familia', entre: { es: 'Medicina de familia', nombres: ['Medicina de familia', 'Enfermería'] } }), paso('elige', 'combobox "Cuándo"', { texto: 'Martes 12, 12:40', entre: { es: 'Martes 12, 12:40', nombres: ['Lunes 11, 9:20', 'Martes 12, 12:40', 'Jueves 14, 17:00'] } }), paso('escribe', 'textbox "Teléfono"', { dato: 'telefono' }), paso('escribe', 'textbox "Qué te pasa"', { texto: 'Me duele la espalda' })] }], final: { titulares: [] } };
+  const texto = 'Hola, soy Ana García. Quiero cita con la enfermera el jueves. Mi teléfono es 612 34 56 78. Es para una vacuna.', d = new Date(2026, 11, 28); assert.deepEqual(await conTexto(g, texto, undefined, d), { con_quien: { vale: 'Enfermería', mira: true }, cuando: { vale: 'Jueves 14, 17:00', mira: true }, telefono: { vale: '612 34 56 78' } });
+  let visto; const r = await conTexto(g, texto, async (m, forma) => { visto = [m, forma]; return '{"c1":"una vacuna"}'; }, d); assert.deepEqual(r.que_te_pasa, { vale: 'una vacuna' }); assert.match(visto[0][1].content, /c1\. Qué te pasa/); assert.deepEqual(Object.keys(visto[1].properties), ['c1']); assert.equal((await conTexto(g, texto, async () => { throw new Error('no está'); }, d)).que_te_pasa, undefined, 'si la IA falla, lo demás se queda');
+});
+
 it('entiende las fechas y las opciones como las diría cualquiera', () => {
-  const d = new Date(2026, 11, 31); assert.deepEqual(['15/3/2027', 'mañana', 'hoy', 'hoy+7', '2027-01-02', 'pronto'].map((t) => aFecha(t, d)), ['2027-03-15', '2027-01-01', '2026-12-31', '2027-01-07', '2027-01-02', 'pronto']);
+  const d = new Date(2026, 11, 31); assert.deepEqual(['15/3/2027', 'mañana', 'hoy', 'hoy+7', '2027-01-02', 'pronto', 'el 15 de marzo', 'el lunes', 'avísame mañana'].map((t) => aFecha(t, d)), ['2027-03-15', '2027-01-01', '2026-12-31', '2027-01-07', '2027-01-02', 'pronto', '2027-03-15', '2027-01-04', 'avísame mañana']);
   const l = ['Lunes 11, 9:20', 'Martes 12, 12:40', 'Martes 19, 9:20']; assert.deepEqual(['martes 12 12:40', 'martes', 'martes 19', 'LUNES', 'la primera', 'viernes', ''].map((t) => cual(l, t)), [1, -1, 2, 0, 0, -1, -1]); assert.equal(cual(l, 'martes', true), 1); assert.equal(cual(['', 'Jueves 14'], 'la primera'), 1, 'la primera que se pueda');
+});
+
+it('si nadie contesta y caduca, no se queda en el disco la foto con sus datos', async () => {
+  PAGINAS['/dni'] = () => `${CABEZA}<h1>Reserva</h1><label>DNI<input></label><button>Reservar</button>`; const d = await mkdtemp(join(tmpdir(), 'caduca-'));
+  await writeFile(join(d, 'guia.json'), JSON.stringify({ titulo: 'Reservar', donde: `${url}dni`, escenas: [{ url, pasos: [{ dicho: 'En «DNI» escribe tu DNI', paso: { accion: 'escribe', en: 'textbox "DNI"', dato: 'dni', sel: 'input' } }, { dicho: 'Pulsa «Reservar»', paso: { accion: 'pulsa', en: 'button "Reservar"', sel: 'button' } }] }], final: { titulares: [] } }));
+  const r = await haz(d, { dni: '12345678Z' }, { espera: 800 }); assert.equal(r.estado, 'pregunta', r.dice); assert.ok(existsSync(r.ruta)); for (let i = 0; i < 40 && existsSync(r.destino); i++) await new Promise((ok) => { setTimeout(ok, 200); });
+  assert.equal(existsSync(r.destino), false); await assert.rejects(r.sigue(), /demasiado tiempo/);
+});
+
+it('si se para después de decir que sí, tampoco se queda en el disco la foto con sus datos', async () => {
+  const lenta = createServer((q, r) => { const da = () => r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`${CABEZA}${q.url === '/dos' ? '<h1>Dos</h1><a href="/fin">Seguir</a>' : '<h1>Uno</h1><form method="post" action="/dos"><label>DNI<input name="d"></label><button>Reservar</button></form>'}`); if (q.url === '/dos') setTimeout(da, 3000); else da(); }); await new Promise((ok) => { lenta.listen(0, '127.0.0.1', ok); });
+  const donde = `http://127.0.0.1:${lenta.address().port}/`, d = await mkdtemp(join(tmpdir(), 'para-')), senal = new AbortController(), paso = (accion, en, mas) => ({ dicho: `${accion} ${en}`, paso: { accion, en, sel: '', ...mas } });
+  await writeFile(join(d, 'guia.json'), JSON.stringify({ titulo: 'Reservar', donde, escenas: [{ url: donde, pasos: [paso('escribe', 'textbox "DNI"', { dato: 'dni' }), { ...paso('pulsa', 'button "Reservar"'), envia: true, para: true }] }, { url: `${donde}dos`, pasos: [paso('pulsa', 'link "Seguir"')] }], final: { titulares: [] } }));
+  try { const r = await haz(d, { dni: '12345678Z' }, { senal: senal.signal }); assert.equal(r.estado, 'pregunta', r.dice); assert.ok(existsSync(r.ruta)); const sigue = r.sigue(); setTimeout(() => senal.abort(), 1000); await assert.rejects(sigue); assert.equal(existsSync(r.destino), false); } finally { lenta.close(); lenta.closeAllConnections(); }
+});
+
+/** Lo que dice este código en otro Testarudo, que está en un ordenador en inglés. */
+const enIngles = (codigo) => new Promise((ok, mal) => { execFile(process.execPath, ['--input-type=module', '-e', `const [haz, repite, viva, ensena, fallo, vistazo] = await Promise.all(['haz', 'repite', 'viva', 'ensena', 'fallo', 'vistazo'].map((x) => import(${JSON.stringify(new URL('.', import.meta.url).href)} + x + '.mjs'))); ${codigo}; process.exit();`], { encoding: 'utf8', env: { ...process.env, TESTARUDO_IDIOMA: 'en' } }, (e, sale) => (e ? mal(e) : ok(JSON.parse(sale.trim().split('\n').at(-1))))); });
+
+it('en un ordenador en inglés entiende las fechas como allí, y todas las webs se abren en inglés', async () => {
+  const lenguas = {}, eco = createServer((q, r) => { const [, quien] = q.url.split('/'); if (quien && q.headers['sec-fetch-mode'] === 'navigate') (lenguas[quien] ??= new Set()).add(q.headers['accept-language']); r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`${CABEZA}<h1>Hola</h1><button>Uno</button>`); }); await new Promise((ok) => { eco.listen(0, '127.0.0.1', ok); });
+  const a = `http://127.0.0.1:${eco.address().port}/`, D = await mkdtemp(join(tmpdir(), 'ingles-')), guia = async (n) => { const d = join(D, n); await mkdir(d); await writeFile(join(d, 'guia.json'), JSON.stringify({ titulo: n, donde: `${a}${n}`, escenas: [{ url: a, pasos: [{ dicho: 'x', paso: { accion: 'pulsa', en: 'button "Uno"', sel: '' } }] }], final: { titulares: [] } })); return JSON.stringify(d); };
+  try {
+    const sale = await enIngles(`const nada = () => {}; await haz.haz(${await guia('haz')}, {}, { sinVentana: true }); await repite.repite(${await guia('repite')}); const v = viva.viva({ sinVentana: true }); await v.abre('${a}viva'); await v.cierra();
+      await ensena.ensena({ donde: '${a}ensena', titulo: 'x', carpetas: ${JSON.stringify(join(D, 'g'))}, sinVentana: true, avisa: nada, async alGrabar(p, c, h) { h.cierra(); } });
+      await fallo.repiteFallo({ fallo: fallo.lee(JSON.stringify({ testarudo: 1, empieza: '${a}fallo', pasos: [{ accion: 'pulsa', en: 'button "Uno"' }] })) }, { donde: '${a}', carpetas: ${JSON.stringify(join(D, 'f'))} });
+      await vistazo.vistazo({ donde: '${a}vistazo', destino: ${JSON.stringify(join(D, 'v'))}, avisa: nada }); const texto = 'el 3/4/2027', g = { titulo: 'x', escenas: [{ pasos: [{ paso: { accion: 'escribe', en: 'textbox "Día"', texto: '2026-01-01' } }] }] };
+      console.log(JSON.stringify([haz.aFecha('3/4/2027'), (await haz.conTexto(g, texto)).dia?.vale]))`);
+    assert.deepEqual(sale, ['2027-03-04', '2027-03-04']); assert.deepEqual(Object.fromEntries(Object.entries(lenguas).map(([k, v]) => [k, [...v].every((x) => /^en-GB/.test(x))])), { haz: true, repite: true, viva: true, ensena: true, fallo: true, vistazo: true }, JSON.stringify(Object.entries(lenguas).map(([k, v]) => [k, ...v])));
+  } finally { eco.close(); eco.closeAllConnections(); }
+});
+
+it('una web de fuera se abre con la caja de seguridad del navegador, y siguen yendo la sesión guardada, la descarga y las fotos', async () => {
+  const { chromium } = pide('playwright'), lanzaba = chromium.launch, cajas = []; chromium.launch = (o) => { cajas.push(!!o.chromiumSandbox); return lanzaba.call(chromium, { ...o, proxy: undefined, args: [...(o.args ?? []), '--no-proxy-server', `--host-resolver-rules=MAP * 127.0.0.1:${s.address().port}`] }); };
+  const fuera = 'http://club.example/', d = await mkdtemp(join(tmpdir(), 'fuera-')), g = JSON.parse(await readFile(join(carpeta, 'guia.json'), 'utf8')); await writeFile(join(d, 'guia.json'), JSON.stringify({ ...g, donde: fuera }).replaceAll(url, fuera)); for (const [x, domain] of [[fuera, 'club.example'], [url, '127.0.0.1']]) recuerda(x, { cookies: [{ name: 'sesion', value: 'si', domain, path: '/', expires: -1, httpOnly: true, secure: false, sameSite: 'Lax' }], origins: [] });
+  try {
+    const antes = web.entradas, r = await haz(d, { correo: 'ana@correo.example', dia: 'lunes' }); assert.equal(r.estado, 'pregunta', r.dice); assert.equal(cajas[0], true); assert.ok(r.foto.length > 3000); const fin = await r.sigue(); assert.equal(fin.estado, 'hecho', fin.dice); assert.equal(await readFile(fin.archivos[0], 'utf8'), '%PDF-1.4 hola'); assert.ok(existsSync(join(fin.destino, 'foto.jpg'))); assert.equal(web.entradas, antes, 'no ha vuelto a entrar'); assert.ok(recordadas().includes('club.example'));
+    cajas.length = 0; await (await haz(carpeta, { correo: 'ana@correo.example' }, { tope: 2500, sinVentana: true })).cierra?.(); assert.ok(cajas.length && cajas.every((x) => !x), 'lo de este ordenador, como siempre');
+  } finally { chromium.launch = lanzaba; olvida(fuera); olvida(url); }
 });

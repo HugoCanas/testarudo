@@ -1,6 +1,7 @@
 // Lo que vale para cualquier pantalla, sea de una web o de un móvil: decirla con palabras, comparar dos y encontrar un control por su nombre.
 // Una pantalla es una lista de { nivel, rol, nombre, estado, valor, lugar, pista }. Cada juego de manos la saca a su manera.
 import { pide } from './ajustes.mjs';
+import { di } from './idioma.mjs';
 
 const { PNG } = pide('playwright-core/lib/utilsBundle');
 
@@ -70,16 +71,16 @@ export function localiza(en, entradas, accion) {
   if (!hay.length && nombre) hay = conRol.filter((e) => TOCABLES.has(e.rol) && e.nombre.toLowerCase().includes(nombre.toLowerCase()));
   if (!rol && hay.some((e) => TOCABLES.has(e.rol))) hay = hay.filter((e) => TOCABLES.has(e.rol));
   if (hay.length > 1 && !n && SIRVE[accion]) { const l = hay.filter((e) => SIRVE[accion].has(e.rol)); if (l.length) hay = l; }
-  if (hay.length > 1 && !n) throw new Error(`Hay ${hay.length} «${nombre || rol}»: ${hay.slice(0, 6).map((e, i) => `#${i + 1} ${e.rol} en ${e.lugar || 'la página'}`).join('; ')}. Pon el número detrás: ${en.trim()} #1`);
+  if (hay.length > 1 && !n) throw new Error(di`Hay ${hay.length} «${nombre || rol}»: ${hay.slice(0, 6).map((e, i) => di`#${i + 1} ${e.rol} en ${e.lugar || di`la página`}`).join('; ')}. Pon el número detrás: ${en.trim()} #1`);
   const e = hay[(n ?? 1) - 1];
   if (e) return { e };
   const palabras = nombre.toLowerCase().split(/\s+/), parecidos = [...new Set(entradas.filter((x) => TOCABLES.has(x.rol) && x.nombre && (rol ? x.rol === rol : palabras.some((w) => w.length > 2 && x.nombre.toLowerCase().includes(w)))).map(quien))];
   const valen = [...new Set(entradas.filter((x) => (SIRVE[accion] ?? TOCABLES).has(x.rol)).map(quien))], cajas = SIRVE[accion] && valen.length; // si iba a escribir, solo se le enseñan las cajas, con un ejemplo: hay quien pone en «en» lo que quiere escribir
-  return { nombre: nombre || en, n: n ?? 1, nada: new Error(`No está «${en}» en la pantalla. ${parecidos.length ? `Parecidos: ${parecidos.slice(0, 8).join(', ')}` : `${cajas ? accion === 'elige' ? 'Donde se puede elegir' : 'Donde se puede escribir' : 'Lo que se puede tocar'}: ${(cajas ? valen : [...new Set(entradas.filter((x) => TOCABLES.has(x.rol)).map(quien))]).slice(0, 14).join(', ')}`}${cajas ? `. En «en» va el nombre de la caja y en «texto» lo que se pone en ella: ${JSON.stringify({ accion, en: (parecidos[0] ?? valen[0]).replace(/^\w+ "(.*)"$/s, '$1'), texto: en })}` : ''}`) };
+  return { nombre: nombre || en, n: n ?? 1, nada: new Error(`${di`No está «${en}» en la pantalla.`} ${parecidos.length ? `${di`Parecidos`}: ${parecidos.slice(0, 8).join(', ')}` : `${cajas ? accion === 'elige' ? di`Donde se puede elegir` : di`Donde se puede escribir` : di`Lo que se puede tocar`}: ${(cajas ? valen : [...new Set(entradas.filter((x) => TOCABLES.has(x.rol)).map(quien))]).slice(0, 14).join(', ')}`}${cajas ? `. ${di`En «en» va el nombre de la caja y en «texto» lo que se pone en ella`}: ${JSON.stringify({ accion, en: (parecidos[0] ?? valen[0]).replace(/^\w+ "(.*)"$/s, '$1'), texto: en })}` : ''}`) };
 }
 
 /** Cómo se llama en una frase lo que Hermes ha señalado: button "Guardar" es «Guardar». */
-export const llamado = (en) => { const t = en.split(' › ').at(-1).replace(/^[a-z]+\s+(?=")/, '').replace(/^"(.*)"/s, '$1').trim(); return t && !/^#\d+$/.test(t) ? `«${t}»` : `uno que no tiene nombre${t && ` (${t})`}`; };
+export const llamado = (en, di = (t, ...v) => String.raw({ raw: t }, ...v)) => { const t = en.split(' › ').at(-1).replace(/^[a-z]+\s+(?=")/, '').replace(/^"(.*)"/s, '$1').trim(); return t && !/^#\d+$/.test(t) ? di`«${t}»` : `${di`uno que no tiene nombre`}${t && ` (${t})`}`; };
 
 /** «+200,-50» como [200, -50]. */
 export const distancia = (a = '') => /^\s*([+-]?\d+)\s*[,;]\s*([+-]?\d+)\s*$/.exec(a)?.slice(1).map(Number);

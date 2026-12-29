@@ -1,0 +1,8 @@
+{
+  "name": "testarudo",
+  "owner": { "name": "HugoCanas", "url": "https://github.com/HugoCanas" },
+  "metadata": { "description": "Testarudo, para Claude Code" },
+  "plugins": [
+    { "name": "testarudo", "source": "./", "description": "Prueba webs como una persona, enseña un vídeo de cada fallo, hace guías con fotos, repite lo que le enseñas y te avisa cuando pase algo." }
+  ]
+}

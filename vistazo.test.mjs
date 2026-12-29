@@ -1,11 +1,12 @@
 // node --test vistazo.test.mjs
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it as prueba } from 'node:test';
+import { pide } from './ajustes.mjs';
 import { secretos } from './codigo.mjs';
 import { sirve } from './manos-web.mjs';
 import { aQuien, claveDe, direccionDe, enDatos, resumen, revisa, sonVarias, vetos, vistazo } from './vistazo.mjs';
@@ -119,6 +120,22 @@ it('si no se puede abrir, dice por qué', async () => {
   await assert.rejects(vistazo({ donde: suya, destino, avisa: () => {} }), /no deja entrar a los programas automáticos \(contesta 403\)/);
   await new Promise((ok) => { casa.close(ok); casa.closeAllConnections(); });
   await assert.rejects(vistazo({ donde: suya, destino, avisa: () => {} }), /No se puede abrir http.*: no hay nada en marcha en esa dirección/);
+});
+
+/** Una web con muchas páginas y botones. `quien` son los que han pedido algo: el que mira las páginas y el que pulsa los botones. */
+async function grande(f) {
+  const pedidas = []; let n = 0; const s = createServer((q, r) => { pedidas.push(q.headers['x-pasada'] ? 'pulsa' : 'mira'); setTimeout(() => r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<!doctype html><html lang="es"><head>${CABEZA}<title>Grande</title></head><body><h1>Página</h1><p>${FRASE}</p>${Array.from({ length: 14 }, () => `<a href="/p${n++}x">p</a> `).join('')}${Array.from({ length: 12 }, (_, i) => `<button>Botón ${'abcdefghijkl'[i]}</button>`).join('')}</body></html>`), 150); });
+  await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); }); try { await f(`http://127.0.0.1:${s.address().port}/`, pedidas); } finally { s.close(); s.closeAllConnections(); }
+}
+for (const [cuando, tope, quien, cuantas] of [['va por las páginas', 15, 'mira', 8], ['pulsa los botones', 1, 'pulsa', 6]]) it(`si se cancela mientras ${cuando}, no pide nada más ni deja el informe a medias`, () => grande(async (donde, pedidas) => {
+  const carpetas = await mkdtemp(join(tmpdir(), 'cancela-')), senal = new AbortController(), acaba = revisa(donde, { tope, avisa: () => {}, carpetas, senal: senal.signal }).then(() => 'entera', (e) => e.message);
+  while (pedidas.filter((x) => x === quien).length < cuantas) await new Promise((ok) => { setTimeout(ok, 20); }); senal.abort(); await new Promise((ok) => { setTimeout(ok, 300); }); const van = pedidas.length;
+  assert.equal(await Promise.race([acaba, new Promise((ok) => { setTimeout(() => ok('sigue'), 8000); })]), 'Parado.'); await new Promise((ok) => { setTimeout(ok, 3000); }); assert.equal(pedidas.length, van); assert.deepEqual(await readdir(carpetas), []);
+}));
+it('una web de fuera se abre con la caja de seguridad del navegador, y salen sus fotos', async () => {
+  const s = createServer((q, r) => r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<!doctype html><html lang="es"><head>${CABEZA}<title>Tienda</title></head><body><h1>Tienda</h1><p>${FRASE}</p></body></html>`)); await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); });
+  const { chromium } = pide('playwright'), lanzaba = chromium.launch, cajas = [], destino = await mkdtemp(join(tmpdir(), 'fuera-')); chromium.launch = (o) => { const fuera = !!o.chromiumSandbox; if (fuera) cajas.push(fuera); return lanzaba.call(chromium, { ...o, ...(o.args && { proxy: undefined, args: [...o.args, '--no-proxy-server', `--host-resolver-rules=MAP tienda.example 127.0.0.1:${s.address().port}`] }) }); };
+  try { await vistazo({ donde: 'http://tienda.example/', destino, avisa: () => {} }); assert.ok(cajas.length > 0); for (const f of ['pc.jpg', 'movil.jpg']) assert.ok((await readFile(join(destino, f))).length > 3000); } finally { chromium.launch = lanzaba; s.close(); s.closeAllConnections(); }
 });
 
 describe('Vistazo', { concurrency: 2 }, () => { for (const x of van) prueba(...x); });

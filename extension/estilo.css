@@ -14,12 +14,14 @@ button.va{background:var(--marca);color:#fff}button.va:hover{background:light-da
 .cosas b{font-size:1.1875rem;color:var(--marca)}.cosas span{font-weight:400;color:var(--floja)}
 .nota,.floja{color:var(--floja);font-size:.9375rem}.mal{color:var(--rojo);font-weight:600}
 .tuyas{list-style:none;margin:.4rem 0 0;padding:0}.tuyas li{display:flex;gap:.5rem;align-items:center;justify-content:space-between}.tuyas a{color:inherit;flex:1;padding:.35rem 0;overflow-wrap:anywhere;text-underline-offset:.2em}
+.medias{list-style:none;margin:0;padding:0;display:grid;gap:.6rem}.medias li{background:var(--plano);border-radius:9px;padding:.8rem .9rem;display:grid;gap:.6rem;overflow-wrap:anywhere}.medias button{background:light-dark(#e4e8ef,#2a303b)}h1:focus{outline:0}
 .quita{background:none;color:var(--floja);font-weight:400;font-size:.9375rem;padding:.35rem .5rem}
 .grabando{display:flex;gap:.6rem;align-items:center}.grabando::before{content:"";width:.8rem;height:.8rem;border-radius:50%;background:#d32f22}.quieto .grabando::before{background:#9aa1ae}
 .dichos{margin:0;padding-inline-start:1.7rem;max-height:calc(100vh - 17rem);overflow:auto}.dichos li{padding-block:.2rem;overflow-wrap:anywhere}.dichos li:last-child{font-weight:600}
 .mandos{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;position:sticky;bottom:0;background:var(--fondo);padding-block:.75rem}.mandos .va{grid-column:1/-1}
+#visto label{font-weight:600}#visto textarea{width:100%;font:inherit;color:inherit;background:var(--fondo);border:1px solid var(--floja);border-radius:9px;padding:.7rem .8rem;resize:vertical}#visto textarea::placeholder{color:var(--floja);opacity:1}
 .fila{display:flex;flex-wrap:wrap;gap:.5rem}
 details{border-top:1px solid var(--raya);padding-block:.7rem}details:last-of-type{border-bottom:1px solid var(--raya)}summary{cursor:pointer;font-weight:600;font-size:1.0625rem}summary::marker{color:var(--floja)}
-.rota summary{color:var(--rojo)}details p{margin-top:.5rem}.sitios{list-style:none;margin:.6rem 0 0;padding:0;display:grid;gap:.45rem}.sitios li{display:flex;gap:.6rem;justify-content:space-between;align-items:start}.sitios span{overflow-wrap:anywhere;min-width:0}.sitios button{flex:none;padding:.35rem .6rem;font-size:.9375rem}
+.rota summary,.peligro{color:var(--rojo)}.consejos{margin:0;padding-inline-start:1.2rem;display:grid;gap:.4rem}details p{margin-top:.5rem}.sitios{list-style:none;margin:.6rem 0 0;padding:0;display:grid;gap:.45rem}.sitios li{display:flex;gap:.6rem;justify-content:space-between;align-items:start}.sitios span{overflow-wrap:anywhere;min-width:0}.sitios button{flex:none;padding:.35rem .6rem;font-size:.9375rem}
 /* la página de una guía */
 body.ancha main{width:min(76rem,100% - 2.5rem);margin-inline:auto;padding-block:clamp(2rem,5vw,3.5rem) 7rem;display:block;font-size:1.0625rem}

@@ -1,0 +1,10 @@
+{
+  "name": "testarudo",
+  "version": "0.1.0",
+  "description": "Prueba webs como una persona, enseña un vídeo de cada fallo, hace guías con fotos, repite lo que le enseñas y te avisa cuando pase algo.",
+  "author": { "name": "HugoCanas", "url": "https://github.com/HugoCanas" },
+  "homepage": "https://github.com/HugoCanas/testarudo",
+  "repository": "https://github.com/HugoCanas/testarudo",
+  "keywords": ["browser", "testing", "accessibility", "guides", "automation", "mcp"],
+  "mcpServers": { "testarudo": { "command": "npx", "args": ["-y", "github:HugoCanas/testarudo#mejoras", "mcp"] } }
+}
