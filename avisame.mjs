@@ -231,7 +231,7 @@ function enPantalla({ titulo, texto = '', donde }) {
 /** El aviso sale en el ordenador y, si la persona lo ha conectado, también en su móvil. Devuelve si ha salido por alguno; con `sinMovil`, del móvil ya se encarga quien llama: puede ser una promesa que diga si allí ha salido. */
 export async function notifica({ sinMovil, ...x }) { const [aqui, alli] = await Promise.all([enPantalla(x), sinMovil || alMovil(x)?.then(() => true, (e) => { console.error(e.message); return false; })]); return aqui || !!alli; }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) (async () => { // sin esperarlo aquí: lo que carga después puede necesitar este mismo archivo, y se quedarían esperándose los dos
   const args = process.argv.slice(2), dicho = args.filter((x) => !x.startsWith('--')), op = (n) => { const x = args.find((y) => y === `--${n}` || y.startsWith(`--${n}=`)); return x && (x.slice(n.length + 3) || true); }, l = pendientes(), cual = (n) => l[Number(n) - 1], cuenta = (a, i) => `${String(i + 1).padStart(3)}. ${a.titulo}: ${a.cuando || di`cuando se pueda`}\n     ${a.sinAviso ? SIN_AVISAR(a) : a.activa ? (a.mal ? di`No he podido mirarlo: ${a.mal}` : di`Lo último que vi: ${a.vio}`) : a.avisado ? di`Ya te avisé: ${a.vio}` : a.mal === SIN_AVISAR(a) ? a.mal : di`Parado: ${a.mal}`}\n     ${a.donde ?? basename(a.guia)}`;
   try {
     if (op('siempre')) { await ponReloj(); console.log(di`Hecho: miro lo pendiente y hago las rutinas a su hora, aunque Testarudo esté cerrado. Para quitarlo: testarudo avisa --solo-abierto`); }
@@ -242,4 +242,4 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     else { const { sitiosDe } = await import('./pide.mjs'), { webs, resto } = sitiosDe(dicho.join(' ')), r = await pendiente({ cuando: resto.replace(/\s+(de|en|on|in|at|from)\s*(?=\s|$)(?=\s*(baj|cuest|pon|cambi|valg|haya|est|$))/i, ' '), donde: webs[0], cada: op('cada') }, { avisa: (t) => console.log(`   ${t}`) }); console.log(`\n${r.dice}`); if (r.a && !(await puesto())) console.log(di`Solo miro mientras Testarudo está abierto. Para que mire siempre: testarudo avisa --siempre`); }
   } catch (e) { console.log(`\n${e.message}`); process.exitCode = 1; }
   process.exit();
-}
+})();

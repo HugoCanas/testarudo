@@ -357,11 +357,11 @@ export function atiende(entra, sale, { plazo = 45000, fresco = 120000, version =
   return { cierra: async () => { lee.close(); for (const [id, x] of oyen) { oyen.delete(id); x.ok({ _meta: { [`${M}subscriptionId`]: id } }); } await m.cierra(); }, fin: new Promise((ok) => { lee.on('close', ok); }) };
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) (async () => { // sin esperarlo aquí: lo que carga después puede necesitar este mismo archivo, y se quedarían esperándose los dos
   console.log = console.info = console.error; // por la salida solo van los mensajes: lo demás la estropearía
   const [de] = process.argv.slice(2).filter((x) => !x.startsWith('--')), { version } = JSON.parse(readFileSync(new URL('package.json', import.meta.url), 'utf8'));
   const s = atiende(process.stdin, process.stdout, { de, version }), adios = () => s.cierra().finally(() => process.exit());
   if (process.stdin.isTTY) console.error(`${di`Esto lo arranca tu IA, no hace falta que lo abras tú. Para conectarla:`}\n\n  claude mcp add testarudo -- npx -y ${JSON.parse(readFileSync(new URL('package.json', import.meta.url), 'utf8')).desde} mcp\n`);
   for (const x of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(x, adios);
   s.fin.then(adios); let ocupada; setInterval(async () => { if (ocupada) return; ocupada = true; try { await pasada(); await tanda(); } catch (e) { console.error(e.message); } ocupada = false; }, 60000).unref(); // mientras la IA esté abierta, también se mira lo pendiente y se hacen las rutinas
-}
+})();

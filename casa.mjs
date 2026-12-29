@@ -192,7 +192,7 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
   return { url: `http://127.0.0.1:${s.address().port}/${suya}/`, s, cola, cierra: () => { clearInterval(tic); sinMovil?.abort(); corta?.abort(); habla?.c.cierra(); for (const t of cola) if (!t.acaba) { if (t.senal) t.senal.abort(); else mata(t.h.pid); } s.close(); s.closeAllConnections(); } };
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) (async () => { // sin esperarlo aquí: lo que carga después puede necesitar este mismo archivo, y se quedarían esperándose los dos
   const abre = (u) => { if (!process.argv.includes('--sin-abrir')) abreFuera(entrada(u)); };
   for (let puerto = PUERTO; ; puerto++) try { // si ese sitio lo tiene otro programa, o el Testarudo de otra persona, se abre al lado
     const c = await casa({ puerto });
@@ -203,4 +203,4 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     if (e.code !== 'EADDRINUSE' || puerto >= PUERTO + 9) throw e; const u = `http://127.0.0.1:${puerto}/`;
     if (await esMia(u)) { console.log(di`Ya estaba abierto.`); abre(`${u}${llaveDe(puerto)}/`); break; }
   }
-}
+})();

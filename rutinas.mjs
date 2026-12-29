@@ -108,7 +108,7 @@ export async function tanda({ cual, ahora = Date.now(), ia = buscaIA, avisale = 
   return salen;
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) (async () => { // sin esperarlo aquí: lo que carga después puede necesitar este mismo archivo, y se quedarían esperándose los dos
   const args = process.argv.slice(2), dicho = args.filter((x) => !x.startsWith('--')).join(' '), op = (n) => args.find((y) => y.startsWith(`--${n}=`))?.slice(n.length + 3), l = rutinas(), cual = (n) => { const x = l[Number(n) - 1]; if (!x) throw new Error(di`No hay ninguna con ese número. Con «testarudo cada» salen todas.`); return x; };
   try {
     if (op('quita')) { const x = cual(op('quita')); await quitaRutina(x.id); console.log(di`Quitada: ${x.titulo ?? x.que}`); }
@@ -117,4 +117,4 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     else console.log(l.length ? l.map((x, i) => `${String(i + 1).padStart(3)}. ${x.titulo ?? x.que}\n     ${x.activa ? di`${diceCuando(x)}. La próxima, ${new Date(x.proxima).toLocaleString(LENGUA, { weekday: 'long', hour: 'numeric', minute: '2-digit' })}` : di`Terminada`}${x.ultima ? `\n     ${corta(x.ultima.dice.replace(/\s+/g, ' '), 300)}` : ''}`).join('\n') : `${di`No hay ninguna rutina. Por ejemplo:`}\n  testarudo cada "${di`mañana a las 8 mira mi-periodico.com y hazme un resumen`}"`);
   } catch (e) { console.log(`\n${e.message}`); process.exitCode = 1; }
   process.exit();
-}
+})();

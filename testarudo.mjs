@@ -439,7 +439,7 @@ export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = fa
   return { c, quien: quien.quien, destino, nombre, carpeta, donde, cierra, vueltas: focos.length, hechas, corte, tiempos, codigo: nadie(), minutos: (Date.now() - empieza) / 60000 };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) (async () => { // sin esperarlo aquí: lo que carga después puede necesitar este mismo archivo, y se quedarían esperándose los dos
   const [abre, arregla, sigue, pistas] = ['--abre', '--arregla', '--sigue', '--pistas'].map((x) => process.argv.includes(x)), carpetas = process.argv.slice(2).filter((x) => !x.startsWith('--')), vueltas = /^\d+$/.test(carpetas.at(-1)) ? Number(carpetas.pop()) : undefined;
   const sesiones = guardaEn('sesiones');
   if (!carpetas.length) { console.log('Escribe detrás la dirección de una web (mi-web.com, localhost:5173) o la carpeta de un proyecto.'); process.exit(1); }
@@ -469,4 +469,4 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   await android.apaga();
   console.log(`\nTodas: ${join(sesiones, 'index.html')}`);
   if (abre && hecho !== undefined) abreFuera(hecho ?? join(sesiones, 'index.html'));
-}
+})();

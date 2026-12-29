@@ -218,11 +218,11 @@ export async function arreglaSesion(sesiones, s, numeros = []) {
   return pagina;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) (async () => { // sin esperarlo aquí: ver arranca.test.mjs
   const [suya, ...resto] = process.argv.slice(2).filter((x) => !x.startsWith('--')), sesiones = join(dirname(fileURLToPath(import.meta.url)), 'sesiones'), s = suya && (await leidas(sesiones)).findLast((x) => x.carpeta === resolve(suya));
   if (!s) { console.log(suya ? 'Testarudo todavía no ha probado esa carpeta. Arrástrala primero a testarudo.bat.' : 'Falta la carpeta del proyecto.'); process.exit(1); }
   await enciende(esApp(s.carpeta));
   const pagina = await arreglaSesion(sesiones, s, resto.map(Number)).finally(apaga);
   if (!pagina) console.log('No hay nada que arreglar: los fallos que encontró Testarudo ya no salen.');
   else if (process.argv.includes('--abre')) spawn('explorer.exe', [pagina]);
-}
+})();

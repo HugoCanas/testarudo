@@ -89,8 +89,8 @@ export async function repasa(sesiones, carpetas = [], avisa = console.log, juez 
   return pintaRepaso(sesiones);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) (async () => { // sin esperarlo aquí: ver arranca.test.mjs
   const pagina = await repasa(guardaEn('sesiones'), process.argv.slice(2).filter((x) => !x.startsWith('--')));
   console.log(`\n${pagina}`);
   if (process.argv.includes('--abre')) abreFuera(pagina);
-}
+})();

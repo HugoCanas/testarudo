@@ -213,7 +213,7 @@ export const enteroDe = (app) => (servidorDe(app) ? dirname(app) : app);
 /** La carpeta del servidor de la app, si está al lado, como en los trabajos en grupo. */
 export const servidorDe = (app) => ['backend', 'servidor', 'server', 'api', 'symfony'].map((d) => join(dirname(app), d)).find(existsSync);
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) (async () => { // sin esperarlo aquí: ver arranca.test.mjs
   const [app, otra] = process.argv.slice(2).filter((x) => !x.startsWith('--')).map((x) => resolve(x));
   if (!app) { console.log('Falta la carpeta de la app.'); process.exit(1); }
   const servidor = otra ?? servidorDe(app), destino = join(AQUI, 'dobles', nombreDe(app)), hoja = join(destino, 'doble.json'), copia = join(destino, 'app');
@@ -233,4 +233,4 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log(`\n${url}\n${entrar}\n\nSi trabajas con «ionic serve» o «npm run dev», pon esta dirección en vez de la del servidor: ${url}${new URL(doble.bases[0]).pathname}\nPara acabar, cierra esta ventana.\n`);
     spawn('explorer.exe', [url]);
   }
-}
+})();

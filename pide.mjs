@@ -198,7 +198,7 @@ export function charla({ m, mas = [], buscaIa = buscaIA, sale = () => {}, pregun
 /** Sin IA y sin haberlo entendido: qué se puede hacer. */
 export const sinIa = (duda, tools = []) => [duda?.cuales ? `${di`¿Cuál de estas?`} ${duda.cuales.map((t) => `«${t}»`).join(', ')}` : duda?.faltan ? di`Sé hacer «${tools.find((t) => t.carpeta === duda.carpeta)?.title}», pero esto no lo he entendido: ${duda.faltan.join(', ')}.` : '', di`Para entender cualquier cosa me hace falta una IA.`].filter(Boolean).join('\n');
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) (async () => { // sin esperarlo aquí: lo que carga después puede necesitar este mismo archivo, y se quedarían esperándose los dos
   const dicho = process.argv.slice(2).filter((x) => !x.startsWith('--')).join(' '), consola = process.stdin.isTTY && process.stdout.isTTY ? createInterface({ input: process.stdin, output: process.stdout }) : undefined, corta2 = new AbortController(); let mal = 0, van = '';
   /** Lo que hay que preguntarle a la persona: si sí o si no, cuál de una lista, o un dato. */
   const pregunta = async ({ message, requestedSchema: { properties = {} } }) => {
@@ -214,4 +214,4 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     else for (console.log(di`Dime qué necesitas, con tus palabras. Para acabar, pulsa Intro sin escribir nada.`); ;) { const t = (await consola.question('\n> ')).trim(); if (!t) break; await c.pide(t, corta2.signal).catch((e) => console.log(`\n${e.message}`)); }
   } catch (e) { mal = 1; console.log(`\n${e.message}`); }
   consola?.close(); await m.cierra(); process.exit(mal);
-}
+})();
