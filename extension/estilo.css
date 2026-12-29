@@ -14,6 +14,7 @@ button.va{background:var(--marca);color:#fff}button.va:hover{background:light-da
 .cosas b{font-size:1.1875rem;color:var(--marca)}.cosas span{font-weight:400;color:var(--floja)}
 .nota,.floja{color:var(--floja);font-size:.9375rem}.mal{color:var(--rojo);font-weight:600}
 .tuyas{list-style:none;margin:.4rem 0 0;padding:0}.tuyas li{display:flex;gap:.5rem;align-items:center;justify-content:space-between}.tuyas a{color:inherit;flex:1;padding:.35rem 0;overflow-wrap:anywhere;text-underline-offset:.2em}
+.medias{list-style:none;margin:0;padding:0;display:grid;gap:.6rem}.medias li{background:var(--plano);border-radius:9px;padding:.8rem .9rem;display:grid;gap:.6rem;overflow-wrap:anywhere}.medias button{background:light-dark(#e4e8ef,#2a303b)}h1:focus{outline:0}
 .quita{background:none;color:var(--floja);font-weight:400;font-size:.9375rem;padding:.35rem .5rem}
 .grabando{display:flex;gap:.6rem;align-items:center}.grabando::before{content:"";width:.8rem;height:.8rem;border-radius:50%;background:#d32f22}.quieto .grabando::before{background:#9aa1ae}
 .dichos{margin:0;padding-inline-start:1.7rem;max-height:calc(100vh - 17rem);overflow:auto}.dichos li{padding-block:.2rem;overflow-wrap:anywhere}.dichos li:last-child{font-weight:600}

@@ -1,13 +1,15 @@
-// Revisa la página que se está viendo: lo que se mira desde dentro es lo mismo que mira Vistazo, y los enlaces se comprueban desde aquí, sin entrar en ellos con tu cuenta.
+// Revisa la página que se está viendo: lo que se mira desde dentro es lo mismo que mira Vistazo, y los enlaces se comprueban desde aquí, sin tu cuenta. Con ella solo se pregunta si existe (HEAD) uno de la misma web que sin ella no está: hay páginas que solo ve quien ha entrado.
 import { deAxe, deCasa, deLoLeido, deSiMisma, NO_TOCAR, secretos, VE, vetos } from './comun/juzga.mjs';
 import { di, IDIOMA } from './lengua.mjs';
 
 const enPagina = async (tabId, func, args = []) => (await chrome.scripting.executeScript({ target: { tabId }, func, args }))[0]?.result, corta = (t, n) => (t.length > n ? `${t.slice(0, n)}…` : t);
-const trae = (u, n = 8000) => fetch(u, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(n) });
-/** Si esa dirección no está. Solo cuenta lo que falla dos veces; si no contesta, no se sabe. */
+const trae = (u, n = 8000, mas = {}) => fetch(u, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(n), ...mas });
+const FALTA = [404, 410];
+/** Si esa dirección no está. Solo cuenta lo que falla dos veces y, en la misma web, tampoco está con la cuenta de la persona; si no contesta, no se sabe. */
 async function noEsta(u, casa) {
-  const pregunta = async () => { try { const r = await trae(u); r.body?.cancel(); return [404, 410].includes(r.status) ? di`no existe (${r.status})` : r.status >= 500 && new URL(u).origin === casa ? di`el servidor falla (${r.status})` : ''; } catch { return ''; } };
-  return (await pregunta()) && pregunta();
+  let falta; const pregunta = async () => { try { const r = await trae(u); r.body?.cancel(); falta = FALTA.includes(r.status); return falta ? di`no existe (${r.status})` : r.status >= 500 && new URL(u).origin === casa ? di`el servidor falla (${r.status})` : ''; } catch { return ''; } };
+  const dice = (await pregunta()) && (await pregunta()); if (!dice || !falta || new URL(u).origin !== casa) return dice;
+  return FALTA.includes(await trae(u, 8000, { method: 'HEAD', credentials: 'include' }).then((r) => r.status, () => 0)) ? dice : '';
 }
 /** Lo que está mal en esa pestaña, de lo más grave a lo menos: [{ tipo, grave, que, importa, arreglo, sitios: [{ quien, dice, sel }] }]. */
 export async function revisa(tab, { avisa = () => {} } = {}) {

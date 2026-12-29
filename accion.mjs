@@ -17,7 +17,7 @@ export async function avisa(d, { clave, repo, llave, vez, api = 'https://api.git
     if (!r.ok) throw new Error(di`GitHub ha contestado ${r.status} al dejar el aviso.`);
     return r.json();
   };
-  const suyo = (await pide('GET', '?state=open&per_page=100')).find((x) => !x.pull_request && x.user?.type === 'Bot' && x.body?.includes(marca(clave)));
+  let suyo; for (let n = 1, l; !suyo && (n === 1 || l.length === 100); n++) { l = await pide('GET', `?state=open&per_page=100&page=${n}`); suyo = l.find((x) => !x.pull_request && x.user?.type === 'Bot' && x.body?.includes(marca(clave))); } // vienen de cien en cien, y el suyo puede ser de los viejos
   if (!d.rotas) { if (!suyo) return 'nada'; await pide('POST', `/${suyo.number}/comments`, { body: `✔ ${di`Ya no hay nada roto.`} ${vez}` }); await pide('PATCH', `/${suyo.number}`, { state: 'closed' }); return 'cierra'; }
   const title = `${d.nombre}: ${d.titulo}`, body = `${marca(clave)}\n${resumen(d)}\n${di`Las fotos están en`} ${vez} (Artifacts).`;
   if (!suyo) { await pide('POST', '', { title, body }); return 'abre'; }
@@ -26,8 +26,11 @@ export async function avisa(d, { clave, repo, llave, vez, api = 'https://api.git
   await pide('POST', `/${suyo.number}/comments`, { body: `${di`Se ha roto algo más:`}\n\n${nuevo.map((a) => `- ${a.que}`).join('\n')}\n\n${vez}` }); return 'añade';
 }
 
+/** GitHub toma por orden suya la línea que empieza por «::» y lo que lleva «##[», y ahí puede salir lo que pone una web: que no lo parezca. */
+const sinOrdenes = (t) => String(t).replace(/^([\s\x85]*):(?=:)/gm, '$1: ').replaceAll('##[', '## ['), llano = (t) => String(t).replace(/\s*[\r\n]+\s*/g, ' ');
 /** Mira la web y deja todo donde GitHub lo busca. `memoria` guarda lo de la última vez, que es lo que se conserva de un día para otro. */
-export async function accion(e = process.env, { mira = revisa, trae, espera = 30000, dice = console.log } = {}) {
+export async function accion(e = process.env, { mira = revisa, trae, espera = 30000, dice: escribe = console.log } = {}) {
+  const dice = (t) => escribe(sinOrdenes(t));
   const web = existsSync(e.WEB ?? '') ? resolve(e.WEB) : direccionDe(e.WEB); if (!web) throw new Error(di`No encuentro ${e.WEB || '«web»'}. Pon la dirección de una web (mi-web.com) o la carpeta de un proyecto.`);
   const clave = claveDe(web), raiz = join(e.RUNNER_TEMP, 'testarudo'), memoria = join(e.RUNNER_TEMP, 'testarudo-antes'), carpetas = join(raiz, 'vistazos'), sale = (k, v) => (e.GITHUB_OUTPUT ? appendFile(e.GITHUB_OUTPUT, `${k}=${v}\n`) : undefined);
   await mkdir(carpetas, { recursive: true }); if (existsSync(memoria)) await cp(memoria, carpetas, { recursive: true });
@@ -36,7 +39,7 @@ export async function accion(e = process.env, { mira = revisa, trae, espera = 30
   catch (x) { if (!x.portada) throw x; d = { nombre: clave, titulo: di`No se puede abrir`, rotas: 1, avisos: [{ que: x.message, porque: '', arreglo: '', roto: true, sitios: [] }] }; }
   if (destino) { await rm(memoria, { recursive: true, force: true }); await mkdir(join(memoria, basename(destino)), { recursive: true }); await cp(join(destino, 'vistazo.json'), join(memoria, basename(destino), 'vistazo.json')); await sale('folder', destino); }
   await sale('broken', d.rotas); await sale('name', clave.replace(/[^\w.-]/g, '-')); if (e.GITHUB_STEP_SUMMARY) await appendFile(e.GITHUB_STEP_SUMMARY, resumen(d));
-  dice(`\n${d.nombre}: ${d.titulo}`); for (const a of d.avisos) dice(`${a.roto ? '✘' : '·'} ${a.que}${a.sitios.slice(0, 5).map((x) => `\n    ${[x.quien, x.dice].filter(Boolean).join(': ') || x.pagina}`).join('')}`);
+  dice(`\n${d.nombre}: ${d.titulo}`); for (const a of d.avisos) dice(`${a.roto ? '✘' : '·'} ${llano(a.que)}${a.sitios.slice(0, 5).map((x) => `\n    ${llano([x.quien, x.dice].filter(Boolean).join(': ') || x.pagina)}`).join('')}`);
   if (e.ISSUE === 'true') dice({ nada: '', abre: di`He abierto un aviso en el repositorio.`, igual: di`El aviso que había sigue igual.`, 'añade': di`He añadido lo nuevo al aviso que había.`, cierra: di`He cerrado el aviso: ya está arreglado.` }[await avisa(d, { clave, repo: e.GITHUB_REPOSITORY, llave: e.GITHUB_TOKEN, api: e.GITHUB_API_URL, vez: `${e.GITHUB_SERVER_URL}/${e.GITHUB_REPOSITORY}/actions/runs/${e.GITHUB_RUN_ID}`, trae })]);
   return d;
 }
@@ -70,4 +73,4 @@ export async function cadaDia(web, { repo = process.cwd(), desde, idioma }) {
   const f = join(repo, '.github', 'workflows', 'testarudo-web.yml'); await mkdir(dirname(f), { recursive: true }); await writeFile(f, FLUJO(comoAccion(desde), JSON.stringify(web), idioma)); return f;
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) await accion().catch((e) => { console.log(`::error::${e.message.replace(/\r?\n/g, ' ')}`); process.exitCode = 1; });
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) await accion().catch((e) => { console.log(`::error::${llano(e.message)}`); process.exitCode = 1; });

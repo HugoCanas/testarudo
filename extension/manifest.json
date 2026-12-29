@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "__MSG_dice__",
   "default_locale": "es",
-  "minimum_chrome_version": "116",
+  "minimum_chrome_version": "123",
   "icons": {
     "16": "iconos/16.png",
     "32": "iconos/32.png",
@@ -22,7 +22,8 @@
   },
   "permissions": [
     "sidePanel",
-    "scripting"
+    "scripting",
+    "unlimitedStorage"
   ],
   "optional_host_permissions": [
     "<all_urls>"

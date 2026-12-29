@@ -7,16 +7,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { accion, comoAccion } from './accion.mjs';
+import { accion, avisa, comoAccion } from './accion.mjs';
 
 const CABEZA = '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Pan</title></head><body>';
 /** Un GitHub de mentira, con sus avisos. */
 function github() {
   const avisos = [{ number: 1, state: 'open', title: 'De otra persona', body: '<!-- testarudo:web -->', user: { type: 'User' } }], pedido = [];
   return { avisos, pedido, trae: async (u, { method, headers, body }) => {
-    const ruta = new URL(u).pathname.replace('/repos/ana/pan/issues', ''), b = body && JSON.parse(body); pedido.push(`${method} ${ruta || '/'}`); assert.equal(headers.authorization, 'Bearer llave');
+    const pagina = Number(new URL(u).searchParams.get('page') ?? 1), ruta = new URL(u).pathname.replace('/repos/ana/pan/issues', ''), b = body && JSON.parse(body); pedido.push(`${method} ${ruta || '/'}`); assert.equal(headers.authorization, 'Bearer llave');
     const da = (x) => ({ ok: true, status: 200, json: async () => x });
-    if (method === 'GET') return da(avisos.filter((x) => x.state === 'open'));
+    if (method === 'GET') return da(avisos.filter((x) => x.state === 'open').reverse().slice((pagina - 1) * 100, pagina * 100)); // como el de verdad: lo nuevo primero, de cien en cien
     if (!ruta) { avisos.push({ number: avisos.length + 1, state: 'open', user: { type: 'Bot' }, dicen: [], ...b }); return da({}); }
     const a = avisos.find((x) => x.number === Number(ruta.split('/')[1])); if (ruta.endsWith('/comments')) a.dicen.push(b.body); else Object.assign(a, b); return da({});
   } };
@@ -32,6 +32,18 @@ it('en GitHub mira la web, abre un aviso cuando algo se rompe, no lo repite y lo
   r = await pasa('<h1>Pan</h1><a href="no.html">Escribe a @ana</a><p>Precio: undefined €</p>'); assert.deepEqual([r.pedido, suyo.dicen.length], [['GET /', 'PATCH /2', 'POST /2/comments'], 1]); assert.match(suyo.dicen[0], /Se ha roto algo más:\n\n- Se leen cosas que no tendrían que salir/);
   r = await pasa('<h1>Pan</h1>'); assert.match(r.sale, /broken=0/); assert.deepEqual([suyo.state, suyo.dicen.length, g.avisos[0].state], ['closed', 2, 'open']);
   r = await pasa('<h1>Pan</h1>'); assert.deepEqual(r.pedido, ['GET /'], 'si no hay nada roto ni aviso abierto, no hace nada');
+});
+
+it('encuentra su aviso aunque haya cien cosas abiertas después', async () => {
+  const g = github(), d = (rotas) => ({ rotas, nombre: 'web', titulo: 'Hay 1 cosa rota', avisos: [] }), una = (rotas) => avisa(d(rotas), { clave: 'web', repo: 'ana/pan', llave: 'llave', vez: '', trae: g.trae });
+  assert.equal(await una(1), 'abre'); for (let i = 0; i < 230; i++) g.avisos.push({ number: g.avisos.length + 1, state: 'open', title: 'Otra cosa', body: '', user: { type: 'User' } });
+  assert.equal(await una(1), 'igual'); assert.equal(await una(0), 'cierra'); assert.equal(g.avisos[1].state, 'closed'); for (let i = 0; i < 68; i++) g.avisos.push({ number: g.avisos.length + 1, state: 'open', user: { type: 'User' } }); assert.equal(await una(0), 'nada', 'con 300 justos, acaba');
+});
+
+it('lo que pone la web no puede dar órdenes al registro de GitHub', async () => {
+  const d = await mkdtemp(join(tmpdir(), 'accion-')), web = join(d, 'web'), dice = []; await mkdir(web); await writeFile(join(web, 'index.html'), `${CABEZA}<h1>Pan</h1><script>throw new Error('x\\n::stop-commands::fin\\r::add-mask::a ##[add-mask]b')</script>`);
+  await accion({ WEB: web, RUNNER_TEMP: join(d, 'tmp') }, { dice: (x) => dice.push(x) }); const t = dice.join('\n'); assert.match(t, /stop-commands/); assert.doesNotMatch(t, /^\s*::|##\[/m);
+  const mal = async () => { throw Object.assign(new Error('No se abre\n::error::mentira'), { portada: true }); }; dice.length = 0; await accion({ WEB: 'mi-web.com', RUNNER_TEMP: d }, { mira: mal, espera: 1, dice: (x) => dice.push(x) }); assert.match(dice.join('\n'), /mentira/); assert.doesNotMatch(dice.join('\n'), /^\s*::/m);
 });
 
 it('si la web está apagada lo intenta otra vez, y si sigue igual, avisa', async () => {
