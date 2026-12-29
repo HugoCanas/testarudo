@@ -12,6 +12,23 @@ It's free, there's no account to create and it works on Windows, Mac and Linux. 
 
 ## Getting started
 
+### On Windows, with a double click
+
+1. Download the ZIP: at the top of this page, the green **Code** button and then **Download ZIP**.
+2. Right-click the ZIP, choose **Extract all** and go into the folder you get. If you open it without extracting it, it doesn't work.
+3. Double-click **Instalar Testarudo** (“Install Testarudo”). It tells you what it's going to do and waits for you to say yes.
+
+You get an icon on the desktop and another in the Start menu. When you open it, its page shows up in your browser, and you type what you need there in your own words. You don't need administrator rights or to install anything first: if you don't have Node.js, which is what makes it run, it downloads it from its official website and keeps it in Testarudo's folder.
+
+> [!NOTE]
+> Windows will probably warn you that it doesn't know the program. That's because it has no digital signature, which costs money. The warning doesn't say it's bad, or that it's good: if you downloaded the ZIP from this page and want to go on, press “More info” and “Run anyway”. If you don't trust it, or your antivirus blocks it, don't install it, and don't turn off any protection.
+
+- **To close it:** closing the tab isn't enough. Press “Close Testarudo”, at the bottom of its page.
+- **To update it:** download the ZIP again and repeat the steps. Your data and your guides stay.
+- **To remove it:** Settings > Apps > Testarudo. What's yours isn't deleted, and it tells you which folders it's in.
+
+### From the terminal, on Windows, Mac or Linux
+
 1. Install [Node.js](https://nodejs.org), version 22 or newer. It's the program that makes it run.
 2. Open a terminal. On Windows: press the Windows key, type `cmd` and press Enter.
 3. Paste this and press Enter:
@@ -20,7 +37,7 @@ It's free, there's no account to create and it works on Windows, Mac and Linux. 
    npx -y github:HugoCanas/testarudo#mejoras
    ```
 
-Its page opens in your browser. Type what you need there, in your own words.
+Its page opens in your browser.
 
 > [!NOTE]
 > The first time takes longer, because it's downloading. It uses the Chrome or Edge you already have. It speaks English or Spanish, whichever your computer uses; to choose, add `--language=en`.
@@ -64,7 +81,7 @@ It opens the site on a computer and on a phone, and in a minute shows you each f
 
 ## From the terminal
 
-Always type `npx -y github:HugoCanas/testarudo#mejoras` followed by one of these:
+With Node.js installed, always type `npx -y github:HugoCanas/testarudo#mejoras` followed by one of these:
 
 | Command | What it does |
 |---|---|

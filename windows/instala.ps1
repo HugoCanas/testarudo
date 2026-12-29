@@ -17,7 +17,7 @@ try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { 
 
 $Base = Join-Path $env:LOCALAPPDATA 'Programs\Testarudo'; $Programa = "$Base\programa"; $Nuevo = "$Base\nuevo"; $Antes = "$Base\antes"; $Apuntes = "$Base\instalacion.txt"
 $Origen = Split-Path $PSScriptRoot; $Suya = Join-Path $env:USERPROFILE 'testarudo'; $Datos = Join-Path $env:LOCALAPPDATA 'testarudo'; $Tarea = 'testarudo-avisos' # la de reloj.mjs
-$Clave = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Testarudo'; $Menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Testarudo'; $Icono = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Testarudo.lnk'
+$Clave = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Testarudo'; $Menu = Join-Path ([Environment]::GetFolderPath('Programs', 'DoNotVerify')) 'Testarudo'; $Icono = Join-Path ([Environment]::GetFolderPath('DesktopDirectory', 'DoNotVerify')) 'Testarudo.lnk'
 $PowerShell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 
 function Hay($ruta) { Test-Path -LiteralPath $ruta }
