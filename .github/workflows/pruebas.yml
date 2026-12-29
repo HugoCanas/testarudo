@@ -2,6 +2,7 @@
 name: Pruebas
 on:
   push:
+    paths-ignore: ['*.md', 'fotos/**'] # lo que solo se lee no hace falta probarlo
   workflow_dispatch:
 permissions:
   contents: read
