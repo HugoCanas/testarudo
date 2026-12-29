@@ -19,9 +19,12 @@ it('si no se puede guardar, se acuerda de que quedan cambios y no abre la guía 
   await p.evaluate(() => { self.falla = 2; }); await p.locator('.titulo').fill('Pan'); await p.click('#guarda'); assert.equal(await dice(), 'EBUSY'); assert.deepEqual(await hecho(), ['guarda']);
   const ver = p.getByRole('button', { name: 'Ver la guía' }); await ver.click(); assert.deepEqual(await hecho(), ['guarda'], 'vuelve a intentarlo y, como falla, no abre'); await ver.click(); assert.deepEqual(await hecho(), ['guarda', 'abre']);
 });
-it('avisa al cerrar con cambios sin guardar, y sin ellos no', async () => {
+// Cada caso en su ventana: en el Chromium de GitHub, la que ya ha cancelado un cierre no llega a decir que se cierra la segunda vez
+it('avisa al cerrar con cambios sin guardar', async () => {
   const salen = []; p.on('dialog', (d) => { salen.push(d.type()); d.dismiss(); }); await p.locator('.titulo').fill('Pan'); await p.close({ runBeforeUnload: true }); for (let i = 0; !salen.length && i < 40; i++) await p.waitForTimeout(50); assert.deepEqual(salen, ['beforeunload']);
-  await p.click('#guarda'); const cerrada = p.waitForEvent('close', { timeout: 5000 }); await p.close({ runBeforeUnload: true }); await cerrada; assert.equal(salen.length, 1);
+});
+it('si ya se ha guardado, se cierra sin avisar', async () => {
+  const salen = []; p.on('dialog', (d) => { salen.push(d.type()); d.dismiss(); }); await p.locator('.titulo').fill('Pan'); await p.click('#guarda'); assert.deepEqual(await hecho(), ['guarda']); const cerrada = p.waitForEvent('close', { timeout: 5000 }); await p.close({ runBeforeUnload: true }); await cerrada; assert.deepEqual(salen, []);
 });
 it('se puede tapar algo sin ratón', async () => {
   const b = p.getByRole('button', { name: 'Tapar algo' }); assert.equal(await b.count(), 2); await b.first().focus(); await p.keyboard.press('Enter'); assert.deepEqual(await foco(), ['tapa', '']); assert.match(await dice(), /sin guardar/);
