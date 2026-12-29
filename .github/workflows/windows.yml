@@ -16,4 +16,13 @@ jobs:
       - run: mkdir sale
       - name: Prueba
         continue-on-error: true
+        shell: bash
         run: node --test --test-concurrency=1 --test-reporter=spec instala.test.mjs
+      - name: Ventanas
+        continue-on-error: true
+        shell: powershell
+        run: .\fotos.ps1
+      - name: Fotos
+        shell: pwsh
+        run: |
+          foreach ($f in Get-ChildItem sale -File) { "FOTO $($f.Name)"; $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName)); for ($i = 0; $i -lt $b.Length; $i += 2000) { "B64 " + $b.Substring($i, [Math]::Min(2000, $b.Length - $i)) }; "FIN" }

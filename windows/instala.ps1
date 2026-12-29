@@ -55,7 +55,7 @@ function Baja($url, $a) {
       $r = $q.GetResponse(); $total = $r.ContentLength; $de = $r.GetResponseStream(); $f = [IO.File]::Create($a); $trozo = New-Object byte[] 262144; $van = 0; $dicho = -10
       while (($n = $de.Read($trozo, 0, $trozo.Length)) -gt 0) { $f.Write($trozo, 0, $n); $van += $n; if ($total -gt 5MB -and ($p = [int][Math]::Floor(100 * $van / $total)) -ge $dicho + 10) { $dicho = $p - $p % 10; Dime "    $dicho %" } }
       if ($total -gt 0 -and $van -ne $total) { throw (T 'la descarga se ha cortado' 'the download was cut off') }; return
-    } catch { if ($vez -ge 3) { throw ((T 'No he podido descargar {0}: {1} Comprueba que tienes Internet y vuelve a probar.' 'I could not download {0}: {1} Check your Internet connection and try again.') -f $url, $_.Exception.GetBaseException().Message) } }
+    } catch { if ($vez -ge 3) { throw ((T 'No he podido descargar {0}: {1}. Comprueba que tienes Internet y vuelve a probar.' 'I could not download {0}: {1}. Check your Internet connection and try again.') -f $url, $_.Exception.GetBaseException().Message.Trim().TrimEnd('.')) } }
     finally { foreach ($x in $f, $de, $r) { if ($x) { $x.Dispose() } } }
     Start-Sleep -Seconds 2
   }
@@ -142,7 +142,7 @@ function Instala {
   } catch { try { Borra $Nuevo } catch { }; if ($abierto -and (Hay "$Menu\Testarudo.lnk")) { Abre }; throw }
   finally { $env:Path, $env:NODE_OPTIONS, $env:NODE_USE_SYSTEM_CA = $guarda }
   if ($habia) { try { Rescata $Antes $Programa; Borra $Antes } catch { Add-Content -LiteralPath $Apuntes "$_" -Encoding UTF8 } } # si algo lo tiene cogido, se tira la próxima vez
-  $script:Estaba = $false; try { PonAccesos ((-not $habia) -or (Hay $Icono)); Apuntalo $version } catch { throw ((T 'El programa está puesto, pero no he podido poner sus iconos: {0} Vuelve a abrir «Instalar Testarudo».' 'The program is in place, but I could not add its icons: {0} Open “Instalar Testarudo” again.') -f $_.Exception.Message) } # si quitó el icono del escritorio, no se le vuelve a poner
+  $script:Estaba = $false; try { PonAccesos ((-not $habia) -or (Hay $Icono)); Apuntalo $version } catch { throw ((T 'El programa está puesto, pero no he podido poner sus iconos: {0}. Vuelve a abrir «Instalar Testarudo».' 'The program is in place, but I could not add its icons: {0}. Open “Instalar Testarudo” again.') -f $_.Exception.Message.Trim().TrimEnd('.')) } # si quitó el icono del escritorio, no se le vuelve a poner
   $t = LaTarea; $con = if ($t) { "$($t.Actions[0].Arguments)" } # la de los avisos, si la puso otro Testarudo (con npx, desde otra carpeta), pasa a este: el otro puede desaparecer
   if ($t -and $con -notlike '*--carpeta=*' -and $con.IndexOf("$Programa\", [StringComparison]::OrdinalIgnoreCase) -lt 0) { $era = $env:TESTARUDO_IDIOMA; if ($con -match '--idioma=(\w+)') { $env:TESTARUDO_IDIOMA = $Matches[1] }; Corre "$Programa\node\node.exe" "$Programa\avisame.mjs" '--siempre' | Out-Null; $env:TESTARUDO_IDIOMA = $era }
   Write-Host; Dime (T 'Listo. Testarudo está instalado.' 'Done. Testarudo is installed.'); Write-Host
