@@ -1,0 +1,154 @@
+/// Las direcciones a las que contesta un servidor hecho con Symfony, y quién puede entrar en cada una.
+namespace testarudo.planos
+
+/// Una dirección del servidor. `metodo` vacío es que valen todos.
+@derive(Eq, Show)
+pub struct Ruta { pub metodo: str, pub ruta: str, pub archivo: str, pub linea: u64, pub entra: str }
+
+/// Una línea del `access_control`: quién entra en las direcciones que encajan con ese patrón.
+priv struct Permiso { patron: str, rol: str, metodos: str }
+
+const PERMISO: str = r#"^\s*-\s*\{\s*path:\s*['"]?([^,'"]+)['"]?,\s*roles:\s*\[?['"]?(\w+)[^}\n]*?(?:methods:\s*\[([^\]]*)\])?\s*\}"#
+const EN_YAML: str = r"^\w[\w.]*:\n(?:[ \t]+.*\n?)*"
+
+/// Lo que dice el archivo de seguridad del proyecto, si lo tiene.
+priv fn los_permisos(archivos: Vec<Archivo>) -> Vec<Permiso> {
+    for a in archivos {
+        if !a.ruta.ends_with("security.yaml") && !a.ruta.ends_with("security.yml") { continue }
+        return [Permiso {
+            patron: h.grupo(a.texto, 1) ?? "",
+            rol: h.grupo(a.texto, 2) ?? "",
+            metodos: h.grupo(a.texto, 3) ?? "",
+        } for h in testarudo.js.regla(PERMISO, "m").todas(a.texto)]
+    }
+    []
+}
+
+/// El rol, dicho para una persona.
+priv fn dice(rol: str) -> str {
+    if rol.is_empty() || rol == "PUBLIC_ACCESS" { return "cualquiera" }
+    if rol.starts_with("IS_AUTHENTICATED") { "con sesión" } else { rol.clone() }
+}
+
+/// Quién entra ahí, según el primer permiso que encaja.
+priv fn quien(permisos: Vec<Permiso>, metodo: str, ruta: str) -> str fails { testarudo.js.Fallo } {
+    for p in permisos {
+        let encaja = testarudo.js.regla_de_fuera(p.patron, "")?.prueba(ruta)
+        if encaja && (p.metodos.is_empty() || metodo.is_empty() || p.metodos.contains(metodo)) { return dice(p.rol) }
+    }
+    "cualquiera"
+}
+
+/// De `['GET', "POST"]`, los nombres.
+priv fn lista_de_metodos(t: Option<str>) -> Vec<str> {
+    let l: Vec<str> = []
+    for x in (t ?? "").split(",") {
+        let nombre = ""
+        for c: u32 in x.chars() {
+            if c >= 'A' && c <= 'Z' { testarudo.js.pon_letra(mut nombre, c) }
+        }
+        if !nombre.is_empty() { l.push(nombre) }
+    }
+    l
+}
+
+/// En qué línea sale `que` por primera vez. Si no está, en la última: `slice(0, -1)` llega casi hasta el final.
+priv fn linea_de(texto: str, que: str) -> u64 {
+    let hasta: str = match try texto.find(que) {
+        .Ok(i) => texto[..i].clone(),
+        .Err(_) => testarudo.js.corta(texto, 0, -1),
+    }
+    hasta.split("\n").len()
+}
+
+/// Lo que hace falta para apuntar una dirección. `rol` es lo que dice su atributo, si dice algo.
+priv struct Encontrada { metodos: Vec<str>, ruta: str, archivo: str, linea: u64, rol: Option<str> }
+
+/// Apunta una por cada método.
+priv fn apunta(mut l: Vec<Ruta>, permisos: Vec<Permiso>, e: Encontrada) fails { testarudo.js.Fallo } {
+    let metodos: Vec<str> = if e.metodos.is_empty() { [""] } else { e.metodos.clone() }
+    for metodo in metodos {
+        let entra = if e.rol is .Some(rol) { dice(rol) } else { quien(permisos, metodo, e.ruta)? }
+        l.push(Ruta { metodo: metodo.clone(), ruta: e.ruta.clone(), archivo: e.archivo.clone(), linea: e.linea, entra })
+    }
+}
+
+/// Las rutas de un servidor de Symfony. Quién puede entrar lo dicen su atributo o el primer permiso que encaja.
+pub fn rutas(archivos: Vec<Archivo>) -> Vec<Ruta> fails { testarudo.js.Fallo } {
+    let permisos = los_permisos(archivos)
+    let r = sin_reglas()
+    let l: Vec<Ruta> = []
+    for a in archivos {
+        let texto = a.texto.replace("\r\n", "\n")
+        let halladas = if encaja(mut r, r"(^|\/)config\/routes\.ya?ml$", a.ruta) {
+            las_del_yaml(mut r, a.ruta, texto)
+        } else if a.ruta.ends_with(".php") && encaja(mut r, r"#\[\s*Route\b", texto) {
+            las_del_php(mut r, a.ruta, texto)
+        } else {
+            []
+        }
+        for e in halladas { apunta(mut l, permisos, e)? }
+    }
+    l
+}
+
+/// Las que están escritas en `config/routes.yaml`.
+priv fn las_del_yaml(mut r: Reglas, archivo: str, texto: str) -> Vec<Encontrada> {
+    let l: Vec<Encontrada> = []
+    for h in testarudo.js.regla(EN_YAML, "m").todas(texto) {
+        let t = h.texto(texto)
+        let ruta = saca(mut r, r#"^\s+path:\s*['"]?([^\s'"]+)"#, "m", t, 1) ?? ""
+        if ruta.is_empty() { continue }
+        l.push(Encontrada {
+            metodos: lista_de_metodos(saca(mut r, r"^\s+methods:\s*(.*)$", "m", t, 1)),
+            ruta,
+            archivo: archivo.clone(),
+            linea: linea_de(texto, t),
+            rol: .None,
+        })
+    }
+    l
+}
+
+/// Las que están puestas con un atributo encima de una función.
+priv fn las_del_php(mut r: Reglas, archivo: str, texto: str) -> Vec<Encontrada> {
+    let declarado = declaraciones(texto)
+    let cab = ""
+    for d in declarado {
+        if d.nivel != 0 || !encaja(mut r, r"\bclass\s+\w", d.dice) { continue }
+        cab = d.dice.clone()
+        break
+    }
+    let en_la_clase = marca(mut r, cab, "Route")
+    let antes = camino(mut r, en_la_clase)
+    let rol_de_todas = rol_de(mut r, cab)
+    let l: Vec<Encontrada> = []
+    for d in declarado {
+        if d.nivel != 1 || !encaja(mut r, r"\bfunction\s+\w", d.dice) { continue }
+        let a = marca(mut r, d.dice, "Route")
+        if a is .None { continue }
+        let ruta = "$antes${camino(mut r, a)}"
+        let metodos = saca(mut r, r"methods:\s*(\[[^\]]*\]|'[^']*')", "", a ?? "", 1)
+        let suyo = rol_de(mut r, d.dice)
+        l.push(Encontrada {
+            metodos: lista_de_metodos(metodos),
+            ruta: if ruta.is_empty() { "/" } else { ruta },
+            archivo: archivo.clone(),
+            linea: linea_de(texto, saca(mut r, r"\bfunction\s+\w+\s*\(", "", d.dice, 0) ?? ""),
+            rol: if suyo is .None { rol_de_todas.clone() } else { suyo },
+        })
+    }
+    l
+}
+
+/// La dirección que hay en un atributo `Route`: lo primero entre comillas, o su `path`.
+priv fn camino(mut r: Reglas, a: Option<str>) -> str {
+    let primero = saca(mut r, r#"^\s*(?:path:\s*)?['"]([^'"]*)['"]"#, "", a ?? "", 1)
+    primero ?? dato(mut r, a, "path") ?? ""
+}
+
+/// El rol que pide su atributo `IsGranted`.
+priv fn rol_de(mut r: Reglas, t: str) -> Option<str> {
+    let pide = marca(mut r, t, "IsGranted") ?? ""
+    saca(mut r, r#"['"](\w+)['"]"#, "", pide, 1)
+}

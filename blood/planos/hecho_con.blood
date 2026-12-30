@@ -1,0 +1,206 @@
+/// Con qué está hecho un proyecto: lo dicen su `package.json`, su `composer.json` o los archivos de Gradle.
+namespace testarudo.planos
+
+/// Una familia de paquetes, con la versión instalada si se sabe. `nombre` falta si el proyecto no lo dice bien.
+pub struct Tecnologia { pub nombre: Option<str>, pub version: std.json.Value, pub paquetes: Vec<Option<str>> }
+
+/// Un paquete suelto, antes de juntarlo con los de su familia.
+priv struct Paquete { familia: Option<str>, nombre: Option<str>, version: std.json.Value }
+
+/// De `carpeta`, con qué está hecho.
+pub fn tecnologias(carpeta: str) -> Vec<Tecnologia> needs { std.sys.Fs } fails { testarudo.js.Fallo } {
+    let npm = el_json(testarudo.datos.dentro_de(carpeta, "package.json"))?
+    let php = el_json(testarudo.datos.dentro_de(carpeta, "composer.json"))?
+    if testarudo.datos.es_cierto(npm) { return juntos(los_de_npm(carpeta, npm)?) }
+    if testarudo.datos.es_cierto(php) { return juntos(los_de_php(carpeta, php)?) }
+    juntos(los_de_gradle(carpeta))
+}
+
+/// El JSON de un archivo; `undefined` si no está.
+priv fn el_json(f: str) -> std.json.Value needs { std.sys.Fs } fails { testarudo.js.Fallo } {
+    if !testarudo.datos.existe(f) { return testarudo.js.indefinido() }
+    match testarudo.datos.lee_datos(f) {
+        .Some(v) => v,
+        .None => fail testarudo.js.Fallo { mensaje: "No se entiende '$f'" },
+    }
+}
+
+/// De `^5.2.*`, `5.2`: la versión sin lo que lleva delante.
+priv fn limpia(r: testarudo.js.Regla, v: str) -> str {
+    let .Some(h) = r.busca(v) else { return "" }
+    let t = h.texto(v)
+    if t.ends_with(".*") { t[..t.len() - 2].clone() } else { t }
+}
+
+priv fn la_version() -> testarudo.js.Regla { testarudo.js.regla(r"\d[\w.]*", "") }
+
+/// Los paquetes de la misma familia, juntos. La versión es la del principal, si está; si no, la del primero.
+priv fn juntos(l: Vec<Paquete>) -> Vec<Tecnologia> {
+    let sale: Vec<Tecnologia> = []
+    let con_principal: Vec<bool> = []
+    for p in l {
+        let es = es_principal(p.nombre ?? "undefined")
+        match sale.find_index({ t => t.nombre == p.familia }) {
+            .Some(i) => {
+                sale[i].paquetes.push(p.nombre.clone())
+                if es && !con_principal[i] {
+                    sale[i].version = p.version.clone()
+                    con_principal[i] = true
+                }
+            },
+            .None => {
+                sale.push(Tecnologia {
+                    nombre: p.familia.clone(),
+                    version: p.version.clone(),
+                    paquetes: [p.nombre.clone()],
+                })
+                con_principal.push(es)
+            },
+        }
+    }
+    sale
+}
+
+priv fn es_principal(nombre: str) -> bool {
+    nombre.ends_with("/core") || nombre.ends_with("/framework-bundle") || nombre.ends_with("/orm")
+}
+
+/// Las herramientas que se dicen aunque solo se usen para programar.
+priv fn es_de_las_que_cuentan(k: str) -> bool {
+    match k {
+        "typescript" | "vite" | "vitest" | "jest" | "tailwindcss" | "@playwright/test" | "eslint" => true,
+        _ => false,
+    }
+}
+
+/// Un paquete con la versión que pide el proyecto.
+priv struct Pedido { nombre: str, version: std.json.Value }
+
+/// Las parejas de un objeto de JSON. Si no hay objeto, ninguna.
+priv fn parejas(v: std.json.Value) -> Vec<Pedido> {
+    if testarudo.js.es_indefinido(v) { return [] }
+    match v {
+        .Object { keys, values } => [Pedido { nombre: keys.get(i).clone(), version: values.get(i).clone() }
+            for i in 0..keys.len()],
+        _ => [],
+    }
+}
+
+priv fn los_de_npm(carpeta: str, npm: std.json.Value) -> Vec<Paquete>
+    needs { std.sys.Fs }
+    fails { testarudo.js.Fallo } {
+    let o = std.json.object()
+    for p in parejas(testarudo.datos.copia_de(npm, "dependencies")) {
+        testarudo.js.pon(mut o, p.nombre, p.version.clone())
+    }
+    for p in parejas(testarudo.datos.copia_de(npm, "devDependencies")) {
+        if es_de_las_que_cuentan(p.nombre) { testarudo.js.pon(mut o, p.nombre, p.version.clone()) }
+    }
+    let r = la_version()
+    let l: Vec<Paquete> = []
+    for p in parejas(testarudo.datos.como_js(o.finish())) {
+        if p.nombre == "tslib" || p.nombre.starts_with("@types/") { continue }
+        let suyo = testarudo.datos.une([carpeta.clone(), "node_modules", p.nombre.clone(), "package.json"])
+        let instalada = testarudo.datos.sin_null(el_json(suyo)?, "version")
+        let no_esta = testarudo.js.es_indefinido(instalada)
+        let pedida = testarudo.js.de_texto(limpia(r, testarudo.datos.escrito(p.version)))
+        l.push(Paquete {
+            familia: .Some(familia_de_npm(p.nombre)),
+            nombre: .Some(p.nombre.clone()),
+            version: if no_esta { pedida } else { instalada },
+        })
+    }
+    l
+}
+
+/// `@angular/core` es de `@angular`, y `react-dom`, de `react`.
+priv fn familia_de_npm(k: str) -> str {
+    if k.starts_with("@") { return k.split("/")[0].clone() }
+    if k.ends_with("-dom") { k[..k.len() - 4].clone() } else { k.clone() }
+}
+
+priv fn los_de_php(carpeta: str, php: std.json.Value) -> Vec<Paquete>
+    needs { std.sys.Fs }
+    fails { testarudo.js.Fallo } {
+    let puestos = testarudo.datos.lista_de(el_json(testarudo.datos.dentro_de(carpeta, "composer.lock"))?, "packages")
+    let r = la_version()
+    let l: Vec<Paquete> = []
+    for p in parejas(testarudo.datos.copia_de(php, "require")) {
+        if p.nombre.starts_with("ext-") { continue }
+        let suya = p.version.clone()
+        if puestos.find({ x => testarudo.datos.texto_de(x, "name") == .Some(p.nombre.clone()) }) is .Some(x) {
+            if testarudo.datos.campo(x, "version") is .Some(v) { suya = v.to_owned() }
+        }
+        l.push(Paquete {
+            familia: .Some(p.nombre.split("/")[0].clone()),
+            nombre: .Some(p.nombre.clone()),
+            version: testarudo.js.de_texto(limpia(r, testarudo.datos.escrito(suya))),
+        })
+    }
+    l
+}
+
+/// Un texto con nombre: una versión o un paquete de `libs.versions.toml`.
+priv struct Apodo { apodo: str, paquete: Paquete }
+
+const USADOS: str = r#"^\s*implementation[\s(]+(?:libs\.([\w.]+)|["']([\w.-]+):([\w.-]+):([\w.-]+)["'])"#
+
+/// Los de una aplicación de Android.
+priv fn los_de_gradle(carpeta: str) -> Vec<Paquete> needs { std.sys.Fs } {
+    let toml = el_texto(carpeta, "gradle/libs.versions.toml")
+    let libs = los_apodos(toml)
+    let gradle = el_texto(carpeta, "app/build.gradle.kts")
+    if gradle.is_empty() { gradle = el_texto(carpeta, "app/build.gradle") }
+    let l: Vec<Paquete> = []
+    for h in testarudo.js.regla(USADOS, "m").todas(gradle) {
+        if h.grupo(gradle, 1) is .Some(lib) {
+            if ultimo(libs, lib) is .Some(p) { l.push(p) }
+        } else {
+            let version = testarudo.js.de_texto(h.grupo(gradle, 4) ?? "")
+            l.push(Paquete { familia: h.grupo(gradle, 2), nombre: h.grupo(gradle, 3), version })
+        }
+    }
+    l
+}
+
+priv fn el_texto(carpeta: str, f: str) -> str needs { std.sys.Fs } {
+    testarudo.datos.lee_texto(testarudo.datos.dentro_de(carpeta, f)) ?? ""
+}
+
+/// El último que se llama así, que es el que vale.
+priv fn ultimo(l: Vec<Apodo>, apodo: str) -> Option<Paquete> {
+    let sale: Option<Paquete> = .None
+    for x in l {
+        if x.apodo == apodo { sale = .Some(x.paquete.clone()) }
+    }
+    sale
+}
+
+/// Los paquetes que tienen un nombre corto en `libs.versions.toml`.
+priv fn los_apodos(toml: str) -> Vec<Apodo> {
+    let versiones = testarudo.js.regla(r#"^([\w-]+)\s*=\s*"([^"]+)""#, "m").todas(toml)
+    let r = sin_reglas()
+    let l: Vec<Apodo> = []
+    for h in testarudo.js.regla(r"^([\w-]+)\s*=\s*\{(.*)\}", "m").todas(toml) {
+        let x = h.grupo(toml, 2)
+        let modulo = dato(mut r, x, "module")
+        let partes: Vec<str> = if modulo is .Some(m) { [p.clone() for p in m.split(":")] } else { [] }
+        let grupo = dato(mut r, x, "group")
+        let nombre = dato(mut r, x, "name")
+        let version = saca(mut r, r#"version\s*=\s*"([^"]+)""#, "", x ?? "", 1) ?? ""
+        if saca(mut r, r#"version\.ref\s*=\s*"([^"]+)""#, "", x ?? "", 1) is .Some(cual) {
+            for v in versiones {
+                if v.grupo(toml, 1) == .Some(cual.clone()) { version = v.grupo(toml, 2) ?? "" }
+            }
+        }
+        l.push(Apodo {
+            apodo: (h.grupo(toml, 1) ?? "").replace("-", "."),
+            paquete: Paquete {
+                familia: if grupo is .None { partes.get_cloned(0) } else { grupo },
+                nombre: if nombre is .None { partes.get_cloned(1) } else { nombre },
+                version: testarudo.js.de_texto(version),
+            },
+        })
+    }
+    l
+}

@@ -2,14 +2,41 @@
 namespace testarudo.registro
 
 priv fn de_planos(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Fs }
     fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
     match f {
         "planos.tablas" => {
             let l = testarudo.planos.tablas(los_archivos(dato_en(a, 0)))?
             .Some(testarudo.js.de_lista([una_tabla(t) for t in l]))
         },
+        "planos.rutas" => {
+            let l = testarudo.planos.rutas(los_archivos(dato_en(a, 0)))?
+            .Some(testarudo.js.de_lista([una_ruta(r) for r in l]))
+        },
+        "planos.tecnologias" => {
+            let l = testarudo.planos.tecnologias(testarudo.js.texto_en(a, 0)?)?
+            .Some(testarudo.js.de_lista([una_tecnologia(t) for t in l]))
+        },
         _ => .None,
     }
+}
+
+priv fn una_ruta(r: testarudo.planos.Ruta) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "metodo", testarudo.js.de_texto(r.metodo))
+    testarudo.js.pon(mut o, "ruta", testarudo.js.de_texto(r.ruta))
+    testarudo.js.pon(mut o, "archivo", testarudo.js.de_texto(r.archivo))
+    testarudo.js.pon(mut o, "linea", std.json.Value.from_u64(r.linea))
+    testarudo.js.pon(mut o, "entra", testarudo.js.de_texto(r.entra))
+    o.finish()
+}
+
+priv fn una_tecnologia(t: testarudo.planos.Tecnologia) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "nombre", testarudo.datos.o_nada(t.nombre))
+    testarudo.js.pon(mut o, "version", t.version.clone())
+    testarudo.js.pon(mut o, "paquetes", testarudo.js.de_lista([testarudo.datos.o_nada(p) for p in t.paquetes]))
+    o.finish()
 }
 
 /// `[[ruta, texto], …]`
