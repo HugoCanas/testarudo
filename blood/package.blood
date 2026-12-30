@@ -19,6 +19,8 @@ Package {
         Dep { name: "xml", source: .Blood }
         Dep { name: "zip", source: .Blood }
         Dep { name: "pdf", source: .Blood }
+        Dep { name: "csv", source: .Blood }
+        Dep { name: "html", source: .Blood }
     ]
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }

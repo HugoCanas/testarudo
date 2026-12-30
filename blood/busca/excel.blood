@@ -1,0 +1,195 @@
+/// Las hojas de Excel (.xlsx). Los textos van en una lista aparte, y las fechas, como días contados desde 1900.
+namespace testarudo.busca
+
+priv struct Libro {
+    /// Los textos que se repiten por las celdas.
+    textos: Vec<str>,
+    /// Qué estilos son de fecha.
+    fechas: Vec<bool>,
+    /// Los Mac antiguos cuentan desde 1904.
+    desde_1904: bool,
+}
+
+/// Más filas que estas no se leen.
+const TOPE_FILAS: u64 = 300_000
+
+priv fn lee_xlsx(d: [u8]) -> Leido fails { NoSeAbre } {
+    let z = abre_zip(d)?
+    let .Some(libro) = de_dentro(z, "xl/workbook.xml")? else { fail NoSeAbre { porque: .Roto } }
+    let l = leido_nuevo()
+    let (hojas, desde_1904) = las_hojas(libro, de_dentro(z, "xl/_rels/workbook.xml.rels")? ?? [])
+    let b = Libro { textos: los_textos(mut l, de_dentro(z, "xl/sharedStrings.xml")? ?? []), fechas: los_estilos(de_dentro(z, "xl/styles.xml")? ?? []), desde_1904 }
+    let h = hoja_nueva(move l)
+    for (nombre, donde) in hojas {
+        if !h.cabe { break }
+        // Una hoja que no se abre no quita las demás
+        match try de_dentro(z, donde) {
+            .Ok(.Some(x)) => {
+                nueva_seccion(mut h.l, a_la_vista(nombre))
+                lee_hoja(mut h, b, x)
+            },
+            .Ok(.None) => falta(mut h.l, .Roto),
+            .Err(NoSeAbre { porque }) => falta(mut h.l, porque),
+        }
+    }
+    h.l
+}
+
+/// Cómo se llama cada hoja y en qué archivo está, y si se cuenta desde 1904.
+priv fn las_hojas(libro: Vec<u8>, donde: Vec<u8>) -> (Vec<(str, str)>, bool) {
+    let sitios: Vec<(str, str)> = []
+    let _ = cada_marca(donde, { t, b => if t.named(b, "Relationship") && sitios.len() < 2000 { sitios.push((dato(t, b, "Id"), dato(t, b, "Target"))) } })
+    let hojas: Vec<(str, str)> = []
+    let de_mac = false
+    let _ = cada_marca(libro, { t, b =>
+        if t.named(b, "sheet") && hojas.len() < 500 {
+            let id = match t.attr_qualified(b, "r:id") { .Some(a) => a.value(b), .None => "" }
+            for (x, y) in sitios { if x == id { hojas.push((dato(t, b, "name"), en_el_zip(y))) } }
+        }
+        if t.named(b, "workbookPr") && (dato(t, b, "date1904") == "1" || dato(t, b, "date1904") == "true") { de_mac = true }
+    })
+    (hojas, de_mac)
+}
+
+priv fn en_el_zip(sitio: str) -> str {
+    if sitio.starts_with("/") { sitio[1..].clone() } else { std.path.normalize("xl/$sitio") }
+}
+
+/// Pasa por todas las marcas que abren algo. Dice si el XML estaba bien.
+priv fn cada_marca(d: Vec<u8>, haz: (xml.Token, [u8]) -> ()) -> bool {
+    let s = lector_xml(d)
+    let roto = false
+    while otra_pieza(mut s, mut roto) is .Some(t) {
+        if t.kind is .StartTag || t.kind is .EmptyTag { haz(t, s.buffer()) }
+    }
+    !roto
+}
+
+priv fn los_textos(mut l: Leido, d: Vec<u8>) -> Vec<str> {
+    let r: Vec<str> = []
+    let s = lector_xml(d)
+    let roto = false
+    let junta = std.bytes.Bytes.new()
+    let dentro = false
+    // Lo que va en `rPh` es cómo se pronuncia, en japonés
+    let fonetica = false
+    let pesa: u64 = 0
+    while otra_pieza(mut s, mut roto) is .Some(t) {
+        let b = s.buffer()
+        if t.kind is .Text {
+            if dentro && !fonetica { xml.decode_into(t.content(b), mut junta) }
+        } else if t.named(b, "t") {
+            dentro = t.kind is .StartTag
+        } else if t.named(b, "rPh") {
+            fonetica = t.kind is .StartTag
+        } else if t.named(b, "si") && !(t.kind is .StartTag) {
+            let texto = a_la_vista(junta.view_of())
+            junta.clear()
+            pesa += texto.len()
+            if pesa > TOPE_DENTRO {
+                falta(mut l, .Grande)
+                return r
+            }
+            r.push(texto)
+        }
+    }
+    if roto { falta(mut l, .Roto) }
+    r
+}
+
+/// Para cada estilo de celda, si lo que enseña es una fecha.
+priv fn los_estilos(d: Vec<u8>) -> Vec<bool> {
+    let suyos: Vec<u64> = []
+    let r: Vec<bool> = []
+    let en_celdas = false
+    let _ = cada_marca(d, { t, b =>
+        if t.named(b, "numFmt") {
+            if es_formato_de_fecha(dato(t, b, "formatCode")) && suyos.len() < 5000 { suyos.push(std.num.parse_u64(dato(t, b, "numFmtId")) ?? 0) }
+        } else if t.named(b, "cellXfs") {
+            en_celdas = true
+        } else if t.named(b, "cellStyles") || t.named(b, "dxfs") {
+            en_celdas = false
+        } else if en_celdas && t.named(b, "xf") {
+            let n = std.num.parse_u64(dato(t, b, "numFmtId")) ?? 0
+            r.push((n >= 14 && n <= 17) || n == 22 || suyos.contains(n))
+        }
+    })
+    r
+}
+
+/// `dd/mm/yyyy` sí, `0.00 €` no, y `[Red]0.00` tampoco: lo que va entre corchetes o comillas no cuenta.
+priv fn es_formato_de_fecha(f: str) -> bool {
+    let fuera: u8 = 0
+    let dia = false
+    let ano = false
+    let b: [u8] = f
+    for c in b {
+        if fuera != 0 {
+            if c == fuera { fuera = 0 }
+        } else if c == '[' {
+            fuera = ']'
+        } else if c == '"' {
+            fuera = '"'
+        } else if c == 'd' || c == 'D' {
+            dia = true
+        } else if c == 'y' || c == 'Y' || c == 'a' { ano = true }
+    }
+    dia || ano
+}
+
+priv fn lee_hoja(mut h: Hoja, b: Libro, d: Vec<u8>) {
+    let s = lector_xml(d)
+    let roto = false
+    let fila: u64 = 0
+    let tipo = ""
+    let estilo: u64 = 0
+    let dentro = false
+    let valor = std.bytes.Bytes.new()
+    while h.cabe && fila < TOPE_FILAS {
+        let .Some(t) = otra_pieza(mut s, mut roto) else { break }
+        let x = s.buffer()
+        if t.kind is .Text {
+            if dentro { xml.decode_into(t.content(x), mut valor) }
+        } else if t.named(x, "row") {
+            if t.kind is .StartTag { fila = std.num.parse_u64(dato(t, x, "r")) ?? (fila + 1) } else { fin_de_fila(mut h, fila) }
+        } else if t.named(x, "c") {
+            if t.kind is .StartTag {
+                tipo = dato(t, x, "t")
+                estilo = std.num.parse_u64(dato(t, x, "s")) ?? 0
+                valor.clear()
+            } else if !valor.is_empty() {
+                if !h.junta.is_empty() { h.junta.push_str(" | ") }
+                h.junta.push_str(lo_que_se_ve(b, tipo, estilo, valor.view_of()))
+                valor.clear()
+            }
+        } else if t.named(x, "v") || t.named(x, "t") { dentro = t.kind is .StartTag }
+    }
+    fin_de_fila(mut h, fila)
+    if roto { falta(mut h.l, .Roto) }
+    if fila >= TOPE_FILAS { falta(mut h.l, .Grande) }
+}
+
+/// Lo que se vería en la celda, más o menos: los textos, las fechas y los números sin los decimales de más.
+priv fn lo_que_se_ve(b: Libro, tipo: str, estilo: u64, valor: [u8]) -> str {
+    let v = std.text.from_utf8_lossy(valor)
+    if tipo == "s" {
+        let i = std.num.parse_u64(v) ?? std.u64.MAX
+        return if i < b.textos.len() { b.textos[i].clone() } else { "" }
+    }
+    if tipo == "b" { return if v == "1" { "sí" } else { "no" } }
+    if tipo == "str" || tipo == "inlineStr" || tipo == "e" { return v }
+    let n = std.num.parse_f64(v) ?? return v
+    if estilo < b.fechas.len() && b.fechas[estilo] && n >= 1.0 && n < 2_900_000.0 { return fecha_de_excel(n, b.desde_1904) }
+    if n > 1.0e15 || n < -1.0e15 { return v }
+    let r = ""
+    std.text.push_f64_trimmed(mut r, n, 6)
+    r
+}
+
+priv fn fecha_de_excel(n: f64, desde_1904: bool) -> str {
+    let dias = n.to_i64() - (if desde_1904 { 24107 } else { 25569 })
+    let f = std.time.civil_from_days(dias)
+    "${dos_cifras(f.day.to_i64())}/${dos_cifras(f.month.to_i64())}/${f.year}"
+}
+
+priv fn dos_cifras(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }

@@ -1,0 +1,149 @@
+/// Lo que se saca de un archivo: trozos de texto, y de dónde es cada uno. Todos los formatos acaban aquí.
+namespace testarudo.busca
+
+/// En qué sitio del documento está algo, para poder ir a mirarlo.
+@derive(Copy, Eq, Show)
+pub enum Lugar { Entero, Linea(u64), Parrafo(u64), Fila(u64), Pagina(u64) }
+
+/// Por qué no se ha podido leer un archivo, o solo se ha leído una parte. El número es el que se guarda en el índice.
+@derive(Copy, Eq, Show)
+pub enum Porque { Nada, Grande, Roto, ConLlave, SinTexto, LetrasRaras, NoSeLeerlo, SinPermiso, SeCuelga }
+
+pub struct Trozo {
+    pub texto: str,
+    pub lugar: Lugar,
+    pub titulo: bool,
+    /// Debajo de qué título está, o en una tabla, qué columnas tiene. Es un sitio de `Leido.secciones`.
+    pub seccion: u64,
+}
+
+pub struct Leido {
+    /// Cómo se llama el documento por dentro, si lo dice.
+    pub titulo: str,
+    pub trozos: Vec<Trozo>,
+    pub secciones: Vec<str>,
+    pub falta: Porque,
+    /// Las páginas de un PDF que no se han podido leer.
+    pub paginas_sin_leer: Vec<u64>,
+    priv pesa: u64,
+}
+
+/// Lo más que se guarda de un documento: unas cuatro mil páginas.
+const TOPE_TEXTO: u64 = 12_000_000
+/// Un trozo más largo se parte, para no tener que mirarlo entero cada vez.
+const TOPE_TROZO: u64 = 6000
+const TOPE_SECCION: u64 = 200
+/// El archivo más grande que se abre, y cuánto puede ocupar por dentro un comprimido.
+const TOPE_ARCHIVO: u64 = 100_000_000
+const TOPE_DENTRO: u64 = 80_000_000
+
+priv fn leido_nuevo() -> Leido { Leido { titulo: "", trozos: [], secciones: [""], falta: .Nada, paginas_sin_leer: [], pesa: 0 } }
+
+/// Apunta que no se ha leído todo. Vale el primer motivo.
+priv fn falta(mut l: Leido, porque: Porque) { if l.falta == .Nada { l.falta = porque } }
+
+/// Añade un trozo a la sección en la que se está. Dice que no cuando ya no cabe más.
+priv fn anade(mut l: Leido, texto: [u8], lugar: Lugar) -> bool { anade_en(mut l, texto, lugar, l.secciones.len() - 1) }
+
+priv fn anade_en(mut l: Leido, texto: [u8], lugar: Lugar, seccion: u64) -> bool {
+    let limpio = sin_contrasenas(a_la_vista(texto))
+    if limpio.is_empty() { return true }
+    if l.pesa + limpio.len() > TOPE_TEXTO {
+        falta(mut l, .Grande)
+        return false
+    }
+    l.pesa += limpio.len()
+    if limpio.len() <= TOPE_TROZO {
+        l.trozos.push(Trozo { texto: limpio, lugar, titulo: false, seccion })
+        return true
+    }
+    let at: u64 = 0
+    while at < limpio.len() {
+        let hasta = donde_partir(limpio, at, TOPE_TROZO)
+        l.trozos.push(Trozo { texto: limpio[at..hasta].trim(), lugar, titulo: false, seccion })
+        at = hasta
+    }
+    true
+}
+
+/// Un sitio para cortar no más allá de `tope` octetos: el último espacio y, si no hay, entre dos letras.
+priv fn donde_partir(t: str, desde: u64, tope: u64) -> u64 {
+    if t.len() - desde <= tope { return t.len() }
+    let limite = t.floor_char_boundary(desde + tope)
+    let at = limite
+    while at > desde + tope / 2 {
+        if t.byte(at) == ' ' { return at }
+        at -= 1
+    }
+    limite
+}
+
+/// Un título: lo que venga detrás queda debajo de él.
+priv fn anade_titulo(mut l: Leido, texto: [u8], lugar: Lugar) -> bool {
+    let limpio = a_la_vista(texto)
+    if limpio.is_empty() { return true }
+    nueva_seccion(mut l, limpio)
+    if l.titulo.is_empty() { l.titulo = corto(limpio, TOPE_SECCION) }
+    let antes = l.trozos.len()
+    let cabe = anade(mut l, texto, lugar)
+    if l.trozos.len() > antes { l.trozos[antes].titulo = true }
+    cabe
+}
+
+priv fn nueva_seccion(mut l: Leido, t: str) { l.secciones.push(corto(t, TOPE_SECCION)) }
+
+/// Lo que quepa, con unos puntos si se ha cortado.
+priv fn corto(t: str, tope: u64) -> str {
+    if t.len() <= tope { return t.clone() }
+    "${t[..donde_partir(t, 0, tope)]}…"
+}
+
+/// Lo que va detrás de «contraseña:» o de «PIN:» no se guarda ni se enseña. Se deja lo de alrededor, para que la
+/// persona sepa en qué archivo está y lo abra ella.
+priv fn sin_contrasenas(move t: str) -> str {
+    let b: [u8] = t
+    let dos: Option<u64> = .None
+    for i in 0..b.len() { if b[i] == ':' || b[i] == '=' || b[i] == '|' { dos = .Some(i); break } }
+    let .Some(primero) = dos else { return t }
+    let r = std.bytes.Bytes.new()
+    let puesto: u64 = 0
+    let i = primero
+    while i < b.len() {
+        let signo = b[i] == ':' || b[i] == '=' || b[i] == '|'
+        if signo && guarda_secreto(b[..i]) {
+            let desde = i + 1
+            while desde < b.len() && b[desde] == ' ' { desde += 1 }
+            let hasta = desde
+            while hasta < b.len() && b[hasta] != ' ' { hasta += 1 }
+            if hasta > desde {
+                r.push_bytes(b[puesto..desde])
+                r.push_str("•••")
+                puesto = hasta
+                i = hasta
+                continue
+            }
+        }
+        i += 1
+    }
+    if puesto == 0 { return t }
+    r.push_bytes(b[puesto..])
+    r.into_str_lossy()
+}
+
+/// Si lo de antes del signo acaba en una palabra de las que anuncian un secreto. «Clave de acceso», pero no «clave del éxito».
+priv fn guarda_secreto(antes: [u8]) -> bool {
+    let desde = if antes.len() > 40 { antes.len() - 40 } else { 0 }
+    let l = " ${llano(std.text.from_utf8_lossy(antes[desde..]))}"
+    for p in [" contrasena", " contrasenya", " password", " passwd", " pass", " pin", " puk", " cvv", " cvc", " clave", " clave de acceso", " clave wifi", " clave del wifi", " clave secreta", " codigo secreto", " api key", " token", " secret", " passphrase", " contrasena wifi", " contrasena del wifi", " contrasena de la wifi", " wifi password"] {
+        if l.ends_with(p) { return true }
+    }
+    false
+}
+
+priv fn Porque.codigo(p: Porque) -> u8 {
+    match p { .Nada => 0, .Grande => 1, .Roto => 2, .ConLlave => 3, .SinTexto => 4, .LetrasRaras => 5, .NoSeLeerlo => 6, .SinPermiso => 7, .SeCuelga => 8 }
+}
+
+priv fn porque_de(n: u8) -> Porque {
+    match n { 0 => .Nada, 1 => .Grande, 3 => .ConLlave, 4 => .SinTexto, 5 => .LetrasRaras, 6 => .NoSeLeerlo, 7 => .SinPermiso, 8 => .SeCuelga, _ => .Roto }
+}

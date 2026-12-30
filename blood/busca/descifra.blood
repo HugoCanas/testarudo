@@ -1,0 +1,88 @@
+/// Los octetos de un archivo, a texto. En España hay muchos archivos viejos guardados a la manera de Windows
+/// (Windows-1252) y del Bloc de notas (UTF-16), y muchos no dicen cuál es la suya.
+namespace testarudo.busca
+
+/// El texto en UTF-8, sin la marca del principio.
+priv fn a_utf8(move d: std.bytes.Bytes) -> std.bytes.Bytes {
+    let v = d.view_of()
+    if v.starts_with([0xef, 0xbb, 0xbf]) {
+        d.consume(3)
+        return a_utf8_sin_marca(move d)
+    }
+    if v.starts_with([0xff, 0xfe]) { return de_utf16(v[2..], false) }
+    if v.starts_with([0xfe, 0xff]) { return de_utf16(v[2..], true) }
+    if parece_utf16(v, 1) { return de_utf16(v, false) }
+    if parece_utf16(v, 0) { return de_utf16(v, true) }
+    a_utf8_sin_marca(move d)
+}
+
+/// Si no es UTF-8 de verdad, es Windows-1252: ahí cualquier octeto es una letra.
+priv fn a_utf8_sin_marca(move d: std.bytes.Bytes) -> std.bytes.Bytes {
+    let v = d.view_of()
+    if v.is_valid_utf8() { return d }
+    // Un archivo cortado a la mitad de una letra sigue siendo UTF-8
+    let entero = std.bytes.utf8_rewind_incomplete(v, v.len())
+    if entero < v.len() && v[..entero].is_valid_utf8() {
+        d.truncate(entero)
+        return d
+    }
+    de_windows(v)
+}
+
+priv fn de_windows(v: [u8]) -> std.bytes.Bytes { std.text.into_bytes(std.text.from_windows_1252(v)) }
+
+/// UTF-16 sin marca: en español y en inglés, uno de cada dos octetos es un cero. `cual` dice si es el primero o el segundo.
+priv fn parece_utf16(v: [u8], cual: u64) -> bool {
+    let n = std.num.min(v.len(), 2000) / 2
+    if n < 2 { return false }
+    let ceros: u64 = 0
+    for i in 0..n { if v[i * 2 + cual] == 0 && v[i * 2 + 1 - cual] != 0 { ceros += 1 } }
+    ceros * 10 >= n * 7
+}
+
+priv fn de_utf16(v: [u8], al_reves: bool) -> std.bytes.Bytes {
+    let r = std.bytes.Bytes.with_capacity(v.len() / 2 + 8)
+    let at: u64 = 0
+    while at + 1 < v.len() {
+        let c = par(v, at, al_reves)
+        at += 2
+        // Las letras de fuera de lo corriente van en dos pares
+        if c >= 0xd800 && c < 0xdc00 && at + 1 < v.len() {
+            let d = par(v, at, al_reves)
+            if d >= 0xdc00 && d < 0xe000 {
+                at += 2
+                let _ = r.push_scalar(0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00))
+                continue
+            }
+        }
+        let _ = r.push_scalar(if c >= 0xd800 && c < 0xe000 { 0xfffd } else { c })
+    }
+    r
+}
+
+priv fn par(v: [u8], at: u64, al_reves: bool) -> u32 {
+    (if al_reves { std.bytes.load_u16_be(v, at) } else { std.bytes.load_u16_le(v, at) }).to_u32()
+}
+
+/// Si es un archivo de texto o de otra cosa: una foto con el nombre cambiado tiene ceros por todas partes.
+priv fn parece_texto(v: [u8]) -> bool {
+    let n = std.num.min(v.len(), 8000)
+    let raros: u64 = 0
+    for b in v[..n] { if b < 9 || (b > 13 && b < 27) { raros += 1 } }
+    raros * 50 <= n
+}
+
+/// El juego de letras que dice un correo. `.None` si no se conoce.
+priv fn con_su_juego(v: [u8], juego: str) -> Option<std.bytes.Bytes> {
+    let j = std.text.ascii_lower_str(juego)
+    if j.starts_with("utf-16") { return .Some(a_utf8(std.bytes.Bytes.from_vec(v.to_vec()))) }
+    if j == "iso-8859-15" || j == "latin9" {
+        // Es casi el de Windows, con el euro en otro sitio
+        return .Some(de_windows([(if b == 0xa4 { 0x80u8 } else { b }) for b in v]))
+    }
+    if j.is_empty() || j == "utf-8" || j == "utf8" || j == "us-ascii" || j == "ascii" || j.starts_with("iso-8859-1") || j.starts_with("windows-1252") || j == "cp1252" || j == "latin1" {
+        return .Some(a_utf8_sin_marca(std.bytes.Bytes.from_vec(v.to_vec())))
+    }
+    if v.is_ascii() || v.is_valid_utf8() { return .Some(std.bytes.Bytes.from_vec(v.to_vec())) }
+    .None
+}
