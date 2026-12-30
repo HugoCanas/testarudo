@@ -1,0 +1,18 @@
+/// Lo básico de los idiomas. Que sea igual que idioma.mjs lo mira iguales.mjs.
+namespace testarudo.idioma
+
+test "los huecos van donde diga la otra lengua" {
+    assert rellena("{1}'s {0}", ["pan", "Ana"]) == "Ana's pan"
+    assert rellena("{0} y {3}", ["{1}"]) == "{1} y "
+}
+
+test "si una frase no esta en ingles sale en espanol" {
+    assert habla("en").dice("Siguiente") == "Next"
+    assert habla("en").dice("esta no está") == "esta no está"
+    assert habla("es").dice("Siguiente") == "Siguiente"
+}
+
+test "el catalan, el gallego y el vasco leen en espanol" {
+    assert su_idioma("CA-ES") == "es"
+    assert su_idioma("cat") == "en"
+}

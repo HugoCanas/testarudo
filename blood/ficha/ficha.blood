@@ -1,0 +1,124 @@
+/// Un objeto de JavaScript al que se le ponen y se le quitan cosas. Hace falta donde el JavaScript copia un
+/// objeto con todo lo que traiga (`{ ...paso }`), también lo que no conoce. Guarda el orden de las claves.
+namespace testarudo.ficha
+
+/// Las claves y sus valores: `claves[i]` es la de `valores[i]`. Son pocas, y buscarlas una a una no se nota.
+@derive(Eq)
+pub struct Ficha {
+    pub claves: Vec<str> = []
+    pub valores: Vec<std.json.Value> = []
+}
+
+/// La ficha de un objeto. De lo que no es un objeto, una vacía.
+pub fn Ficha.de(v: std.json.Value) -> Ficha {
+    match v {
+        .Object { keys, values } => Ficha {
+            claves: [keys.get(i).clone() for i in 0..keys.len()],
+            valores: [values.get(i).clone() for i in 0..values.len()],
+        },
+        _ => Ficha {},
+    }
+}
+
+/// Las fichas de una lista de objetos.
+pub fn varias(v: std.json.Value) -> Vec<Ficha> { [Ficha.de(x) for x in elementos(v)] }
+
+/// Lo que hay en una lista. De lo que no es una lista, nada.
+pub fn elementos(v: std.json.Value) -> Vec<std.json.Value> {
+    match v {
+        .List(l) => [l.get(i).clone() for i in 0..l.len()],
+        _ => [],
+    }
+}
+
+/// `o[clave]`, o `.None` si no está o es `undefined`.
+pub fn Ficha.mira(o: Ficha, clave: str) -> Option<view std.json.Value> {
+    match o.claves.find_index({ c => c == clave }) {
+        .Some(i) => if testarudo.js.es_indefinido(o.valores[i]) { .None } else { o.valores.get_view(i) },
+        .None => .None,
+    }
+}
+
+/// `o[clave] = valor`: si ya estaba, en su sitio; si no, al final.
+pub fn Ficha.pon(mut o: Ficha, clave: str, move valor: std.json.Value) {
+    match o.claves.find_index({ c => c == clave }) {
+        .Some(i) => o.valores[i] = move valor,
+        .None => {
+            o.claves.push(clave.clone())
+            o.valores.push(move valor)
+        },
+    }
+}
+
+/// `delete o[clave]`
+pub fn Ficha.quita(mut o: Ficha, clave: str) {
+    if o.claves.find_index({ c => c == clave }) is .Some(i) {
+        let _ = o.claves.try_remove(i)
+        let _ = o.valores.try_remove(i)
+    }
+}
+
+/// `Object.assign(o, mas)`
+pub fn Ficha.junta(mut o: Ficha, mas: Ficha) {
+    for i in 0..mas.claves.len() { o.pon(mas.claves[i], mas.valores[i].clone()) }
+}
+
+/// La ficha como valor de JSON.
+pub fn Ficha.valor(o: Ficha) -> std.json.Value {
+    let r = std.json.object()
+    for i in 0..o.claves.len() { testarudo.js.pon(mut r, o.claves[i], o.valores[i].clone()) }
+    r.finish()
+}
+
+/// `o[clave]` si es un texto; si no, vacío.
+pub fn Ficha.texto(o: Ficha, clave: str) -> str {
+    match o.mira(clave) {
+        .Some(v) => v.as_str() ?? "",
+        .None => "",
+    }
+}
+
+/// `o[clave]` si es un número entero.
+pub fn Ficha.entero(o: Ficha, clave: str) -> Option<i64> {
+    match o.mira(clave) {
+        .Some(v) => v.as_i64(),
+        .None => .None,
+    }
+}
+
+/// `if (o[clave])`
+pub fn Ficha.cierto(o: Ficha, clave: str) -> bool {
+    match o.mira(clave) {
+        .Some(v) => es_cierto(v),
+        .None => false,
+    }
+}
+
+/// `Boolean(v)`: son falsos `null`, el vacío, el cero y `NaN`.
+pub fn es_cierto(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool(b) => b,
+        .Str(s) => !s.is_empty(),
+        .Number(_) => (v.as_f64() ?? 0.0) != 0.0,
+        .List(_) => true,
+        .Object { .. } => !testarudo.js.es_indefinido(v) && !es_un_no_numero(v),
+    }
+}
+
+/// Si es la marca de `NaN` o de -0, los dos números que JSON no sabe escribir y son falsos.
+priv fn es_un_no_numero(v: std.json.Value) -> bool {
+    match v.get_view("$$numero") {
+        .Some(m) => m.as_str_view() is .Some("NaN" | "-0"),
+        .None => false,
+    }
+}
+
+/// Si las dos tienen lo mismo en esa clave: `a[clave] === b[clave]`, para textos y números.
+pub fn igual_en(a: Ficha, b: Ficha, clave: str) -> bool {
+    match (a.mira(clave), b.mira(clave)) {
+        (.Some(x), .Some(y)) => x == y,
+        (.None, .None) => true,
+        _ => false,
+    }
+}

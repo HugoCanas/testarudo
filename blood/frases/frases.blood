@@ -1,0 +1,221 @@
+/// Los pasos de una guía, dichos como se los diría una persona a otra. Es frases.mjs, menos `traductor`, que
+/// está en idioma/.
+namespace testarudo.frases
+
+/// El texto, listo para ponerlo dentro de una página sin que se confunda con ella.
+pub fn seguro(t: str) -> str {
+    let r = ""
+    for c: u32 in t.chars() {
+        if c == '&' || c == '<' || c == '>' || c == '"' || c == '\'' {
+            r.push("&#$c;")
+        } else {
+            testarudo.js.pon_letra(mut r, c)
+        }
+    }
+    r
+}
+
+/// Un paso de los que se dan en una pantalla. Lo que no se dice de él queda vacío.
+pub struct Paso {
+    /// Qué se hace: `pulsa`, `escribe`, `elige`…
+    pub accion: str
+    /// Dónde: `button "Guardar"`
+    pub en: str = ""
+    /// Cómo lo llama la pantalla, si no es lo que pone en `en`.
+    pub letrero: str = ""
+    pub texto: str = ""
+    /// Si lo que se escribe es de cada uno, qué es: `clave`, `correo`…
+    pub dato: str = ""
+    /// Hasta dónde se arrastra.
+    pub a: str = ""
+    pub veces: i64 = 1
+    pub intro: bool = false
+    pub hasta: bool = false
+    pub pestana: bool = false
+    /// Cómo se llama el archivo que se descarga.
+    pub baja: str = ""
+    pub mudo: bool = false
+}
+
+/// El paso como está guardado en una guía.
+pub fn Paso.de(o: testarudo.ficha.Ficha) -> Paso {
+    Paso {
+        accion: o.texto("accion"),
+        en: o.texto("en"),
+        letrero: o.texto("letrero"),
+        texto: o.texto("texto"),
+        dato: o.texto("dato"),
+        a: o.texto("a"),
+        veces: o.entero("veces") ?? 1,
+        intro: o.cierto("intro"),
+        hasta: o.cierto("hasta"),
+        pestana: o.cierto("pestana"),
+        baja: o.texto("baja"),
+        mudo: o.cierto("mudo"),
+    }
+}
+
+/// Lo que se pone en lugar de lo que es de cada uno: no se escribe su contraseña, se dice que ahí va la suya.
+pub fn tuyo(h: testarudo.idioma.Habla, dato: str) -> str {
+    match dato {
+        "clave" => h.dice("tu contraseña"),
+        "codigo" => h.dice("el código que te llegue"),
+        "tarjeta" => h.dice("los datos de tu tarjeta"),
+        "iban" => h.dice("tu número de cuenta"),
+        "dni" => h.dice("tu DNI"),
+        "correo" => h.dice("tu correo"),
+        "telefono" => h.dice("tu teléfono"),
+        "cp" => h.dice("tu código postal"),
+        "direccion" => h.dice("tu dirección"),
+        "nacimiento" => h.dice("tu fecha de nacimiento"),
+        "apellidos" => h.dice("tus apellidos"),
+        "usuario" => h.dice("tu usuario"),
+        "nombre" => h.dice("tu nombre"),
+        _ => "",
+    }
+}
+
+/// Las claves de `TUYO`, en su orden.
+pub const DE_CADA_UNO: [str; 13] = [
+    "clave", "codigo", "tarjeta", "iban", "dni", "correo", "telefono", "cp", "direccion", "nacimiento", "apellidos",
+    "usuario", "nombre",
+]
+
+/// Cómo se llama una tecla.
+priv fn tecla(h: testarudo.idioma.Habla, texto: str) -> str {
+    match texto {
+        "Enter" => h.dice("Intro"),
+        "Escape" => "Esc",
+        "Win" => "Windows",
+        "ArrowDown" => h.dice("Flecha abajo"),
+        "ArrowUp" => h.dice("Flecha arriba"),
+        _ => cambia_una(texto, "Control", "Ctrl"),
+    }
+}
+
+/// `s.replace(de, por)`: solo cambia la primera vez que sale.
+pub fn cambia_una(s: str, de: str, por: str) -> str {
+    match try s.find(de) {
+        .Ok(at) => "${s[..at]}$por${s[at + de.len()..]}",
+        .Err(_) => s.clone(),
+    }
+}
+
+/// Quita los dibujos y junta los huecos.
+priv fn sin_iconos(t: str) -> str {
+    let r = ""
+    for c: u32 in t.chars() {
+        let dibujo = testarudo.js.es_privada(c) || testarudo.js.es_simbolo(c) || c == 0xfe0f || c == 0x200d
+        if !dibujo { testarudo.js.pon_letra(mut r, c) }
+    }
+    testarudo.js.recorta(testarudo.js.cambia_espacios(r, " ").replace("« ", "«").replace(" »", "»"))
+}
+
+/// El nombre de un control entre comillas, o vacío si no tiene.
+priv fn llamado(h: testarudo.idioma.Habla, en: str) -> str {
+    let t = testarudo.js.recorta(sin_dos_puntos(sin_comillas(sin_rol(sin_numero(ultimo_de(en))))))
+    if t.is_empty() || es_un_numero(t) { return "" }
+    h.di("«{0}»", [t])
+}
+
+/// `/«.*[\p{L}\d].*»/u`: si entre las comillas hay alguna letra o cifra. Llega sin saltos de línea.
+priv fn tiene_nombre(s: str) -> bool {
+    let dentro = false
+    let letra = false
+    for c: u32 in s.chars() {
+        if c == '»' && letra { return true }
+        if dentro && (testarudo.js.es_letra(c) || testarudo.js.es_cifra(c)) { letra = true }
+        if c == '«' { dentro = true }
+    }
+    false
+}
+
+/// `t.replace(/^https?:\/\/(www\.)?|\/$/g, '')`
+priv fn sin_https(t: str) -> str {
+    let desde: u64 = 0
+    for empieza in ["https://www.", "http://www.", "https://", "http://"] {
+        if t.starts_with(empieza) {
+            desde = empieza.len()
+            break
+        }
+    }
+    let resto: str = t[desde..].clone()
+    if resto.ends_with("/") { resto[..resto.len() - 1].clone() } else { resto }
+}
+
+/// Un paso, dicho en su idioma: «En «Correo» escribe tu correo y pulsa Intro».
+pub fn frasea(h: testarudo.idioma.Habla, p: Paso) -> str {
+    let r = lo_que_se_hace(h, p)
+    if p.accion == "pulsa" || p.accion == "tecla" { r.push(cuantas_veces(h, p.veces)) }
+    if p.intro { r.push(" ${h.dice("y pulsa Intro")}") }
+    if p.pestana { r.push(". ${h.dice("Se abre otra pestaña")}") }
+    if !p.baja.is_empty() { r.push(". ${h.di("Se descarga «{0}»", [p.baja.clone()])}") }
+    r
+}
+
+priv fn cuantas_veces(h: testarudo.idioma.Habla, veces: i64) -> str {
+    if veces == 2 { return " ${h.dice("dos veces")}" }
+    if veces > 2 { " ${h.di("{0} veces", ["$veces"])}" } else { "" }
+}
+
+/// La frase del paso.
+priv fn lo_que_se_hace(h: testarudo.idioma.Habla, p: Paso) -> str {
+    let donde = control_de(h, p)
+    match p.accion {
+        "pulsa" => pulsa(h, p, donde),
+        "doble" => segun(h, donde, "", "Haz doble clic en {0}", "Haz doble clic aquí"),
+        "menu" => segun(h, donde, "", "Haz clic derecho en {0}", "Haz clic derecho aquí"),
+        "selecciona" => h.di("Selecciona {0}", [lo_que_se_pone(h, p)]),
+        "escribe" => escribe(h, p, donde),
+        "elige" => segun(h, donde, lo_que_se_pone(h, p), "En {0} elige {1}", "Elige aquí {0}"),
+        "tecla" => h.di("Pulsa la tecla {0}", [tecla(h, p.texto)]),
+        "sube" => segun(h, donde, "", "Pulsa {0} y elige tu archivo", "Pulsa aquí y elige tu archivo"),
+        "arrastra" => {
+            let destino = corta(sin_iconos(llamado(h, p.a)), 90)
+            h.di("Arrastra {0} hasta {1}", [donde.dicho, destino])
+        },
+        "ve" => h.di("Entra en {0}", [sin_https(p.texto)]),
+        "atras" => h.dice("Vuelve atrás"),
+        "recarga" => h.dice("Recarga la página"),
+        _ => p.accion.clone(),
+    }
+}
+
+/// El control de un paso: cómo se dice, y si con eso se sabe cuál es.
+priv struct Control { dicho: str, con_nombre: bool }
+
+priv fn control_de(h: testarudo.idioma.Habla, p: Paso) -> Control {
+    let solo = sin_iconos(if p.letrero.is_empty() { llamado(h, p.en) } else { "«${p.letrero}»" })
+    Control { dicho: corta(solo, 90), con_nombre: tiene_nombre(solo) }
+}
+
+/// De casi todas las frases hay dos: con el nombre del control (`{0}`) y lo que se pone (`{1}`), o, si no
+/// tiene nombre, solo con lo que se pone (`{0}`).
+priv fn segun(h: testarudo.idioma.Habla, donde: Control, que: str, con: str, sin: str) -> str {
+    if donde.con_nombre { h.di(con, [donde.dicho.clone(), que.clone()]) } else { h.di(sin, [que.clone()]) }
+}
+
+/// Lo que se escribe, entre comillas; o «tu correo», si es de cada uno.
+priv fn lo_que_se_pone(h: testarudo.idioma.Habla, p: Paso) -> str {
+    if !p.dato.is_empty() { return tuyo(h, p.dato) }
+    h.di("«{0}»", [corta(testarudo.js.recorta(testarudo.js.cambia_espacios(p.texto, " ")), 120)])
+}
+
+priv fn pulsa(h: testarudo.idioma.Habla, p: Paso, donde: Control) -> str {
+    let con = match primera_palabra(p.en) {
+        "checkbox" | "switch" => "Marca o desmarca {0}",
+        "radio" | "option" => "Elige {0}",
+        _ => "Pulsa {0}",
+    }
+    segun(h, donde, "", con, "Pulsa aquí")
+}
+
+priv fn escribe(h: testarudo.idioma.Habla, p: Paso, donde: Control) -> str {
+    let que = lo_que_se_pone(h, p)
+    if p.mudo { return segun(h, donde, que, "Escribe en {0}", "Escribe aquí") }
+    if p.hasta { return segun(h, donde, que, "Mueve {0} hasta {1}", "Muévelo hasta {0}") }
+    if p.dato.is_empty() && p.texto.is_empty() {
+        return segun(h, donde, que, "Borra lo que pone en {0}", "Borra lo que pone aquí")
+    }
+    segun(h, donde, que, "En {0} escribe {1}", "Escribe aquí {0}")
+}

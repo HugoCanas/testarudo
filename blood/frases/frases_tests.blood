@@ -1,0 +1,21 @@
+/// Lo básico de cómo se dice un paso. Que sea igual que frases.mjs lo mira iguales.mjs.
+namespace testarudo.frases
+
+test "no escribe la contrasena, dice que ahi va la suya" {
+    let h = testarudo.idioma.habla("es")
+    let p = Paso { accion: "escribe", en: "textbox \"Clave:\" #2", texto: "secreto", dato: "clave", intro: true }
+    assert frasea(h, p) == "En «Clave» escribe tu contraseña y pulsa Intro"
+}
+
+test "escribir dos veces en la misma caja es un solo paso" {
+    let l: Vec<testarudo.ficha.Ficha> = []
+    for texto in ["A", "Ana"] {
+        let p = testarudo.ficha.Ficha {}
+        p.pon("quien", std.json.Value.from_i64(1))
+        p.pon("accion", testarudo.js.de_texto("escribe"))
+        p.pon("texto", testarudo.js.de_texto(texto))
+        junta(mut l, p)
+    }
+    assert l.len() == 1
+    assert l[0].texto("texto") == "Ana"
+}

@@ -1,0 +1,54 @@
+/// Añadir un paso a los que ya se han oído, sin repetir los que son el mismo.
+namespace testarudo.frases
+
+/// Lo que se hace en una caja, que cambia mientras se va escribiendo.
+pub fn es_de_caja(accion: str) -> bool { accion == "escribe" || accion == "elige" }
+
+/// Añade a la lista un paso recién oído. Lo que se va escribiendo en una caja es un solo paso, y pulsar tres
+/// veces lo mismo, también.
+pub fn junta(mut l: Vec<testarudo.ficha.Ficha>, oido: testarudo.ficha.Ficha) {
+    let paso = oido.clone()
+    for clave in ["que", "momento", "otra"] { paso.quita(clave) }
+    if es_de_caja(paso.texto("accion")) {
+        match sitio_de_antes(l, paso) {
+            .Some(i) => l[i] = paso,
+            .None => l.push(paso),
+        }
+        return
+    }
+    if l.len() > 0 && testarudo.ficha.igual_en(l[l.len() - 1], paso, "quien") {
+        let u = l.len() - 1
+        if se_suma(mut l[u], paso, oido.cierto("otra")) { return }
+        if paso.texto("accion") == "sube" && l[u].texto("accion") == "pulsa" { l.truncate(u) }
+    }
+    l.push(paso)
+}
+
+/// Dónde está el paso de esa misma caja, si desde entonces solo se ha escrito en otras.
+priv fn sitio_de_antes(l: Vec<testarudo.ficha.Ficha>, paso: testarudo.ficha.Ficha) -> Option<u64> {
+    let i = l.len()
+    while i > 0 && es_de_caja(l[i - 1].texto("accion")) {
+        i -= 1
+        if testarudo.ficha.igual_en(l[i], paso, "accion") && testarudo.ficha.igual_en(l[i], paso, "quien") {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// Si el paso solo le añade algo al último, que es en el mismo control, se lo pone y dice que sí.
+pub fn se_suma(mut u: testarudo.ficha.Ficha, paso: testarudo.ficha.Ficha, otra: bool) -> bool {
+    let accion = paso.texto("accion")
+    if accion == "tecla" && paso.texto("texto") == "Enter" && u.texto("accion") == "escribe" {
+        u.pon("intro", .Bool(true))
+        return true
+    }
+    let repite = u.texto("accion") == accion && (accion == "pulsa" || accion == "tecla")
+    if !repite || !testarudo.ficha.igual_en(u, paso, "texto") { return false }
+    if otra && paso.texto("en").starts_with("\"") {
+        u.pon("accion", testarudo.js.de_texto("doble"))
+    } else {
+        u.pon("veces", std.json.Value.from_i64((u.entero("veces") ?? 1) + 1))
+    }
+    true
+}

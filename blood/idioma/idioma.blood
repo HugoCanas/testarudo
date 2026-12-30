@@ -1,0 +1,84 @@
+/// En qué idioma habla Testarudo, y cada frase en ese idioma. Es idioma.mjs, y `traductor` de frases.mjs.
+/// El código está escrito en español; las frases en inglés salen de en.mjs con `node idioma/ingles.mjs`.
+namespace testarudo.idioma
+
+/// Quien dice las frases en un idioma. Se hace con `habla`.
+pub struct Habla {
+    /// El que se ha pedido, tal cual: `es`, `en`…
+    pub idioma: str
+}
+
+/// Lo que hace falta para hablar en ese idioma. Solo el inglés tiene frases: en los demás salen en español.
+pub fn habla(idioma: str) -> Habla { Habla { idioma: idioma.clone() } }
+
+/// Cómo se llama el idioma para las fechas y los números: `LENGUA`.
+pub fn Habla.lengua(h: Habla) -> str { if h.idioma == "en" { "en-GB" } else { "es-ES" } }
+
+/// La frase en su idioma, con cada `{0}`, `{1}`… cambiado por lo que toque. El hueco que no se da queda vacío.
+pub fn Habla.di(h: Habla, frase: str, huecos: Vec<str>) -> str {
+    let en_su_idioma = if h.idioma == "en" { en_ingles(frase) ?? frase.clone() } else { frase.clone() }
+    rellena(en_su_idioma, huecos)
+}
+
+/// Lo mismo para una frase sin huecos.
+pub fn Habla.dice(h: Habla, frase: str) -> str { h.di(frase, []) }
+
+/// La frase en inglés, si está. Las dos listas van en orden: se busca partiéndolas por la mitad cada vez.
+pub fn en_ingles(frase: str) -> Option<str> {
+    let a: u64 = 0
+    let b = testarudo.idioma.ingles.EN_ESPANOL.len()
+    while a < b {
+        let m = (a + b) / 2
+        match std.text.cmp(testarudo.idioma.ingles.EN_ESPANOL[m], frase) {
+            .Equal => return .Some(testarudo.idioma.ingles.EN_INGLES[m].clone()),
+            .Less => a = m + 1,
+            .Greater => b = m,
+        }
+    }
+    .None
+}
+
+/// Cambia cada `{0}`…`{9}` por su hueco. Lo que se pone no se vuelve a mirar, aunque lleve llaves.
+pub fn rellena(frase: str, huecos: Vec<str>) -> str {
+    let sale = ""
+    let puesto: u64 = 0
+    let i: u64 = 0
+    while i + 2 < frase.len() {
+        let cifra = frase.byte(i + 1)
+        if frase.byte(i) != '{' || cifra < '0' || cifra > '9' || frase.byte(i + 2) != '}' {
+            i += 1
+            continue
+        }
+        sale.push(frase[puesto..i])
+        if huecos.get_view((cifra - '0').to_u64()) is .Some(h) { sale.push(h) }
+        i += 3
+        puesto = i
+    }
+    sale.push(frase[puesto..])
+    sale
+}
+
+/// El idioma de la persona según lo que haya pedido o el de su ordenador: `es` si es el español, el catalán,
+/// el gallego o el vasco, y si no, `en`.
+pub fn su_idioma(pedido: str) -> str {
+    if pedido.len() < 2 || !pedido.is_char_boundary(2) { return "en" }
+    let dos = std.text.ascii_lower_str(pedido[..2].clone())
+    let acaba = pedido.len() == 2 || !testarudo.js.es_de_palabra(std.text.scalar_at(pedido, 2))
+    if acaba && (dos == "es" || dos == "ca" || dos == "gl" || dos == "eu") { "es" } else { "en" }
+}
+
+/// El idioma que se ha pedido: con `--idioma=en`, con TESTARUDO_IDIOMA o, si no, el del ordenador.
+pub fn pedido(args: Vec<str>) -> str needs { std.sys.Env } {
+    for a in args {
+        for opcion in ["--idioma=", "--language=", "--lang="] {
+            if a.starts_with(opcion) { return a[opcion.len()..].clone().split("=")[0].clone() }
+        }
+    }
+    std.sys.Env.var("TESTARUDO_IDIOMA") ?? del_ordenador()
+}
+
+/// El idioma del ordenador, donde lo mira Node en Linux: `es_ES.UTF-8`, que él escribe `es-ES`.
+priv fn del_ordenador() -> str needs { std.sys.Env } {
+    let suyo = std.sys.Env.var("LC_ALL") ?? std.sys.Env.var("LC_MESSAGES") ?? std.sys.Env.var("LANG") ?? ""
+    suyo.replace("_", "-")
+}
