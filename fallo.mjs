@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { abreFuera, aparte, guardaEn, hoy, lanza, tira } from './ajustes.mjs';
+import { urlDe } from './direcciones.mjs';
 import { frasea } from './ensena.mjs';
 import { di, IDIOMA, LENGUA, LENGUA_WEB } from './idioma.mjs';
 import { COPIA, pagina, seguro } from './informe.mjs';
@@ -25,7 +26,7 @@ export function lee(texto) {
     const letras = /\[testarudo:([\w\s=-]{20,}?)\]/.exec(texto)?.[1].replace(/=\r?\n|\s/g, ''); if (!letras) throw mal();
     try { x = JSON.parse(inflateRawSync(Buffer.from(letras, 'base64url'), { maxOutputLength: 2e6 }).toString()); } catch { throw new Error(di`Ese aviso ha llegado a medias: cópialo entero, hasta el corchete del final.`); }
   }
-  if (x?.testarudo !== 1 || !Array.isArray(x.pasos) || !URL.canParse(x.empieza) || !/^(https?|file):$/.test(new URL(x.empieza).protocol)) throw mal();
+  if (x?.testarudo !== 1 || !Array.isArray(x.pasos) || !/^(https?|file):$/.test(urlDe(x.empieza)?.protocol)) throw mal();
   const t = (v, n = 300) => (typeof v === 'string' ? v.slice(0, n) : undefined), n = (v) => (Number.isFinite(v) ? v : 0), l = (v, f) => (Array.isArray(v) ? v.slice(0, 20).map(f) : []);
   const pasos = x.pasos.slice(-TOPE).map((p) => { if (!ACCIONES.has(p?.accion)) throw mal(); return { accion: p.accion, en: t(p.en, 200) ?? '', ...Object.fromEntries(['texto', 'letrero', 'dato', 'sel', 'a', 'aSel', 'marco', 'archivo', 'url'].flatMap((k) => (t(p[k], 1000) === undefined ? [] : [[k, t(p[k], 1000)]]))), ...(p.dato && !Object.hasOwn(INVENTADO, p.dato) && { dato: undefined }), ...Object.fromEntries(['intro', 'hasta', 'envia', 'pestana'].flatMap((k) => (p[k] === true ? [[k, true]] : []))), ...(p.veces > 1 && { veces: Math.min(Math.round(n(p.veces)), 20) }) }; });
   if (pasos.some((p) => p.accion === 've' && new URL(p.texto, x.empieza).origin !== new URL(x.empieza).origin)) throw mal(); // solo por esa web

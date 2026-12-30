@@ -6,6 +6,7 @@ import { createServer, request } from 'node:http';
 import { request as conTLS } from 'node:https';
 import { BlockList, connect, isIP } from 'node:net';
 import { PASO } from './ajustes.mjs';
+import { urlDe } from './direcciones.mjs';
 import { esDentro } from './enganos.mjs';
 
 const lista = (...l) => { const b = new BlockList(); for (const x of l) { const [ip, n] = x.split('/'); b.addSubnet(ip, Number(n), ip.includes(':') ? 'ipv6' : 'ipv4'); } return b; };
@@ -44,7 +45,7 @@ export async function aduana({ paso = PASO, busca = buscaDe, delSistema = porOtr
   const p = paso && new URL(paso), pideA = p?.protocol === 'https:' ? conTLS : request, llave = p?.username && { 'proxy-authorization': `Basic ${Buffer.from(`${decodeURIComponent(p.username)}:${decodeURIComponent(p.password)}`).toString('base64')}` }, alPaso = p && { host: p.hostname.replace(/^\[|\]$/g, ''), port: p.port || (p.protocol === 'https:' ? 443 : 80), agent: false };
   const abiertos = new Set(), guarda = (x) => { abiertos.add(x); x.on('error', () => x.destroy()).on('close', () => abiertos.delete(x)); return x; }, mal = (nombre) => { if (!sabe.has(nombre)) sabe.set(nombre, { que: 'noContesta' }); };
   const s = createServer(async (q, r) => { // lo que va sin proteger: http
-    r.on('error', () => {}); const u = URL.canParse(q.url) && new URL(q.url); if (!u || u.protocol !== 'http:') return r.writeHead(400).end(); const ips = await mira(u.hostname); if (!ips) return q.socket.destroy(); const cabeceras = { ...q.headers, connection: 'close' }; delete cabeceras['proxy-connection']; delete cabeceras['proxy-authorization'];
+    r.on('error', () => {}); const u = urlDe(q.url); if (!u || u.protocol !== 'http:') return r.writeHead(400).end(); const ips = await mira(u.hostname); if (!ips) return q.socket.destroy(); const cabeceras = { ...q.headers, connection: 'close' }; delete cabeceras['proxy-connection']; delete cabeceras['proxy-authorization'];
     let va; try { va = (p ? pideA : request)({ ...(p ? { ...alPaso, path: u.href } : { path: u.pathname + u.search, createConnection: () => guarda(llega({ ips, puerto: Number(u.port) || 80, nombre: u.hostname })) }), method: q.method, headers: { ...cabeceras, ...(p && llave) } }, (de) => { const suyas = { ...de.headers }; delete suyas.connection; delete suyas['transfer-encoding']; try { r.writeHead(de.statusCode, suyas); } catch { q.socket.destroy(); return; } de.on('error', () => r.destroy()).pipe(r); }); } catch { return q.socket.destroy(); } // un servidor raro no lo cierra
     va.on('error', () => { mal(u.hostname); q.socket.destroy(); }); r.on('close', () => va.destroy()); return q.pipe(va);
   }).on('connection', guarda).on('clientError', (_, x) => x.destroy());

@@ -6,9 +6,11 @@ import { deCasa } from './juzga.mjs';
 import { corta } from './pantalla.mjs';
 
 export { deCasa };
+/** Esa dirección, ya entendida; si está mal escrita, nada. No se pregunta con URL.canParse: en Node 22, después de unas miles de veces, dice que no a las que llevan eñes o acentos. */
+export const urlDe = (x, base) => { try { return new URL(x, base); } catch { return undefined; } };
 export const esDireccion = (x) => /^https?:\/\//i.test(x);
 /** «mi-web.com» o «localhost:5173» como dirección entera; si no lo parece, nada. */
-export const direccionDe = (x = '') => (esDireccion(x) ? URL.canParse(x) && new URL(x).href : /^(localhost|\d+(\.\d+){3}|[\w-]+(\.[\w-]+)*\.[a-z]{2,})(:\d+)?([/?#]\S*)?$/i.test(x) && URL.canParse(`https://${x}`) && new URL(`${/^(([\w-]+\.)*localhost\.?(?![\w.-])|\d+\.)/i.test(x) ? 'http' : 'https'}://${x}`).href) || undefined;
+export const direccionDe = (x = '') => (esDireccion(x) ? urlDe(x)?.href : /^(localhost|\d+(\.\d+){3}|[\w-]+(\.[\w-]+)*\.[a-z]{2,})(:\d+)?([/?#]\S*)?$/i.test(x) && urlDe(`${/^(([\w-]+\.)*localhost\.?(?![\w.-])|\d+\.)/i.test(x) ? 'http' : 'https'}://${x}`)?.href) || undefined;
 /** Cómo se llama lo que se mira: el sitio de una web, o el nombre de su carpeta. */
 export const claveDe = (x) => (esDireccion(x) ? corta(`${new URL(x).host}${new URL(x).pathname}`.replace(/[^\p{L}\p{N}.]+/gu, '-').replace(/^www\.|-+$/g, ''), 60).replace('…', '') : nombreDe(resolve(x)));
 

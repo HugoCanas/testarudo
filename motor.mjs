@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import vm from 'node:vm';
 import { SOBRA } from './codigo.mjs';
+import { urlDe } from './direcciones.mjs';
 
 const base64 = (x) => Buffer.from(JSON.stringify(x)).toString('base64url'), carga = (t) => { try { return JSON.parse(Buffer.from(t.split('.')[1], 'base64url')); } catch { return {}; } };
 const DIBUJO = (texto) => { const n = [...texto].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7); return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><rect width="400" height="400" fill="hsl(${n} 45% 38%)"/><text x="200" y="215" font-family="Segoe UI,sans-serif" font-size="44" font-weight="600" fill="#fff" text-anchor="middle">${texto.slice(0, 14).replace(/[<&]/g, '')}</text></svg>`; };
@@ -40,7 +41,7 @@ export function motor(doble) {
   };
   const fotos = new Map(doble.publico && existsSync(doble.publico) ? imagenes(dirname(doble.publico)) : []);
   const enPublico = (ruta) => { const f = doble.publico && resolve(doble.publico, `.${decodeURIComponent(ruta)}`); return f?.startsWith(doble.publico + sep) && existsSync(f) ? f : undefined; };
-  const sinFoto = (k, x) => { if (x === null) return /imagen|foto|miniatura|portada|image|photo|picture|thumb|cover/i.test(k); if (typeof x !== 'string' || !IMAGEN.test(x) || !URL.canParse(x, raiz)) return false; const u = new URL(x, raiz); return [raiz.origin, ...origenes].includes(u.origin) && !subidas.has(u.pathname) && !enPublico(u.pathname); };
+  const sinFoto = (k, x) => { if (x === null) return /imagen|foto|miniatura|portada|image|photo|picture|thumb|cover/i.test(k); const u = typeof x === 'string' && IMAGEN.test(x) && urlDe(x, raiz); if (!u) return false; return [raiz.origin, ...origenes].includes(u.origin) && !subidas.has(u.pathname) && !enPublico(u.pathname); };
   /** Al servidor de verdad las fotos se le cargan aparte. Donde falta una y en su proyecto hay otra que se llama como algo de ese objeto («EldenRing.jpeg» y «Elden Ring»), pone esa. */
   const conFotos = (json) => JSON.parse(JSON.stringify(json), (_, v) => {
     if (fotos.size && v && typeof v === 'object' && !Array.isArray(v)) for (const k of Object.keys(v)) if (sinFoto(k, v[k])) { const suya = Object.values(v).filter((x) => typeof x === 'string').map(llano).find((x) => fotos.has(x)); if (suya) v[k] = `${raiz.origin}/_fotos/${suya}${extname(fotos.get(suya))}`; }

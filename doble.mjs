@@ -8,6 +8,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { codigo, nombreDe, PRUEBA } from './codigo.mjs';
+import { urlDe } from './direcciones.mjs';
 import { pintaDoble } from './informe.mjs';
 import { esApp } from './manos-android.mjs';
 import { sirve, web } from './manos-web.mjs';
@@ -34,7 +35,7 @@ export async function llamadas(cod, pide = pregunta) {
     bases: lista(frase('Dirección del servidor copiada tal cual del código, hasta donde empiezan las rutas: https://algo.com/api. Si hay una para desarrollo y otra para producción, las dos'), { minItems: 1 }),
     llamadas: lista(objeto({ metodo: { type: 'string', enum: Object.keys(COMO) }, ruta: frase('/pedidos/{id}: sin la dirección del servidor ni lo que va detrás de ?'), manda: frase('Los campos que manda, en la dirección o en el cuerpo, con su tipo. Si no manda nada, vacío'), tipo: frase('El tipo que la app espera de vuelta, como está escrito: Pagina<Producto>. Si no lo dice o no espera nada, unknown'), archivo: { type: 'string', enum: piden }, grupo: frase('De qué va, en una palabra y en minúsculas: productos, pedidos, sesión. Las que comparten datos, en el mismo') }), { minItems: 1 }),
   }), { tope: 12000 });
-  const todo = todos.map(lee).join('\n'), bases = [...new Set(r.bases)].filter((b) => todo.includes(b) && URL.canParse(b)).map((b) => b.replace(/\/$/, ''));
+  const todo = todos.map(lee).join('\n'), bases = [...new Set(r.bases)].filter((b) => todo.includes(b) && urlDe(b)).map((b) => b.replace(/\/$/, ''));
   if (!bases.length) throw new Error(`No encuentro en el código la dirección del servidor (${r.bases.join(', ')})`);
   const prefijo = new URL(bases[0]).pathname.replace(/\/$/, ''), limpia = (r) => { const x = `/${r.replace(/^https?:\/\/[^/]+/, '').replace(/\?.*$/, '').replace(/\$\{[^}]*?(\w+)\}|:(\w+)/g, (_, a, b) => `{${a ?? b}}`).replace(/^\/+/, '')}`; return prefijo && x.startsWith(`${prefijo}/`) ? x.slice(prefijo.length) : x; };
   return { bases, usan, llamadas: [...new Map(r.llamadas.map((l) => { const ruta = limpia(l.ruta); return [`${l.metodo} ${ruta.replace(/\{\w+\}/g, '{}')}`, { ...l, ruta, clave: `${l.metodo} ${ruta}` }]; })).values()] };
