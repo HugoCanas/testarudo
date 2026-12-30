@@ -5,9 +5,9 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { aparte, tira } from './ajustes.mjs';
+import { aparte, pide, tira } from './ajustes.mjs';
 import { alPulsar, noSeAbre } from './cautela.mjs';
-import { deArbol, loDijo, pesa, programas, seLlaman, tecla, vetado } from './manos-windows.mjs';
+import { deArbol, loDijo, mismoTrozo, pesa, programas, seLlaman, tecla, vetado } from './manos-windows.mjs';
 import { maletin } from './mcp.mjs';
 import { charla, lasQueVan } from './pide.mjs';
 import { deAlguien, ES_WINDOWS, ventanas } from './ventanas.mjs';
@@ -95,10 +95,10 @@ function monta({ exe = 'app', programa = exe, V = { 1: { titulo: 'Ventana', prog
   f.pide = async (q, x = {}) => {
     if (q === 'ventanas') return Object.entries(V).map(([k, y]) => ({ ventana: +k, de: +k, caja: [0, 0, 400, 300], delante: f.delante === +k, ...y })); if (q === 'arbol') return arbol(f, x.ventana); if (q === 'puntero') return { punto: f.raton, portapapeles: f.pp, teclas: f.teclas };
     if (q === 'carpeta') { f.ultimaCarpeta = x; return carpeta?.(x) ?? null; } if (q === 'foco') { if (foco) return foco(f); const y = todo().find((z) => (f.foco === undefined ? z.es?.includes('focused') : z.i === f.foco)); return y ? { rol: y.rol, nombre: y.nombre, clave: !!y.es?.includes('clave'), sololee: !!y.es?.includes('readonly') } : null; }
-    if (q === 'delante') { if (x.sin && f.delante !== x.ventana) throw new Error('se ha puesto otra ventana delante'); f.delante = x.ventana; return null; } if (q === 'foto') { f.fotos.push(x.a); await writeFile(x.a, 'x'); return [0, 0, 400, 300]; } if (q === 'pinta') { f.pinta.push(x); await writeFile(x.a, x.tapa ? 'SIN' : 'CON'); return [4, 3]; }
+    if (q === 'delante') { if (x.sin && f.delante !== x.ventana) throw new Error('se ha puesto otra ventana delante'); f.delante = x.ventana; return null; } if (q === 'foto') { f.fotos.push(x.a); await writeFile(x.a, f.png?.() ?? 'x'); return [0, 0, 400, 300]; } if (q === 'pinta') { f.pinta.push(x); await writeFile(x.a, x.tapa ? 'SIN' : 'CON'); return [4, 3]; }
     f.h.push([q, x.i ?? x.punto ?? x.texto, x.ventana]); if (q === 'clic') { f.foco = x.i; f.raton = [60, 20]; } await al(f, q, x); return ['clic', 'rueda'].includes(q) ? f.raton : null;
   };
-  f.p = programas({ conQue: async () => { f.abiertas++; return { pid: 1, pide: f.pide, get muerto() { return f.muerto; }, cierra() { f.cerradas++; } }; }, leeFotos: async (l) => l.map(() => ocr), hay: async () => [], calma: 1, destinos: d, ...op }); return f;
+  f.p = programas({ conQue: async () => { f.abiertas++; return { pid: 1, pide: f.pide, get muerto() { return f.muerto; }, cierra() { f.cerradas++; } }; }, leeFotos: async (l) => l.map(() => (typeof ocr === 'function' ? ocr(f) : ocr)), hay: async () => [], calma: 1, destinos: d, ...op }); return f;
 }
 const conMentira = async (x, f) => conCarpeta(async (d) => { const w = monta({ d, ...x }); if (!x.sinAbrir) { await w.p.abre(Object.values(w.V)[0].programa, { suyo: true }); w.h.length = 0; } try { await f(w, w.p); } finally { await w.p.cierra(); } });
 /** Se para y pregunta, y no ha hecho nada de lo que preguntaba. */
@@ -125,6 +125,17 @@ test('el sí a escribir un dato no vale para pulsar, ni en otro programa', async
     r = await p.abre('Agenda'); assert.doesNotMatch(r.texto, /612|ana@/); assert.match(r.texto, /textbox "Contacto": \[tu teléfono\][^]*De antes: \[tu teléfono\] y \[tu correo\]/); // 10: ni lo que ha puesto ni lo que ya estaba
     await sigue(w, paso); await p.abre('Chat', { suyo: true }); r = await p.da([paso]); assert.match(r.dice ?? '', /tu teléfono en «Chat»/); assert.equal(puesto[3], undefined); // 20
   });
+});
+test('lo que solo se ha leído en una foto se vuelve a mirar justo antes de pulsarlo, y si ha cambiado no se pulsa', async () => {
+  const { PNG } = pide('playwright-core/lib/utilsBundle'), foto = (...cajas) => { const im = new PNG({ width: 400, height: 300 }); im.data.fill(255); for (const [x, y, an, al] of cajas) for (let i = y; i < y + al; i++) for (let j = x; j < x + an; j++) im.data.fill(0, (i * 400 + j) * 4, (i * 400 + j) * 4 + 3); return PNG.sync.write(im); }, trozo = (a, b, z, en = [0, 0]) => mismoTrozo({ datos: a, en: [0, 0] }, { datos: b, en }, z), pon = (t, x = 10, y = 100) => [{ t, c: [x, y, 50, 12] }];
+  assert.deepEqual([trozo(foto(), foto(), [0, 0, 50, 50]), trozo(foto(), foto([10, 10, 9, 9]), [0, 0, 50, 50]), trozo(foto(), foto([200, 200, 9, 9]), [0, 0, 50, 50]), trozo(foto([10, 10, 9, 9]), foto([10, 10, 9, 9]), [0, 0, 50, 50], [30, 0]), trozo(Buffer.from('x'), foto(), [0, 0, 5, 5])], [true, false, true, false, false], 'igual, distinto, distinto pero lejos, la ventana se ha movido, y una que no se puede abrir');
+  const caso = (antes, luego, f, mas = {}) => conMentira({ arbol: () => [{ ventana: 1, titulo: 'V', nodos: [] }], ocr: (w) => { w.leidas = (w.leidas ?? 0) + 1; return w.cambia && w.leidas > w.cambia ? luego : antes; }, ...mas }, async (w) => { w.leidas = 0; w.cambia = 0; await f(w, () => { w.leidas = 0; w.cambia = 1; }); }); // la primera lectura es al mirar, y la segunda, justo antes de pulsar
+  await caso([pon('Mapa')], [pon('Comprar')], async (w, yCambia) => { yCambia(); await no(w, pulsa('Mapa'), /eso ya no es lo que era\. Vuelve a mirar/); assert.equal(w.leidas > 1, true); });
+  await caso([pon('Mapa')], [pon('Mapa', 200)], async (w, yCambia) => { yCambia(); await no(w, pulsa('Mapa'), /ya no es lo que era/); }); // se ha ido a otro sitio
+  await caso([pon('Mapa')], [pon('Mapa'), pon('10:42', 300, 280)], async (w, yCambia) => { yCambia(); await sigue(w, pulsa('Mapa'), ['clic 35,106']); }); // el reloj de una esquina da igual
+  await caso([pon('Mapa')], [pon('Comprar')], async (w, yCambia) => { w.png = () => foto([10, 100, 50, 12]); await w.p.pantalla(); yCambia(); await sigue(w, pulsa('Mapa'), ['clic 35,106']); assert.equal(w.leidas <= 2, true, 'si se ve igual, no hace falta leer otra vez antes de pulsar'); });
+  // Lo que ha habido que preguntar se mira con más sitio alrededor: la pregunta del cuadro no puede ser otra
+  await caso([pon('¿Borrar la nota?', 10, 40), pon('Sí')], [pon('¿Borrar la cuenta?', 10, 40), pon('Sí')], async (w, yCambia) => { const r = await para(w, pulsa('Sí')); yCambia(); w.h.length = 0; const x = await r.sigue(); assert.match(x.dice, /ya no es lo que era/); assert.equal(x.seguro, false); assert.deepEqual(w.h, []); });
 });
 test('solo escribe donde se escribe: en una lista, Control+A y Suprimir serían los archivos', async () => {
   await conMentira({ exe: 'explorer', arbol: una(n(1, 'option', 'a.txt'), n(2, 'textbox', 'Nombre', { valor: 'a.txt', nivel: 2, es: ['readonly'] })) }, async (w) => { await no(w, escribe('Nombre', ''), /ahí no se escribe/); }); // 2 a
