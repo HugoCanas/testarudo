@@ -5,7 +5,7 @@ jobs:
   mira:
     runs-on: windows-latest
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { caso: [suelta, suelta2, despues, sesiones] } }
+    strategy: { fail-fast: false, matrix: { caso: [despues, despues2] } }
     env: { TESTARUDO_IDIOMA: es, PLAYWRIGHT_BROWSERS_PATH: '${{ github.workspace }}/navegadores' }
     steps:
       - uses: actions/checkout@v5
@@ -13,13 +13,10 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci && npx playwright install chromium
         shell: bash
-      - if: matrix.caso == 'despues'
-        run: timeout 420 node --test --test-concurrency=1 --test-shard=1/4 "*.test.mjs" | grep -E "^#|✖|#[0-9]" | tail -40
+      - if: matrix.caso != ''
+        run: timeout 540 node --test --test-concurrency=1 --test-shard=1/4 "*.test.mjs" | grep -E "^#|✖|#[0-9]" | tail -80
         shell: bash
         continue-on-error: true
-      - run: for i in 1 2 3 4 5; do echo "== $i"; timeout 130 node --test --test-force-exit --test-name-pattern="Windows de verdad" ventanas.test.mjs 2>&1 | cut -c1-300 | grep -vE "^ℹ (tests|suites|todo|cancelled|skipped)"; done
+      - run: for i in 1 2; do echo "== $i"; timeout 130 node --test --test-force-exit --test-name-pattern="Windows de verdad" ventanas.test.mjs 2>&1 | cut -c1-90000 | grep -vE "^ℹ (tests|suites|todo|cancelled|skipped)"; done
         shell: bash
         env: { TEMP: '${{ runner.temp }}', TMP: '${{ runner.temp }}' }
-      - if: always()
-        uses: actions/upload-artifact@v5
-        with: { name: 'fotos-${{ matrix.caso }}', path: '${{ runner.temp }}/colgado-*.png', if-no-files-found: ignore }
