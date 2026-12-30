@@ -1,0 +1,103 @@
+/// Las palabras que no dicen de qué va algo, y las que en casa se dicen de otra manera que en los papeles.
+namespace testarudo.busca
+
+/// Ni se guardan ni se buscan. Van llanas, sin tildes.
+const VACIAS: str = """
+a al algo alguna alguno algun ante antes aquel aquella aquello aqui asi aun aunque cada como con contra cual cuales cualquier cualquiera
+cuando cuanta cuantas cuanto cuantos de del desde donde dos e el ella ellas ello ellos en entre era eran es esa esas ese eso esos esta estaba
+estaban estan estar estas este esto estos estoy etc fue fueron ha habia haber hace hacen hacer hacia haga hago han hasta hay he hemos la las le les lo los mas me mi mia mio
+mis mucha muchas mucho muchos muy nada ni no nos nosotros nuestra nuestro o os otra otras otro otros para pero poco por porque pone ponia pues que
+quien quienes se sea segun ser si sido siempre sin sobre solo son soy su sus tal tambien tan tanto te teniamos tener tengo ti tiene tienen toca todo todos tu tus un una
+unas uno unos vamos van voy y ya yo puede pueden puedo podemos debe deben debo era eres aquellos dice decia sabe estuvo tenia tenemos ponia kien
+the an and any are as at be been but by can cannot could did do does doing for from had has have how if in into is it its itself just let may might must my
+of off on or our out over shall she should so some such than that their them then there these they this those to too up us very was we were what when where
+which while who whom whose why will with would you your am im get got his her him me not don
+"""
+
+/// Cada grupo son palabras que en una casa quieren decir lo mismo. Se busca lo que se pregunta y, valiendo menos, lo demás.
+const PARECIDAS: str = """
+nevera frigorifico refrigerador
+tele television televisor
+coche automovil vehiculo turismo
+piso vivienda casa apartamento hogar
+alquiler arrendamiento renta arrendador arrendataria rent lease tenancy
+casero arrendador landlord
+sueldo salario nomina salary wage
+medico doctor doctora
+medicina medicamento pastilla farmaco
+perro perra mascota can canino
+gato felino mascota
+cuesta costar precio importe valer total
+cobrar cuota tarifa precio
+pagar abonar ingresar importe cuota
+caduca vence vencimiento expira termina acaba
+termina acaba finaliza hasta
+empieza comienza inicio
+telefono numero movil llamar
+averia rotura roto estropeado reparacion
+arreglar reparar reparacion
+multa sancion infraccion
+aparcar estacionar aparcamiento garaje parking
+colegio cole escuela instituto
+internet fibra wifi router
+hacienda renta tributaria declaracion
+ibi inmuebles
+vacuna dosis vacunacion
+gafas optica lentes ojo
+limpiar limpieza
+avion vuelo
+hotel alojamiento reserva habitacion
+notario notaria
+herencia testamento
+dejar legar lega testamento
+abogado letrado
+billete pasaje entrada
+correo email mail
+cita consulta hora
+comunidad vecinos propietarios
+junta reunion acta
+anular cancelar cancelacion
+devolver devolucion reembolso
+maleta equipaje
+jefe encargado director
+curro trabajo empleo
+desde teletrabajo distancia
+robar robo hurto theft stolen
+romper rotura
+subir aumento incremento sube
+ducha bano
+perdida perdido extraviado
+bici bicicleta bike bicycle
+teach lesson class
+buy purchase bought
+car vehicle rental hire
+fix repair fixes
+insured insurance covered cover
+flight departs leave
+deadline due
+holiday vacation
+pay payment paid
+phone telephone call
+doctor surgery appointment
+cost price
+"""
+
+/// La lista de palabras vacías, para mirar deprisa. Son nuestras: no hace falta la que aguanta claves de fuera.
+priv fn las_vacias() -> Set<str> {
+    let s: Set<str> = Set.new()
+    for l in VACIAS.lines() {
+        for p in l.split(" ") { let _ = s.insert(p.trim()) }
+    }
+    s
+}
+
+/// Las raíces de las palabras que quieren decir lo mismo que esa, sin ella.
+priv fn las_parecidas(raiz: str) -> Vec<str> {
+    let r: Vec<str> = []
+    for l in PARECIDAS.lines() {
+        let suyas = [raiz_de(p) for p in l.split(" ") if !p.is_empty()]
+        if !suyas.contains(raiz) { continue }
+        for p in suyas { if p != raiz && !r.contains(p) { r.push(p.clone()) } }
+    }
+    r
+}
