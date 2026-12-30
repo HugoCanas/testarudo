@@ -1,0 +1,41 @@
+/// Cómo se llama una cosa de la página. Desde dentro viene dicho en español, y aquí se dice en el idioma que toque.
+namespace testarudo.juzga
+
+const NOMBRES: [str; 10] = [
+    "el enlace", "el botón", "la tabla", "el código", "el formulario", "el menú", "la foto", "la casilla", "la pestaña",
+    "el interruptor",
+]
+
+const SIN_NOMBRE: [str; 15] = [
+    "un enlace sin texto", "un botón sin texto", "una tabla", "un trozo de código", "un formulario", "un menú",
+    "algo incrustado de otra web", "un vídeo", "un dibujo", "una foto incrustada en la página", "una casilla",
+    "una pestaña sin texto", "un interruptor sin nombre", "una casilla sin nombre", "algo sin nombre",
+]
+
+pub fn nombra(t: str, i: testarudo.dicho.Idioma) -> str {
+    for x in SIN_NOMBRE { if x == t { return i.di(t) } }
+    if t.starts_with("«") && t.ends_with("»") && testarudo.js.largo(t) > 1 { return i.con_uno("«{0}»", sin_puntas(t, "«", "»")) }
+    if t.starts_with("una caja <") && t.ends_with(">") { return i.con_uno("una caja {0}", sin_puntas(t, "una caja ", "")) }
+    for x in NOMBRES {
+        let delante = "$x «"
+        if t.starts_with(delante) && t.ends_with("»") { return i.con_uno("$x «{0}»", sin_puntas(t, delante, "»")) }
+    }
+    t.clone()
+}
+
+/// El texto sin lo que lleva delante y detrás.
+priv fn sin_puntas(t: str, delante: str, detras: str) -> str { t[delante.len()..t.len() - detras.len()].clone() }
+
+/// Las frases que se buscan para traducirlas y no están escritas en un `di`: la prueba de en.mjs mira que estén todas.
+pub fn frases_sueltas() -> Vec<str> {
+    let l: Vec<str> = []
+    for c in clases() {
+        l.push(c.nombre.clone())
+        l.push(c.importa.clone())
+        l.push(c.arreglo.clone())
+    }
+    for s in secretas() { l.push(s.de.clone()) }
+    for x in NOMBRES { l.push("$x «{0}»") }
+    for x in SIN_NOMBRE { l.push(x.clone()) }
+    l
+}

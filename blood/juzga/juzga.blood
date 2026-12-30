@@ -1,0 +1,189 @@
+/// De lo que se ve en una página, qué está mal y con qué palabras se cuenta.
+namespace testarudo.juzga
+
+/// Algo que está mal en una página. Lo que no se sabe, se queda en nada.
+pub struct Mal {
+    /// Qué clase de fallo es: una de las de `clases`
+    pub tipo: str
+    /// En qué cosa de la página
+    pub quien: Option<str> = .None
+    pub dice: Option<str> = .None
+    pub html: Option<str> = .None
+    pub sel: Option<str> = .None
+    /// La dirección de la foto
+    pub src: Option<str> = .None
+    /// Lo que ocupa la foto, lo que mide de ancho y a qué ancho se ve
+    pub pesa: Option<f64> = .None
+    pub mide: Option<f64> = .None
+    pub se_ve: Option<f64> = .None
+}
+
+/// Un fallo de los que encuentra axe-core.
+pub struct DeAxe {
+    /// La regla, cuánto importa y su explicación
+    pub regla: str
+    pub impacto: str
+    pub ayuda: str
+    /// Dónde está
+    pub sel: str
+    /// El contraste que tiene y el que haría falta, como `4.5:1`
+    pub contraste: Option<(f64, str)>
+}
+
+/// De qué clase de las nuestras es una regla de axe-core. La del título la miramos aquí: va vacía.
+priv fn clase_de_axe(regla: str) -> str {
+    match regla {
+        "color-contrast" => "contraste",
+        "image-alt" | "role-img-alt" | "svg-img-alt" | "input-image-alt" => "alt",
+        "button-name" | "link-name" | "label" | "select-name" | "input-button-name" | "aria-input-field-name"
+        | "aria-command-name" | "aria-toggle-field-name" | "aria-progressbar-name" | "aria-meter-name"
+        | "aria-dialog-name" | "frame-title" => "nombre",
+        "html-has-lang" | "html-lang-valid" => "lengua",
+        "document-title" => "",
+        "meta-viewport" => "zoom",
+        _ => "accesible",
+    }
+}
+
+/// De lo que dice axe-core, lo que de verdad se nota. `quien` es cómo se llama y `html` cómo está escrito, visto en la página.
+pub fn de_axe(x: DeAxe, quien: str, html: Option<str>, i: testarudo.dicho.Idioma) -> Option<Mal> {
+    let tipo = clase_de_axe(x.regla)
+    if tipo.is_empty() || (x.impacto != "critical" && x.impacto != "serious") { return .None }
+    let dice: Option<str> = .None
+    if tipo == "contraste" && x.contraste is .Some((tiene, falta)) {
+        // Si casi llega, no se nota. Escrito al revés porque un número que no se entiende tampoco vale
+        if !(tiene < testarudo.dicho.numero_del_principio(falta) * 0.9) { return .None }
+        dice = .Some(i.con("se lee a {0} y hace falta {1}", [con_coma(testarudo.js.de_numero(tiene), i), con_coma(cambia_la_primera(falta, ":1", ""), i)]))
+    } else if tipo == "accesible" {
+        dice = .Some(x.ayuda.clone())
+    }
+    let es_toda = x.sel.starts_with("html") || quien.is_empty()
+    .Some(Mal { tipo, quien: if es_toda { .None } else { .Some(quien.clone()) }, dice, html: html.clone(), sel: .Some(x.sel.clone()) })
+}
+
+/// Un número como se escribe en ese idioma: 4,5 o 4.5.
+priv fn con_coma(n: str, i: testarudo.dicho.Idioma) -> str { cambia_la_primera(n, ".", i.di(",")) }
+
+/// `s.replace(que, por)`: solo cambia la primera vez que sale.
+priv fn cambia_la_primera(s: str, que: str, por: str) -> str {
+    let .Ok(en) = try s.find(que) else { return s.clone() }
+    "${s[..en]}$por${s[en + que.len()..]}"
+}
+
+/// Un trozo de texto que sobra, y una palabra mal escrita.
+pub struct Suelto { pub texto: str, pub sel: Option<str> }
+pub struct Falta { pub mal: str, pub bien: str, pub sel: Option<str> }
+
+/// Una foto de la página.
+pub struct Foto {
+    pub src: str
+    /// Si no se ha podido cargar
+    pub rota: bool
+    pub se_ve: f64
+    pub mide: f64
+    pub sel: Option<str>
+}
+
+/// Lo que se lee en ella y no tendría que estar, sus faltas y sus fotos. `corto` dice una dirección en pocas letras,
+/// y `pesa` lo que ocupa cada una, si se sabe.
+pub fn de_lo_leido(
+    sueltos: Vec<Suelto>, faltas: Vec<Falta>, fotos: Vec<Foto>, corto: str -> str, pesa: str -> Option<f64>, i: testarudo.dicho.Idioma,
+) -> Vec<Mal> {
+    let l = [Mal { tipo: "relleno", quien: .Some("«${x.texto}»"), sel: x.sel.clone() } for x in sueltos]
+    for x in faltas {
+        l.push(Mal { tipo: "faltas", quien: .Some("«${x.mal}»"), dice: .Some(i.con_uno("se escribe «{0}»", x.bien)), sel: x.sel.clone() })
+    }
+    for x in fotos {
+        if !x.rota { continue }
+        let incrustada = x.src.starts_with("data:") || x.src.starts_with("blob:")
+        let dice = if incrustada { i.di("Una foto incrustada en la página") } else { corto(x.src) }
+        l.push(Mal { tipo: "imagen", dice: .Some(dice), sel: x.sel.clone(), src: .Some(x.src.clone()) })
+    }
+    for x in fotos {
+        let ocupa = pesa(x.src) ?? continue
+        if ocupa > 400_000.0 && x.se_ve > 0.0 && x.mide > x.se_ve * 2.4 {
+            l.push(Mal {
+                tipo: "pesada", dice: .Some(corto(x.src)), pesa: .Some(ocupa), mide: .Some(x.mide), se_ve: .Some(x.se_ve), sel: x.sel.clone(),
+            })
+        }
+    }
+    l
+}
+
+/// Si el nombre de la pestaña no dice nada: vacío, o el que trae la herramienta con la que se hizo.
+pub fn sin_titulo(t: str) -> bool {
+    t.is_empty() || testarudo.js.regla(r"^(vite( ?\+ ?\w+)*|react app|document|documento|untitled.*|sin t[ií]tulo|index|webpack app|ionic app|create next app|new project|my app)$", "i").prueba(t)
+}
+
+/// Lo que una página dice de sí misma.
+pub struct Ficha {
+    pub titulo: str
+    pub lengua: str
+    pub descripcion: str
+    pub foto: str
+    pub icono: str
+    /// Si está preparada para móviles, si le falta la primera línea y si pide que no la enseñen
+    pub movil: bool
+    pub raro: bool
+    pub noindex: bool
+    /// Cuántas palabras hay de cada idioma
+    pub es: f64
+    pub en: f64
+    /// El año que pone en el pie
+    pub anio: Option<f64>
+}
+
+/// Dónde está esa página.
+@derive(Copy)
+pub struct Sitio {
+    /// En este mismo ordenador
+    pub casera: bool = false
+    /// Es la primera que se abre
+    pub portada: bool = false
+}
+
+/// Su nombre, cómo sale al compartirla, en qué idioma está. `hoy` es el día de hoy en el reloj de aquí.
+pub fn de_si_misma(x: Ficha, donde: Sitio, hoy: testarudo.js.Partes, i: testarudo.dicho.Idioma) -> Vec<Mal> {
+    let l: Vec<Mal> = []
+    if sin_titulo(x.titulo) {
+        let dice = if x.titulo.is_empty() { i.di("No tiene nombre") } else { i.con_uno("Se llama «{0}»", x.titulo) }
+        l.push(Mal { tipo: "titulo", dice: .Some(dice) })
+    }
+    if !x.movil { l.push(Mal { tipo: "movil" }) }
+    if x.raro { l.push(Mal { tipo: "doctype" }) }
+    if x.noindex && !donde.casera { l.push(Mal { tipo: "noindex" }) }
+    if otra_lengua(x) is .Some(hay) {
+        let cual = if hay == "es" { i.di("español") } else { i.di("inglés") }
+        l.push(Mal { tipo: "idioma", dice: .Some(i.con("Pone lang=\"{0}\" y está en {1}", [x.lengua.clone(), cual])) })
+    }
+    if donde.portada { de_portada(x, hoy, i, mut l) }
+    l
+}
+
+/// Lo que solo se mira en la primera página.
+priv fn de_portada(x: Ficha, hoy: testarudo.js.Partes, i: testarudo.dicho.Idioma, mut l: Vec<Mal>) {
+    // En enero y febrero todavía se le perdona que ponga el año pasado
+    let vale_desde = (if hoy.mes < 2 { hoy.ano - 1 } else { hoy.ano }).to_f64()
+    if x.anio is .Some(a) && a != 0.0 && a < vale_desde {
+        l.push(Mal { tipo: "viejo", dice: .Some(i.con_uno("Pone {0}", testarudo.js.de_numero(a))) })
+    }
+    if x.descripcion.is_empty() { l.push(Mal { tipo: "descripcion" }) }
+    if x.foto.is_empty() { l.push(Mal { tipo: "compartir" }) }
+    if x.icono.ends_with("/vite.svg") { l.push(Mal { tipo: "icono", dice: .Some(i.di("Es el que trae Vite")) }) }
+}
+
+/// El idioma en el que está escrita, si dice que está en otro.
+priv fn otra_lengua(x: Ficha) -> Option<str> {
+    let hay = if x.es > x.en * 4.0 && x.es > 25.0 { "es" } else if x.en > x.es * 4.0 && x.en > 25.0 { "en" } else { return .None }
+    let dice = testarudo.js.minusculas(testarudo.js.corta(x.lengua, 0, 2))
+    if (dice == "es" || dice == "en") && dice != hay { .Some(hay) } else { .None }
+}
+
+/// Si esa dirección es de este mismo ordenador. Falla si no es una dirección.
+pub fn de_casa(u: str) -> bool fails { testarudo.js.Fallo } {
+    let host = testarudo.dicho.direccion(u)?.host
+    host == "localhost" || host == "127.0.0.1" || host == "[::1]"
+}
+
+/// Direcciones que ni se abren ni se pulsan, por si hacen algo.
+pub fn no_tocar() -> testarudo.js.Regla { testarudo.js.regla(r"log.?out|sign.?out|salir|cerrar.?sesi|delete|remove|borrar|eliminar|unsubscribe|de.baja", "i") }
