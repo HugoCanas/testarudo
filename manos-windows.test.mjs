@@ -408,6 +408,24 @@ test('en un Windows de verdad: escribe una lista y la guarda con una sola pregun
     r = await hace([pulsa(busca(await p.pantalla(), /button "(?:Save|Guardar)"/))]); assert.equal(r.estado, 'pregunta'); assert.ok(r.dice.includes('lista-de-prueba.txt'), r.dice); assert.ok(!existsSync(destino)); r = await r.sigue(); assert.equal(r.seguro, true, r.dice); for (let i = 0; i < 20 && !existsSync(destino); i++) await pausa(200); assert.match(await readFile(destino, 'utf8'), /- pan\s+- leche/);
   } finally { await p.cierra(); manos.cierra(); if (pid) process.kill(pid); }
 }));
+/** Un programa que lo dibuja todo él, como los juegos o los muy antiguos: Windows no sabe qué tiene dentro, y solo se puede leer en una foto. Cuando sale el archivo «cambia», cambia lo que pone. */
+const DIBUJO = `
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$f = New-Object Windows.Forms.Form -Property @{ Text = 'Dibujo de prueba'; ClientSize = '520,300'; StartPosition = 'Manual'; Location = '80,60'; BackColor = 'White' }; $script:pone = 'Mostrar el mapa'; $letra = New-Object Drawing.Font 'Segoe UI', 22; $aqui = Split-Path $MyInvocation.MyCommand.Path
+$f.Add_Paint({ $_.Graphics.DrawString($script:pone, $letra, [Drawing.Brushes]::Black, 40, 60); $_.Graphics.DrawString('Tiempo para manana', $letra, [Drawing.Brushes]::Black, 40, 200) })
+$f.Add_MouseClick({ Add-Content (Join-Path $aqui 'pulsado.txt') "$($script:pone)|$($_.X)|$($_.Y)" }); $r = New-Object Windows.Forms.Timer -Property @{ Interval = 50 }; $r.Add_Tick({ if (Test-Path (Join-Path $aqui 'cambia')) { Remove-Item (Join-Path $aqui 'cambia'); $script:pone = 'Comprar ahora'; $f.Refresh(); Set-Content (Join-Path $aqui 'cambiado') 'si' } }); $r.Start()
+[void]$f.ShowDialog()
+`;
+test('en un Windows de verdad: lo que solo se lee en una foto se pulsa si sigue ahí, y si ha cambiado no', { skip: !ES_WINDOWS && 'hace falta Windows', timeout: 240000 }, (x) => conCarpeta(async (d) => {
+  await writeFile(join(d, 'dibujo.ps1'), `\ufeff${DIBUJO}`); const app = spawn('powershell.exe', ['-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', join(d, 'dibujo.ps1')], { stdio: 'ignore' }); let antes;
+  const p = programas({ veta: () => undefined, destinos: d, conQue: async () => { const m = await ventanas(); return { pid: m.pid, get muerto() { return m.muerto; }, cierra: () => m.cierra(), async pide(q, y) { if (q === 'delante' && antes) { const f = antes; antes = undefined; await f(); } return m.pide(q, y); } }; } }), pulsado = async () => (existsSync(join(d, 'pulsado.txt')) ? (await readFile(join(d, 'pulsado.txt'), 'latin1')).trim().split(/\r?\n/) : []);
+  try {
+    let r; for (let i = 0; !r && i < 60; i++) r = await p.abre('Dibujo de prueba', { suyo: true }).catch(() => pausa(500)); assert.ok(r, 'se abre'); x.diagnostic(r.texto); const en = /text "(Mostrar[^"]*)"/.exec(r.texto)?.[1]; assert.ok(en, r.texto);
+    const t0 = Date.now(); r = await p.da([pulsa(en)]); x.diagnostic(`${r.texto}\n${Date.now() - t0} ms`); assert.match(r.texto, /✔/); await pausa(300); assert.equal((await pulsado()).length, 1, 'sin cambios, lo pulsa');
+    antes = async () => { await writeFile(join(d, 'cambia'), 'x'); for (let i = 0; i < 60 && !existsSync(join(d, 'cambiado')); i++) await pausa(100); assert.ok(existsSync(join(d, 'cambiado'))); };
+    r = await p.da([pulsa(en)]); x.diagnostic(r.texto); assert.match(r.texto, /✘[^\n]*ya no es lo que era/); await pausa(300); assert.deepEqual((await pulsado()).length, 1, 'lo nuevo no se ha pulsado');
+  } finally { await p.cierra(); app.kill(); await pausa(300); }
+}));
 /** Una carta que, al pasar de veinte letras, hace algo según cómo empiece: se le pone delante otra carta del mismo programa, mueve el ratón o se lleva el cursor a la contraseña. */
 const CARTAS = `
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing

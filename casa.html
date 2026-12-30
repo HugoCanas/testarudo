@@ -227,6 +227,11 @@ addEventListener('message', async ({ source, data: x }) => {
   if (x.id === undefined || !x.method) return; try { if (!Object.hasOwn(DE_MARCO, x.method)) throw new Error(x.method); alMarco(f, { id: x.id, result: await DE_MARCO[x.method](x.params ?? {}, f) }); } catch (e) { alMarco(f, { id: x.id, error: { code: -32603, message: e.message } }); }
 });
 oscuro.addEventListener('change', () => { for (const f of marcos.keys()) alMarco(f, { method: 'ui/notifications/host-context-changed', params: entorno() }); });
+/** Si se le manda la foto a una IA de fuera. Una vez contestado, se queda dicho qué se contestó. */
+function permiso({ k, permiso: { de, dice, si, listo } }) {
+  const d = el('div', { className: 'dice' }, el('p', { textContent: !listo ? dice : si === undefined ? di`No le he mandado ninguna foto a la IA de ${de}.` : si ? di`Le has dejado ver tus fotos a la IA de ${de}.` : di`No le mando fotos a la IA de ${de}.` })); d.dataset.permiso = k; if (listo) { d.dataset.listo = 'si'; return d; }
+  const dice2 = (v) => async () => { await manda('permiso', { k, si: v }, d); }; d.append(el('div', { className: 'botones' }, boton(di`Sí, mándasela`, dice2(true), { className: 'si' }), boton(di`No se la mandes`, dice2(false)))); return d;
+}
 /** Pinta solo lo que ha cambiado, y lo último arriba, al lado de donde se escribe. */
 function pintaCharla({ turnos, piensa: p }, hechos) {
   const hay = new Set(turnos.map((t) => `t${t.n}`)); for (const [k, x] of partes) if (k.startsWith('t') && !hay.has(k)) { for (const f of x.querySelectorAll('iframe')) marcos.delete(f); x.remove(); partes.delete(k); }
@@ -236,14 +241,15 @@ function pintaCharla({ turnos, piensa: p }, hechos) {
     const pie = a.querySelector('.ahora'), u = t === turnos.at(-1); pie.hidden = !t.va && !u; if (pie.dataset.es !== `${t.va}${t.hace}`) { pie.dataset.es = `${t.va}${t.hace}`; const g = t.va && pie.querySelector('.gira'); if (g) g.textContent = t.hace || di`Un momento…`; else pie.replaceChildren(...(t.va ? [el('span', { className: 'gira', textContent: t.hace || di`Un momento…` }), boton(di`Parar`, () => manda('calla', {}))] : [boton(di`Empezar otra cosa`, () => { manda('nueva', {}); caja.focus(); })])); }
     for (const x of t.partes) {
       const k = `p${x.k}`, ya = partes.get(k);
-      if (!ya) { const e = x.vista ? marco(x) : x.mal ? el('p', { className: 'mal', textContent: x.mal }) : prosa(x.dice); partes.set(k, e); pie.before(e); if (x.falta) e.after(el('div', { className: 'botones' }, ...(x.guia && hechos.some((h) => h.id === x.guia) ? [boton(di`Hacerlo eligiendo yo`, () => hazlo(x.guia, x.valores), { className: 'si' })] : []), boton(di`Poner una IA`, () => abreIa(), { className: x.guia ? '' : 'si' }))); }
+      if (!ya) { const e = x.vista ? marco(x) : x.mal ? el('p', { className: 'mal', textContent: x.mal }) : x.permiso ? permiso(x) : prosa(x.dice); partes.set(k, e); pie.before(e); if (x.fotos) { const b = boton(di`Dejar que vea mis fotos`, async () => { if (await manda('fotos', { si: true, k: x.k }, e)) { b.replaceWith(el('p', { textContent: di`Hecho. Vuelve a poner la foto y pídemelo otra vez.` })); quien(); caja.focus(); } }); e.after(b); } if (x.falta) e.after(el('div', { className: 'botones' }, ...(x.guia && hechos.some((h) => h.id === x.guia) ? [boton(di`Hacerlo eligiendo yo`, () => hazlo(x.guia, x.valores), { className: 'si' })] : []), boton(di`Poner una IA`, () => abreIa(), { className: x.guia ? '' : 'si' }))); }
+      else if (x.permiso?.listo && ya.dataset.listo !== 'si') { if (ya.contains(document.activeElement)) caja.focus(); ya.replaceWith(permiso(x)); partes.set(k, a.querySelector(`[data-permiso="${x.k}"]`)); quien(); }
       else if (x.vista && marcos.has(ya) && marcos.get(ya).v !== x.v) { marcos.set(ya, { vista: x.vista, v: x.v }); enseña(ya); }
     }
   }
   if (p && p.id !== pensando) { pensando = p.id; piensaAqui(p); }
 }
 // La IA que trae el navegador: Chrome y Edge llevan una dentro, que funciona sin conexión y sin mandar nada a nadie
-let pensando, suya = 'unavailable', locales = [], mejor, fuera, quiereSuya = localStorage.getItem('navegador') === 'si'; const IDIOMAS = { expectedInputs: [{ type: 'text', languages: ['es', 'en'] }], expectedOutputs: [{ type: 'text', languages: [LENGUA.slice(0, 2)] }] };
+let pensando, suya = 'unavailable', locales = [], mejor, fuera, verFotos, quiereSuya = localStorage.getItem('navegador') === 'si'; const IDIOMAS = { expectedInputs: [{ type: 'text', languages: ['es', 'en'] }], expectedOutputs: [{ type: 'text', languages: [LENGUA.slice(0, 2)] }] };
 async function piensaAqui({ id, mensajes, forma }) {
   let s; try {
     s = await LanguageModel.create({ ...IDIOMAS, initialPrompts: mensajes.slice(0, -1).map(({ role, content }) => ({ role, content })) }); const texto = await s.prompt(mensajes.at(-1).content, forma ? { responseConstraint: forma, omitResponseConstraintInput: true } : {}); await manda('pensado', { id, texto });
@@ -251,7 +257,7 @@ async function piensaAqui({ id, mensajes, forma }) {
 }
 /** Quién va a hacer lo que se pida, dicho debajo de la caja. */
 async function quien() {
-  const j = await fetch('ias').then((r) => r.json()).catch(() => ({ modelos: [] })); locales = j.modelos.filter((m) => m.manos); mejor = j.mejor; fuera = j.fuera; suya = 'LanguageModel' in self ? await LanguageModel.availability(IDIOMAS).catch(() => 'unavailable') : 'unavailable';
+  const j = await fetch('ias').then((r) => r.json()).catch(() => ({ modelos: [] })); locales = j.modelos.filter((m) => m.manos); mejor = j.mejor; fuera = j.fuera; verFotos = j.fotos; suya = 'LanguageModel' in self ? await LanguageModel.availability(IDIOMAS).catch(() => 'unavailable') : 'unavailable';
   const m = locales.find((x) => x.id === mejor) ?? locales[0], p = $('.quien'), nombre = (x) => x.id.split(/[\\/]/).at(-1); p.hidden = false;
   p.replaceChildren(fuera ? di`Lo hace la IA de ${fuera}: lo que se vea en las webs se le manda.` : m ? di`Lo hace la IA de tu ordenador (${nombre(m)}, con ${m.de}), sin mandar nada fuera.` : conSuya() ? di`Lo hace la IA que trae tu navegador, sin mandar nada fuera.` : di`Lo sencillo lo hago al momento. Para entender cualquier cosa me hace falta una IA, y puede ser gratis.`, ' ', boton(m || fuera || conSuya() ? di`Cambiar` : di`Ver cómo`, () => abreIa())); ejemplos(loHecho); cuentaFoto();
 }
@@ -273,13 +279,13 @@ const pideselo = async (texto, conFoto) => { if (!(await manda('pide', { texto, 
 let foto, dudas = 0; const cajon = $('.puesta'), leeSR = (t) => $('#dice').replaceChildren(t);
 /** Quién la va a mirar, y si puede: se dice al ponerla, no después de esperar. */
 function quienMira() {
-  const nombre = (x) => x.id.split(/[\\/]/).at(-1), m = locales.find((x) => x.id === mejor) ?? locales[0], ciega = m ? m.ojos === false : !fuera, otra = ciega && locales.find((x) => x.ojos);
+  const nombre = (x) => x.id.split(/[\\/]/).at(-1), m = fuera ? undefined : locales.find((x) => x.id === mejor) ?? locales[0], ciega = m ? m.ojos === false : !fuera, otra = ciega && locales.find((x) => x.ojos);
   if (ciega) return { otra, dice: m ? di`${nombre(m)} no ve fotos. Escribe tú lo que pone y te ayudo igual, o elige una IA que las vea.` : conSuya() ? di`La IA que trae tu navegador no ve fotos. Escribe tú lo que pone y te ayudo igual, o elige una IA que las vea.` : di`Para leer una foto me hace falta una IA que vea. Copia el mensaje y pégalo, y lo miro sin ninguna.`, ciega };
-  return { dice: fuera ? di`Ojo: cuando me lo pidas, la foto se le manda a ${fuera}.` : m.ojos ? di`La mira la IA de tu ordenador: no sale de aquí.` : di`La mira la IA de tu ordenador, y no sale de aquí. No sé si ${nombre(m)} ve fotos: si me dice que no, te aviso.` };
+  return { fuera, dice: fuera ? (verFotos === true ? di`La mira la IA de ${fuera}: se le manda, como me dijiste.` : verFotos === false ? di`Me dijiste que no le mande fotos a la IA de ${fuera}. Escribe tú lo que pone, o déjame mandárselas.` : di`La IA de ${fuera} no está en este ordenador: antes de mandarle la foto te lo pregunto.`) : m.ojos ? di`La mira la IA de tu ordenador: no sale de aquí.` : di`La mira la IA de tu ordenador, y no sale de aquí. No sé si ${nombre(m)} ve fotos: si me dice que no, te aviso.` };
 }
 function cuentaFoto(nueva) {
   if (!foto) return; const x = quienMira(), p = cajon.querySelector('p'), b = $('.otra-que-ve'); if (nueva || p.textContent !== x.dice) leeSR(`${nueva ? `${di`Foto añadida.`} ` : ''}${x.dice}`);
-  p.textContent = x.dice; p.className = x.ciega ? 'rota' : ''; b.hidden = !x.otra; $('.ejemplos').hidden = true; for (const e of document.querySelectorAll('.idea')) e.hidden = !!x.ciega; if (x.otra) { b.textContent = di`Usar ${x.otra.id.split(/[\\/]/).at(-1)}, que sí las ve`; b.onclick = async () => { if (await manda('ia', { modelo: x.otra.id })) { await quien(); caja.focus(); } }; } if (!x.ciega) mal('');
+  p.textContent = x.dice; p.className = x.ciega ? 'rota' : ''; b.hidden = !x.otra; $('.ejemplos').hidden = true; for (const e of document.querySelectorAll('.idea')) e.hidden = !!x.ciega; if (x.fuera && typeof verFotos === 'boolean') { b.hidden = false; const si = !verFotos; b.textContent = si ? di`Dejar que vea mis fotos` : di`No mandarle más fotos`; b.onclick = async () => { if (await manda('fotos', { si })) { await quien(); caja.focus(); } }; } else if (x.otra) { b.textContent = di`Usar ${x.otra.id.split(/[\\/]/).at(-1)}, que sí las ve`; b.onclick = async () => { if (await manda('ia', { modelo: x.otra.id })) { await quien(); caja.focus(); } }; } if (!x.ciega) mal('');
 }
 function sinFoto() { foto = undefined; dudas++; cajon.hidden = true; $('.ejemplos').hidden = partes.size > 0; cajon.querySelector('img').removeAttribute('src'); $('.la-foto').value = ''; }
 async function ponFoto(f) {
