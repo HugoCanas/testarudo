@@ -21,6 +21,7 @@ it('compara lo que se ve con lo que llega escrito, y no se queja si llega de otr
   const texto = `La panadería de Ana\n${'Encarga tu hogaza por la mañana y recógela en la tienda cuando salgas del trabajo, recién hecha y todavía caliente, igual que las hacía nuestra abuela Mercedes en aquel horno de leña junto al río Tormes desde 1950 hasta hoy'}`;
   const nada = noLee('<div id="root"></div><script src="/a.js"></script>', texto); assert.deepEqual([nada.casiNada, nada.lee, nada.faltan.length], [true, 0, 1]); assert.ok(nada.faltan.every((x) => x.length <= 90));
   for (const html of [`<p>${texto}</p>`, `<p>${texto.replaceAll('í', '&iacute;').replaceAll('ñ', '&#241;')}</p>`, `<script type="application/json">${JSON.stringify(texto).replaceAll('é', '\\u00e9')}</script>`]) assert.deepEqual([noLee(html, texto).casiNada, noLee(html, texto).faltan], [false, []], html.slice(0, 40));
+  assert.equal(noLee('<p>&constructor; &toString;</p>', 'function native').lee, 0); // no son letras raras: se quedan como están
   assert.equal(noLee('<p></p>', 'Una página con cuatro cosas').casiNada, false); // tan poco texto no dice nada
 });
 
