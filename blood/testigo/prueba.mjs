@@ -3,22 +3,26 @@
 //   node --test testigo/prueba.mjs
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const aqui = (f) => fileURLToPath(new URL(f, import.meta.url)), TESTIGO = aqui('../salida/testigo'), FALSO = aqui('falso.mjs'), raiz = realpathSync(mkdtempSync(join(tmpdir(), 'testigo-'))), abiertos = new Set();
+const aqui = (f) => fileURLToPath(new URL(f, import.meta.url)), WINDOWS = process.platform === 'win32', TESTIGO = aqui(`../salida/testigo${WINDOWS ? '.exe' : ''}`), FALSO = aqui('falso.mjs'), raiz = realpathSync.native(mkdtempSync(join(tmpdir(), 'testigo-'))), abiertos = new Set();
 const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); }), hasta = async (f, que, ms = 15000) => { const fin = Date.now() + ms; for (;;) { const x = await f(); if (x) return x; if (Date.now() > fin) throw new Error(`No ha llegado: ${que}`); await pausa(10); } };
-after(() => { for (const p of abiertos) p.kill('SIGKILL'); rmSync(raiz, { recursive: true, force: true }); });
+after(() => { for (const p of abiertos) p.kill('SIGKILL'); rmSync(raiz, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 
 let van = 0;
+/** El navegador de mentira de Windows: una copia de Node que, antes de nada, apunta lo que le han dado. */
+const NAVEGADOR = join(raiz, 'navegador.exe'), APUNTA = join(raiz, 'apunta.cjs');
+if (WINDOWS) { copyFileSync(process.execPath, NAVEGADOR); writeFileSync(APUNTA, "if (/navegador\\.exe$/i.test(process.execPath)) { require('node:fs').writeFileSync(process.env.DIRECCION, process.argv[1] ?? ''); process.exit(0); }"); }
+
 /** Una carpeta para cada prueba, con sus archivos y un navegador de mentira que solo apunta qué dirección le han dado. */
 function sitio() {
   const d = join(raiz, `p${++van}`), cosas = join(d, 'cosas'), direccion = join(d, 'direccion.txt'), nav = join(d, 'navegador.sh'); mkdirSync(cosas, { recursive: true });
-  writeFileSync(nav, `#!/bin/sh\nprintf '%s' "$1" > '${direccion}'\n`); chmodSync(nav, 0o755); const env = { ...process.env, TESTIGO_CARPETA: join(d, 'suya'), TESTIGO_NAVEGADOR: nav, TESTARUDO_IDIOMA: 'es', TZ: 'Europe/Madrid' };
+  writeFileSync(nav, `#!/bin/sh\nprintf '%s' "$1" > '${direccion}'\n`); chmodSync(nav, 0o755); const env = { ...process.env, TESTIGO_CARPETA: join(d, 'suya'), ...(WINDOWS ? { TESTIGO_NAVEGADOR: NAVEGADOR, NODE_OPTIONS: `--require "${APUNTA.replaceAll('\\', '/')}"`, DIRECCION: direccion } : { TESTIGO_NAVEGADOR: nav }), TESTARUDO_IDIOMA: 'es', TZ: 'Europe/Madrid' };
   const archivo = (n, t = 'hola') => { const f = join(cosas, n); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, t); return f; };
   const llego = () => (existsSync(join(cosas, 'llego.jsonl')) ? readFileSync(join(cosas, 'llego.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
   return { d, cosas, env, archivo, llego, usos: () => llego().filter((m) => m.method === 'tools/call'), registro: () => readFileSync(join(d, 'suya', 'registro.jsonl'), 'utf8'), direccion: () => hasta(() => existsSync(direccion) && readFileSync(direccion, 'utf8'), 'la dirección de la página'), di: (...a) => spawnSync(TESTIGO, a, { env, encoding: 'utf8' }) };
@@ -43,6 +47,8 @@ async function app(s, { opciones = [], contesta, sabe = contesta ? { elicitation
   if (saluda) { await pide('initialize', { protocolVersion: '2025-11-25', capabilities: sabe, clientInfo: { name: 'claude-ai', version: '1' } }); manda({ jsonrpc: '2.0', method: 'notifications/initialized' }); await pide('tools/list'); }
   return a;
 }
+/** Los KB de memoria que ocupa un programa. */
+const ocupa = (pid) => (WINDOWS ? Number(spawnSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${pid}).WorkingSet64`], { encoding: 'utf8' }).stdout) / 1024 : Number(readFileSync(`/proc/${pid}/status`, 'utf8').match(/VmRSS:\s+(\d+)/)[1]));
 const texto = (m) => m.result?.content?.[0]?.text ?? '', SI = 'Sí, solo esta vez', acepta = (respuesta) => ({ action: 'accept', content: { respuesta } });
 /** Una petición a la página, con las cabeceras que se quieran. */
 const web = (url, { method = 'GET', headers = {}, body } = {}) => new Promise((ok, mal) => { const u = new URL(url), r = request({ host: '127.0.0.1', port: u.port, path: u.pathname, method, headers }, (x) => { let t = ''; x.setEncoding('utf8').on('data', (b) => { t += b; }).on('end', () => ok({ estado: x.statusCode, texto: t, cabeceras: x.headers })); }); r.on('error', mal); r.end(body); });
@@ -65,11 +71,11 @@ test('con un no, con algo raro o sin contestar, no se hace', async () => {
 });
 
 test('si la app no sabe preguntar se pregunta en la página, y solo a quien trae la llave', async () => {
-  const s = sitio(), f = s.archivo('<img src=x onerror=alert(1)>.txt'), a = await app(s), r = a.usa('delete_file', { path: f, password: 'perro123' }), url = await s.direccion(), base = new URL(url).origin; assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/entra\/[0-9a-f]{32}$/);
+  const s = sitio(), f = s.archivo(WINDOWS ? 'una & otra.txt' : '<img src=x onerror=alert(1)>.txt'), a = await app(s), r = a.usa('delete_file', { path: f, password: 'perro123' }), url = await s.direccion(), base = new URL(url).origin; assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/entra\/[0-9a-f]{32}$/);
   assert.equal((await web(url, { headers: { host: 'malo.es' } })).estado, 403); assert.doesNotMatch((await web(`${base}/entra/${'0'.repeat(32)}`)).texto, /llave = '[0-9a-f]/);
   const pag = await web(url), llave = pag.texto.match(/llave = '([0-9a-f]{64})'/)[1]; assert.match(pag.cabeceras['content-security-policy'], /default-src 'none'/); assert.doesNotMatch((await web(url)).texto, /llave = '[0-9a-f]/, 'el código vale una vez');
   assert.equal((await web(`${base}/preguntas`)).estado, 403); assert.equal((await web(`${base}/preguntas`, { headers: { 'x-testigo': llave, origin: 'http://malo.es' } })).estado, 403);
-  const l = await web(`${base}/preguntas`, { headers: { 'x-testigo': llave } }), [p] = JSON.parse(l.texto); assert.match(p.titulo, /quiere borrar el archivo «<img/); assert.doesNotMatch(l.texto, /perro123/); assert.equal(p.opciones.length, 2, 'para borrar no hay «siempre»');
+  const l = await web(`${base}/preguntas`, { headers: { 'x-testigo': llave } }), [p] = JSON.parse(l.texto); assert.match(p.titulo, WINDOWS ? /«una & otra\.txt»/ : /quiere borrar el archivo «<img/); assert.doesNotMatch(l.texto, /perro123/); assert.equal(p.opciones.length, 2, 'para borrar no hay «siempre»');
   const bien = { 'content-type': 'application/json', 'x-testigo': llave, origin: base }, envia = (headers, body = JSON.stringify({ num: p.num, que: 'si' })) => web(`${base}/contesta`, { method: 'POST', headers, body });
   for (const [h, b] of [[{ ...bien, origin: 'http://127.0.0.1:1' }], [{ 'content-type': 'application/json', 'x-testigo': llave }], [{ ...bien, 'x-testigo': 'x' }], [{ ...bien, 'content-type': 'text/plain' }], [{ ...bien, host: `localhost:${new URL(url).port}` }], [bien, '{"num":"1","que":"si"}'], [bien, '{']]) assert.ok((await envia(h, b)).estado >= 400);
   await envia(bien, JSON.stringify({ num: p.num + 1, que: 'si' })); await pausa(150); assert.ok(existsSync(f)); assert.equal(s.usos().length, 0);
@@ -90,6 +96,7 @@ test('un «siempre» vale para esa herramienta en esa carpeta, también al volve
   await escribe(a, 'uno.txt'); assert.match(a.preguntas[0].params.requestedSchema.properties.respuesta.enum[2], /siempre: usar «write_file» de «falso\.mjs» dentro de la carpeta/); await escribe(a, 'sub/../dos.txt'); assert.equal(a.preguntas.length, 1); await a.cierra();
   a = await app(s, { contesta }); await escribe(a, 'tres.txt'); assert.equal(a.preguntas.length, 0); await escribe(a, '../fuera.txt'); assert.equal(a.preguntas.length, 1); await escribe(a, '.env'); assert.equal(a.preguntas.length, 2); await a.cierra();
   assert.match(s.di('reglas').stdout, /1\. usar «write_file»/); assert.equal(s.di('olvida', '1').status, 0); assert.equal(s.di('olvida', '1').status, 2); a = await app(s, { contesta: () => ({ action: 'decline' }) }); await escribe(a, 'cuatro.txt'); assert.equal(a.preguntas.length, 1); await a.cierra();
+  if (WINDOWS) return; // allí los permisos son otra cosa: se miran en su prueba
   assert.equal(statSync(join(s.d, 'suya')).mode & 0o777, 0o700); assert.equal(statSync(join(s.d, 'suya', 'reglas.json')).mode & 0o777, 0o600);
 });
 
@@ -130,11 +137,11 @@ test('si el programa revienta, se contesta a todo y el testigo acaba; si no arra
 });
 
 test('al cerrarse la app o mandar parar, el programa también se cierra', async () => {
-  for (const como of ['SIGTERM', 'SIGINT', 'SIGKILL', 'fin']) { const s = sitio(), a = await app(s), hijo = Number(spawnSync('pgrep', ['-P', a.p.pid], { encoding: 'utf8' }).stdout.trim()); assert.ok(hijo > 0); if (como === 'fin') a.p.stdin.end(); else a.p.kill(como); await a.fin; await hasta(() => { try { process.kill(hijo, 0); return false; } catch { return true; } }, `que se cierre el programa con ${como}`, 5000); }
+  for (const como of ['SIGTERM', 'SIGINT', 'SIGKILL', 'fin']) { const s = sitio(), a = await app(s), hijo = Number(readFileSync(join(s.cosas, 'pid.txt'), 'utf8')); assert.ok(hijo > 0); if (como === 'fin') a.p.stdin.end(); else a.p.kill(como); await a.fin; await hasta(() => { try { process.kill(hijo, 0); return false; } catch { return true; } }, `que se cierre el programa con ${como}`, 5000); }
 });
 
 test('si la app no lee, no se llena la memoria, y al volver a leer no falta nada', async () => {
-  const s = sitio(), a = await app(s); a.p.stdout.pause(); const l = Array.from({ length: 60 }, () => a.usa('get_big', { n: 4e6 })); await pausa(3000); const kb = Number(readFileSync(`/proc/${a.p.pid}/status`, 'utf8').match(/VmRSS:\s+(\d+)/)[1]); a.p.stdout.resume();
+  const s = sitio(), a = await app(s); a.p.stdout.pause(); const l = Array.from({ length: 60 }, () => a.usa('get_big', { n: 4e6 })); await pausa(3000); const kb = ocupa(a.p.pid); a.p.stdout.resume();
   assert.ok((await Promise.all(l)).every((r) => texto(r).length === 4e6)); await a.cierra(); assert.ok(kb < 400000, `ocupaba ${Math.round(kb / 1024)} MB de los 240 que había por leer`);
 });
 
@@ -165,8 +172,8 @@ test('en inglés, y la ayuda', async () => {
 });
 
 test('en un navegador de verdad: se lee, no cuela HTML y el botón hace lo que dice', async (t) => {
-  const { chromium } = await import('playwright'), s = sitio(), f = s.archivo('<b id=colado>x.txt'); const nav = await chromium.launch({ channel: 'chrome' }).catch(() => null); if (!nav) { t.skip('no hay navegador'); return; }
-  try { const a = await app(s), r = a.usa('delete_file', { path: f }), p = await nav.newPage(), errores = []; p.on('console', (m) => m.type() === 'error' && errores.push(m.text())); p.on('pageerror', (e) => errores.push(e.message)); await p.goto(await s.direccion()); await p.getByRole('heading', { name: /Claude quiere borrar el archivo «<b id=colado>x\.txt/ }).waitFor(); assert.equal(await p.locator('#colado').count(), 0); assert.doesNotMatch(p.url(), /entra/);
+  const { chromium } = await import('playwright'), s = sitio(), f = s.archivo(WINDOWS ? 'x &amp; y.txt' : '<b id=colado>x.txt'); const nav = await chromium.launch({ channel: 'chrome' }).catch(() => null); if (!nav) { t.skip('no hay navegador'); return; }
+  try { const a = await app(s), r = a.usa('delete_file', { path: f }), p = await nav.newPage(), errores = []; p.on('console', (m) => m.type() === 'error' && errores.push(m.text())); p.on('pageerror', (e) => errores.push(e.message)); await p.goto(await s.direccion()); await p.getByRole('heading', { name: WINDOWS ? /«x &amp; y\.txt»/ : /Claude quiere borrar el archivo «<b id=colado>x\.txt/ }).waitFor(); assert.equal(await p.locator('#colado').count(), 0); assert.doesNotMatch(p.url(), /entra/);
     await p.reload(); const si = p.getByRole('button', { name: SI }); await si.waitFor(); assert.ok(await si.isDisabled(), 'recién salida no se puede pulsar'); if (process.env.FOTO) { await pausa(900); await p.screenshot({ path: process.env.FOTO, fullPage: true }); } await si.click(); assert.equal(texto(await r), 'borrado'); await p.getByText('no hay nada que contestar').waitFor(); await a.cierra(); await p.getByText('El testigo se ha cerrado').waitFor(); assert.deepEqual(errores.filter((e) => !/ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE|ERR_CONNECTION_RESET/.test(e)), []); } finally { await nav.close(); }
 });
 
@@ -202,7 +209,7 @@ test('trampas para que algo serio parezca que solo mira', async () => {
 test('un «siempre» en una carpeta no se estira', async () => {
   let dice = (e) => acepta(e.properties.respuesta.enum[2]); const s = sitio(), C = s.cosas, a = await con_tools(s, [{ name: 'write_file' }], { contesta: ({ requestedSchema: e }) => dice(e) }), pasa = async (x) => { const antes = a.preguntas.length; await a.usa('write_file', x); return a.preguntas.length === antes; };
   await pasa({ path: join(C, 'uno.txt'), content: 'x' }); dice = () => ({ action: 'decline' }); assert.ok(await pasa({ path: join(C, 'dos.txt'), content: '// un texto que empieza por una barra' }));
-  const bien = join(C, 'dos.txt'); mkdirSync(join(C, 'fuera')); symlinkSync('/etc', join(C, 'enlace'));
+  const bien = join(C, 'dos.txt'); mkdirSync(join(s.d, 'fuera')); symlinkSync(join(s.d, 'fuera'), join(C, 'enlace'), 'junction');
   for (const x of [{ path: 'dos.txt' }, { path: bien, files: { '/etc/x': 'y' } }, { path: bien, otra: '/etc/x\n' }, { path: bien, otra: ' /etc/x' }, { path: bien, name: 'a/../../../x' }, { path: bien, x: 'FILE:///etc/x' }, { path: bien, x: 'C:\\Windows\\x' }, { path: join(C, 'enlace', 'x') }, { path: `${C}/a\0/../../x` }, { path: join(C, '.git', 'hooks', 'pre-commit') }, { paths: [bien, '/etc/x'] }, { path: bien, o: { p: [[{ q: '/etc/x' }]] } }]) assert.ok(!(await pasa(x)), JSON.stringify(x));
   await a.cierra();
 });
@@ -234,7 +241,7 @@ test('si otro programa no suelta el cuaderno, no se hace nada, pero tampoco se q
 });
 
 test('lo que no se acaba no se queda en memoria', async () => {
-  const s = sitio(), a = await app(s), q = 'y'.repeat(8e6); for (let i = 0; i < 40; i++) a.usa('get_nothing', { q }); await hasta(() => s.usos().length === 40, 'que lleguen todas', 60000); const kb = Number(readFileSync(`/proc/${a.p.pid}/status`, 'utf8').match(/VmRSS:\s+(\d+)/)[1]); assert.ok(kb < 350000, `ocupaba ${Math.round(kb / 1024)} MB`); a.p.kill('SIGKILL'); await a.fin;
+  const s = sitio(), a = await app(s), q = 'y'.repeat(8e6); for (let i = 0; i < 40; i++) a.usa('get_nothing', { q }); await hasta(() => s.usos().length === 40, 'que lleguen todas', 60000); const kb = ocupa(a.p.pid); assert.ok(kb < 350000, `ocupaba ${Math.round(kb / 1024)} MB`); a.p.kill('SIGKILL'); await a.fin;
 });
 
 test('nada de fuera puede inventarse una línea ni mover la terminal: ni la app, ni la herramienta, ni los datos, ni lo que contesta el programa', async () => {
@@ -244,6 +251,28 @@ test('nada de fuera puede inventarse una línea ni mover la terminal: ni la app,
   for (const orden of [['mira'], ['mira', 'todo'], ['reglas'], ['repasa'], ['mira', '--detalle'], ['mira', malo]]) { const { stdout } = s.di(...orden); assert.doesNotMatch(stdout, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164]/, orden.join(' ')); assert.equal(stdout.split('\n').filter((l) => /^A las/.test(l)).length, orden[0] === 'mira' && orden[1] !== malo && orden[1] !== 'todo' ? n : 0, stdout); }
   // Lo de fuera va entre comillas, y las suyas no pueden cerrar las nuestras
   for (const l of s.di('mira').stdout.trim().split('\n')) assert.equal(l.split('«').length, l.split('»').length, l);
+});
+
+test('en Windows: letras de disco, barras de los dos lados, mayúsculas, nombres cortos y permisos', { skip: !WINDOWS && 'solo en Windows' }, async () => {
+  let dice = (e) => acepta(e.properties.respuesta.enum[2]); const s = sitio(), C = s.cosas, a = await con_tools(s, [{ name: 'write_file' }, { name: 'read_file' }], { contesta: ({ requestedSchema: e }) => dice(e) }), pasa = async (t, x) => { const antes = a.preguntas.length; await a.usa(t, x); return a.preguntas.length === antes; };
+  await a.usa('write_file', { path: join(C, 'uno.txt'), content: 'ñ' }); assert.ok(a.preguntas[0].params.requestedSchema.properties.respuesta.enum[2].includes(C), JSON.stringify(a.preguntas[0].params)); dice = () => ({ action: 'decline' });
+  for (const path of [join(C, 'dos.txt'), join(C, 'dos.txt').replaceAll('\\', '/'), `file:///${join(C, 'dos.txt').replaceAll('\\', '/')}`, `${C}\\x\\..\\dos.txt`]) { mkdirSync(join(C, 'x'), { recursive: true }); assert.ok(await pasa('write_file', { path }), path); }
+  for (const path of [`${C}\\..\\fuera.txt`, `${C}2\\x.txt`, 'C:\\Windows\\x.txt', '\\Windows\\x.txt', 'C:x.txt', 'x.txt', `\\\\?\\${C}\\x.txt`, '\\\\otro\\c$\\x', `${C}\\CARPET~1\\x`, `${C}\\.git\\hooks\\x`, `${C}\\a.txt `, `${C}/..\\../x`]) assert.ok(!(await pasa('write_file', { path })), path);
+  assert.ok(await pasa('read_file', { path: join(C, 'dos.txt') })); for (const path of ['C:\\Users\\ana\\.SSH\\id_rsa', 'C:/Users/ana/.ssh/x', 'C:\\x\\llave.pem::$DATA', 'C:\\Users\\ana\\.env.', 'C:\\Users\\ana\\SSH~1\\x', `${process.env.USERPROFILE}\\.aws\\x`]) assert.ok(!(await pasa('read_file', { path })), path); await a.cierra();
+  // Solo pueden abrir la carpeta la persona, los administradores y el propio Windows
+  const quien = spawnSync('powershell', ['-NoProfile', '-Command', `(Get-Acl -LiteralPath '${join(s.d, 'suya')}').Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }`], { encoding: 'utf8' }).stdout.trim().split(/\r?\n/), yo = spawnSync('powershell', ['-NoProfile', '-Command', '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value'], { encoding: 'utf8' }).stdout.trim(); console.log('permisos de la carpeta', quien, 'yo', yo);
+  assert.ok(quien.every((x) => [yo, 'S-1-5-18', 'S-1-5-32-544', 'S-1-3-4'].includes(x)), quien.join(' '));
+});
+
+test('en Windows: los acentos se ven bien en una consola de verdad', { skip: !WINDOWS && 'solo en Windows' }, async () => {
+  const s = sitio(), a = await app(s, { contesta: () => acepta(SI) }); await a.usa('delete_file', { path: s.archivo('añil ü.txt') }); await a.cierra(); const f = join(s.d, 'pantalla.txt'), ps = join(s.d, 'lee.ps1');
+  writeFileSync(ps, `\ufeffchcp 850 > $null\n& '${TESTIGO}' mira 'qué' 'borrado'\n$r = $Host.UI.RawUI; $w = $r.BufferSize.Width; $b = $r.GetBufferContents((New-Object System.Management.Automation.Host.Rectangle 0, 0, ($w - 1), 12)); $t = ''; for ($y = 0; $y -lt 13; $y++) { for ($x = 0; $x -lt $w; $x++) { $t += $b[$y, $x].Character } }\n[IO.File]::WriteAllText('${f}', $t)\n`);
+  spawnSync('powershell', ['-NoProfile', '-Command', `Start-Process powershell -Wait -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','${ps}'`], { env: s.env, encoding: 'utf8' }); const t = readFileSync(f, 'utf8'); console.log('pantalla:', t.replace(/ +/g, ' ')); assert.match(t.replace(/\s+/g, ' '), /Claude borró el archivo «añil ü\.txt» \(en la app se dijo que sí\)/);
+});
+
+test('en Windows: abre el navegador de verdad', { skip: !WINDOWS && 'solo en Windows' }, async () => {
+  const s = sitio(), env = { TESTIGO_NAVEGADOR: '' }, a = await app(s, { env, opciones: ['--espera=0.7'] }), r = a.usa('delete_file', { path: s.archivo('a.txt') });
+  const busca = () => spawnSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match '127.0.0.1:\\d+/entra/' -and $_.Name -notmatch 'powershell|testigo' } | ForEach-Object { $_.Name + ' ' + $_.CommandLine }"], { encoding: 'utf8' }).stdout.trim(), t = await hasta(busca, 'un navegador con la dirección', 35000); console.log('navegador:', t.split('\n')[0].slice(0, 200)); assert.doesNotMatch(texto(await r), /no se ha podido abrir/); await a.cierra();
 });
 
 test('en la página, cuando una pregunta se quita, la que sube a su sitio no se puede pulsar sin querer', async (t) => {

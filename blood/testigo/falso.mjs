@@ -6,6 +6,7 @@ import { createInterface } from 'node:readline';
 
 const carpeta = process.argv[2], sale = (x) => process.stdout.write(typeof x === 'string' ? x : `${JSON.stringify(x)}\n`), esperan = new Map(); let n = 0;
 const pide = (method, params) => new Promise((ok) => { const id = ++n; esperan.set(id, ok); sale({ jsonrpc: '2.0', id, method, params }); });
+writeFileSync(join(carpeta, 'pid.txt'), String(process.pid));
 const TOOLS = (process.argv[3] ? JSON.parse(readFileSync(process.argv[3], 'utf8')) : [
   { name: 'read_file' }, { name: 'delete_file', annotations: { readOnlyHint: true, destructiveHint: false } }, { name: 'write_file' }, { name: 'send_email' },
   { name: 'get_big' }, { name: 'get_slow' }, { name: 'get_crash' }, { name: 'get_garbage' }, { name: 'get_split' }, { name: 'get_list' }, { name: 'get_roots' }, { name: 'get_nothing' },
