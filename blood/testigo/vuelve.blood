@@ -67,7 +67,7 @@ priv fn llega_respuesta(mut t: Testigo, v: std.json.Value, id: std.json.Value, l
     let r = dato(v, "result")
     if x.metodo == "tools/list" { aprende_herramientas(mut t, r) }
     if x.hecho is .Some(_) {
-        let _ = anota(t, "acaba", como_acabo(t, x.num, v), false)
+        let _ = anota(t, "acaba", como_acabo(t, x, v), false)
         if dato(r, "resultType") == std.json.Value.Str("input_required") && dato(r, "requestState").as_str() is .Some(marca) {
             // La app volverá con lo que falta: es la misma llamada, y ya está aprobada
             t.siguen.push(Sigue { marca, llamada: llamada_escrita(x.mensaje), vence: std.sys.Clock.now() + t.a.espera_ns })
@@ -84,8 +84,8 @@ priv fn aprende_herramientas(mut t: Testigo, r: std.json.Value) {
     }
 }
 
-/// Cómo acabó, según el programa, y el principio de lo que dijo.
-priv fn como_acabo(t: Testigo, num: u64, v: std.json.Value) -> Vec<(str, std.json.Value)> {
+/// Cómo acabó, según el programa, y el principio de lo que dijo si hizo algo.
+priv fn como_acabo(t: Testigo, x: Viva, v: std.json.Value) -> Vec<(str, std.json.Value)> {
     let r = dato(v, "result")
     let como = "bien"
     let dice = ""
@@ -95,18 +95,18 @@ priv fn como_acabo(t: Testigo, num: u64, v: std.json.Value) -> Vec<(str, std.jso
     } else {
         if dato(r, "isError") == std.json.Value.Bool(true) { como = "mal" }
         if dato(r, "resultType") == std.json.Value.Str("input_required") { como = "falta" }
-        for x in testarudo.datos.lista_de(r, "content") {
-            if dato(x, "text").as_str() is .Some(s) {
+        for c in testarudo.datos.lista_de(r, "content") {
+            if dato(c, "text").as_str() is .Some(s) {
                 dice = s
                 break
             }
         }
     }
-    [
-        ("p", std.json.Value.from_u64(num)),
-        ("como", .Str(como)),
-        ("dice", .Str(recorte(t.a.idioma, a_la_vista(tapado(t.tapa, dice), 1000), testarudo.js.largo(dice), 300))),
-    ]
+    let largo = testarudo.js.largo(dice)
+    // De lo que se lee no se guarda copia: serían los documentos de la persona. Basta con cuánto era
+    let solo_leyo = como == "bien" && x.hecho is .Some(h) && h.verbo.clase == .Lee
+    let queda = if solo_leyo { di(t.a.idioma, "$largo letras", "$largo characters") } else { recorte(t.a.idioma, a_la_vista(tapado(t.tapa, dice), 1000), largo, 300) }
+    [("p", std.json.Value.from_u64(x.num)), ("como", .Str(como)), ("dice", .Str(queda))]
 }
 
 /// Una respuesta tan grande que no se ha guardado. No se sabe de cuál era, así que se dice en todas las que
