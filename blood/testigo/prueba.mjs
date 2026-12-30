@@ -25,7 +25,7 @@ function sitio() {
 }
 
 /** Una app de IA de mentira. `contesta` es lo que hace la persona con las preguntas que salen en la app; si no se da, la app no sabe preguntar. */
-async function app(s, { opciones = [], contesta, orden = [process.execPath, FALSO, s.cosas], saluda = true, env = {} } = {}) {
+async function app(s, { opciones = [], contesta, sabe = contesta ? { elicitation: {} } : {}, orden = [process.execPath, FALSO, s.cosas], saluda = true, env = {} } = {}) {
   const p = spawn(TESTIGO, [...opciones, '--', ...orden], { env: { ...s.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] }), esperan = new Map(), sueltos = [], preguntas = [], malas = []; abiertos.add(p); let resto = [], n = 100, errores = '';
   p.stderr.setEncoding('utf8').on('data', (t) => { errores += t; }); p.stdin.on('error', () => {});
   const manda = (x) => p.stdin.write(`${typeof x === 'string' ? x : JSON.stringify(x)}\n`);
@@ -40,7 +40,7 @@ async function app(s, { opciones = [], contesta, orden = [process.execPath, FALS
   const espera = (id) => new Promise((ok) => { esperan.set(JSON.stringify(id), ok); });
   const pide = (method, params, id = ++n) => { const r = espera(id); manda({ jsonrpc: '2.0', id, method, params }); return r; };
   const a = { p, manda, espera, pide, usa: (name, args, id) => pide('tools/call', { name, arguments: args }, id), sueltos, preguntas, malas, fin, errores: () => errores, cierra: async () => { p.stdin.end(); const c = await fin; assert.deepEqual(malas, [], 'por la salida solo salen mensajes'); return c; } };
-  if (saluda) { await pide('initialize', { protocolVersion: '2025-11-25', capabilities: contesta ? { elicitation: {} } : {}, clientInfo: { name: 'claude-ai', version: '1' } }); manda({ jsonrpc: '2.0', method: 'notifications/initialized' }); await pide('tools/list'); }
+  if (saluda) { await pide('initialize', { protocolVersion: '2025-11-25', capabilities: sabe, clientInfo: { name: 'claude-ai', version: '1' } }); manda({ jsonrpc: '2.0', method: 'notifications/initialized' }); await pide('tools/list'); }
   return a;
 }
 const texto = (m) => m.result?.content?.[0]?.text ?? '', SI = 'Sí, solo esta vez', acepta = (respuesta) => ({ action: 'accept', content: { respuesta } });
@@ -74,6 +74,11 @@ test('si la app no sabe preguntar se pregunta en la página, y solo a quien trae
   for (const [h, b] of [[{ ...bien, origin: 'http://127.0.0.1:1' }], [{ 'content-type': 'application/json', 'x-testigo': llave }], [{ ...bien, 'x-testigo': 'x' }], [{ ...bien, 'content-type': 'text/plain' }], [{ ...bien, host: `localhost:${new URL(url).port}` }], [bien, '{"num":"1","que":"si"}'], [bien, '{']]) assert.ok((await envia(h, b)).estado >= 400);
   await envia(bien, JSON.stringify({ num: p.num + 1, que: 'si' })); await pausa(150); assert.ok(existsSync(f)); assert.equal(s.usos().length, 0);
   assert.equal((await envia(bien)).estado, 204); assert.equal(texto(await r), 'borrado'); await a.cierra(); assert.doesNotMatch(s.registro() + a.errores(), new RegExp(`${llave}|perro123`)); await assert.rejects(web(url));
+});
+
+test('si la app solo sabe abrir direcciones, o dice que sabe preguntar y luego no, se pregunta en la página', async () => {
+  for (const [sabe, contesta] of [[{ elicitation: { url: {} } }], [{ elicitation: {} }, () => ({ error: { code: -32601, message: 'no' } })]]) { const s = sitio(), f = s.archivo('a.txt'), a = await app(s, { sabe, contesta, opciones: ['--espera=0.03'] }), r = a.usa('delete_file', { path: f }); assert.match(await s.direccion(), /entra/); assert.match(texto(await r), /no ha contestado a tiempo/); assert.ok(existsSync(f)); await a.cierra(); }
+  const s = sitio(), f = s.archivo('a.txt'), a = await app(s, { contesta: () => acepta(SI), opciones: ['--pagina', '--espera=0.03'] }); await a.usa('delete_file', { path: f }); assert.equal(a.preguntas.length, 0); assert.ok(existsSync(f)); await a.cierra();
 });
 
 test('si no hay navegador con el que preguntar, no se hace', async () => {
@@ -150,7 +155,8 @@ test('si no se puede apuntar, no pasa nada', async () => {
 test('la versión de julio de 2026: la app vuelve con la respuesta', async () => {
   const s = sitio(), f = s.archivo('a.txt'), M = 'io.modelcontextprotocol/', _meta = { [`${M}protocolVersion`]: '2026-07-28', [`${M}clientCapabilities`]: { elicitation: { form: {} } }, [`${M}clientInfo`]: { name: 'cursor', version: '1' } }, a = await app(s, { saluda: false }), usa = (mas) => a.pide('tools/call', { name: 'delete_file', arguments: { path: f }, _meta, ...mas });
   await a.pide('tools/list', { _meta }); const { result: r } = await usa(); assert.equal(r.resultType, 'input_required'); assert.match(r.inputRequests.testigo.params.message, /^Cursor quiere borrar/); const inputResponses = { testigo: acepta(SI) };
-  assert.equal((await usa({ requestState: 'testigo:inventada', inputResponses })).result.resultType, 'input_required'); assert.ok(existsSync(f)); assert.equal(texto(await usa({ requestState: r.requestState, inputResponses })), 'borrado'); assert.equal((await usa({ requestState: r.requestState, inputResponses })).result.resultType, 'input_required'); assert.equal(s.usos().length, 1); assert.equal(s.usos()[0].params.requestState, undefined); await a.cierra();
+  assert.equal((await usa({ requestState: 'testigo:inventada', inputResponses })).result.resultType, 'input_required'); const otro = s.archivo('otro.txt'); assert.equal((await usa({ arguments: { path: otro }, requestState: r.requestState, inputResponses })).result.resultType, 'input_required', 'un sí no vale para otro archivo'); assert.ok(existsSync(f) && existsSync(otro)); const { result: r2 } = await usa();
+  assert.equal(texto(await usa({ requestState: r2.requestState, inputResponses })), 'borrado'); assert.equal((await usa({ requestState: r2.requestState, inputResponses })).result.resultType, 'input_required'); assert.equal(s.usos().length, 1); assert.equal(s.usos()[0].params.requestState, undefined); await a.cierra();
 });
 
 test('en inglés, y la ayuda', async () => {

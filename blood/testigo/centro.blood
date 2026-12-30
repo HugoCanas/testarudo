@@ -93,7 +93,7 @@ priv fn saca_lo_que_hay(mut t: Testigo, e: Enchufe) {
 }
 
 /// Deja las preguntas donde las lee la página, y abre el navegador si nadie la está mirando.
-priv fn pon_en_la_pagina(mut t: Testigo, e: Enchufe, mut m: Marcha) needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } {
+priv fn pon_en_la_pagina(mut t: Testigo, e: Enchufe, mut m: Marcha) needs { Apuntes, std.sys.Clock, std.sys.Random } {
     let l = preguntas_de_la_pagina(t)
     let escritas = preguntas_escritas(t.a.idioma, l)
     if escritas != m.publicado {

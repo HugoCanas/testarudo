@@ -83,14 +83,17 @@ priv fn deja_de_esperar(mut t: Testigo, id: std.json.Value, aviso: std.json.Valu
 }
 
 /// La respuesta de la app a algo que le pidió el programa, o a una pregunta del testigo.
-priv fn una_respuesta(mut t: Testigo, v: std.json.Value, id: std.json.Value) needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } {
+priv fn una_respuesta(mut t: Testigo, v: std.json.Value, id: std.json.Value) needs { Apuntes, std.sys.Fs } {
     if id.as_str() is .Some(s) && s.starts_with(mis_preguntas(t)) {
         contesta_la_app(mut t, s, v)
         return
     }
     let at = t.suyas.find_index { x => mismo_id(x, id) }
     if at is .Some(k) {
-        let _: Option<std.json.Value> = try t.suyas.remove(k)
+        // Contestada: esa ya no espera a nadie
+        let quedan = t.suyas.slice(0, k)
+        for x in t.suyas.slice(k + 1, t.suyas.len()) { quedan.push(x.clone()) }
+        t.suyas = quedan
         t.al_servidor.push(v.encode())
     } else {
         raro(mut t, "la app contestó a algo que nadie le había preguntado")

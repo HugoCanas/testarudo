@@ -143,7 +143,7 @@ priv fn decision_de(i: Idioma, p: Option<Pregunta>, r: std.json.Value) -> Decisi
 }
 
 /// Contesta la app a una pregunta del testigo. Si no sabe preguntar aunque dijo que sí, se pasa a la página.
-priv fn contesta_la_app(mut t: Testigo, id: str, v: std.json.Value) needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+priv fn contesta_la_app(mut t: Testigo, id: str, v: std.json.Value) needs { Apuntes, std.sys.Fs } {
     let mia = mis_preguntas(t)
     let de_esta = saca(mut t, { x => x.estado == .EnApp && "$mia${x.num}" == id })
     // Si ya no espera nadie, llega tarde: no pasa nada
@@ -157,12 +157,12 @@ priv fn contesta_la_app(mut t: Testigo, id: str, v: std.json.Value) needs { Apun
 }
 
 /// Contesta la persona en la página.
-priv fn contesta_la_pagina(mut t: Testigo, num: u64, d: Decision) needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+priv fn contesta_la_pagina(mut t: Testigo, num: u64, d: Decision) needs { Apuntes, std.sys.Fs } {
     if saca(mut t, { x => x.estado == .EnPagina && x.num == num }) is .Some(x) { decide(mut t, x, d, "pagina") }
 }
 
 /// Hace lo que ha dicho la persona: lo manda, o contesta que no.
-priv fn decide(mut t: Testigo, x: Viva, d: Decision, donde: str) needs { Apuntes, std.sys.Env, std.sys.Fs } {
+priv fn decide(mut t: Testigo, x: Viva, d: Decision, donde: str) needs { Apuntes, std.sys.Fs } {
     let i = t.a.idioma
     if d == .No {
         let _ = apunta_decision(t, x.num, "no", donde)

@@ -2,7 +2,7 @@
 namespace testarudo.testigo
 
 /// Una línea del programa. Lo que no sea un mensaje de MCP no llega a la app: se queda aquí.
-priv fn del_servidor(mut t: Testigo, linea: [u8]) needs { Apuntes, std.sys.Clock, std.sys.Random } {
+priv fn del_servidor(mut t: Testigo, linea: [u8]) needs { Apuntes, std.sys.Clock } {
     let v = std.json.Value.parse_bytes(linea) catch {
         std.json.Bad { .. } => {
             raro(mut t, "el programa escribió algo que no es un mensaje")
@@ -19,7 +19,7 @@ priv fn del_servidor(mut t: Testigo, linea: [u8]) needs { Apuntes, std.sys.Clock
     uno_del_servidor(mut t, v, if texto.contains("\r") { v.encode() } else { texto })
 }
 
-priv fn uno_del_servidor(mut t: Testigo, v: std.json.Value, linea: str) needs { Apuntes, std.sys.Clock, std.sys.Random } {
+priv fn uno_del_servidor(mut t: Testigo, v: std.json.Value, linea: str) needs { Apuntes, std.sys.Clock } {
     let repite = match v {
         .Object { keys, .. } => claves_repetidas(keys),
         _ => true,
@@ -95,6 +95,8 @@ priv fn como_acabo(t: Testigo, x: Viva, v: std.json.Value) -> Vec<(str, std.json
     } else {
         if dato(r, "isError") == std.json.Value.Bool(true) { como = "mal" }
         if dato(r, "resultType") == std.json.Value.Str("input_required") { como = "falta" }
+        // Algunos programas dicen «ya voy» y lo hacen aparte: que haya empezado no es que haya acabado
+        if dato(r, "resultType") == std.json.Value.Str("task") || dato(r, "task").is_object() { como = "empezado" }
         for c in testarudo.datos.lista_de(r, "content") {
             if dato(c, "text").as_str() is .Some(s) {
                 dice = s

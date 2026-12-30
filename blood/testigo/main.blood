@@ -192,7 +192,9 @@ priv fn ponte_en_medio(i: Idioma, args: Vec<str>) -> u8
     codigo
 }
 
-priv fn cierra_avisos(move a: std.sys.SignalWatcher) needs { std.sys.Signals } { let _: Option<()> = try std.sys.Signals.close(move a) }
+priv fn cierra_avisos(move a: std.sys.SignalWatcher) needs { std.sys.Signals, std.sys.Stdio } {
+    try { std.sys.Signals.close(move a)? } catch { std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("testigo: ${kind.message()}") }
+}
 
 /// Lo que se ha dicho para abrir el programa, sin las opciones del testigo.
 priv fn orden_escrita(args: Vec<str>) -> str {

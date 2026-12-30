@@ -38,7 +38,7 @@ priv fn escribe_ya(carpeta: str, datos: std.json.Value, firme: bool, tope: u64, 
     let ruta = archivo_de(carpeta)
     let fin = como_acaba(ruta)?
     if fin.largo >= tope {
-        std.sys.Fs.rename(ruta, archivo_viejo(carpeta, siguiente_viejo(carpeta)?))?
+        std.sys.Fs.rename(ruta, archivo_viejo(carpeta, siguiente_viejo(carpeta)))?
         limpia_viejos(carpeta)?
         fin = Fin { largo: 0, huella: fin.huella.clone(), suelto: "" }
     }
@@ -135,7 +135,7 @@ priv fn viejos(carpeta: str) -> Vec<u64> needs { std.sys.Fs } {
     l
 }
 
-priv fn siguiente_viejo(carpeta: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn siguiente_viejo(carpeta: str) -> u64 needs { std.sys.Fs } {
     let l = viejos(carpeta)
     if l.is_empty() { 1 } else { l[l.len() - 1] + 1 }
 }

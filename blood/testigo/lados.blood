@@ -142,8 +142,9 @@ priv fn lleva_el_programa(orden: Vec<str>, cola: Cola, hacia_la_app: std.sync.Sh
     }
     let codigo = conversa(mut p, cola, hacia_la_app, centro)
     if codigo is .Some(n) {
-        let _ = try p.close_exit()
-        let _ = centro.send(.SeCerro { codigo: n })
+        // Ya ha acabado: si no se deja cerrar del todo, vale el código que ya se sabía
+        let final = try { p.close_exit()?; n } catch { std.sys.IoError { .. } => n }
+        let _ = centro.send(.SeCerro { codigo: final })
     } else {
         p.abort()
         let _ = centro.send(.SeCerro { codigo: 1 })

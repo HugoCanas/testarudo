@@ -20,7 +20,7 @@ priv fn en_marcha(carpeta: str, app: str) -> Testigo needs { Apuntes, std.sys.Cl
 }
 
 priv fn llega(mut t: Testigo, linea: str) needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } { del_cliente(mut t, linea) }
-priv fn contesta(mut t: Testigo, linea: str) needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } { del_servidor(mut t, linea) }
+priv fn contesta(mut t: Testigo, linea: str) needs { Apuntes, std.sys.Clock } { del_servidor(mut t, linea) }
 
 priv fn limpia(mut t: Testigo) {
     t.al_cliente.clear()
