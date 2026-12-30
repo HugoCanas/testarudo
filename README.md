@@ -12,6 +12,23 @@ Es gratis, no hay que crear ninguna cuenta y funciona en Windows, Mac y Linux. A
 
 ## Empezar
 
+### En Windows, con doble clic
+
+1. Descarga el ZIP: arriba en esta página, botón verde **Code** y después **Download ZIP**.
+2. Haz clic derecho en el ZIP, elige **Extraer todo** y entra en la carpeta que sale. Si lo abres sin extraerlo, no funciona.
+3. Doble clic en **Instalar Testarudo**. Te cuenta lo que va a hacer y espera a que le digas que sí.
+
+Quedan un icono en el escritorio y otro en el menú Inicio. Al abrirlo, su página sale en tu navegador, y ahí escribes lo que necesitas con tus palabras. No hacen falta permisos de administrador ni instalar nada antes: si te falta Node.js, que es lo que lo hace funcionar, lo descarga de su web oficial y lo guarda en la carpeta de Testarudo.
+
+> [!NOTE]
+> Es probable que Windows avise de que no conoce el programa. Es porque no lleva firma digital, que es de pago. El aviso no dice que sea malo ni que sea bueno: si has descargado el ZIP de esta página y quieres seguir, pulsa «Ejecutar», o «Más información» y «Ejecutar de todas formas» si la ventana es azul. Si no te fías, o si tu antivirus lo bloquea, no lo instales y no apagues ninguna protección.
+
+- **Para cerrarlo:** cerrar la pestaña no basta. Pulsa «Cerrar Testarudo», abajo en su página.
+- **Para ponerlo al día:** descarga el ZIP otra vez y repite los pasos. Tus datos y tus guías siguen ahí.
+- **Para quitarlo:** Configuración > Aplicaciones > Testarudo. Lo tuyo no se borra, y te dice en qué carpetas queda.
+
+### Desde la terminal, en Windows, Mac o Linux
+
 1. Instala [Node.js](https://nodejs.org), versión 22 o más nueva. Es el programa que lo hace funcionar.
 2. Abre una terminal. En Windows: tecla de Windows, escribe `cmd` y pulsa Intro.
 3. Pega esto y pulsa Intro:
@@ -20,7 +37,7 @@ Es gratis, no hay que crear ninguna cuenta y funciona en Windows, Mac y Linux. A
    npx -y github:HugoCanas/testarudo#mejoras
    ```
 
-Se abre su página en tu navegador. Ahí escribes lo que necesitas con tus palabras.
+Se abre su página en tu navegador.
 
 > [!NOTE]
 > La primera vez tarda más, porque se descarga. Usa el Chrome o el Edge que ya tengas. Habla español o inglés, según tu ordenador; para elegirlo, añade `--idioma=es`.
@@ -66,7 +83,7 @@ La abre en un ordenador y en un móvil, y en un minuto te enseña cada fallo con
 
 ## Desde la terminal
 
-Escribe siempre `npx -y github:HugoCanas/testarudo#mejoras` y detrás una de estas:
+Con Node.js instalado, escribe siempre `npx -y github:HugoCanas/testarudo#mejoras` y detrás una de estas:
 
 | Orden | Qué hace |
 |---|---|

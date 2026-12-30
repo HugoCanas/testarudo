@@ -260,3 +260,14 @@ it('al parar un encargo que esperaba, no queda en el disco la foto con los datos
   const hace = [], c1 = await conGuias(['Encargar pan'], { encarga: async () => ({ estado: 'pregunta', dice: 'Me he parado', pide: [], sigue: async () => {}, deja: async () => { hace.push('deja'); }, cierra: async () => { hace.push('cierra'); } }) }), { c } = c1;
   try { await manda(c, 'hazlo', { id: 'guias/g-0', valores: {} }); await espera(() => c.cola[0]?.r); await manda(c, 'para', { n: c.cola[0].n }); assert.deepEqual([hace, c.cola.length], [['deja'], 0]); } finally { c.cierra(); }
 });
+
+it('se cierra desde la propia página: si está haciendo algo pregunta antes, y al cerrarse lo dice', async () => {
+  const suyo = await mkdtemp(join(tmpdir(), 'casa-')), falso = join(suyo, 'falso.mjs'); await writeFile(falso, "setTimeout(() => {}, 60000); console.log('Voy');"); let cerrada = 0;
+  const c = await casa({ puerto: 0, suyo, trabajos: { mira: () => [falso] }, alCerrar: () => { cerrada++; } }), n = await lanza();
+  try {
+    const p = await n.newPage(), b = p.getByRole('button', { name: 'Cerrar Testarudo' }), dichos = []; let si = false; p.on('dialog', (d) => { dichos.push(d.message()); return si ? d.accept() : d.dismiss(); }); await p.goto(c.url);
+    await p.getByLabel('Lo que necesitas').fill('mi-web.com'); await p.getByRole('button', { name: 'Buscar lo que está roto' }).click(); await p.locator('.marcha .gira').waitFor(); await b.click(); assert.equal(cerrada, 0); assert.match(dichos[0], /se quedará a medias/); assert.equal(await fetch(`${c.url}estado`).then((r) => r.status), 200);
+    if (process.env.TESTARUDO_FOTOS) await p.screenshot({ path: join(process.env.TESTARUDO_FOTOS, 'cerrar.png'), fullPage: true });
+    si = true; await b.click(); await p.getByText('Testarudo está cerrado').waitFor(); assert.equal(cerrada, 1); assert.equal(c.s.listening, false); assert.ok(c.cola.every((t) => t.h.killed || t.h.exitCode !== null || t.h.signalCode), 'lo que estaba haciendo también se para');
+  } finally { await n.close(); c.cierra(); }
+});
