@@ -108,7 +108,7 @@ it('una petición que sale mal no cierra Testarudo', async () => {
   try {
     const { origin } = new URL(c.url), sigue = async () => assert.equal((await fetch(`${c.url}estado`)).status, 200);
     for (const u of [`${origin}/%`, `${origin}//`, `${c.url}%`]) { assert.ok((await fetch(u)).status >= 400); await sigue(); }
-    await manda(c, 'para', null); await sigue();
+    for (const ruta of ['para', 'movil', 'pide', 'haz', 'rutina']) { assert.deepEqual(await manda(c, ruta, null), { estado: 400, fallo: '?' }, ruta); await sigue(); }
     assert.deepEqual(await manda(c, 'abre', { id: 'guias/g-1', que: 'pdf' }), { estado: 400, fallo: 'Eso ya no está.' }); await sigue();
     await writeFile(join(suyo, 'papelera'), 'no es una carpeta'); const r = await manda(c, 'quita', { id: 'guias/g-1' }); assert.equal(r.estado, 500); assert.match(r.fallo, /^No se ha podido: /); await sigue();
     await rm(join(suyo, 'guias', 'g-0'), { recursive: true }); for (const ruta of ['hazlo', 'reparte', 'abre']) assert.deepEqual(await manda(c, ruta, { id: 'guias/g-0', texto: 'hola' }), { estado: 400, fallo: 'Eso ya no está.' }, ruta); await sigue();
