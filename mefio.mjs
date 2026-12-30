@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { aduana } from './aduana.mjs';
 import { abreFuera, carpetaNueva, guardaEn, hoy, lanzaEncerrado, MIO, PASO, pide } from './ajustes.mjs';
 import { ayudas } from './dentro.mjs';
-import { claveDe, direccionDe, NO_ABRE } from './direcciones.mjs';
+import { claveDe, direccionDe, NO_ABRE, urlDe } from './direcciones.mjs';
 import { consejos, dominioDe, enlacesDe, esDe, esDentro, juicio, loQuePide, miraDireccion, miraMensaje, miraPagina, mirada, ORDEN, PRISA, prisas, quienMira, relojes, sePresenta, SIN_CASA, TITULO, trucos } from './enganos.mjs';
 import { buscaIA, leeJSON, turno, veFotos } from './ia.mjs';
 import { di, LENGUA, LENGUA_WEB } from './idioma.mjs';
@@ -57,7 +57,7 @@ export async function entra(nav, url, { movil = true, azar, corre = 0, foto, oje
     /** Los nombres que han resultado ser de casa. Lo que una página pide a un nombre que lleva a este mismo ordenador no cuenta: lo hacen los filtros de anuncios. */
     const llevan = () => { const van = v.saltos.map((x) => new URL(x).hostname); for (const h of [...van, ...v.hosts]) { const q = puerta?.que(h)?.que; if (q === 'casa' || (q === 'propia' && van.includes(h))) v.dentro.add(h); } };
     const p = await c.newPage(); c.on('page', (x) => { if (x !== p) x.close().catch(() => {}); });
-    const habla = (u) => { if (URL.canParse(u)) v.hosts.add(new URL(u).hostname); }; p.on('websocket', (w) => habla(w.url())); // una conexión en directo que se corta antes de empezar no la cuentan todos los navegadores: se apunta en cuanto la página la crea
+    const habla = (u) => { const x = urlDe(u); if (x) v.hosts.add(x.hostname); }; p.on('websocket', (w) => habla(w.url())); // una conexión en directo que se corta antes de empezar no la cuentan todos los navegadores: se apunta en cuanto la página la crea
     const red = await c.newCDPSession(p); red.on('Network.webSocketCreated', (x) => habla(x.url)); await red.send('Network.enable'); p.on('dialog', (d) => { v.dialogos.push(d.message()); d.dismiss().catch(() => {}); }); p.on('download', (d) => { v.descargas.push(d.suggestedFilename()); d.cancel().catch(() => {}); });
     p.on('request', (r) => { try { const u = new URL(r.url()); if (!/^https?:$/.test(u.protocol)) return; prohibida(u); if (r.isNavigationRequest() && r.frame() === p.mainFrame()) { if (v.saltos.at(-1) !== u.href) v.saltos.push(u.href); } else v.hosts.add(u.hostname); } catch { /* una página que se acaba de cerrar */ } });
     try { v.estado = (await p.goto(url, { waitUntil: 'domcontentloaded' }))?.status(); }
