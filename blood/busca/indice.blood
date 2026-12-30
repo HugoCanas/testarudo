@@ -1,0 +1,246 @@
+/// El índice: en qué documentos sale cada palabra, para no abrirlos todos cada vez que se pregunta.
+///
+/// Va en partes que no se tocan una vez escritas. Al poner al día se escribe otra con lo nuevo y se apunta en la lista
+/// qué documentos de las viejas ya no valen. La lista se cambia de golpe: si se apaga el ordenador a la mitad, se
+/// queda la de antes, entera. Guarda palabras sueltas y no los textos; lo que se enseña se lee del propio archivo.
+namespace testarudo.busca
+
+/// Lo que se sabe de un documento.
+priv struct Ficha {
+    ruta: str,
+    len: u64,
+    sello: i64,
+    falta: Porque,
+    /// Las palabras que tiene.
+    largo: u32,
+    paginas_sin_leer: u32,
+}
+
+/// Una parte abierta: el archivo entero, y dónde está cada cosa.
+priv struct Parte {
+    numero: u32,
+    datos: std.bytes.Bytes,
+    fichas: Vec<Ficha>,
+    /// Dónde empieza cada palabra, que van por orden.
+    palabras: Vec<u32>,
+    bajas: Vec<bool>,
+}
+
+priv struct Indice { partes: Vec<Parte>, cuando: i64 }
+
+/// Cambia si cambia cómo se escribe o cómo se sacan las raíces: con otra versión, se vuelve a hacer.
+const MARCA: str = "BUSCA 1\n"
+const TOPE_PARTE: u64 = 2_000_000_000
+
+/// Dónde sale una palabra: en el nombre del archivo, en su carpeta o en un título.
+const EN_NOMBRE: u64 = 1
+const EN_CARPETA: u64 = 2
+const EN_TITULO: u64 = 4
+
+/// Lo que se va juntando hasta que se escribe una parte.
+priv struct Taller {
+    palabras: std.SecureMap<Vec<u8>, ()>,
+    listas: Vec<Lista>,
+    fichas: Vec<Ficha>,
+    /// Lo que lleva cada palabra en el documento que se está mirando, y cuáles son.
+    veces: Vec<u32>,
+    sitios: Vec<u8>,
+    tocadas: Vec<u32>,
+    pesa: u64,
+}
+
+/// Los documentos de una palabra: cuánto hay hasta el siguiente, y cuántas veces y dónde sale.
+priv struct Lista { datos: std.bytes.Bytes, ultimo: u32 }
+
+priv fn taller_nuevo() -> Taller needs { std.sys.Random } fails { std.sys.IoError } {
+    Taller { palabras: std.SecureMap.new()?, listas: [], fichas: [], veces: [], sitios: [], tocadas: [], pesa: 0 }
+}
+
+/// El número de esa palabra; si es la primera vez que sale, uno nuevo.
+priv fn su_numero(mut t: Taller, p: [u8]) -> u64 {
+    // Se ponen por orden y no se quita ninguna, así que el sitio que ocupa es su número
+    if t.palabras.index_of_slice_opt(p) is .Some(i) { return i }
+    let n = t.listas.len()
+    let _ = t.palabras.put(p.to_vec(), ())
+    t.listas.push(Lista { datos: std.bytes.Bytes.new(), ultimo: 0 })
+    t.veces.push(0)
+    t.sitios.push(0)
+    t.pesa += p.len() + 80
+    n
+}
+
+priv fn cuenta_texto(mut t: Taller, vacias: Set<str>, texto: [u8], donde: u64) -> u64 {
+    let w = std.bytes.Bytes.new()
+    let at: u64 = 0
+    let n: u64 = 0
+    while otra_palabra(texto, mut at, mut w) is .Some(_) {
+        if !interesa(w, vacias) { continue }
+        a_su_raiz(mut w)
+        let i = su_numero(mut t, w.view_of())
+        if t.veces[i] == 0 && t.sitios[i] == 0 { t.tocadas.push(i.to_u32()) }
+        // Las del nombre y las de la carpeta no están en el texto: solo se apunta dónde
+        if (donde == 0 || donde == EN_TITULO) && t.veces[i] < 1000 { t.veces[i] += 1 }
+        t.sitios[i] = t.sitios[i] | donde.to_u8()
+        n += 1
+    }
+    n
+}
+
+/// Una letra suelta no dice nada, y las palabras vacías tampoco. Las cifras, todas.
+priv fn interesa(w: std.bytes.Bytes, vacias: Set<str>) -> bool {
+    if es_cifra(w.byte(0)) { return true }
+    if w.len() < 2 { return false }
+    !(w.len() < 14 && vacias.contains(std.text.from_utf8_lossy(w.view_of())))
+}
+
+/// Añade un documento a lo que se lleva.
+priv fn apunta(mut t: Taller, vacias: Set<str>, f: Ficha, l: Leido, raiz: str) {
+    let r = std.path.relative(raiz, f.ruta)
+    let carpeta = std.path.parent(r) ?? ""
+    let archivo = std.path.file_name(r) ?? r.clone()
+    let nombre_ = archivo[..archivo.len() - testarudo.datos.extension_de(archivo).len()]
+    let _ = cuenta_texto(mut t, vacias, nombre_, EN_NOMBRE)
+    let _ = cuenta_texto(mut t, vacias, carpeta, EN_CARPETA)
+    let _ = cuenta_texto(mut t, vacias, l.titulo, EN_CARPETA)
+    let largo: u64 = 0
+    for x in l.trozos { largo += cuenta_texto(mut t, vacias, x.texto, if x.titulo { EN_TITULO } else { 0 }) }
+    let yo = t.fichas.len().to_u32()
+    for i in t.tocadas {
+        let k = i.to_u64()
+        // El primero también va restado, contando desde uno
+        let antes = t.pesa
+        let dentro = t.listas[k].datos.len()
+        pon_numero(mut t.listas[k].datos, (yo + 1 - t.listas[k].ultimo).to_u64())
+        pon_numero(mut t.listas[k].datos, (t.veces[k].to_u64() << 3) | t.sitios[k].to_u64())
+        t.pesa = antes + t.listas[k].datos.len() - dentro
+        t.listas[k].ultimo = yo + 1
+        t.veces[k] = 0
+        t.sitios[k] = 0
+    }
+    t.tocadas.clear()
+    t.pesa += f.ruta.len() + 60
+    t.fichas.push(Ficha { largo: std.num.min(largo, 100_000_000).to_u32(), ..f.clone() })
+}
+
+/// Un número en los octetos que haga falta: siete cifras de dos en cada uno, y la octava dice si sigue.
+priv fn pon_numero(mut b: std.bytes.Bytes, n: u64) {
+    let queda = n
+    while queda >= 128 {
+        b.push_byte(((queda & 127) | 128).to_u8())
+        queda = queda >> 7
+    }
+    b.push_byte(queda.to_u8())
+}
+
+priv fn saca_numero(d: [u8], mut at: u64) -> Option<u64> {
+    let n: u64 = 0
+    let mueve: u64 = 0
+    while at < d.len() && mueve < 63 {
+        let b = d[at].to_u64()
+        at += 1
+        n = n | ((b & 127) << mueve)
+        if b < 128 { return .Some(n) }
+        mueve += 7
+    }
+    .None
+}
+
+/// La parte, tal como va al disco: la marca, la suma para saber si está entera, los documentos, y las palabras por orden.
+priv fn en_octetos(t: Taller) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(t.pesa + 1000)
+    b.push_u32_le(t.fichas.len().to_u32())
+    b.push_u32_le(t.listas.len().to_u32())
+    for f in t.fichas {
+        b.push_u32_le(f.ruta.len().to_u32())
+        b.push_str(f.ruta)
+        b.push_u64_le(f.len)
+        b.push_u64_le(f.sello.to_u64())
+        b.push_byte(codigo_de(f.falta))
+        b.push_u32_le(f.largo)
+        b.push_u32_le(f.paginas_sin_leer)
+    }
+    let orden: Vec<u32> = [i.to_u32() for i in 0..t.listas.len()]
+    let nombres = t.palabras.keys_view()
+    orden.sort_by { x, y => nombres[x.to_u64()].view_of().cmp(nombres[y.to_u64()].view_of()) }
+    for i in orden {
+        let k = i.to_u64()
+        pon_numero(mut b, nombres[k].len())
+        b.push_bytes(nombres[k])
+        pon_numero(mut b, t.listas[k].datos.len())
+        b.push_bytes(t.listas[k].datos.view_of())
+    }
+    let r = std.bytes.Bytes.with_capacity(b.len() + 12)
+    r.push_str(MARCA)
+    r.push_u32_le(std.hash.crc32(b.view_of()))
+    r.push_bytes(b.view_of())
+    r
+}
+
+/// Abre una parte. `.None` si está rota, cortada o es de otra versión.
+priv fn de_octetos(move datos: std.bytes.Bytes, numero_: u32) -> Option<Parte> {
+    let v = datos.view_of()
+    if v.len() < 20 || !v.starts_with(MARCA) || std.bytes.load_u32_le(v, 8) != std.hash.crc32(v[12..]) { return .None }
+    let r = std.bytes.Reader.new(v[12..])
+    let cuantos = r.u32_le()?
+    let n = r.u32_le()?
+    let fichas: Vec<Ficha> = []
+    for _ in 0..cuantos {
+        let largo_ruta = r.u32_le()?
+        let ruta = std.text.from_utf8_lossy(r.take(largo_ruta.to_u64())?)
+        let len = r.u64_le()?
+        let sello = r.u64_le()?.to_i64()
+        let falta_ = porque_de(r.u8()?)
+        fichas.push(Ficha { ruta, len, sello, falta: falta_, largo: r.u32_le()?, paginas_sin_leer: r.u32_le()? })
+    }
+    let at = 12 + r.pos()
+    let palabras: Vec<u32> = []
+    for _ in 0..n {
+        palabras.push(at.to_u32())
+        for _ in 0..2 {
+            let largo = saca_numero(v, mut at)?
+            if largo > v.len() - at { return .None }
+            at += largo
+        }
+    }
+    .Some(Parte { numero: numero_, fichas, palabras, bajas: [false for _ in 0..cuantos], datos })
+}
+
+/// La palabra que va en ese puesto, y su lista.
+priv fn la_palabra(p: Parte, i: u64) -> ([u8], [u8]) from { p } {
+    let v = p.datos.view_of()
+    let at = p.palabras[i].to_u64()
+    let n = saca_numero(v, mut at) ?? 0
+    let palabra = v[at..at + n]
+    at += n
+    let m = saca_numero(v, mut at) ?? 0
+    (palabra, v[at..at + m])
+}
+
+/// Los documentos en que sale esa raíz. Vacío si no está.
+priv fn la_lista_de(p: Parte, raiz: str) -> [u8] from { p } {
+    let desde: u64 = 0
+    let hasta = p.palabras.len()
+    while desde < hasta {
+        let medio = (desde + hasta) / 2
+        let (palabra, lista) = la_palabra(p, medio)
+        match palabra.cmp(std.bytes.of_str(raiz)) {
+            .Equal => return lista,
+            .Less => desde = medio + 1,
+            .Greater => hasta = medio,
+        }
+    }
+    p.datos.view_range(0, 0)
+}
+
+/// Pasa por una lista: qué documento, cuántas veces y en qué sitios.
+priv fn cada_uno(lista: [u8], haz: (u64, u64, u64) -> ()) {
+    let at: u64 = 0
+    let doc: u64 = 0
+    while at < lista.len() {
+        let .Some(salto) = saca_numero(lista, mut at) else { return }
+        let .Some(que) = saca_numero(lista, mut at) else { return }
+        doc += std.num.min(salto, 0xffff_ffff)
+        if doc == 0 { return }
+        haz(doc - 1, que >> 3, que & 7)
+    }
+}

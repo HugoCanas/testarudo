@@ -1,0 +1,91 @@
+/// La raíz de una palabra: «caduca», «caducidad» y «caducaba» acaban en lo mismo, y «houses» y «house», también.
+///
+/// Vale la misma receta para el español y el inglés, sin preguntar cuál es: así da igual en qué idioma esté cada
+/// papel. No sale siempre una raíz de verdad, pero sale la misma al guardar y al preguntar, que es lo que importa.
+namespace testarudo.busca
+
+/// Los finales que se quitan, ya sin la vocal ni la «s» del final. Se prueba primero el más largo. Detrás, cuánto
+/// tiene que quedar como poco para quitarlo.
+const FINALES: [(str, u64); 42] = [
+    ("amient", 3), ("imient", 3),
+    ("arian", 3), ("erian", 3), ("irian", 3), ("ieron", 3), ("ieran", 3),
+    ("acion", 4), ("adur", 4), ("idad", 4), ("aban", 3), ("aron", 3), ("aran", 5), ("iend", 3), ("ment", 4), ("enci", 4), ("anci", 4),
+    ("ari", 3), ("eri", 3), ("iri", 3), ("abl", 4), ("ibl", 4), ("ist", 5), ("and", 3), ("ian", 3), ("ier", 3), ("ion", 4), ("ing", 3), ("ic", 6),
+    ("ad", 3), ("id", 3), ("ab", 3), ("ar", 3), ("er", 3), ("ir", 3), ("an", 3), ("en", 3), ("am", 4), ("em", 4), ("im", 4), ("ed", 4), ("ly", 4),
+]
+
+/// Verbos que cambian por dentro: «cuesta» y «costar».
+const CAMBIAN: [(str, str); 22] = [
+    ("cuest", "cost"), ("prueb", "prob"), ("acuerd", "acord"), ("recuerd", "record"), ("cierr", "cerr"), ("empiec", "empec"), ("pierd", "perd"),
+    ("vuelv", "volv"), ("devuelv", "devolv"), ("cuec", "coc"), ("encuentr", "encontr"), ("muev", "mov"), ("duerm", "dorm"), ("muestr", "mostr"),
+    ("rieg", "reg"), ("fri", "frei"), ("sient", "sent"), ("cuelg", "colg"), ("cuent", "cont"), ("tuest", "tost"), ("devuelt", "devolv"), ("vuelt", "volv"),
+]
+
+/// Los pronombres que se pegan a un verbo: «devolverlas», «limpiarlo».
+const PEGADOS: [str; 8] = ["se", "lo", "la", "los", "las", "le", "les", "me"]
+
+/// Deja en `w` la raíz de la palabra llana que había.
+priv fn a_su_raiz(mut w: std.bytes.Bytes) {
+    if w.len() <= 3 {
+        if w.len() == 3 { retoca_final(mut w) }
+        return
+    }
+    if es_cifra(w.byte(0)) || w.byte(w.len() - 1) >= 0x80 { return }
+    quita_pegado(mut w)
+    if w.byte(w.len() - 1) == 's' && w.byte(w.len() - 2) != 's' && w.len() > 3 { w.truncate(w.len() - 1) }
+    quita_vocal(mut w)
+    if w.byte(w.len() - 1) == 'y' && w.len() > 3 { w.set(w.len() - 1, 'i') }
+    let n = w.len()
+    for (f, queda) in FINALES {
+        if n >= f.len() + queda && w.view_of().ends_with(f) {
+            w.truncate(n - f.len())
+            break
+        }
+    }
+    quita_vocal(mut w)
+    retoca_final(mut w)
+    for (a, b) in CAMBIAN {
+        if w.view_of().eq(std.bytes.of_str(a)) {
+            w.clear()
+            w.push_str(b)
+            return
+        }
+    }
+}
+
+priv fn quita_vocal(mut w: std.bytes.Bytes) {
+    while w.len() > 3 && es_vocal_final(w.byte(w.len() - 1)) { w.truncate(w.len() - 1) }
+}
+
+priv fn es_vocal_final(b: u8) -> bool { b == 'a' || b == 'e' || b == 'i' || b == 'o' }
+
+/// «luz» y «luces», «pague» y «pago», «stopped» y «stop».
+priv fn retoca_final(mut w: std.bytes.Bytes) {
+    let n = w.len()
+    if n < 3 { return }
+    let u = w.byte(n - 1)
+    let p = w.byte(n - 2)
+    if u == 'z' { w.set(n - 1, 'c') } else if u == 'u' && (p == 'q' || p == 'g') && n > 3 {
+        w.truncate(n - 1)
+        if p == 'q' { w.set(n - 2, 'c') }
+    } else if u == p && n > 3 && u != 'l' && u != 'r' { w.truncate(n - 1) }
+}
+
+priv fn quita_pegado(mut w: std.bytes.Bytes) {
+    for p in PEGADOS {
+        let v = w.view_of()
+        if !v.ends_with(p) || v.len() < p.len() + 5 { continue }
+        let q = v.len() - p.len()
+        if v[q - 1] == 'r' && (v[q - 2] == 'a' || v[q - 2] == 'e' || v[q - 2] == 'i') {
+            w.truncate(q)
+            return
+        }
+    }
+}
+
+priv fn raiz_de(palabra: str) -> str {
+    let w = std.bytes.Bytes.new()
+    w.push_str(llano(palabra))
+    a_su_raiz(mut w)
+    w.into_str_lossy()
+}

@@ -1,0 +1,248 @@
+/// Dónde se guarda el índice y cómo se pone al día. Todo va en una carpeta que solo puede abrir su dueño.
+namespace testarudo.busca
+
+const SOLO_SUYO: u32 = 0o600
+const MARCA_LISTA: str = "LISTA 1\n"
+/// Cada cuánto se guarda lo que se lleva, para no perderlo si se corta.
+const DOCS_POR_PARTE: u64 = 5000
+const PESO_POR_PARTE: u64 = 120_000_000
+const TIEMPO_POR_PARTE: u64 = 20_000_000_000
+
+priv fn en_casa(mia: str, archivo: str) -> str { std.path.join(mia, archivo) }
+
+/// Las carpetas elegidas, una por línea.
+priv fn las_carpetas(mia: str) -> Vec<str> needs { std.sys.Fs } {
+    let t = testarudo.datos.lee_texto(en_casa(mia, "carpetas.txt")) ?? return []
+    [l.clone() for l in t.lines() if !l.is_empty()]
+}
+
+priv fn guarda_carpetas(mia: str, l: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    testarudo.datos.guarda_entero(en_casa(mia, "carpetas.txt"), "${std.text.join(l, "\n")}\n", SOLO_SUYO)?
+}
+
+/// Los que han hecho caer o colgarse al programa, con su sello: no se vuelven a abrir hasta que cambien.
+priv fn los_malos(mia: str) -> Vec<(str, i64)> needs { std.sys.Fs } {
+    let r: Vec<(str, i64)> = []
+    let t = testarudo.datos.lee_texto(en_casa(mia, "malos.txt")) ?? return r
+    for l in t.lines() {
+        if dos_lados(l, " ") is .Some((sello, ruta)) { r.push((ruta, std.num.parse_i64(sello) ?? 0)) }
+    }
+    r
+}
+
+priv fn apunta_malo(mia: str, ruta: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let sello = match try std.sys.Fs.lstat(ruta) { .Ok(s) => sello_de(s), .Err(_) => 0 }
+    let antes = testarudo.datos.lee_texto(en_casa(mia, "malos.txt")) ?? ""
+    testarudo.datos.guarda_entero(en_casa(mia, "malos.txt"), "$antes$sello $ruta\n", SOLO_SUYO)?
+}
+
+/// Abre el índice. `.None` si no hay, o si algo está estropeado: entonces se hace otra vez.
+priv fn abre_indice(mia: str) -> Option<Indice> needs { std.sys.Fs } {
+    // Si justo se estaban juntando las partes, la lista de antes ya no vale: se mira otra vez
+    for _ in 0..3 { if abre_una_vez(mia) is .Some(x) { return .Some(x) } }
+    .None
+}
+
+priv fn abre_una_vez(mia: str) -> Option<Indice> needs { std.sys.Fs } {
+    let d = lee_entero(en_casa(mia, "lista.idx"))?
+    let v = d.view_of()
+    if v.len() < 20 || !v.starts_with(MARCA_LISTA) || std.bytes.load_u32_le(v, 8) != std.hash.crc32(v[12..]) { return .None }
+    let r = std.bytes.Reader.new(v[12..])
+    let cuando = r.u64_le()?.to_i64()
+    let partes: Vec<Parte> = []
+    for _ in 0..r.u32_le()? {
+        let numero_ = r.u32_le()?
+        let p = de_octetos(lee_entero(en_casa(mia, "p-$numero_.idx"))?, numero_)?
+        for _ in 0..r.u32_le()? {
+            let i = r.u32_le()?.to_u64()
+            if i >= p.bajas.len() { return .None }
+            p.bajas[i] = true
+        }
+        partes.push(p)
+    }
+    .Some(Indice { partes, cuando })
+}
+
+priv fn lee_entero(f: str) -> Option<std.bytes.Bytes> needs { std.sys.Fs } {
+    match try std.sys.Fs.read_regular_bounded_nofollow(f, TOPE_PARTE) { .Ok(b) => .Some(b), .Err(_) => .None }
+}
+
+/// Cambia la lista de golpe, y después borra las partes que ya no están en ella.
+priv fn guarda_lista(mia: str, x: Indice) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    b.push_u64_le(x.cuando.to_u64())
+    b.push_u32_le(x.partes.len().to_u32())
+    for p in x.partes {
+        b.push_u32_le(p.numero)
+        let quitados = [i.to_u32() for i in 0..p.bajas.len() if p.bajas[i]]
+        b.push_u32_le(quitados.len().to_u32())
+        for i in quitados { b.push_u32_le(i) }
+    }
+    let r = std.bytes.Bytes.new()
+    r.push_str(MARCA_LISTA)
+    r.push_u32_le(std.hash.crc32(b.view_of()))
+    r.push_bytes(b.view_of())
+    testarudo.datos.guarda_datos(en_casa(mia, "lista.idx"), r.view_of(), SOLO_SUYO)?
+    let buenas = ["p-${p.numero}.idx" for p in x.partes]
+    for f in testarudo.datos.hay_en(mia) {
+        if f.starts_with("p-") && f.ends_with(".idx") && !buenas.contains(f) {
+            let _ = quita_si_esta(en_casa(mia, f))
+        }
+    }
+}
+
+/// Borra uno de los nuestros y dice si ha podido. Si no estaba, o no se deja, no pasa nada: se borrará la próxima vez.
+priv fn quita_si_esta(f: str) -> bool needs { std.sys.Fs } {
+    match try std.sys.Fs.remove(f) { .Ok(_) => true, .Err(_) => false }
+}
+
+/// Escribe lo del taller como una parte más.
+priv fn cierra_taller(mia: str, t: Taller, mut x: Indice) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if t.fichas.is_empty() { return }
+    let n: u32 = 0
+    for p in x.partes { n = std.num.max(n, p.numero) }
+    let b = en_octetos(t)
+    testarudo.datos.guarda_datos(en_casa(mia, "p-${n + 1}.idx"), b.view_of(), SOLO_SUYO)?
+    let .Some(p) = de_octetos(move b, n + 1) else { fail std.sys.IoError { kind: .Invalid, path: en_casa(mia, "p-${n + 1}.idx") } }
+    x.partes.push(p)
+}
+
+/// Lo que ha pasado al poner al día.
+@derive(Copy, Show)
+pub struct Cambios { pub nuevos: u64, pub quitados: u64, pub secretos: u64, pub lleno: bool, pub cerradas: u64 }
+
+/// Mira qué hay ahora en las carpetas y cambia en el índice solo lo que ha cambiado.
+priv fn pon_al_dia(mia: str, avisa: bool) -> Cambios
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio } fails { std.sys.IoError } {
+    let carpetas = las_carpetas(mia)
+    let x = abre_indice(mia) ?? Indice { partes: [], cuando: 0 }
+    let paseo = Paseo { hallados: [], cerradas: [], secretos: 0, lleno: false }
+    for c in carpetas { pasea(c, mia, mut paseo) }
+
+    let sabidos: std.SecureMap<str, (u32, u32)> = std.SecureMap.new()?
+    for i in 0..x.partes.len() {
+        for j in 0..x.partes[i].fichas.len() {
+            if !x.partes[i].bajas[j] { sabidos.insert(x.partes[i].fichas[j].ruta.clone(), (i.to_u32(), j.to_u32())) }
+        }
+    }
+    let malos = los_malos(mia)
+    let hacer: Vec<Hallado> = []
+    for h in paseo.hallados {
+        let estaba = sabidos.remove(h.ruta)
+        if estaba is .Some((i, j)) {
+            let f = x.partes[i.to_u64()].fichas[j.to_u64()]
+            if f.sello == h.sello && f.len == h.len { continue }
+            sabidos.insert(h.ruta.clone(), (i, j))
+        }
+        hacer.push(h.clone())
+    }
+    // De los que quedan, los que hay que hacer se quitarán al hacerlos, y los demás ya no están
+    let c = Cambios { nuevos: hacer.len(), quitados: 0, secretos: paseo.secretos, lleno: paseo.lleno, cerradas: paseo.cerradas.len() }
+    let pendientes: std.SecureMap<str, (u32, u32)> = std.SecureMap.new()?
+    for h in hacer { if sabidos.remove(h.ruta) is .Some(s) { pendientes.insert(h.ruta.clone(), s) } }
+    let cerradas = paseo.cerradas
+    sabidos.for_each({ ruta, s =>
+        // Un disco que no está enchufado no es lo mismo que haberlo borrado todo
+        let quiza = cerradas.any({ d => cuelga_de(ruta, d) }) && carpetas.any({ d => cuelga_de(ruta, d) })
+        if !quiza {
+            x.partes[s.0.to_u64()].bajas[s.1.to_u64()] = true
+            c.quitados += 1
+        }
+    })
+    haz_los_nuevos(mia, carpetas, hacer, malos, pendientes, mut x, avisa)?
+    x.cuando = std.sys.Clock.wall().ns
+    if conviene_juntar(x) { junta_partes(mia, mut x)? }
+    guarda_lista(mia, x)?
+    let _ = quita_si_esta(en_casa(mia, "mirando.txt"))
+    c
+}
+
+priv fn haz_los_nuevos(mia: str, carpetas: Vec<str>, hacer: Vec<Hallado>, malos: Vec<(str, i64)>, pendientes: std.SecureMap<str, (u32, u32)>, mut x: Indice, avisa: bool)
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio } fails { std.sys.IoError } {
+    let vacias = las_vacias()
+    let t = taller_nuevo()?
+    let desde = std.sys.Clock.now()
+    let van: u64 = 0
+    for h in hacer {
+        // Si el programa cae o se queda colgado con este, se sabrá cuál era
+        std.sys.Fs.write(en_casa(mia, "mirando.txt"), std.bytes.of_str(h.ruta))?
+        let l = if malos.any({ m => m.0 == h.ruta && m.1 == h.sello }) { sin_leer(.SeCuelga) } else { lee_archivo(h) }
+        if lleva_una_llave(l) { l = sin_leer(.ConLlave) }
+        let raiz = carpetas.find({ c => cuelga_de(h.ruta, c) }) ?? "/"
+        let f = Ficha { ruta: h.ruta.clone(), len: h.len, sello: h.sello, falta: l.falta, largo: 0, paginas_sin_leer: l.paginas_sin_leer.len().to_u32() }
+        apunta(mut t, vacias, f, l, raiz)
+        if pendientes.get_cloned(h.ruta) is .Some((i, j)) { x.partes[i.to_u64()].bajas[j.to_u64()] = true }
+        van += 1
+        if avisa && (van % 50 == 0 || van == hacer.len()) { std.sys.Stdio.write_err_bytes("\r  $van / ${hacer.len()} ")? }
+        let ahora = std.sys.Clock.now()
+        if t.fichas.len() >= DOCS_POR_PARTE || t.pesa >= PESO_POR_PARTE || ahora - desde >= TIEMPO_POR_PARTE {
+            cierra_taller(mia, t, mut x)?
+            guarda_lista(mia, x)?
+            t = taller_nuevo()?
+            desde = std.sys.Clock.now()
+        }
+    }
+    cierra_taller(mia, t, mut x)?
+}
+
+priv fn sin_leer(porque: Porque) -> Leido {
+    let l = leido_nuevo()
+    l.falta = porque
+    l
+}
+
+priv fn lee_archivo(h: Hallado) -> Leido needs { std.sys.Fs } {
+    if h.formato == .NoSeLeer { return sin_leer(.NoSeLeerlo) }
+    if h.len > TOPE_ARCHIVO { return sin_leer(.Grande) }
+    match try std.sys.Fs.read_regular_bounded_nofollow(h.ruta, TOPE_ARCHIVO) {
+        .Ok(d) => lee_formato(h.formato, move d),
+        .Err(_) => sin_leer(.SinPermiso),
+    }
+}
+
+/// Muchas partes pequeñas hacen lenta la búsqueda, y lo borrado ocupa.
+priv fn conviene_juntar(x: Indice) -> bool {
+    let todos: u64 = 0
+    let quitados: u64 = 0
+    for p in x.partes {
+        todos += p.bajas.len()
+        for b in p.bajas { if b { quitados += 1 } }
+    }
+    x.partes.len() > 6 || quitados * 4 > todos
+}
+
+/// Hace una sola parte con lo que vale de todas, sin volver a abrir los documentos.
+priv fn junta_partes(mia: str, mut x: Indice) needs { std.sys.Fs, std.sys.Random } fails { std.sys.IoError } {
+    let t = taller_nuevo()?
+    let ultima: u32 = 0
+    for p in x.partes {
+        ultima = std.num.max(ultima, p.numero)
+        // Qué número le toca ahora a cada documento
+        let ahora: Vec<u32> = []
+        for i in 0..p.fichas.len() {
+            ahora.push(t.fichas.len().to_u32())
+            if !p.bajas[i] { t.fichas.push(p.fichas[i].clone()) }
+        }
+        for i in 0..p.palabras.len() {
+            let (palabra, lista) = la_palabra(p, i)
+            let k: Option<u64> = .None
+            cada_uno(lista, { doc, veces_, sitios_ =>
+                if doc < p.bajas.len() && !p.bajas[doc] {
+                    let n = k ?? su_numero(mut t, palabra)
+                    k = .Some(n)
+                    let yo = ahora[doc] + 1
+                    pon_numero(mut t.listas[n].datos, (yo - t.listas[n].ultimo).to_u64())
+                    pon_numero(mut t.listas[n].datos, (veces_ << 3) | sitios_)
+                    t.listas[n].ultimo = yo
+                }
+            })
+        }
+    }
+    let nuevo = Indice { partes: [], cuando: x.cuando }
+    if !t.fichas.is_empty() {
+        let b = en_octetos(t)
+        testarudo.datos.guarda_datos(en_casa(mia, "p-${ultima + 1}.idx"), b.view_of(), SOLO_SUYO)?
+        if de_octetos(move b, ultima + 1) is .Some(p) { nuevo.partes.push(p) } else { return }
+    }
+    x = nuevo
+}

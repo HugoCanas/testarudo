@@ -1,0 +1,125 @@
+/// Una página web guardada: lo que se lee en ella, sin sus programas ni sus adornos. Aguanta las mal escritas.
+namespace testarudo.busca
+
+/// Lo que se va juntando hasta que acaba un párrafo o una fila.
+priv struct Pagina {
+    l: Leido,
+    junta: std.bytes.Bytes,
+    n: u64,
+    en_fila: u64,
+    titulo: u8,
+    cabe: bool,
+}
+
+const BLOQUES: [str; 27] = ["p", "div", "li", "ul", "ol", "br", "hr", "table", "section", "article", "header", "footer", "main", "nav", "aside", "blockquote", "pre", "dt", "dd", "dl", "option", "figcaption", "caption", "form", "fieldset", "address", "body"]
+/// Lo que va dentro de estas no se ve en la página.
+const NO_SE_VE: [str; 7] = ["script", "style", "noscript", "template", "svg", "iframe", "textarea"]
+
+priv fn lee_html(d: [u8]) -> Leido {
+    let p = Pagina { l: leido_nuevo(), junta: std.bytes.Bytes.new(), n: 0, en_fila: 0, titulo: 0, cabe: true }
+    let at: u64 = 0
+    while at < d.len() && p.cabe {
+        let menor = d.find_byte(at, d.len(), '<')
+        if menor > at { html.decode_entities_into(d[at..menor], .Data, mut p.junta) }
+        if menor + 1 >= d.len() { break }
+        at = una_etiqueta(mut p, d, menor)
+    }
+    fin_de_parrafo(mut p)
+    p.l
+}
+
+/// Mira lo que hay detrás de un `<` y dice por dónde seguir.
+priv fn una_etiqueta(mut p: Pagina, d: [u8], menor: u64) -> u64 {
+    if d[menor..].starts_with("<!--") { return tras(d, menor + 4, "-->") }
+    // Un `<` al final del todo ya no abre nada
+    if menor + 2 >= d.len() { return d.len() }
+    let cierra = d[menor + 1] == '/'
+    let i = menor + (if cierra { 2 } else { 1 })
+    let desde = i
+    while i < d.len() && (es_letra_llana(d[i] | 32) || es_cifra(d[i])) { i += 1 }
+    if i == desde {
+        // `<!doctype…>`, `<?xml…>`, o un menor que está ahí porque sí
+        if d[desde] == '!' || d[desde] == '?' { return tras(d, desde, ">") }
+        p.junta.push_byte('<')
+        return menor + 1
+    }
+    let nombre = std.text.ascii_lower_str(std.text.from_utf8_lossy(d[desde..std.num.min(i, desde + 12)]))
+    let fin = fin_de_etiqueta(d, i)
+    if !cierra && esta_en(NO_SE_VE, nombre) { return tras_cierre(d, fin, nombre) }
+    if nombre == "title" && !cierra {
+        let hasta = tras_cierre(d, fin, nombre)
+        let t = std.bytes.Bytes.new()
+        html.decode_entities_into(d[fin..std.num.min(hasta, d.find_byte(fin, d.len(), '<'))], .Data, mut t)
+        p.l.titulo = corto(a_la_vista(t.view_of()), TOPE_SECCION)
+        let _ = anade(mut p.l, t.view_of(), .Entero)
+        return hasta
+    }
+    la_marca(mut p, nombre, cierra)
+    fin
+}
+
+priv fn esta_en(l: [str], que: str) -> bool {
+    for x in l { if x == que { return true } }
+    false
+}
+
+priv fn la_marca(mut p: Pagina, nombre: str, cierra: bool) {
+    if nombre == "tr" {
+        if cierra || p.en_fila > 0 { fin_de_parrafo(mut p) }
+        p.en_fila = if cierra { 0 } else { 1 }
+    } else if nombre == "td" || nombre == "th" {
+        if !cierra && !p.junta.is_empty() && p.en_fila > 0 { p.junta.push_str(" | ") }
+    } else if nombre.len() == 2 && nombre.byte(0) == 'h' && nombre.byte(1) >= '1' && nombre.byte(1) <= '6' {
+        fin_de_parrafo(mut p)
+        p.titulo = if cierra { 0 } else { 1 }
+    } else if esta_en(BLOQUES, nombre) {
+        // Dentro de una celda, los párrafos siguen siendo la misma fila
+        if p.en_fila > 0 { p.junta.push_byte(' ') } else { fin_de_parrafo(mut p) }
+        if nombre == "table" { p.en_fila = 0 }
+    }
+}
+
+priv fn fin_de_parrafo(mut p: Pagina) {
+    let t = std.mem.replace(mut p.junta, std.bytes.Bytes.new())
+    if std.bytes.trim_ascii(t.view_of()).is_empty() { return }
+    p.n += 1
+    p.cabe = if p.titulo > 0 { anade_titulo(mut p.l, t.view_of(), .Parrafo(p.n)) } else { anade(mut p.l, t.view_of(), .Parrafo(p.n)) }
+}
+
+/// Detrás de ese texto, o el final si no está.
+priv fn tras(d: [u8], desde: u64, que: str) -> u64 {
+    let at = d.find(std.num.min(desde, d.len()), d.len(), que)
+    std.num.min(at + que.len(), d.len())
+}
+
+/// Dónde acaba la etiqueta. Un `>` entre comillas no cuenta.
+priv fn fin_de_etiqueta(d: [u8], desde: u64) -> u64 {
+    let comilla: u8 = 0
+    let i = desde
+    while i < d.len() {
+        let b = d[i]
+        if comilla != 0 {
+            if b == comilla { comilla = 0 }
+        } else if b == '"' || b == '\'' {
+            comilla = b
+        } else if b == '>' {
+            return i + 1
+        }
+        i += 1
+    }
+    // Una comilla sin cerrar se comería el resto de la página
+    tras(d, desde, ">")
+}
+
+/// Detrás de `</nombre>`, esté en mayúsculas o en minúsculas.
+priv fn tras_cierre(d: [u8], desde: u64, nombre: str) -> u64 {
+    let at = desde
+    while at < d.len() {
+        at = d.find(at, d.len(), "</")
+        if at >= d.len() { break }
+        let hasta = at + 2 + nombre.len()
+        if hasta <= d.len() && std.text.eq_ignore_ascii_case(std.text.from_utf8_lossy(d[at + 2..hasta]), nombre) { return fin_de_etiqueta(d, hasta) }
+        at += 2
+    }
+    d.len()
+}

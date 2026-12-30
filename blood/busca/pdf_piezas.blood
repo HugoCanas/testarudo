@@ -1,0 +1,94 @@
+/// Las piezas de las que está hecha una página de un PDF: números, textos, nombres y órdenes, una detrás de otra.
+namespace testarudo.busca
+
+@derive(Copy)
+priv struct Vista { at: u64 }
+
+/// Los números dobles son de dónde a dónde está, en la página o, si es un texto, en la bolsa de textos.
+@derive(Copy)
+priv enum Pieza { Numero(f64), Texto(u64, u64), Nombre(u64, u64), Orden(u64, u64), AbreLista, CierraLista, Otra }
+
+priv fn es_hueco(b: u8) -> bool { b == ' ' || (b >= 9 && b <= 13) || b == 0 }
+priv fn es_signo(b: u8) -> bool { b == '(' || b == ')' || b == '<' || b == '>' || b == '[' || b == ']' || b == '{' || b == '}' || b == '/' || b == '%' }
+
+/// La siguiente pieza. Nunca falla: lo que no se entiende se salta.
+priv fn otra_pieza_pdf(d: [u8], mut v: Vista, mut textos: std.bytes.Bytes) -> Option<Pieza> {
+    while v.at < d.len() {
+        let b = d[v.at]
+        if es_hueco(b) { v.at += 1; continue }
+        if b != '%' { break }
+        while v.at < d.len() && d[v.at] != '\n' && d[v.at] != '\r' { v.at += 1 }
+    }
+    if v.at >= d.len() { return .None }
+    let desde = v.at
+    let b = d[desde]
+    v.at += 1
+    if b == '(' { return .Some(texto_con_parentesis(d, mut v, mut textos)) }
+    if b == '<' {
+        if v.at < d.len() && d[v.at] == '<' { v.at += 1; return .Some(.Otra) }
+        return .Some(texto_en_hexa(d, mut v, mut textos))
+    }
+    if b == '[' { return .Some(.AbreLista) }
+    if b == ']' { return .Some(.CierraLista) }
+    if b != '/' && es_signo(b) { return .Some(.Otra) }
+    while v.at < d.len() && !es_hueco(d[v.at]) && !es_signo(d[v.at]) { v.at += 1 }
+    if b == '/' { return .Some(.Nombre(desde + 1, v.at)) }
+    if es_cifra(b) || b == '-' || b == '+' || b == '.' {
+        let n = std.num.parse_f64(std.text.from_utf8_lossy(d[desde..v.at])) ?? 0.0
+        // Un número disparatado no puede sacar las cuentas de quicio
+        return .Some(.Numero(if n < 1.0e9 && n > -1.0e9 { n } else { 0.0 }))
+    }
+    .Some(.Orden(desde, v.at))
+}
+
+/// `(hola \(tú\))`, con sus barras y sus números en base ocho.
+priv fn texto_con_parentesis(d: [u8], mut v: Vista, mut textos: std.bytes.Bytes) -> Pieza {
+    let desde = textos.len()
+    let hondo: u64 = 1
+    while v.at < d.len() {
+        let b = d[v.at]
+        v.at += 1
+        if b == '(' { hondo += 1 } else if b == ')' {
+            hondo -= 1
+            if hondo == 0 { break }
+        } else if b == '\\' && v.at < d.len() {
+            let c = d[v.at]
+            v.at += 1
+            if c >= '0' && c <= '7' {
+                let n = (c - '0').to_u32()
+                for _ in 0..2 {
+                    if v.at < d.len() && d[v.at] >= '0' && d[v.at] <= '7' {
+                        n = n * 8 + (d[v.at] - '0').to_u32()
+                        v.at += 1
+                    }
+                }
+                textos.push_byte((n & 255).to_u8())
+            } else if c == '\r' {
+                if v.at < d.len() && d[v.at] == '\n' { v.at += 1 }
+            } else if c != '\n' {
+                textos.push_byte(match c { 'n' => '\n', 'r' => '\r', 't' => '\t', 'b' => 8, 'f' => 12, _ => c })
+            }
+            continue
+        }
+        textos.push_byte(b)
+    }
+    .Texto(desde, textos.len())
+}
+
+priv fn texto_en_hexa(d: [u8], mut v: Vista, mut textos: std.bytes.Bytes) -> Pieza {
+    let desde = textos.len()
+    let alto: Option<u8> = .None
+    while v.at < d.len() {
+        let b = d[v.at]
+        v.at += 1
+        if b == '>' { break }
+        let n = std.enc.HEX_VALUES[b.to_u64()]
+        if n > 15 { continue }
+        if alto is .Some(a) {
+            textos.push_byte(a * 16 + n)
+            alto = .None
+        } else { alto = .Some(n) }
+    }
+    if alto is .Some(a) { textos.push_byte(a * 16) }
+    .Texto(desde, textos.len())
+}

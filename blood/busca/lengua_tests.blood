@@ -1,0 +1,29 @@
+namespace testarudo.busca
+
+priv fn iguales(l: Vec<str>) -> bool { l.all { p => raiz_de(p) == raiz_de(l[0]) } }
+
+test "las palabras salen sin tildes y en minúsculas" {
+    assert LLANAS.len() == 0x180 - 0xc0
+    assert llano("Garantía de la LAVADORA: 21h, wx-740") == "garantia de la lavadora 21 h wx 740"
+    assert llano("Ñandú, pingüino, Straße, œuvre") == "nandu pinguino strase ouvre"
+    // La misma letra escrita en dos trozos, como la guardan algunos Mac
+    assert llano("cafe\u{301}") == "cafe"
+    assert llano("Москва Ελλάδα") == "москва ελλάδα"
+    assert llano("") == "" && llano("¿?…") == ""
+}
+
+test "las palabras de la misma familia tienen la misma raíz" {
+    assert iguales(["caduca", "caducidad", "caducar", "caducado", "caducan"])
+    assert iguales(["factura", "facturas", "facturación", "facturar"])
+    assert iguales(["reparación", "reparar", "reparaciones", "reparado", "reparan"])
+    assert iguales(["vence", "vencimiento", "vencer", "vencía", "vencieron"])
+    assert iguales(["pago", "pagar", "pagué", "pagado", "pagaron", "pagan"])
+    assert iguales(["cuesta", "costar", "coste", "costaban", "cuestan"])
+    assert iguales(["luz", "luces"]) && iguales(["mes", "meses"]) && iguales(["pared", "paredes"])
+    assert iguales(["house", "houses"]) && iguales(["policy", "policies"]) && iguales(["bake", "baking", "bakes"]) && iguales(["stop", "stopped"])
+    assert raiz_de("lavadora") != raiz_de("lavar")
+}
+
+test "lo que podría engañar en la pantalla se quita" {
+    assert a_la_vista("hola\u{1b}[31m   mundo\u{202e}\n\tya\u{200b}está") == "hola [31m mundo yaestá"
+}

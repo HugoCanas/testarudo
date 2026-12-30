@@ -1,0 +1,165 @@
+/// Un correo guardado (.eml): de quién es, de qué va y lo que dice. De lo que lleva adjunto solo se apunta el nombre.
+namespace testarudo.busca
+
+/// Un correo dentro de otro dentro de otro… hasta aquí.
+const TOPE_DENTRO_DE: u64 = 6
+
+/// Las cabeceras que hacen falta.
+priv struct Cabeceras { asunto: str, de: str, para: str, fecha: str, tipo: str, modo: str, adjunto: str, cuerpo: u64 }
+
+priv fn lee_correo(d: [u8]) -> Leido {
+    let l = leido_nuevo()
+    let c = cabeceras(d)
+    if !c.asunto.is_empty() {
+        l.titulo = corto(a_la_vista(c.asunto), TOPE_SECCION)
+        let _ = anade_titulo(mut l, c.asunto, .Entero)
+    }
+    let quien = std.bytes.Bytes.new()
+    for (n, v) in [("De", c.de.clone()), ("Para", c.para.clone()), ("Fecha", c.fecha.clone())] {
+        if v.is_empty() { continue }
+        if !quien.is_empty() { quien.push_str(" | ") }
+        quien.push_str("$n: $v")
+    }
+    let _ = anade(mut l, quien.view_of(), .Entero)
+    let parrafo: u64 = 0
+    una_parte(mut l, d, c, 0, mut parrafo)
+    l
+}
+
+priv fn cabeceras(d: [u8]) -> Cabeceras {
+    let c = Cabeceras { asunto: "", de: "", para: "", fecha: "", tipo: "", modo: "", adjunto: "", cuerpo: 0 }
+    let at: u64 = 0
+    while at < d.len() {
+        let desde = at
+        let fin = std.bytes.next_line(d, mut at)
+        if std.bytes.trim_ascii(d[desde..fin]).is_empty() { break }
+        // Una cabecera larga sigue en las líneas que empiezan por un espacio
+        while at < d.len() && (d[at] == ' ' || d[at] == '\t') { fin = std.bytes.next_line(d, mut at) }
+        let linea = d[desde..std.num.min(fin, desde + 20_000)]
+        let dos = linea.find_byte(0, linea.len(), ':')
+        if dos >= linea.len() { continue }
+        let valor = std.text.from_utf8_lossy(a_utf8_sin_marca(std.bytes.Bytes.from_vec(std.bytes.trim_ascii(linea[dos + 1..]).to_vec())).view_of())
+        match std.text.ascii_lower_str(std.text.from_utf8_lossy(linea[..dos])) {
+            "subject" => c.asunto = palabras_cifradas(valor),
+            "from" => c.de = palabras_cifradas(valor),
+            "to" => c.para = palabras_cifradas(valor),
+            "date" => c.fecha = valor,
+            "content-type" => c.tipo = valor,
+            "content-transfer-encoding" => c.modo = std.text.ascii_lower_str(valor),
+            "content-disposition" => c.adjunto = valor,
+            _ => {},
+        }
+    }
+    c.cuerpo = at
+    c
+}
+
+/// `=?utf-8?Q?Factura_n=C2=BA_3?=`: así van las tildes en las cabeceras.
+priv fn palabras_cifradas(t: str) -> str {
+    let r = std.bytes.Bytes.new()
+    let queda = t.clone()
+    let seguida = false
+    while dos_lados(queda, "=?") is .Some((antes, resto)) {
+        let partes = [x.clone() for x in resto.splitn("?", 4)]
+        if partes.len() < 4 || !partes[3].starts_with("=") { break }
+        // Entre dos trozos cifrados, el espacio no cuenta
+        if !(seguida && antes.trim().is_empty()) { r.push_str(antes) }
+        let dentro = if partes[1] == "B" || partes[1] == "b" { de_base64(partes[2]) } else { de_iguales(partes[2].replace("_", " "), true) }
+        let juego = match dos_lados(partes[0], "*") { .Some((a, _)) => a, .None => partes[0].clone() }
+        match con_su_juego(dentro.view_of(), juego) { .Some(x) => r.push_bytes(x.view_of()), .None => {} }
+        queda = partes[3][1..].clone()
+        seguida = true
+    }
+    r.push_str(queda)
+    r.into_str_lossy()
+}
+
+/// `=C3=B1` es una ñ, y un igual al final de la línea es que la línea sigue.
+priv fn de_iguales(t: [u8], en_cabecera: bool) -> std.bytes.Bytes {
+    let r = std.bytes.Bytes.with_capacity(t.len())
+    let i: u64 = 0
+    while i < t.len() {
+        if t[i] != '=' {
+            r.push_byte(t[i])
+            i += 1
+            continue
+        }
+        if i + 2 < t.len() && std.enc.HEX_VALUES[t[i + 1].to_u64()] < 16 && std.enc.HEX_VALUES[t[i + 2].to_u64()] < 16 {
+            r.push_byte(std.enc.HEX_VALUES[t[i + 1].to_u64()] * 16 + std.enc.HEX_VALUES[t[i + 2].to_u64()])
+            i += 3
+            continue
+        }
+        let j = i + 1
+        while j < t.len() && (t[j] == ' ' || t[j] == '\r') { j += 1 }
+        if !en_cabecera && j < t.len() && t[j] == '\n' { i = j + 1 } else {
+            r.push_byte('=')
+            i += 1
+        }
+    }
+    r
+}
+
+/// Las letras de fuera de la tabla se saltan, y si está cortado vale lo que haya.
+priv fn de_base64(t: [u8]) -> std.bytes.Bytes {
+    let limpio: Vec<u8> = []
+    for b in t { if (b >= 'A' && b <= 'Z') || es_letra_llana(b) || es_cifra(b) || b == '+' || b == '/' { limpio.push(b) } }
+    limpio.truncate(limpio.len() / 4 * 4 + (if limpio.len() % 4 == 1 { 0 } else { limpio.len() % 4 }))
+    while limpio.len() % 4 != 0 { limpio.push('=') }
+    std.bytes.Bytes.from_vec(std.enc.base64_decode_vec(limpio, .Standard) catch { std.Malformed { .. } => [] })
+}
+
+/// `text/plain; charset="utf-8"`: el valor de `charset`.
+priv fn del_tipo(tipo: str, cual: str) -> str {
+    let bajo = std.text.ascii_lower_str(tipo)
+    let at = bajo.find("$cual=") ?? return ""
+    let resto = tipo[at + cual.len() + 1..]
+    let comillas = resto.starts_with("\"")
+    let valor = if comillas { resto[1..] } else { resto }
+    let hasta = valor.find(if comillas { "\"" } else { ";" }) ?? valor.len()
+    valor[..hasta].trim().clone()
+}
+
+priv fn una_parte(mut l: Leido, d: [u8], c: Cabeceras, hondo: u64, mut parrafo: u64) {
+    let cuerpo = d[std.num.min(c.cuerpo, d.len())..]
+    let tipo = std.text.ascii_lower_str(c.tipo)
+    if tipo.starts_with("multipart/") {
+        let raya = del_tipo(c.tipo, "boundary")
+        if raya.is_empty() || hondo >= TOPE_DENTRO_DE { return falta(mut l, .Roto) }
+        return las_partes(mut l, cuerpo, raya, tipo.starts_with("multipart/alternative"), hondo, mut parrafo)
+    }
+    let nombre_ = palabras_cifradas(del_tipo(c.adjunto, "filename"))
+    if std.text.ascii_lower_str(c.adjunto).starts_with("attachment") || !nombre_.is_empty() {
+        let _ = anade(mut l, "Adjunto: ${if nombre_.is_empty() { "sin nombre" } else { nombre_ }}", .Entero)
+        return
+    }
+    if !tipo.is_empty() && !tipo.starts_with("text/plain") && !tipo.starts_with("text/html") { return }
+    let suelto = if c.modo == "base64" { de_base64(cuerpo) } else if c.modo == "quoted-printable" { de_iguales(cuerpo, false) } else { std.bytes.Bytes.from_vec(cuerpo.to_vec()) }
+    let .Some(texto) = con_su_juego(suelto.view_of(), del_tipo(c.tipo, "charset")) else { return falta(mut l, .LetrasRaras) }
+    let dentro = if tipo.starts_with("text/html") { lee_html(texto.view_of()) } else { lee_texto(texto.view_of(), false) }
+    for t in dentro.trozos {
+        parrafo += 1
+        if !anade(mut l, t.texto, .Parrafo(parrafo)) { return }
+    }
+}
+
+/// Un correo con varias partes. Si son la misma de varias formas, basta con la primera que diga algo.
+priv fn las_partes(mut l: Leido, d: [u8], raya: str, a_elegir: bool, hondo: u64, mut parrafo: u64) {
+    let marca = "--$raya"
+    let desde: Option<u64> = .None
+    let at: u64 = 0
+    let antes = l.trozos.len()
+    while at <= d.len() {
+        let principio = at
+        let fin = if at < d.len() { std.bytes.next_line(d, mut at) } else { d.len() }
+        let ultima = principio >= d.len()
+        if ultima || d[principio..fin].starts_with(marca) {
+            if desde is .Some(x) {
+                let parte = d[x..std.num.max(x, principio)]
+                una_parte(mut l, parte, cabeceras(parte), hondo + 1, mut parrafo)
+                if a_elegir && l.trozos.len() > antes { return }
+            }
+            desde = .Some(at)
+            if ultima || d[principio..fin].starts_with("$marca--") { return }
+        }
+    }
+}

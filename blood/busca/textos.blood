@@ -1,0 +1,124 @@
+/// Los textos sin adornos: .txt, .md y .csv.
+namespace testarudo.busca
+
+/// Un texto partido en líneas. Si una frase sigue en la línea de abajo, van juntas; una lista, no.
+priv fn lee_texto(d: [u8], con_marcas: bool) -> Leido {
+    let l = leido_nuevo()
+    let junta = std.bytes.Bytes.new()
+    let desde: u64 = 0
+    let en_codigo = false
+    let n: u64 = 0
+    let at: u64 = 0
+    while at < d.len() {
+        let principio = at
+        let fin = std.bytes.next_line(d, mut at)
+        let linea = std.bytes.trim_ascii(d[principio..fin])
+        n += 1
+        if con_marcas && linea.starts_with("```") { en_codigo = !en_codigo }
+        let titulo = if con_marcas && !en_codigo { largo_de_almohadillas(linea) } else { 0 }
+        let punto = es_punto_de_lista(linea)
+        if linea.is_empty() || titulo > 0 || punto || !sigue_abajo(junta.view_of()) {
+            if !anade(mut l, junta.view_of(), .Linea(desde)) { return l }
+            junta.clear()
+        }
+        if titulo > 0 {
+            if !anade_titulo(mut l, sin_adornos(linea[titulo..], true).view_of(), .Linea(n)) { return l }
+            continue
+        }
+        if con_marcas && es_raya(linea) { continue }
+        if junta.is_empty() { desde = n } else { junta.push_byte(' ') }
+        junta.push_bytes(sin_adornos(linea, con_marcas).view_of())
+    }
+    let _ = anade(mut l, junta.view_of(), .Linea(desde))
+    // En un texto corriente, la primera línea hace de título si es corta
+    if l.titulo.is_empty() && !l.trozos.is_empty() && l.trozos[0].texto.len() < 80 { l.titulo = l.trozos[0].texto.clone() }
+    l
+}
+
+/// Una línea larga que no acaba en punto está cortada: la frase sigue en la de abajo.
+priv fn sigue_abajo(t: [u8]) -> bool {
+    if t.len() < 55 { return false }
+    let u = t[t.len() - 1]
+    !(u == '.' || u == ':' || u == '!' || u == '?' || u == ';' || u == '|')
+}
+
+/// `## Título`: cuántos octetos ocupa la marca. 0 si no es un título.
+priv fn largo_de_almohadillas(l: [u8]) -> u64 {
+    let k: u64 = 0
+    while k < l.len() && l[k] == '#' { k += 1 }
+    if k > 0 && k <= 6 && k < l.len() && l[k] == ' ' { k } else { 0 }
+}
+
+priv fn es_punto_de_lista(l: [u8]) -> bool {
+    if l.len() < 2 { return false }
+    if (l[0] == '-' || l[0] == '*' || l[0] == '+') && l[1] == ' ' { return true }
+    let k: u64 = 0
+    while k < l.len() && es_cifra(l[k]) { k += 1 }
+    k > 0 && k < 4 && k + 1 < l.len() && (l[k] == '.' || l[k] == ')') && l[k + 1] == ' '
+}
+
+/// `---`, `===` y las rayas de las tablas no dicen nada.
+priv fn es_raya(l: [u8]) -> bool {
+    if l.len() < 3 { return false }
+    for b in l { if !(b == '-' || b == '=' || b == '|' || b == ':' || b == ' ' || b == '*' || b == '_') { return false } }
+    true
+}
+
+/// Quita los asteriscos de la negrita y los acentos graves, que se escriben pero no se leen.
+priv fn sin_adornos(l: [u8], con_marcas: bool) -> std.bytes.Bytes {
+    let r = std.bytes.Bytes.with_capacity(l.len())
+    if !con_marcas {
+        r.push_bytes(l)
+        return r
+    }
+    let i: u64 = 0
+    while i < l.len() {
+        let doble = i + 1 < l.len() && l[i] == l[i + 1] && (l[i] == '*' || l[i] == '_')
+        if doble { i += 2; continue }
+        if l[i] != '`' { r.push_byte(l[i]) }
+        i += 1
+    }
+    r
+}
+
+/// Una tabla separada por puntos y comas, comas o tabuladores. La primera fila son los nombres de las columnas.
+priv fn lee_csv(d: [u8]) -> Leido {
+    let l = leido_nuevo()
+    let o = csv.Options { delimiter: el_separador(d) }
+    let van = csv.Cursor.new(0, 1)
+    let fila = csv.OwnedRecord.new()
+    let linea: u64 = 1
+    loop {
+        let hay = try van.next_record(d, o, mut fila)
+        if hay is .Err(_) { falta(mut l, .Roto) }
+        let .Ok(.Some(f)) = hay else { return l }
+        let t = std.bytes.Bytes.new()
+        for i in 0..fila.len() {
+            let c = std.bytes.trim_ascii(fila.field(i))
+            if c.is_empty() { continue }
+            if !t.is_empty() { t.push_str(" | ") }
+            t.push_bytes(c)
+        }
+        if l.trozos.is_empty() && fila.len() > 1 && !t.is_empty() { nueva_seccion(mut l, a_la_vista(t.view_of())) }
+        if !anade(mut l, t.view_of(), .Fila(linea)) { return l }
+        linea = f.line
+    }
+}
+
+/// El que más sale en las primeras líneas.
+priv fn el_separador(d: [u8]) -> u8 {
+    let trozo = d[..std.num.min(d.len(), 4000)]
+    let mejor: u8 = ','
+    let cuantos: u64 = 0
+    let posibles: [u8; 4] = [';', '\t', ',', '|']
+    for c in posibles {
+        let n = trozo.count_byte(c)
+        // Con comas decimales, las comas engañan
+        let vale = if c == ',' { n } else { n * 3 }
+        if vale > cuantos {
+            mejor = c
+            cuantos = vale
+        }
+    }
+    mejor
+}

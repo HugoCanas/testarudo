@@ -1,0 +1,536 @@
+/// El texto de un PDF, página a página, y solo si se puede leer bien.
+///
+/// El paquete `pdf` de los autores de Blood abre el archivo y saca sus partes. Aquí se siguen las órdenes de dibujar de cada
+/// página, para saber qué letras van en la misma línea. Lo que no se puede leer se dice: las páginas que son una foto,
+/// las que llevan una numeración desconocida y los archivos con contraseña.
+namespace testarudo.busca
+
+priv struct Lector {
+    doc: pdf.Doc,
+    fuentes: Vec<Fuente>,
+    /// De qué objeto del PDF es cada una, para no leerla otra vez.
+    cuales: Vec<u32>,
+    /// Lo que queda por desplegar. Una página que se dibuja a sí misma mil veces acaba aquí.
+    queda: u64,
+}
+
+/// Una línea, con su sitio en la página.
+priv struct Linea { texto: std.bytes.Bytes, x: f64, y: f64, fin: f64, tam: f64 }
+
+/// Lo que se lleva visto de una página.
+priv struct Dibujo {
+    lineas: Vec<Linea>,
+    letras: u64,
+    raras: u64,
+    fotos: u64,
+    /// Lo que de verdad dicen los dibujos que vienen, cuando el PDF lo dice aparte (`ActualText`). Se escribe una vez.
+    en_su_lugar: Option<str>,
+}
+
+/// Cómo se está escribiendo en este momento.
+priv struct Pluma {
+    papel: [f64; 6],
+    fuente: Option<u64>,
+    tam: f64,
+    entre_letras: f64,
+    entre_palabras: f64,
+    estira: f64,
+    interlinea: f64,
+    sube: f64,
+}
+
+const TOPE_PAGINAS: u64 = 20_000
+const TOPE_PAGINA: u64 = 40_000_000
+const DE_PIE: [f64; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+
+priv fn lee_pdf(d: [u8]) -> Leido fails { NoSeAbre } {
+    let doc = pdf.parse_doc(d) catch { e => fail NoSeAbre { porque: del_pdf(e) } }
+    let paginas = pdf.collect_pages(d, mut doc) catch { e => fail NoSeAbre { porque: del_pdf(e) } }
+    let l = leido_nuevo()
+    let k = Lector { doc, fuentes: [], cuales: [], queda: 400_000_000 }
+    let raras = false
+    let n: u64 = 0
+    for p in paginas {
+        n += 1
+        if n > TOPE_PAGINAS || k.queda == 0 {
+            falta(mut l, .Grande)
+            break
+        }
+        let dibujo = Dibujo { lineas: [], letras: 0, raras: 0, fotos: 0, en_su_lugar: .None }
+        let bien = match try una_pagina(mut k, d, p, mut dibujo) { .Ok(_) => true, .Err(_) => false }
+        // Un par de dibujitos sin letra, como las viñetas, no estropean la página
+        let mala = dibujo.raras > 2 && dibujo.raras * 40 > dibujo.letras
+        if mala { raras = true }
+        if !bien || mala || (dibujo.letras < 3 && dibujo.fotos > 0) {
+            l.paginas_sin_leer.push(n)
+            continue
+        }
+        if !junta_lineas(mut l, dibujo.lineas, n) { break }
+    }
+    if !l.paginas_sin_leer.is_empty() { falta(mut l, if raras { .LetrasRaras } else { .SinTexto }) }
+    l
+}
+
+priv fn del_pdf(e: pdf.Error) -> Porque {
+    match e {
+        .Unsupported { what } => if what.contains("ncrypt") { .ConLlave } else { .Roto },
+        .LimitExceeded { .. } => .Grande,
+        _ => .Roto,
+    }
+}
+
+/// Ese dato de un diccionario, ya resuelto si apuntaba a otro sitio.
+priv fn el_dato(mut k: Lector, d: [u8], dicc: pdf.ObjId, clave: str) -> Option<pdf.ObjId> fails { pdf.Error } {
+    let de = match pdf.arena_get(k.doc.arena, dicc) { .Stream { dict, .. } => dict, _ => dicc }
+    if !(pdf.arena_get(k.doc.arena, de) is .Dict { .. }) { return .None }
+    let .Some(x) = pdf.dict_get(d, k.doc.arena, k.doc.objstm_pool.view_of(), de, clave) else { return .None }
+    .Some(pdf.resolve_obj(d, mut k.doc, x)?)
+}
+
+priv fn numero(k: Lector, d: [u8], id: Option<pdf.ObjId>, si_no: f64) -> f64 {
+    let .Some(x) = id else { return si_no }
+    match pdf.arena_get(k.doc.arena, x) {
+        .Int(n) => n.to_f64(),
+        .Real(s) => std.num.parse_f64(pdf.span_to_str_lossy(d, k.doc.arena.pool(), k.doc.objstm_pool.view_of(), s)) ?? si_no,
+        _ => si_no,
+    }
+}
+
+priv fn nombre(k: Lector, d: [u8], id: Option<pdf.ObjId>) -> str {
+    let .Some(x) = id else { return "" }
+    match pdf.arena_get(k.doc.arena, x) {
+        .Name(s) => pdf.span_to_str_lossy(d, k.doc.arena.pool(), k.doc.objstm_pool.view_of(), s),
+        _ => "",
+    }
+}
+
+/// Lo que hay en una lista, ya resuelto.
+priv fn la_lista(mut k: Lector, d: [u8], id: Option<pdf.ObjId>) -> Vec<pdf.ObjId> fails { pdf.Error } {
+    let .Some(x) = id else { return [] }
+    let .Array { start, len } = pdf.arena_get(k.doc.arena, x) else { return [] }
+    let r: Vec<pdf.ObjId> = []
+    for i in 0..std.num.min(len.to_u64(), 100_000) {
+        let y = k.doc.arena.items()[start.to_u64() + i]
+        r.push(pdf.resolve_obj(d, mut k.doc, y)?)
+    }
+    r
+}
+
+/// Lo que lleva dentro un trozo del PDF, descomprimido y sin pasarse de lo que queda.
+priv fn lo_de_dentro(mut k: Lector, d: [u8], id: pdf.ObjId) -> Vec<u8> fails { pdf.Error } {
+    let .Stream { dict, data_src, data_start, data_len } = pdf.arena_get(k.doc.arena, id) else { return [] }
+    if !(data_src is .Main) || data_start > d.len() || data_len > d.len() - data_start { return [] }
+    let crudo = d[data_start..data_start + data_len]
+    let f = el_dato(mut k, d, id, "Filter")?
+    let filtros = [nombre(k, d, .Some(x)) for x in la_lista(mut k, d, f)?]
+    if filtros.is_empty() { filtros.push(nombre(k, d, f)) }
+    // El paquete no sabe de este, y lo usan muchos programas que hacen facturas
+    if filtros[0] == "ASCII85Decode" || filtros[0] == "A85" {
+        let suelto = de_base85(crudo)
+        k.queda = k.queda.saturating_sub(suelto.len() + 2000)
+        if filtros.len() == 1 { return suelto }
+        if filtros.len() > 2 || (filtros[1] != "FlateDecode" && filtros[1] != "Fl") { fail .Unsupported { what: "filter" } }
+        let r = std.compress.deflate.inflate_zlib(suelto, std.compress.deflate.Options { max_out: std.num.min(TOPE_PAGINA, k.queda), ..std.compress.deflate.Options.default() }) catch { _ => fail .BadDecompress { msg: "a85" } }
+        k.queda = k.queda.saturating_sub(r.len())
+        return r
+    }
+    let r = pdf.decode_stream_with_dict(d, k.doc.arena, k.doc.objstm_pool.view_of(), dict, crudo, std.num.min(TOPE_PAGINA, k.queda))?
+    // Aunque ocupe poco, abrirlo cuesta algo: así tampoco se puede repetir sin fin
+    k.queda = k.queda.saturating_sub(r.len() + 2000)
+    r
+}
+
+/// Cinco letras de estas son cuatro octetos, y una `z` son cuatro ceros.
+priv fn de_base85(t: [u8]) -> Vec<u8> {
+    let r = std.bytes.Bytes.with_capacity(t.len())
+    let junta: u64 = 0
+    let van: u64 = 0
+    for b in t {
+        if b == '~' { break }
+        if b == 'z' && van == 0 { r.push_bytes([0, 0, 0, 0]) }
+        if b < '!' || b > 'u' { continue }
+        junta = junta * 85 + (b - '!').to_u64()
+        van += 1
+        if van == 5 {
+            for i in 0..4u64 { r.push_byte(((junta >> (24 - i * 8)) & 255).to_u8()) }
+            junta = 0
+            van = 0
+        }
+    }
+    // Las que sobran al final se rellenan
+    if van > 1 {
+        for _ in van..5 { junta = junta * 85 + 84 }
+        for i in 0..van - 1 { r.push_byte(((junta >> (24 - i * 8)) & 255).to_u8()) }
+    }
+    r.view_of().to_vec()
+}
+
+priv fn una_pagina(mut k: Lector, d: [u8], p: pdf.PageInfo, mut dibujo: Dibujo) fails { pdf.Error } {
+    let hoja = pdf.get_obj(d, mut k.doc, p.obj_num)?
+    let recursos = el_dato(mut k, d, hoja, "Resources")?
+    if recursos is .None && p.inh_resources is .Some(x) { recursos = .Some(pdf.resolve_obj(d, mut k.doc, x)?) }
+    let .Some(que) = el_dato(mut k, d, hoja, "Contents")? else { return }
+    let ordenes = std.bytes.Bytes.new()
+    let partes = la_lista(mut k, d, .Some(que))?
+    if partes.is_empty() { partes.push(que) }
+    for x in partes {
+        ordenes.push_bytes(lo_de_dentro(mut k, d, x)?.view_of())
+        ordenes.push_byte('\n')
+        if ordenes.len() > TOPE_PAGINA { fail .LimitExceeded { what: "page" } }
+    }
+    let pluma = Pluma { papel: DE_PIE, fuente: .None, tam: 1.0, entre_letras: 0.0, entre_palabras: 0.0, estira: 1.0, interlinea: 0.0, sube: 0.0 }
+    sigue_ordenes(mut k, d, ordenes.view_of(), recursos, pluma, 0, mut dibujo)?
+}
+
+/// Una transformación detrás de otra, como en clase de matemáticas: el producto de dos matrices.
+priv fn por(a: [f64; 6], b: [f64; 6]) -> [f64; 6] {
+    [
+        a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3],
+        a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3],
+        a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5],
+    ]
+}
+
+priv fn sigue_ordenes(mut k: Lector, d: [u8], t: [u8], recursos: Option<pdf.ObjId>, principio: Pluma, hondo: u64, mut dibujo: Dibujo) fails { pdf.Error } {
+    let v = Vista { at: 0 }
+    let textos = std.bytes.Bytes.new()
+    let pila: Vec<Pieza> = []
+    let g = principio
+    let guardadas: Vec<Pluma> = []
+    let renglon = DE_PIE
+    let letra = DE_PIE
+    // De las marcas abiertas, cuáles dicen lo que pone
+    let marcas: Vec<bool> = []
+    while otra_pieza_pdf(t, mut v, mut textos) is .Some(p) {
+        let .Orden(a, b) = p else {
+            if pila.len() < 100_000 { pila.push(p) }
+            continue
+        }
+        let baja: Option<(f64, f64)> = .None
+        match std.text.from_utf8_lossy(t[a..std.num.min(b, a + 8)]) {
+            "q" => if guardadas.len() < 1000 { guardadas.push(g.clone()) },
+            "Q" => g = guardadas.pop() ?? g,
+            "cm" => g.papel = por([num(pila, 0), num(pila, 1), num(pila, 2), num(pila, 3), num(pila, 4), num(pila, 5)], g.papel),
+            "BT" => {
+                renglon = DE_PIE
+                letra = DE_PIE
+            },
+            "Tf" => {
+                g.tam = num(pila, 1)
+                if !pila.is_empty() && pila[0] is .Nombre(x, y) { g.fuente = la_fuente(mut k, d, recursos, std.text.from_utf8_lossy(t[x..y]))? }
+            },
+            "Tc" => g.entre_letras = num(pila, 0),
+            "Tw" => g.entre_palabras = num(pila, 0),
+            "Tz" => g.estira = num(pila, 0) / 100.0,
+            "TL" => g.interlinea = num(pila, 0),
+            "Ts" => g.sube = num(pila, 0),
+            "Tm" => {
+                renglon = [num(pila, 0), num(pila, 1), num(pila, 2), num(pila, 3), num(pila, 4), num(pila, 5)]
+                letra = renglon
+            },
+            "Td" => baja = .Some((num(pila, 0), num(pila, 1))),
+            "TD" => {
+                g.interlinea = -num(pila, 1)
+                baja = .Some((num(pila, 0), num(pila, 1)))
+            },
+            "T*" | "'" => baja = .Some((0.0, -g.interlinea)),
+            "\"" => {
+                g.entre_palabras = num(pila, 0)
+                g.entre_letras = num(pila, 1)
+                baja = .Some((0.0, -g.interlinea))
+            },
+            "BMC" | "BDC" => {
+                let dice = lo_que_dice(t, pila, textos)
+                if marcas.len() < 100_000 { marcas.push(dice is .Some(_)) }
+                if dice is .Some(_) { dibujo.en_su_lugar = dice }
+            },
+            "EMC" => if marcas.pop() ?? false { dibujo.en_su_lugar = .None },
+            "BI" => {
+                salta_foto(t, mut v)
+                dibujo.fotos += 1
+            },
+            "Do" => {
+                if !pila.is_empty() && pila[0] is .Nombre(x, y) { otro_dibujo(mut k, d, recursos, std.text.from_utf8_lossy(t[x..y]), g, hondo, mut dibujo)? }
+            },
+            _ => {},
+        }
+        if baja is .Some((x, y)) {
+            renglon = por([1.0, 0.0, 0.0, 1.0, x, y], renglon)
+            letra = renglon
+        }
+        if t[a..b].eq("Tj") || t[a..b].eq("TJ") || t[a..b].eq("'") || t[a..b].eq("\"") { escribe(k, g, pila, textos, mut letra, mut dibujo) }
+        pila.clear()
+        textos.clear()
+    }
+}
+
+/// El texto que va detrás de `/ActualText`.
+priv fn lo_que_dice(t: [u8], pila: Vec<Pieza>, textos: std.bytes.Bytes) -> Option<str> {
+    for i in 1..pila.len() {
+        if pila[i - 1] is .Nombre(a, b) && t[a..b].eq("ActualText") && pila[i] is .Texto(x, y) {
+            let v = textos.view_range(x, std.num.min(y, x + 2000))
+            let de_dos = v.starts_with([0xfe, 0xff])
+            return .Some(std.text.from_utf8_lossy((if de_dos { de_utf16(v[2..], true) } else { de_windows(v) }).view_of()))
+        }
+    }
+    .None
+}
+
+/// El número que va en ese sitio delante de una orden, o cero.
+priv fn num(pila: Vec<Pieza>, i: u64) -> f64 { if i < pila.len() && pila[i] is .Numero(x) { x } else { 0.0 } }
+
+/// Las fotos metidas en la propia página acaban en `EI`.
+priv fn salta_foto(t: [u8], mut v: Vista) {
+    while v.at < t.len() {
+        let x = t.find(v.at, t.len(), "EI")
+        v.at = std.num.min(x + 2, t.len())
+        if x >= t.len() || (x > 0 && es_hueco(t[x - 1]) && (x + 2 >= t.len() || es_hueco(t[x + 2]))) { return }
+    }
+}
+
+/// Un dibujo aparte: o es una foto, o son más órdenes, como un membrete que se repite en todas las hojas.
+priv fn otro_dibujo(mut k: Lector, d: [u8], recursos: Option<pdf.ObjId>, cual: str, g: Pluma, hondo: u64, mut dibujo: Dibujo) fails { pdf.Error } {
+    let .Some(r) = recursos else { return }
+    let .Some(todos) = el_dato(mut k, d, r, "XObject")? else { return }
+    let .Some(x) = el_dato(mut k, d, todos, cual)? else { return }
+    let tipo = el_dato(mut k, d, x, "Subtype")?
+    if nombre(k, d, tipo) != "Form" {
+        dibujo.fotos += 1
+        return
+    }
+    if hondo >= 6 || k.queda == 0 { return }
+    let suyos = el_dato(mut k, d, x, "Resources")? ?? r
+    let m = el_dato(mut k, d, x, "Matrix")?
+    let seis = la_lista(mut k, d, m)?
+    let dentro = g
+    if seis.len() == 6 {
+        let n = [numero(k, d, .Some(e), 0.0) for e in seis]
+        dentro.papel = por([n[0], n[1], n[2], n[3], n[4], n[5]], g.papel)
+    }
+    let ordenes = lo_de_dentro(mut k, d, x)?
+    sigue_ordenes(mut k, d, ordenes.view_of(), .Some(suyos), dentro, hondo + 1, mut dibujo)?
+}
+
+/// La letra que se llama así en esta página. Se lee una vez y se guarda.
+priv fn la_fuente(mut k: Lector, d: [u8], recursos: Option<pdf.ObjId>, cual: str) -> Option<u64> fails { pdf.Error } {
+    let .Some(r) = recursos else { return .None }
+    let .Some(todas) = el_dato(mut k, d, r, "Font")? else { return .None }
+    if !(pdf.arena_get(k.doc.arena, todas) is .Dict { .. }) { return .None }
+    let .Some(x) = pdf.dict_get(d, k.doc.arena, k.doc.objstm_pool.view_of(), todas, cual) else { return .None }
+    let numero_suyo = match pdf.arena_get(k.doc.arena, x) { .Ref { num, .. } => num, _ => 0 }
+    if numero_suyo > 0 {
+        for i in 0..k.cuales.len() { if k.cuales[i] == numero_suyo { return .Some(i) } }
+    }
+    if k.fuentes.len() > 3000 { fail .LimitExceeded { what: "fonts" } }
+    let f = pdf.resolve_obj(d, mut k.doc, x)?
+    let leida = lee_fuente(mut k, d, f)?
+    k.fuentes.push(leida)
+    k.cuales.push(numero_suyo)
+    .Some(k.fuentes.len() - 1)
+}
+
+priv fn lee_fuente(mut k: Lector, d: [u8], f: pdf.ObjId) -> Fuente fails { pdf.Error } {
+    let r = fuente_nueva()
+    let tipo = el_dato(mut k, d, f, "Subtype")?
+    let clase = nombre(k, d, tipo)
+    r.doble = clase == "Type0"
+    if r.doble { anchos_dobles(mut k, d, f, mut r)? } else {
+        r.letras = la_numeracion(mut k, d, f)?
+        let desde = el_dato(mut k, d, f, "FirstChar")?
+        let primero = numero(k, d, desde, 0.0)
+        let cuales = el_dato(mut k, d, f, "Widths")?
+        let lista = la_lista(mut k, d, cuales)?
+        // En las letras dibujadas a mano, el tamaño lo dice su matriz
+        let escala = 1.0
+        if clase == "Type3" {
+            let m = el_dato(mut k, d, f, "FontMatrix")?
+            let seis = la_lista(mut k, d, m)?
+            if !seis.is_empty() { escala = numero(k, d, .Some(seis[0]), 0.001) * 1000.0 }
+        }
+        if primero >= 0.0 && primero < 256.0 {
+            let c = primero.to_i64().to_u32()
+            for x in lista {
+                r.anchos.push((c, c, numero(k, d, .Some(x), 500.0) * escala))
+                c += 1
+            }
+        }
+        if r.anchos.is_empty() { r.anchos = anchos_corrientes() }
+    }
+    if el_dato(mut k, d, f, "ToUnicode")? is .Some(x) {
+        let lista = lo_de_dentro(mut k, d, x)?
+        if !lista.is_empty() { lee_lista(lista.view_of(), mut r) }
+    }
+    r
+}
+
+/// `W` es una lista como `[3 [500 600] 10 20 450]`: números seguidos cada uno con su ancho, o un tramo con el mismo.
+priv fn anchos_dobles(mut k: Lector, d: [u8], f: pdf.ObjId, mut r: Fuente) fails { pdf.Error } {
+    let hijas = el_dato(mut k, d, f, "DescendantFonts")?
+    let lista = la_lista(mut k, d, hijas)?
+    if lista.is_empty() { return }
+    let normal = el_dato(mut k, d, lista[0], "DW")?
+    r.ancho = numero(k, d, normal, 1000.0)
+    let w = el_dato(mut k, d, lista[0], "W")?
+    let partes = la_lista(mut k, d, w)?
+    let i: u64 = 0
+    while i + 1 < partes.len() {
+        let c = std.num.clamp(numero(k, d, .Some(partes[i]), 0.0), 0.0, 1_000_000.0).to_i64().to_u32()
+        if pdf.arena_get(k.doc.arena, partes[i + 1]) is .Array { .. } {
+            for x in la_lista(mut k, d, .Some(partes[i + 1]))? {
+                r.anchos.push((c, c, numero(k, d, .Some(x), 1000.0)))
+                c += 1
+            }
+            i += 2
+        } else {
+            let hasta = std.num.clamp(numero(k, d, .Some(partes[i + 1]), 0.0), 0.0, 1_000_000.0).to_i64().to_u32()
+            if i + 2 < partes.len() && hasta >= c { r.anchos.push((c, hasta, numero(k, d, .Some(partes[i + 2]), 1000.0))) }
+            i += 3
+        }
+        if r.anchos.len() > TOPE_TRAMOS { break }
+    }
+    r.anchos.sort_by { a, b => a.1.cmp(b.1) }
+}
+
+/// La numeración de una letra de un octeto. Vacía si lleva la suya propia y no dice cuál es.
+priv fn la_numeracion(mut k: Lector, d: [u8], f: pdf.ObjId) -> Vec<str> fails { pdf.Error } {
+    let e = el_dato(mut k, d, f, "Encoding")?
+    let cual = nombre(k, d, e)
+    if !cual.is_empty() { return numeracion(cual) }
+    let ficha = el_dato(mut k, d, f, "FontDescriptor")?
+    let suya = false
+    if ficha is .Some(x) {
+        // Lleva los dibujos dentro del archivo, y la numeración puede ser cualquiera
+        for dentro in ["FontFile", "FontFile2", "FontFile3"] { if el_dato(mut k, d, x, dentro)? is .Some(_) { suya = true } }
+    }
+    let base = el_dato(mut k, d, f, "BaseFont")?
+    let de_dibujos = nombre(k, d, base)
+    if de_dibujos == "Symbol" || de_dibujos == "ZapfDingbats" { suya = true }
+    let .Some(tabla) = e else { return if suya { [] } else { numeracion("StandardEncoding") } }
+    let sobre = el_dato(mut k, d, tabla, "BaseEncoding")?
+    let la_base = nombre(k, d, sobre)
+    let r = if suya && la_base.is_empty() { ["" for _ in 0..256] } else { numeracion(la_base) }
+    // Encima van las que cambian: `[32 /space 65 /A /B]`
+    let cambios = el_dato(mut k, d, tabla, "Differences")?
+    let en: u64 = 0
+    for x in la_lista(mut k, d, cambios)? {
+        if pdf.arena_get(k.doc.arena, x) is .Name(_) {
+            if en < 256 { r[en] = por_su_nombre(nombre(k, d, .Some(x))) }
+            en += 1
+        } else { en = std.num.clamp(numero(k, d, .Some(x), 0.0), 0.0, 255.0).to_i64().to_u64() }
+    }
+    r
+}
+
+/// Escribe unos textos en su sitio. Los números que van entre ellos los juntan o los separan.
+priv fn escribe(k: Lector, g: Pluma, pila: Vec<Pieza>, textos: std.bytes.Bytes, mut letra: [f64; 6], mut dibujo: Dibujo) {
+    // Sin tipo de letra no se sabe nada: todas cuentan como raras
+    let desconocida = fuente_nueva()
+    match g.fuente {
+        .Some(i) => con_fuente(k.fuentes[i], g, pila, textos, mut letra, mut dibujo),
+        .None => con_fuente(desconocida, g, pila, textos, mut letra, mut dibujo),
+    }
+}
+
+priv fn con_fuente(f: Fuente, g: Pluma, pila: Vec<Pieza>, textos: std.bytes.Bytes, mut letra: [f64; 6], mut dibujo: Dibujo) {
+    let paso: u64 = if f.doble { 2 } else { 1 }
+    for p in pila {
+        if p is .Numero(x) {
+            letra = por([1.0, 0.0, 0.0, 1.0, -x / 1000.0 * g.tam * g.estira, 0.0], letra)
+            continue
+        }
+        let .Texto(a, b) = p else { continue }
+        let at = a
+        while at + paso <= b {
+            let n = if f.doble { (textos.byte(at).to_u32() << 8) | textos.byte(at + 1).to_u32() } else { textos.byte(at).to_u32() }
+            at += paso
+            let ancho = ancho_de(f, n) / 1000.0 * g.tam + g.entre_letras + (if n == 32 && !f.doble { g.entre_palabras } else { 0.0 })
+            let donde = por([g.tam * g.estira, 0.0, 0.0, g.tam, 0.0, g.sube], por(letra, g.papel))
+            letra = por([1.0, 0.0, 0.0, 1.0, ancho * g.estira, 0.0], letra)
+            let fin = por(letra, g.papel)
+            pon_letra(f, n, donde, (fin[4], fin[5]), mut dibujo)
+        }
+    }
+}
+
+/// Pone una letra detrás de la última si va en la misma línea, y si no, empieza otra.
+priv fn pon_letra(f: Fuente, n: u32, donde: [f64; 6], fin: (f64, f64), mut dibujo: Dibujo) {
+    let largo = std.f64.sqrt(donde[0] * donde[0] + donde[1] * donde[1])
+    if !(largo > 0.0001) { return }
+    // Se mide a lo largo del renglón, aunque la página esté tumbada
+    let (dx, dy) = (donde[0] / largo, donde[1] / largo)
+    let x = donde[4] * dx + donde[5] * dy
+    let y = donde[5] * dx - donde[4] * dy
+    let hasta = fin.0 * dx + fin.1 * dy
+    let tam = std.f64.sqrt(donde[2] * donde[2] + donde[3] * donde[3])
+    dibujo.letras += 1
+    let nueva = true
+    if !dibujo.lineas.is_empty() {
+        let u = dibujo.lineas[dibujo.lineas.len() - 1]
+        let salto = x - u.fin
+        let alto = std.num.max(tam, u.tam)
+        nueva = std.f64.abs(y - u.y) > alto * 0.6 || salto < -alto * 1.5
+    }
+    if nueva {
+        if dibujo.lineas.len() > 200_000 { return }
+        dibujo.lineas.push(Linea { texto: std.bytes.Bytes.new(), x, y, fin: x, tam })
+    }
+    let u = dibujo.lineas.len() - 1
+    let salto = x - dibujo.lineas[u].fin
+    if !dibujo.lineas[u].texto.is_empty() {
+        if salto > tam * 2.5 { dibujo.lineas[u].texto.push_str(" | ") } else if salto > tam * 0.17 { dibujo.lineas[u].texto.push_byte(' ') }
+    }
+    if dibujo.en_su_lugar is .Some(dice) {
+        dibujo.lineas[u].texto.push_str(dice)
+        dibujo.en_su_lugar = .Some("")
+    } else if !escribe_en(f, n, mut dibujo.lineas[u].texto) { dibujo.raras += 1 }
+    if hasta > dibujo.lineas[u].fin { dibujo.lineas[u].fin = hasta }
+    if tam > dibujo.lineas[u].tam { dibujo.lineas[u].tam = tam }
+}
+
+/// Junta las líneas de un mismo párrafo. Dice que no si ya no cabe más.
+priv fn junta_lineas(mut l: Leido, lineas: Vec<Linea>, pagina: u64) -> bool {
+    let tam = el_corriente(lineas)
+    let ancho = 0.0
+    for x in lineas { if x.fin - x.x > ancho { ancho = x.fin - x.x } }
+    let junta = std.bytes.Bytes.new()
+    for i in 0..lineas.len() {
+        let t = std.bytes.trim_ascii(lineas[i].texto.view_of())
+        if t.is_empty() { continue }
+        // Si acaba en guion, la palabra sigue abajo
+        let n = junta.len()
+        if n > 1 && junta.byte(n - 1) == '-' && junta.byte(n - 2) != ' ' && es_letra_llana(t[0]) { junta.truncate(n - 1) } else if n > 0 { junta.push_byte(' ') }
+        junta.push_bytes(t)
+        if i + 1 < lineas.len() && siguen(lineas[i], lineas[i + 1], ancho) { continue }
+        let titulo = lineas[i].tam > tam * 1.2 && junta.len() < 200
+        let cabe = if titulo { anade_titulo(mut l, junta.view_of(), .Pagina(pagina)) } else { anade(mut l, junta.view_of(), .Pagina(pagina)) }
+        if !cabe { return false }
+        junta.clear()
+    }
+    junta.is_empty() || anade(mut l, junta.view_of(), .Pagina(pagina))
+}
+
+/// Dos líneas son del mismo párrafo si van seguidas, son del mismo tamaño y la primera llega casi al borde.
+priv fn siguen(a: Linea, b: Linea, ancho: f64) -> bool {
+    let baja = a.y - b.y
+    let igual = b.tam > a.tam * 0.9 && b.tam < a.tam * 1.1
+    let sitio = baja > 0.0 && baja < a.tam * 1.75 && b.x < a.fin && b.x > a.x - a.tam * 6.0
+    let t = std.bytes.trim_ascii(a.texto.view_of())
+    let tabla = t.find(0, t.len(), " | ") < t.len()
+    igual && sitio && !tabla && !es_punto_de_lista(std.bytes.trim_ascii(b.texto.view_of())) && a.fin - a.x > ancho * 0.72
+}
+
+/// El tamaño de letra con el que está escrito casi todo.
+priv fn el_corriente(lineas: Vec<Linea>) -> f64 {
+    let mejor = 0.0
+    let cuantas: u64 = 0
+    // Basta con mirar unas pocas: en una página hay dos o tres tamaños
+    for i in 0..std.num.min(lineas.len(), 60) {
+        let n: u64 = 0
+        for x in lineas { if x.tam > lineas[i].tam * 0.97 && x.tam < lineas[i].tam * 1.03 { n += x.texto.len() } }
+        if n > cuantas {
+            mejor = lineas[i].tam
+            cuantas = n
+        }
+    }
+    mejor
+}

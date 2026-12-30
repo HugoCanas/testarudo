@@ -1,0 +1,242 @@
+/// Los documentos de Word, Excel y LibreOffice. Por dentro son un zip con archivos XML: se abre solo el que lleva el texto,
+/// con un tope, y se lee de principio a fin sin guardar el árbol. Así ni un zip trampa ni un millón de marcas unas dentro
+/// de otras se comen la memoria.
+namespace testarudo.busca
+
+@derive(Copy, Show)
+pub struct NoSeAbre { pub porque: Porque }
+
+/// Lo que se va juntando de un documento de texto.
+priv struct Hoja {
+    l: Leido,
+    junta: std.bytes.Bytes,
+    /// Cuántos párrafos o filas van.
+    n: u64,
+    titulo: bool,
+    /// Tablas unas dentro de otras: solo hace filas la de fuera.
+    tablas: u64,
+    /// Si se está en una parte que no se lee, cuántas marcas faltan por cerrar.
+    fuera: u64,
+    dentro_de_texto: u64,
+    cabe: bool,
+}
+
+priv fn hoja_nueva(move l: Leido) -> Hoja { Hoja { l, junta: std.bytes.Bytes.new(), n: 0, titulo: false, tablas: 0, fuera: 0, dentro_de_texto: 0, cabe: true } }
+
+priv fn del_zip(porque: zip.Error) -> Porque {
+    match porque {
+        .Unsupported { feature: .Encrypted } => .ConLlave,
+        .TooManyEntries { .. } | .ArchiveTooLarge { .. } | .EntryTooLarge { .. } | .AggregateTooLarge { .. } | .InflatedTooLarge { .. } => .Grande,
+        _ => .Roto,
+    }
+}
+
+priv fn topes_del_zip() -> zip.Options {
+    // Solo se abre lo que hace falta: lo que ocupen las fotos de dentro da igual
+    zip.Options { max_entries: 20_000, max_archive_bytes: TOPE_ARCHIVO, max_entry_bytes: 4_000_000_000, max_inflated_bytes: 100_000_000_000, max_inflate_bytes: TOPE_DENTRO }
+}
+
+priv fn abre_zip(d: [u8]) -> zip.Archive fails { NoSeAbre } {
+    // Word guarda de esta otra forma los que llevan contraseña
+    if d.starts_with([0xd0, 0xcf, 0x11, 0xe0]) { fail NoSeAbre { porque: .ConLlave } }
+    zip.Archive.from_bytes_with(d, topes_del_zip()) catch { e => fail NoSeAbre { porque: del_zip(e) } }
+}
+
+/// Uno de los archivos de dentro. `.None` si no está.
+priv fn de_dentro(z: zip.Archive, nombre: str) -> Option<Vec<u8>> fails { NoSeAbre } {
+    if z.find(nombre) is .None { return .None }
+    .Some(z.bytes(nombre, topes_del_zip()) catch { e => fail NoSeAbre { porque: del_zip(e) } })
+}
+
+priv fn lector_xml(d: Vec<u8>) -> xml.Scanner {
+    let s = xml.Scanner.with_options(xml.Options { max_token_bytes: 8_000_000, max_attributes: 2000, reject_duplicate_attrs: false })
+    s.push(a_utf8(std.bytes.Bytes.from_vec(d.clone())).view_of())
+    s.finish()
+    s
+}
+
+/// La siguiente pieza del XML. Al acabar, o si está mal escrito, `.None`; lo segundo se apunta en `roto`.
+priv fn otra_pieza(mut s: xml.Scanner, mut roto: bool) -> Option<xml.Token> {
+    match try s.next() {
+        .Ok(.Token(t)) => .Some(t),
+        .Ok(_) => .None,
+        .Err(_) => {
+            roto = true
+            .None
+        },
+    }
+}
+
+/// Word: el texto va en `w:t`, dentro de párrafos `w:p`.
+priv fn lee_docx(d: [u8]) -> Leido fails { NoSeAbre } {
+    let z = abre_zip(d)?
+    let .Some(texto) = de_dentro(z, "word/document.xml")? else { fail NoSeAbre { porque: .Roto } }
+    let h = hoja_nueva(leido_nuevo())
+    lee_word(mut h, texto)
+    // Las notas al pie van en otro archivo
+    for otro in ["word/footnotes.xml", "word/endnotes.xml"] {
+        if h.cabe && de_dentro(z, otro)? is .Some(notas) { lee_word(mut h, notas) }
+    }
+    h.l
+}
+
+priv fn lee_word(mut h: Hoja, d: Vec<u8>) {
+    let s = lector_xml(d)
+    let roto = false
+    while h.cabe {
+        let .Some(t) = otra_pieza(mut s, mut roto) else { break }
+        let b = s.buffer()
+        let abre = t.kind is .StartTag
+        let cierra = t.kind is .EndTag
+        if h.fuera > 0 {
+            // Lo de `Fallback` es lo mismo repetido para los Word antiguos
+            if abre { h.fuera += 1 } else if cierra { h.fuera -= 1 }
+        } else if t.kind is .Text || t.kind is .Cdata {
+            if h.dentro_de_texto > 0 { pon_texto(mut h, t, b) }
+        } else if abre || cierra || t.kind is .EmptyTag {
+            una_de_word(mut h, std.text.from_utf8_lossy(t.local(b)), abre, cierra, t, b)
+        }
+    }
+    acaba_parrafo(mut h)
+    if roto { falta(mut h.l, .Roto) }
+}
+
+priv fn una_de_word(mut h: Hoja, nombre: str, abre: bool, cierra: bool, t: xml.Token, b: [u8]) {
+    match nombre {
+        "t" => h.dentro_de_texto = if abre { 1 } else { 0 },
+        "tab" | "br" | "cr" => h.junta.push_byte(' '),
+        "noBreakHyphen" => h.junta.push_byte('-'),
+        "Fallback" => if abre { h.fuera = 1 },
+        "pStyle" => {
+            let e = std.text.ascii_lower_str(dato(t, b, "val"))
+            h.titulo = e.starts_with("heading") || e.starts_with("ttulo") || e.starts_with("titulo") || e.starts_with("title")
+        },
+        _ => una_comun(mut h, nombre, abre, cierra),
+    }
+}
+
+/// Lo que Word y LibreOffice hacen igual: párrafos y tablas.
+priv fn una_comun(mut h: Hoja, nombre: str, abre: bool, cierra: bool) {
+    match nombre {
+        "p" | "h" => if h.tablas > 0 { h.junta.push_byte(' ') } else { acaba_parrafo(mut h) },
+        "tbl" | "table" => {
+            if abre {
+                if h.tablas == 0 { acaba_parrafo(mut h) }
+                h.tablas += 1
+            } else if cierra && h.tablas > 0 {
+                h.tablas -= 1
+                if h.tablas == 0 { acaba_parrafo(mut h) }
+            }
+        },
+        "tc" | "table-cell" => if cierra && h.tablas == 1 && !h.junta.is_empty() { h.junta.push_str(" | ") },
+        "tr" | "table-row" => if cierra && h.tablas == 1 { acaba_parrafo(mut h) },
+        _ => {},
+    }
+}
+
+priv fn pon_texto(mut h: Hoja, t: xml.Token, b: [u8]) {
+    if t.kind is .Cdata { h.junta.push_bytes(t.content(b)) } else { xml.decode_into(t.content(b), mut h.junta) }
+}
+
+priv fn acaba_parrafo(mut h: Hoja) {
+    let t = std.mem.replace(mut h.junta, std.bytes.Bytes.new())
+    let limpio = sin_barras(t.view_of())
+    if !limpio.is_empty() {
+        h.n += 1
+        h.cabe = if h.titulo { anade_titulo(mut h.l, limpio, .Parrafo(h.n)) } else { anade(mut h.l, limpio, .Parrafo(h.n)) }
+    }
+    h.titulo = false
+}
+
+/// Quita las barras y los espacios que sobran al final de una fila con celdas vacías.
+priv fn sin_barras(t: [u8]) -> [u8] from { t } {
+    let n = t.len()
+    while n > 0 && (t[n - 1] == ' ' || t[n - 1] == '|') { n -= 1 }
+    std.bytes.trim_ascii_start(t[..n])
+}
+
+/// LibreOffice: textos (.odt) y hojas de cálculo (.ods).
+priv fn lee_odt(d: [u8]) -> Leido fails { NoSeAbre } {
+    let z = abre_zip(d)?
+    // Con contraseña, el zip se abre pero lo de dentro va cifrado, y lo dice esta lista
+    if de_dentro(z, "META-INF/manifest.xml")? is .Some(m) {
+        if m.view_of().find(0, m.len(), "encryption-data") < m.len() { fail NoSeAbre { porque: .ConLlave } }
+    }
+    let .Some(texto) = de_dentro(z, "content.xml")? else { fail NoSeAbre { porque: .Roto } }
+    let h = hoja_nueva(leido_nuevo())
+    let s = lector_xml(texto)
+    let roto = false
+    let calculo = false
+    let fila: u64 = 0
+    while h.cabe {
+        let .Some(t) = otra_pieza(mut s, mut roto) else { break }
+        let b = s.buffer()
+        let abre = t.kind is .StartTag
+        let cierra = t.kind is .EndTag
+        if h.fuera > 0 {
+            if abre { h.fuera += 1 } else if cierra { h.fuera -= 1 }
+            continue
+        }
+        if t.kind is .Text || t.kind is .Cdata {
+            if h.dentro_de_texto > 0 { pon_texto(mut h, t, b) }
+            continue
+        }
+        if !(abre || cierra || t.kind is .EmptyTag) { continue }
+        let nombre = std.text.from_utf8_lossy(t.local(b))
+        if calculo {
+            match nombre {
+                "table" => if abre { nueva_tabla(mut h.l, dato(t, b, "name"), mut fila) },
+                "table-row" => {
+                    if cierra { fin_de_fila(mut h, fila) } else { fila += veces(t, b, "number-rows-repeated") }
+                },
+                "table-cell" => if cierra && !h.junta.is_empty() { h.junta.push_str(" | ") },
+                _ => {},
+            }
+        }
+        match nombre {
+            "spreadsheet" => calculo = abre,
+            // Los comentarios del margen y lo que se borró con el control de cambios
+            "annotation" | "tracked-changes" => if abre { h.fuera = 1 },
+            "p" | "h" => {
+                if !calculo { una_comun(mut h, nombre, abre, cierra) }
+                if abre {
+                    h.dentro_de_texto += 1
+                    h.titulo = nombre == "h"
+                } else if cierra && h.dentro_de_texto > 0 { h.dentro_de_texto -= 1 }
+            },
+            "s" | "tab" | "line-break" => h.junta.push_byte(' '),
+            _ => if !calculo { una_comun(mut h, nombre, abre, cierra) },
+        }
+    }
+    acaba_parrafo(mut h)
+    if roto { falta(mut h.l, .Roto) }
+    h.l
+}
+
+/// Lo que dice ese dato, o nada.
+priv fn dato(t: xml.Token, b: [u8], cual: str) -> str {
+    match t.attr(b, cual) { .Some(a) => a.value(b), .None => "" }
+}
+
+priv fn veces(t: xml.Token, b: [u8], cual: str) -> u64 { std.num.clamp(std.num.parse_u64(dato(t, b, cual)) ?? 1, 1, 2_000_000) }
+
+/// Empieza otra hoja: las filas se cuentan desde el principio.
+priv fn nueva_tabla(mut l: Leido, nombre: str, mut fila: u64) {
+    fila = 0
+    nueva_seccion(mut l, a_la_vista(nombre))
+}
+
+/// Guarda una fila. La primera que tiene algo dice los nombres de las columnas, que se enseñan con las demás.
+priv fn fin_de_fila(mut h: Hoja, fila: u64) {
+    let t = std.mem.replace(mut h.junta, std.bytes.Bytes.new())
+    let limpio = sin_barras(t.view_of())
+    if limpio.is_empty() { return }
+    let s = h.l.secciones.len() - 1
+    let primera = h.l.trozos.is_empty() || h.l.trozos[h.l.trozos.len() - 1].seccion != s
+    h.cabe = anade(mut h.l, limpio, .Fila(fila))
+    if primera && limpio.find(0, limpio.len(), " | ") < limpio.len() {
+        let hoja = h.l.secciones[s].clone()
+        let columnas = a_la_vista(limpio)
+        h.l.secciones[s] = corto(if hoja.is_empty() { columnas } else { "$hoja: $columnas" }, TOPE_SECCION)
+    }
+}

@@ -1,0 +1,122 @@
+/// Partir un texto en palabras, sin tildes y en minúsculas: «Garantía» y «GARANTIA» son la misma.
+namespace testarudo.busca
+
+/// De qué letra sencilla sale cada una de las que van de la À (U+00C0) a la ſ (U+017F). Un punto es que no es letra.
+const LLANAS: str = "aaaaaaaceeeeiiiidnooooo.ouuuuytsaaaaaaaceeeeiiiidnooooo.ouuuuytyaaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkkllllllllllnnnnnnnnnoooooooorrrrrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzs"
+
+/// Una palabra encontrada: entre qué octetos está. Lo que dice, ya llano, queda en `w`.
+@derive(Copy, Eq, Show)
+pub struct Sitio { pub desde: u64, pub hasta: u64 }
+
+/// Una palabra no puede ser más larga que esto; lo que sobra no se guarda.
+const LARGO_PALABRA: u64 = 48
+
+priv fn es_letra_llana(b: u8) -> bool { b >= 'a' && b <= 'z' }
+priv fn es_cifra(b: u8) -> bool { b >= '0' && b <= '9' }
+
+/// La letra que no es de las inglesas, ya llana. 0 es que separa palabras, y 1, que se salta (una tilde suelta).
+priv fn llana(c: u32) -> u32 {
+    if c >= 0xc0 && c < 0x180 {
+        let b = LLANAS.byte((c - 0xc0).to_u64())
+        return if b == '.' { 0 } else { b.to_u32() }
+    }
+    if (c >= 0x300 && c < 0x370) || c == 0xad || c == 0x200d { return 1 }
+    // Griego y cirílico: solo se pasan a minúsculas
+    if (c >= 0x391 && c <= 0x3a9) || (c >= 0x410 && c <= 0x42f) { return c + 32 }
+    if c >= 0x400 && c <= 0x40f { return c + 80 }
+    if testarudo.js.es_letra(c) { c } else { 0 }
+}
+
+/// La siguiente palabra a partir de `at`. Se separan las cifras de lo que llevan detrás: «21h» son «21» y «h».
+priv fn otra_palabra(t: [u8], mut at: u64, mut w: std.bytes.Bytes) -> Option<Sitio> {
+    w.clear()
+    let desde: u64 = 0
+    let cifras = false
+    while at < t.len() {
+        let b = t[at]
+        let pasa: u64 = 1
+        let c: u32 = 0
+        if b < 0x80 {
+            c = if b >= 'A' && b <= 'Z' { (b + 32).to_u32() } else if es_letra_llana(b) || es_cifra(b) { b.to_u32() } else { 0 }
+        } else {
+            let d = letra_en(t, at)
+            pasa = d.1
+            c = llana(d.0)
+        }
+        if c == 0 {
+            if !w.is_empty() { return .Some(Sitio { desde, hasta: at }) }
+        } else if c != 1 {
+            let cifra = c >= '0' && c <= '9'
+            if w.is_empty() {
+                desde = at
+                cifras = cifra
+            } else if cifras && !cifra {
+                return .Some(Sitio { desde, hasta: at })
+            }
+            if w.len() < LARGO_PALABRA { let _ = w.push_scalar(c) }
+        }
+        at += pasa
+    }
+    if w.is_empty() { .None } else { .Some(Sitio { desde, hasta: at }) }
+}
+
+/// La letra que empieza en ese octeto y cuántos ocupa. Si no hay ninguna, un octeto que separa.
+priv fn letra_en(t: [u8], at: u64) -> (u32, u64) {
+    match try std.bytes.decode_utf8_at(t, at) {
+        .Ok(d) => {
+            let c: u32 = d.c
+            (c, d.len)
+        },
+        .Err(_) => (0u32, 1u64),
+    }
+}
+
+/// El texto llano de una vez, con un espacio entre palabra y palabra.
+priv fn llano(t: str) -> str {
+    let r = std.bytes.Bytes.new()
+    let w = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while otra_palabra(t, mut at, mut w) is .Some(_) {
+        if !r.is_empty() { r.push_byte(' ') }
+        r.push_bytes(w.view_of())
+    }
+    r.into_str_lossy()
+}
+
+/// Quita lo que en una pantalla podría hacer daño o esconderse: órdenes para la terminal, letras invisibles y las que
+/// dan la vuelta al texto. Los saltos y los espacios raros quedan en un solo espacio.
+priv fn a_la_vista(t: [u8]) -> str {
+    let r = std.bytes.Bytes.with_capacity(t.len())
+    let hueco = false
+    let at: u64 = 0
+    while at < t.len() {
+        let b = t[at]
+        if b > ' ' && b < 0x7f {
+            if hueco && !r.is_empty() { r.push_byte(' ') }
+            hueco = false
+            r.push_byte(b)
+            at += 1
+            continue
+        }
+        let (c, n) = if b < 0x80 { (b.to_u32(), 1u64) } else { letra_en(t, at) }
+        at += n
+        if c <= ' ' || c == 0x7f || (c >= 0x80 && c <= 0xa0) || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000 {
+            hueco = true
+        } else if !es_invisible(c) {
+            if hueco && !r.is_empty() { r.push_byte(' ') }
+            hueco = false
+            let _ = r.push_scalar(c)
+        }
+    }
+    r.into_str_lossy()
+}
+
+priv fn es_invisible(c: u32) -> bool {
+    c == 0xad || (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x206f) || c == 0xfeff || (c >= 0xe000 && c <= 0xf8ff) || (c >= 0xfff0 && c <= 0xfffb) || c >= 0xe0000
+}
+
+/// Lo de antes y lo de después de ese signo, la primera vez que sale.
+priv fn dos_lados(t: str, signo: str) -> Option<(str, str)> {
+    let at = t.find(signo) ?? return .None
+    .Some((t[..at].clone(), t[at + signo.len()..].clone()))
+}
