@@ -20,8 +20,14 @@ layer RedDePrueba(quedan: Vec<std.json.Value>): testarudo.ia.Red {
 }
 
 priv fn de_ia(f: str, a: std.json.Value) -> Option<std.json.Value>
-    needs { std.sys.Clock, std.sys.Random } fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
     match f {
+        "ia.fotos" => .Some(las_fotos(a)?),
+        "ia.diceFotos" => {
+            let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
+            let de = testarudo.js.texto_en(a, 1)?
+            .Some(testarudo.js.de_textos([testarudo.ia.pregunta_foto(h, de), testarudo.ia.sin_foto(h, de)]))
+        },
         "ia.flojo" => .Some(testarudo.ia.flojo(testarudo.js.texto_en(a, 0)?)?),
         "ia.leeJSON" => .Some(testarudo.ia.lee_json(testarudo.js.texto_en(a, 0)?) ?? testarudo.js.indefinido()),
         "ia.delTexto" => {
@@ -148,5 +154,44 @@ priv fn la_peticion(a: std.json.Value) -> testarudo.ia.Peticion {
         forma: testarudo.datos.copia_de(mas, "forma"),
         tope: testarudo.datos.numero_de(mas, "tope") ?? 3000.0,
         suelta: testarudo.datos.numero_de(mas, "suelta") ?? 0.2,
+    }
+}
+
+/// Lo que se ha dicho de mandar fotos: lo que había escrito, varios pasos `[qué, dirección, respuesta]` y, al final,
+/// lo que ha quedado.
+priv fn las_fotos(a: std.json.Value) -> std.json.Value
+    needs { std.sys.Env, std.sys.Fs } fails { testarudo.js.MalPedido } {
+    let f = testarudo.datos.dentro_de(mio(), "fotos-fuera.json")
+    let _ = try std.sys.Fs.remove(f)
+    if testarudo.datos.texto_de(a.at_view(0) ?? .Null, "habia") is .Some(t) {
+        deja_en(mio(), "fotos-fuera.json", t) catch { e => fail no_se_puede(e) }
+    }
+    let salen: Vec<std.json.Value> = []
+    for p in testarudo.datos.en_lista(dato_en(a, 1)) {
+        salen.push(un_paso_de_fotos(p) catch {
+            testarudo.js.Fallo { mensaje } => testarudo.js.de_textos(["fallo", mensaje]),
+            testarudo.js.MalPedido { que } => fail testarudo.js.MalPedido { que },
+            std.sys.IoError { path, kind } => fail no_se_puede(std.sys.IoError { path, kind }),
+        })
+    }
+    salen.push(testarudo.datos.o_nada(testarudo.datos.lee_texto(f)))
+    let _ = try std.sys.Fs.remove(f)
+    testarudo.js.de_lista(move salen)
+}
+
+priv fn un_paso_de_fotos(p: std.json.Value) -> std.json.Value
+    needs { std.sys.Env, std.sys.Fs } fails { testarudo.js.Fallo, testarudo.js.MalPedido, std.sys.IoError } {
+    let url = testarudo.js.texto_en(p, 1)?
+    let contesta: Option<bool> = if dato_en(p, 2) is .Bool(b) { .Some(b) } else { .None }
+    match testarudo.js.texto_en(p, 0)? {
+        "deja" => testarudo.js.de_logico(testarudo.ia.deja_foto(mio(), url, contesta)?),
+        "apunta" => {
+            testarudo.ia.apunta_fotos(mio(), url, contesta ?? false)?
+            testarudo.js.indefinido()
+        },
+        _ => match testarudo.ia.fotos_fuera(mio(), url)? {
+            .Some(b) => testarudo.js.de_logico(b),
+            .None => testarudo.js.indefinido(),
+        },
     }
 }

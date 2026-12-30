@@ -1,0 +1,65 @@
+/// Antes de mandar una foto a una IA que no está en este ordenador se le pregunta a la persona, una vez para cada
+/// dirección. Es esa parte de ia.mjs. Los programas de Blood solo hablan con las IA de casa, y a esas no hace falta
+/// preguntar: esto es para que, el día que hablen con otras, ya se pregunte.
+namespace testarudo.ia
+
+priv fn sus_fotos(mio: str) -> str { testarudo.datos.dentro_de(mio, "fotos-fuera.json") }
+
+/// La dirección de la IA, sin lo que cambia de una vez a otra: lo de detrás del `?` y las barras del final.
+priv fn sitio_ia(url: str) -> str fails { testarudo.js.Fallo } {
+    let u = testarudo.dicho.direccion(url)?
+    let puerto = if u.puerto.is_empty() { "" } else { ":${u.puerto}" }
+    let camino = testarudo.js.regla(r"\/+$", "").cambia_todo(u.camino, "")
+    "${u.protocolo}//${u.host}$puerto$camino"
+}
+
+priv fn lo_apuntado(mio: str) -> std.json.Value needs { std.sys.Fs } {
+    testarudo.datos.lee_datos(sus_fotos(mio)) ?? .Null
+}
+
+/// Lo que dijo la persona de mandar fotos a esa IA: sí, no, o nada todavía. A la de este ordenador, siempre: de aquí
+/// no salen.
+pub fn fotos_fuera(mio: str, url: str) -> Option<bool> needs { std.sys.Fs } fails { testarudo.js.Fallo } {
+    if testarudo.direcciones.de_casa(url)? { return .Some(true) }
+    match testarudo.datos.texto_de(lo_apuntado(mio), sitio_ia(url)?) ?? "" {
+        "si" => .Some(true),
+        "no" => .Some(false),
+        _ => .None,
+    }
+}
+
+/// Apunta lo que ha dicho. Vale para esa dirección y para ninguna otra.
+pub fn apunta_fotos(mio: str, url: str, si: bool)
+    needs { std.sys.Fs } fails { testarudo.js.Fallo, std.sys.IoError } {
+    let como = testarudo.js.de_texto(if si { "si" } else { "no" })
+    let y = testarudo.datos.con_campo(lo_apuntado(mio), sitio_ia(url)?, como)
+    testarudo.datos.carpeta_privada(mio)?
+    testarudo.datos.guarda_entero(sus_fotos(mio), testarudo.datos.en_json_bonito(y), 0o666)?
+}
+
+/// Si se le puede mandar una foto a esa IA. `contesta` es lo que ha dicho la persona, si hacía falta preguntarle:
+/// sin respuesta no se manda, ni se apunta.
+pub fn deja_foto(mio: str, url: str, contesta: Option<bool>) -> bool
+    needs { std.sys.Fs } fails { testarudo.js.Fallo, std.sys.IoError } {
+    if fotos_fuera(mio, url)? is .Some(ya) { return ya }
+    let .Some(si) = contesta else { return false }
+    apunta_fotos(mio, url, si)?
+    si
+}
+
+/// Lo que se le pregunta. `de` es el sitio de la IA.
+pub fn pregunta_foto(h: testarudo.idioma.Habla, de: str) -> str {
+    h.di(
+        "La IA de {0} no está en este ordenador, y para seguir tengo que mandarle una foto. Puede ser la que has puesto o la de lo que se ve en la pantalla. ¿Se la mando? Me acuerdo de lo que digas, pero solo para esa dirección.",
+        [de.clone()],
+    )
+}
+
+/// Lo que se le dice si no ha querido.
+pub fn sin_foto(h: testarudo.idioma.Habla, de: str) -> str {
+    let no = h.di(
+        "No le he mandado la foto a la IA de {0}, porque no me has dicho que sí. Escribe tú lo que pone y te ayudo igual.",
+        [de.clone()],
+    )
+    "$no ${h.dice("Si cambias de idea: testarudo ia --fotos=si")}"
+}

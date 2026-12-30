@@ -1,8 +1,9 @@
 // ia.mjs contra ia/. No se habla con ninguna IA: en el sitio de la red contesta lo que trae cada caso. Con un servidor de verdad, en ../servicio-ia.mjs.
 import * as ia from '../../ia.mjs';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { MIO } from '../../ajustes.mjs';
 import { TEXTOS } from '../azar.mjs';
 import { enIdioma } from '../otro_idioma.mjs';
 
@@ -12,6 +13,7 @@ const manda = async (x, m, mas) => { let va; await ia.turno(x, m, { ...mas, trae
 let carpeta; const registro = () => join(carpeta ??= mkdtempSync(join(tmpdir(), 'encarga-')), 'registro.txt');
 /** Un encargo entero, con una IA y unas manos de mentira. Se mira también lo que queda en el registro. Los tiempos no: nunca son iguales. */
 export const suyas = {
+  diceFotos: (de) => [ia.PREGUNTA_FOTO(de), `${ia.SIN_FOTO(de)} ${ia.CAMBIA_FOTO()}`],
   encarga: async (x, texto, turnos, { hechos, resumen, ...mas }, quedan) => {
     let i = 0, n = 0; const f = registro(), r = await ia.encarga(x, texto, turnos, {
       ...mas, registro: f, resumen: () => resumen, trae: async () => { if (i >= quedan.length) throw new Error('se acabó'); return quedan[i++]; },
@@ -21,8 +23,16 @@ export const suyas = {
     return bien([[r.dice, r.medias, r.corte], escribiendo ? { leido, recordado, escrito, leyendo, escribiendo } : 'sin contar', lineas.filter((l) => l.startsWith('{"type":"usa"')).length, lineas]);
   },
 };
+/** Lo que se dice de mandar fotos fuera, paso a paso, y lo que queda apuntado. */
+async function fotos({ habia }, pasos) {
+  const f = join(MIO, 'fotos-fuera.json'), salen = []; rmSync(f, { force: true }); if (habia !== undefined) { mkdirSync(MIO, { recursive: true }); writeFileSync(f, habia); }
+  const hace = { fuera: (url) => ia.fotosFuera(url), apunta: (url, si) => ia.apuntaFotos(url, si), deja: (url, si) => ia.dejaFoto({ url }, async () => si) };
+  for (const [que, url, si] of pasos) try { salen.push(await hace[que](url, si)); } catch (e) { salen.push(['fallo', e.message]); }
+  try { salen.push(readFileSync(f, 'utf8')); } catch { salen.push(undefined); } rmSync(f, { force: true }); return salen;
+}
 const enIngles = enIdioma('en', import.meta.url);
 export const funciones = {
+  fotos, diceFotos: (idioma, de) => (idioma === 'en' ? enIngles('diceFotos', de) : suyas.diceFotos(de)),
   encarga: (x, texto, turnos, mas, quedan, idioma) => (idioma === 'en' ? enIngles('encarga', x, texto, turnos, mas, quedan) : suyas.encarga(x, texto, turnos, mas, quedan)),
   flojo: (t) => bien(ia.flojo(t)), leeJSON: (t) => bien(ia.leeJSON(t)), delTexto: (t, n) => bien(ia.delTexto(t, n)), endereza: (a, f) => bien(ia.endereza(a, f)), elige: ia.elige, prepara: ia.prepara, pequena: ia.pequena,
   encoge: (l, tope, nota) => { const si = ia.encoge(l, tope, nota); return bien([si, l]); }, manda,
@@ -42,6 +52,11 @@ const ROTOS = ['{a:1}', "{'a': 'b',}", '{"a": True, "b": None, c: False}', '[1,2
 
 export function* casos({ elige, entero, uno, texto, varias }, cuantos) {
   const limpio = (t) => t.toWellFormed();
+  for (const i of ['es', 'en']) for (const de of ['api.uno.es', '192.168.1.5:11434', '']) yield ['diceFotos', i, de];
+  const SITIOS = ['http://localhost:11434/v1', 'http://127.0.0.1:1234/v1/', 'http://[::1]:80/', 'https://api.uno.es/v1', 'https://api.uno.es/v1/', 'https://API.uno.es:443/v1//', 'https://api.uno.es/v1?clave=x#y', 'https://api.uno.es', 'https://api.uno.es/v2', 'http://api.uno.es/v1', 'https://api.uno.es:8443/v1', 'http://192.168.1.5:11434', 'https://ñandú.es/año', 'https://uno:dos@api.uno.es/v1', 'no es', ''];
+  const HABIA = [undefined, undefined, '{', 'null', '{}', '{"https://api.uno.es/v1":"si"}', '{"https://api.uno.es/v1":"no","otra":"si"}', '{"https://api.uno.es/v1":"quizá"}', '{"https://api.uno.es/v1":true,"https://api.uno.es":"si"}'];
+  for (const habia of HABIA) yield ['fotos', { habia }, SITIOS.map((u) => ['fuera', u])];
+  for (let i = 0; i < cuantos / 4; i++) yield ['fotos', { habia: elige(HABIA) }, varias(entero(1, 5), () => { const que = elige(['fuera', 'deja', 'deja', 'apunta']); return [que, elige(SITIOS), que === 'deja' ? elige([true, false, null]) : uno() < 0.5]; })];
   const dato = (n = 2) => elige([() => entero(-5, 99), () => elige(['hola', 'true', 'sí', '5', '', ' 7 ', '0x10', 'NaN', 'Enviar', 'pulsa Enviar', '{"accion":"pulsa"}', "{a: 'b'}", '[1,2]', 'a;b\nc']), () => uno() < 0.5, () => null, () => 1.5, () => limpio(texto(5)), () => (n ? varias(entero(0, 3), () => dato(n - 1)) : 'x'), () => (n ? Object.fromEntries(varias(entero(0, 3), () => [elige(['a', 'accion', 'action', 'en', 'text', 'name', 'tool', 'arguments', 'function', 'nombre', 'pasos', '1']), dato(n - 1)])) : 7)])();
   const roto = () => { let t = uno() < 0.5 ? elige(ROTOS) : JSON.stringify(dato(3)); const r = uno(); if (r < 0.2) t = t.slice(0, entero(0, t.length)); else if (r < 0.35) t = t.replaceAll('"', "'"); else if (r < 0.5) t = t.replace(/"([a-z]+)":/g, '$1:'); else if (r < 0.6) t = t.replace(/\btrue\b/g, 'True').replace(/\bnull\b/g, 'None').replace(/\}/g, ',}'); else if (r < 0.7) { const i = entero(0, t.length); t = t.slice(0, i) + elige([',', ':', '"', "'", '\\', '{', ']', ' ', '\\u']) + t.slice(i); } return limpio(t); };
   const paso = () => elige([() => ({ accion: elige(['pulsa', 'click', 'Type', 'fill', 'nada', 'tap', 'escribe', 5]), [elige(['en', 'target', 'selector', 'nombre'])]: elige(['Enviar', 'button "Sí"', 3, null, { a: 1 }]), ...(uno() < 0.4 && { [elige(['texto', 'value', 'text', 'key'])]: elige(['Ana', 7, true, ['x']]) }) }), () => elige(['pulsa Enviar', '1. pulsa: Enviar', '- click "Enviar"', 'escribe "Ana" en "Nombre"', "escribe 'Ana' en Nombre", 'escribe Ana', 'tecla Enter', 'press: "Tab"', 'rueda', 'atrás', 'nada', '', '  ', 'espera 5', 'write «ñ» en «Año»', '{"action":"click","target":"Sí"}', "{accion: 'pulsa', en: 'No'", '3) abre https://uno.es/a?b=1']), () => dato(1)])();
