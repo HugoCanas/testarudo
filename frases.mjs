@@ -13,7 +13,7 @@ export function fraseador(di) {
   const llamado = (en) => { const t = en.split(' › ').at(-1).replace(/ #\d+$/, '').replace(/^[a-z]+\s+(?=")/, '').replace(/^"(.*)"/s, '$1').replace(/\s*:\s*$/, '').trim(); return t && !/^#\d+$/.test(t) ? di`«${t}»` : ''; };
   function frasea({ accion, en = '', letrero, texto = '', dato, a = '', veces = 1, intro, hasta, pestana, baja, mudo }) {
     const solo = sinIconos(letrero ? `«${letrero}»` : llamado(en)), sinNombre = !/«.*[\p{L}\d].*»/u.test(solo), q = corta(solo, 90), rol = /^\w+/.exec(en)?.[0];
-    const pon = dato ? TUYO[dato] : di`«${corta(texto.replace(/\s+/g, ' ').trim(), 120)}»`, bis = veces === 2 ? ` ${di`dos veces`}` : veces > 2 ? ` ${di`${veces} veces`}` : '';
+    const pon = dato ? TUYO[dato] ?? di`ese dato` : di`«${corta(texto.replace(/\s+/g, ' ').trim(), 120)}»`, bis = veces === 2 ? ` ${di`dos veces`}` : veces > 2 ? ` ${di`${veces} veces`}` : '';
     const dicho = {
       __proto__: null, // si no, algo que se llame «constructor» encontraría el que traen todos los objetos
       pulsa: () => (sinNombre ? di`Pulsa aquí` : rol === 'checkbox' || rol === 'switch' ? di`Marca o desmarca ${q}` : rol === 'radio' || rol === 'option' ? di`Elige ${q}` : di`Pulsa ${q}`) + bis,
@@ -23,7 +23,7 @@ export function fraseador(di) {
       elige: () => (sinNombre ? di`Elige aquí ${pon}` : di`En ${q} elige ${pon}`), tecla: () => di`Pulsa la tecla ${TECLA[texto] ?? texto.replace('Control', 'Ctrl')}` + bis,
       sube: () => (sinNombre ? di`Pulsa aquí y elige tu archivo` : di`Pulsa ${q} y elige tu archivo`), arrastra: () => di`Arrastra ${q} hasta ${corta(sinIconos(llamado(a)), 90)}`,
       ve: () => di`Entra en ${texto.replace(/^https?:\/\/(www\.)?|\/$/g, '')}`, atras: () => di`Vuelve atrás`, recarga: () => di`Recarga la página`,
-    }[accion]?.() ?? accion;
+    }[accion]?.() ?? (accion ? String(accion) : di`Haz aquí un paso que no sé contar`);
     return dicho + (intro ? ` ${di`y pulsa Intro`}` : '') + (pestana ? `. ${di`Se abre otra pestaña`}` : '') + (baja ? `. ${di`Se descarga «${baja}»`}` : '');
   }
   return { TUYO, frasea };

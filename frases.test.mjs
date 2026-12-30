@@ -13,3 +13,8 @@ it('lo que se llama como algo que traen todos los objetos no enseña el código 
   assert.equal(frasea({ accion: 'constructor' }), 'constructor'); assert.equal(frasea({ accion: 'tecla', texto: 'constructor' }), 'Pulsa la tecla constructor'); assert.equal(traductor({})('constructor'), 'constructor');
   assert.doesNotMatch(frasea({ accion: 'escribe', en: 'textbox "X"', dato: 'constructor' }), /function|native/);
 });
+
+it('un dato o una acción que no conoce no deja «undefined» en la frase', () => {
+  assert.equal(frasea({ accion: 'escribe', en: 'textbox "Talla"', dato: 'talla' }), 'En «Talla» escribe ese dato');
+  for (const paso of [{ accion: 'elige', en: '', dato: 'x' }, { accion: 'selecciona', dato: 'constructor' }, {}, { accion: undefined, en: 'button "A"' }]) { assert.doesNotMatch(frasea(paso), /undefined|function/); assert.ok(frasea(paso).length > 5); }
+});

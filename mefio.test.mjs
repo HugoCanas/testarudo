@@ -1,17 +1,17 @@
 // «¿Me fío?»: que reconozca las trampas de siempre y, sobre todo, que no acuse a quien no ha hecho nada.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { aparte, lanza, pide, tira } from './ajustes.mjs';
 import { consejos, descifra, dominioDe, enlacesDe, esDentro, juicio, letraPequena, miraDireccion, miraMensaje, SIN_CASA, trucos } from './enganos.mjs';
-import { deEdad, edadDe, enTexto, entra, leeFoto, mefio, opina, paraFuera, sinTi } from './mefio.mjs';
 
-const D = aparte('mefio-prueba'); after(() => tira(D));
+const D = mkdtempSync(join(tmpdir(), 'mefio-prueba-')); process.env.TESTARUDO_CARPETA = D; // lo que se apunte aquí no se mezcla con lo de verdad
+const { lanza, pide, tira } = await import('./ajustes.mjs'), { deEdad, edadDe, enTexto, entra, leeFoto, mefio, opina, paraFuera, sinTi } = await import('./mefio.mjs'); after(() => tira(D));
 const deMensaje = (t) => juicio([...miraMensaje(t), ...enlacesDe(t).flatMap((u) => miraDireccion(u))]);
 
 test('Las direcciones: reconoce las que imitan a otra y deja en paz a las honradas', () => {
@@ -106,6 +106,13 @@ test('Con una IA: lee la foto de un mensaje, ve de quién es un logotipo, y nunc
   try { const w = 'http://entrega-77.top/', [sin, vista, inventa] = await Promise.all([mefio(w, con([], { nav, abre: true, buscaIa: undefined })), mefio(w, con([{ nombre: 'Correos' }], { nav, abre: true })), mefio(w, con([{ nombre: 'Panadería Loli' }], { nav, abre: true }))]); assert.deepEqual([sin.que, vista.que, inventa.que], ['ojo', 'no', 'ojo']); assert.match(enTexto(vista), /se presenta como Correos, pero la dirección es entrega-77\.top/); } finally { await nav.close(); s.closeAllConnections(); s.close(); }
 });
 
+test('A una IA que no está en este ordenador no le llega una foto sin preguntar, y se acuerda solo para esa dirección', async () => {
+  const oye = [], pregunta = [], va = (url, contesta, mas) => mefio('', { abre: false, foto: Buffer.from('foto'), destino: join(D, `fuera-${Math.random()}`), edad: async () => undefined, buscaIa: async () => ({ url, modelo: 'x', memoria: 8000, ojos: true }), preguntaFoto: contesta === undefined ? undefined : async (de) => { pregunta.push(de); return contesta; }, trae: async (u, b) => { oye.push([u, JSON.stringify(b).includes('image_url')]); return { estado: 200, texto: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ texto: 'Hola, este es mi número nuevo' }) } }] }) }; }, ...mas }), conFoto = () => oye.splice(0).filter(([, f]) => f).length;
+  await assert.rejects(va('https://a.example/v1'), /No le he mandado la foto a la IA de a\.example[^]*--fotos=si/); await assert.rejects(va('https://a.example/v1', null), /No le he mandado/); assert.equal(oye.length, 0, 'sin respuesta no sale nada');
+  assert.match((await va('https://a.example/v1', true)).texto, /número nuevo/); assert.equal(conFoto(), 1); await va('https://a.example/v1/'); assert.equal(conFoto(), 1, 'ya se sabe'); assert.deepEqual(pregunta.splice(0), ['a.example', 'a.example']);
+  for (const u of ['https://b.example/v1', 'http://a.example/v1', 'https://a.example:8443/v1', 'http://192.168.1.20:11434/v1']) await assert.rejects(va(u, false), /No le he mandado/, u); assert.equal(oye.length, 0); assert.equal(pregunta.splice(0).length, 4, 'cada dirección, la suya'); await assert.rejects(va('https://b.example/v1', true), /No le he mandado/); assert.equal(pregunta.length, 0, 'ni pregunta dos veces');
+  await va('http://localhost:11434/v1', false); assert.equal(conFoto(), 1); assert.equal(pregunta.length, 0, 'la de casa, sin preguntar'); assert.equal((await va('https://b.example/v1', undefined, { foto: undefined, buscaIa: undefined }).catch((e) => e.message)), 'Pega el mensaje, o escribe la dirección de la web.');
+});
 test('De una foto solo se cuenta lo que se ha leído: si no se ve o no se lee, se dice', async () => {
   const con = (contesta, mas) => { const ia = { url: 'http://localhost/v1', modelo: 'x', casa: true, memoria: 8000 }; return { abre: false, foto: Buffer.from('foto'), destino: join(D, `foto-${Math.random()}`), edad: async () => undefined, buscaIa: async () => ia, trae: async (_, b) => contesta(JSON.stringify(b).includes('image_url')), ...mas }; }, dice = (x) => ({ estado: 200, texto: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(x) } }] }) });
   // No sabía si veía fotos. Al dársela dice que no, y lo que conteste después sin verla se lo inventa
