@@ -1,0 +1,96 @@
+/// Los ocho disfraces del código cuadrado y cómo se elige el que mejor lee la cámara.
+namespace testarudo.qr
+
+/// Si el disfraz `k` da la vuelta a la casilla: es donde la cuenta sale 0.
+priv fn da_la_vuelta(k: u32, x: u64, y: u64) -> bool {
+    let resto = match k {
+        0 => (x + y) % 2,
+        1 => y % 2,
+        2 => x % 3,
+        3 => (x + y) % 3,
+        4 => (y / 2 + x / 3) % 2,
+        5 => x * y % 2 + x * y % 3,
+        6 => (x * y % 2 + x * y % 3) % 2,
+        _ => ((x + y) % 2 + x * y % 3) % 2,
+    }
+    resto == 0
+}
+
+/// Llena los huecos con los bits del texto y el disfraz `k`. Los que sobran cuentan como ceros.
+priv fn disfraza(mut p: Plano, libres: Vec<Sitio>, hilo: Vec<bool>, k: u32) {
+    for i in 0..libres.len() {
+        let s = libres[i]
+        let bit = i < hilo.len() && hilo[i]
+        pon(mut p, s.x, s.y, bit != da_la_vuelta(k, s.x, s.y))
+    }
+    pon_formato(mut p, formato(k))
+}
+
+/// Lo mal que lo leería la cámara: sin manchas grandes ni filas que parezcan una esquina. Cuanto menos, mejor.
+priv fn pena(p: Plano) -> u64 {
+    let total: u64 = 0
+    for a in 0..p.lado {
+        total += pena_de_tira([es_negra(p, b, a) for b in 0..p.lado])
+        total += pena_de_tira([es_negra(p, a, b) for b in 0..p.lado])
+    }
+    total + pena_de_manchas(p) + pena_de_reparto(p)
+}
+
+/// Lo de una fila o una columna: cinco o más iguales seguidas, y dibujos que parecen una esquina.
+priv fn pena_de_tira(tira: Vec<bool>) -> u64 {
+    let total: u64 = 0
+    let seguidas: u64 = 0
+    for i in 0..tira.len() {
+        seguidas = if i > 0 && tira[i] == tira[i - 1] { seguidas + 1 } else { 1 }
+        let acaba = i + 1 == tira.len() || tira[i + 1] != tira[i]
+        if acaba && seguidas >= 5 { total += seguidas - 2 }
+        if parece_esquina(tira, i) { total += 40 }
+    }
+    total
+}
+
+/// Si desde `i` hay `10111010000` o, del revés, `00001011101`.
+priv fn parece_esquina(tira: Vec<bool>, i: u64) -> bool {
+    if i + 11 > tira.len() { return false }
+    let leido: u32 = 0
+    for j in i..i + 11 { leido = leido * 2 + (if tira[j] { 1 } else { 0 }) }
+    leido == 0b10111010000 || leido == 0b00001011101
+}
+
+/// Tres por cada cuadro de dos por dos del mismo color.
+priv fn pena_de_manchas(p: Plano) -> u64 {
+    let total: u64 = 0
+    for y in 1..p.lado {
+        for x in 1..p.lado {
+            let c = es_negra(p, x, y)
+            if c == es_negra(p, x, y - 1) && c == es_negra(p, x - 1, y) && c == es_negra(p, x - 1, y - 1) { total += 3 }
+        }
+    }
+    total
+}
+
+/// Diez por cada 5 % que se aleje de tener la mitad de casillas negras. Con enteros da lo mismo que con decimales.
+priv fn pena_de_reparto(p: Plano) -> u64 {
+    let negras: u64 = 0
+    for c in p.negra { if c { negras += 1 } }
+    let casillas = p.lado * p.lado
+    let partes = negras * 20
+    let mitad = casillas * 10
+    let lejos = if partes > mitad { partes - mitad } else { mitad - partes }
+    lejos / casillas * 10
+}
+
+/// El disfraz con menos pena. Si empatan, el primero.
+priv fn mejor_disfraz(mut p: Plano, libres: Vec<Sitio>, hilo: Vec<bool>) -> u32 {
+    let mejor: u32 = 0
+    let menor = std.u64.MAX
+    for k in 0u32..8 {
+        disfraza(mut p, libres, hilo, k)
+        let suya = pena(p)
+        if suya < menor {
+            menor = suya
+            mejor = k
+        }
+    }
+    mejor
+}

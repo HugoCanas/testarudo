@@ -1,0 +1,126 @@
+/// El código cuadrado que lee la cámara del móvil. Es qr.mjs pasado a Blood.
+/// Por dentro es un tablero: tres cuadrados grandes para que la cámara se oriente, las letras en ceros y
+/// unos, y letras de repuesto por si una parte no se ve.
+namespace testarudo.qr
+
+// De cada tamaño, del 1 al 6: cuántas letras caben, cuántas de repuesto lleva cada trozo y en cuántos trozos va
+const CABEN: [u64; 6] = [16, 28, 44, 64, 86, 108]
+const REPUESTO: [u64; 6] = [10, 16, 26, 18, 24, 16]
+const TROZOS: [u64; 6] = [1, 1, 1, 2, 2, 4]
+
+/// El tablero: filas de true (negro) y false. Hasta 106 letras.
+pub fn tablero(texto: str) -> Vec<Vec<bool>> fails { testarudo.js.Fallo } {
+    let t = tamano(texto.len())?
+    let hilo = en_hilo(texto, t)
+    let p = plano_nuevo(21 + t * 4)
+    let lejos = p.lado.to_i64() - 7
+    dibuja_esquina(mut p, 0, 0)
+    dibuja_esquina(mut p, lejos, 0)
+    dibuja_esquina(mut p, 0, lejos)
+    if t > 0 { dibuja_cuadradito(mut p) }
+    dibuja_reglas(mut p)
+    pon_formato(mut p, 0) // solo para que esas casillas no cuenten como huecos: luego se escribe la de verdad
+    let libres = huecos(p)
+    let k = mejor_disfraz(mut p, libres, hilo)
+    disfraza(mut p, libres, hilo, k)
+    [[es_negra(p, x, y) for x in 0..p.lado] for y in 0..p.lado]
+}
+
+/// El tamaño más pequeño en el que cabe, de 0 a 5.
+priv fn tamano(octetos: u64) -> u64 fails { testarudo.js.Fallo } {
+    for t in 0..CABEN.len() {
+        if octetos + 2 <= CABEN[t] { return t }
+    }
+    fail testarudo.js.Fallo { mensaje: "Demasiado largo para un código" }
+}
+
+/// El texto en octetos, con lo que va delante (qué es y cuánto ocupa) y el relleno de detrás.
+priv fn con_relleno(texto: [u8], caben: u64) -> Vec<u8> {
+    let n = texto.len().to_u8()
+    let d: Vec<u8> = [0x40 | (n >> 4)]
+    let sobra = n & 15 // lo de delante son 12 bits: cada octeto queda partido entre dos
+    for x in texto {
+        d.push((sobra << 4) | (x >> 4))
+        sobra = x & 15
+    }
+    d.push(sobra << 4)
+    let turno = true
+    while d.len() < caben {
+        d.push(if turno { 0xec } else { 0x11 })
+        turno = !turno
+    }
+    d
+}
+
+/// Todos los bits en el orden en que se escriben: los trozos entremezclados, y detrás sus letras de repuesto.
+priv fn en_hilo(texto: str, t: u64) -> Vec<bool> {
+    let d = con_relleno(texto, CABEN[t])
+    let cada = CABEN[t] / TROZOS[t]
+    let tablas = haz_tablas()
+    let repuestos = [repuesto(tablas, d.view_of()[i * cada..(i + 1) * cada], REPUESTO[t]) for i in 0..TROZOS[t]]
+    let hilo: Vec<bool> = []
+    for i in 0..cada {
+        for trozo in 0..TROZOS[t] { pon_bits(mut hilo, d[trozo * cada + i]) }
+    }
+    for i in 0..REPUESTO[t] {
+        for r in repuestos { pon_bits(mut hilo, r[i]) }
+    }
+    hilo
+}
+
+/// Los ocho bits de un octeto, el que más vale primero.
+priv fn pon_bits(mut hilo: Vec<bool>, x: u8) {
+    for i in 0u8..8 { hilo.push((x >> (7 - i)) & 1 == 1) }
+}
+
+/// Lo que hace falta para dibujarlo en una página: lo que ocupa y el `d` de un `<path>`.
+@derive(Eq, Show)
+pub struct Trazo { pub lado: u64, pub d: str }
+
+/// Para una página: el dibujo de un `<path>`, con el tamaño que ocupa.
+pub fn trazo(texto: str) -> Trazo fails { testarudo.js.Fallo } {
+    let m = tablero(texto)?
+    let d = ""
+    for y in 0..m.len() { pon_fila(mut d, m[y], y) }
+    Trazo { lado: m.len() + 8, d }
+}
+
+/// Cada grupo de casillas negras seguidas es un rectángulo de una fila de alto.
+priv fn pon_fila(mut d: str, fila: Vec<bool>, y: u64) {
+    let desde: u64 = 0
+    for x in 0..fila.len() {
+        if !fila[x] {
+            desde = x + 1
+        } else if x + 1 == fila.len() || !fila[x + 1] {
+            let mide = x + 1 - desde
+            d.push("M${desde + 4} ${y + 4}h${mide}v1h-${mide}z")
+        }
+    }
+}
+
+/// Para la terminal: dos filas del tablero en cada línea, con dos casillas blancas alrededor.
+pub fn en_letras(texto: str) -> str fails { testarudo.js.Fallo } {
+    let m = tablero(texto)?
+    let r = ""
+    let filas = m.len() + 4 + m.len() % 2
+    for media in 0..filas / 2 {
+        for x in 0..m.len() + 4 {
+            let arriba = con_margen(m, x, media * 2)
+            let abajo = con_margen(m, x, media * 2 + 1)
+            r.push(letra_de(arriba, abajo))
+        }
+        r.push("\n")
+    }
+    r
+}
+
+/// La casilla en el tablero con su margen: fuera del dibujo es blanca.
+priv fn con_margen(m: Vec<Vec<bool>>, x: u64, y: u64) -> bool {
+    let lado = m.len()
+    x >= 2 && y >= 2 && x < lado + 2 && y < lado + 2 && m[y - 2][x - 2]
+}
+
+/// Dos casillas, una encima de otra, en una letra. La terminal es oscura: lo que se pinta es lo blanco.
+priv fn letra_de(arriba: bool, abajo: bool) -> str {
+    if arriba && abajo { " " } else if arriba { "▄" } else if abajo { "▀" } else { "█" }
+}

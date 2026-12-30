@@ -1,0 +1,47 @@
+/// Las letras de repuesto del código cuadrado (Reed-Solomon): con ellas se lee aunque falte un 15 %.
+/// Las cuentas se hacen con números de 0 a 255 en los que sumar es `^` y multiplicar es sumar en una tabla.
+namespace testarudo.qr
+
+/// Las dos tablas para multiplicar: `exp[i]` es 2 multiplicado `i` veces, y `log` es la vuelta.
+priv struct Tablas { priv exp: Vec<u8>, priv log: Vec<u64> }
+
+priv fn haz_tablas() -> Tablas {
+    let exp: Vec<u8> = []
+    let log: Vec<u64> = Vec.filled(256, 0)
+    let x: u32 = 1
+    for i in 0u64..255 {
+        exp.push(x.to_u8())
+        log[x.to_u64()] = i
+        x = (x << 1) ^ (if x > 127 { 0x11d } else { 0 })
+    }
+    Tablas { exp, log }
+}
+
+/// `a` por `b`, con esas cuentas.
+priv fn por(t: Tablas, a: u8, b: u8) -> u8 {
+    if a == 0 || b == 0 { 0 } else { t.exp[(t.log[a.to_u64()] + t.log[b.to_u64()]) % 255] }
+}
+
+/// El número por el que se divide para sacar `n` letras de repuesto.
+priv fn divisor(t: Tablas, n: u64) -> Vec<u8> {
+    let g: Vec<u8> = [1]
+    for i in 0..n {
+        let h = g.clone()
+        h.push(0)
+        for j in 0..g.len() { h[j + 1] ^= por(t, g[j], t.exp[i]) }
+        g = h
+    }
+    g
+}
+
+/// Las `n` letras de repuesto de un trozo: lo que sobra al dividir.
+priv fn repuesto(t: Tablas, d: [u8], n: u64) -> Vec<u8> {
+    let g = divisor(t, n)
+    let r = d.to_vec()
+    for _ in 0..n { r.push(0) }
+    for i in 0..d.len() {
+        let c = r[i]
+        for j in 0..g.len() { r[i + j] ^= por(t, g[j], c) }
+    }
+    r.view_of()[d.len()..].to_vec()
+}

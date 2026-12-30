@@ -1,0 +1,54 @@
+/// La orden escondida `--iguales`, para iguales.mjs. Por cada línea que lee escribe otra:
+///
+/// - entra `{"f": "qr.trazo", "a": ["hola"]}`: la función y sus argumentos;
+/// - sale `{"r": …}` con el resultado, `{"fallo": "…"}` si en JavaScript sería un `throw`,
+///   `{"mal": "…"}` si se ha pedido mal, o `{"no": "…"}` si esa función no está pasada.
+namespace testarudo
+
+/// Contesta a todas las líneas. Cada respuesta sale en cuanto se sabe: si una función revienta, quien
+/// pregunta sabe cuál ha sido porque es la primera sin contestar.
+priv fn contesta_todo()
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.io.TooLong } {
+    let lineas = std.io.StdinLineReader.new(std.io.Options.default())
+    while lineas.next_line_bytes()? is .Some(linea) {
+        let sale = contesta(linea).encode()
+        sale.push("\n")
+        std.sys.Stdio.write_out(sale)?
+    }
+}
+
+/// La respuesta a una línea.
+priv fn contesta(linea: [u8]) -> std.json.Value needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    try {
+        let pide = std.json.Value.parse_bytes(linea)?
+        let f = pide.get("f")?.as_str() ?? ""
+        let a = pide.get("a")?
+        match busca(f, a)? {
+            .Some(r) => con("r", move r),
+            .None => con("no", testarudo.js.de_texto(f)),
+        }
+    } catch {
+        testarudo.js.Fallo { mensaje } => con("fallo", testarudo.js.de_texto(mensaje)),
+        testarudo.js.MalPedido { que } => con("mal", testarudo.js.de_texto(que)),
+        std.json.Bad { .. } => con("mal", testarudo.js.de_texto("la línea no es JSON")),
+        NotFound => con("mal", testarudo.js.de_texto("faltan f o a")),
+    }
+}
+
+/// Busca la función en los cuatro registros.
+priv fn busca(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs }
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    if testarudo.registro.base(f, a)? is .Some(r) { return .Some(move r) }
+    if testarudo.registro.grupo1(f, a)? is .Some(r) { return .Some(move r) }
+    if testarudo.registro.grupo2(f, a)? is .Some(r) { return .Some(move r) }
+    testarudo.registro.grupo3(f, a)?
+}
+
+/// Un objeto con una sola pareja.
+priv fn con(clave: str, move valor: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, clave, move valor)
+    o.finish()
+}

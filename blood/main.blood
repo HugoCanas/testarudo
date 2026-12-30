@@ -1,0 +1,45 @@
+/// La orden `testarudo-blood`. Para una persona solo dibuja un código cuadrado; lo demás es para comprobar
+/// que lo pasado a Blood contesta lo mismo que el JavaScript, que es lo que se usa de verdad.
+namespace testarudo
+
+const AYUDA: str = """
+    testarudo-blood qr TEXTO    dibuja un código cuadrado para la cámara del móvil
+
+    Esto es una prueba. Lo que se usa es el Testarudo de siempre: node entra.mjs
+
+    """
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try { orden(std.os.args())? } catch {
+            testarudo.js.Fallo { mensaje } => {
+                std.sys.Stdio.eprintln(mensaje)
+                1
+            },
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("No he podido leer o escribir ($path): $kind")
+                1
+            },
+            std.io.TooLong { .. } => {
+                std.sys.Stdio.eprintln("Una de las líneas es demasiado larga")
+                1
+            },
+        }
+    }
+}
+
+/// Hace lo que se pide y contesta con el número con el que acaba el programa.
+priv fn orden(args: Vec<str>) -> u8
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { testarudo.js.Fallo, std.sys.IoError, std.io.TooLong } {
+    if args.len() == 1 && args[0] == "--iguales" {
+        contesta_todo()?
+        return 0
+    }
+    if args.len() == 2 && args[0] == "qr" {
+        std.sys.Stdio.write_out(testarudo.qr.en_letras(args[1])?)?
+        return 0
+    }
+    std.sys.Stdio.write_out(AYUDA)?
+    if args.is_empty() { 0 } else { 2 }
+}

@@ -1,0 +1,168 @@
+/// Las funciones de js/ y de qr/ que se pueden comparar con las de JavaScript.
+namespace testarudo.registro
+
+/// Llama a la función `f` con los argumentos `a`. Si no es de aquí, `.None`.
+pub fn base(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Fs }
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    if f.starts_with("qr.") { return de_qr(f, a)? }
+    if f.starts_with("texto.") { return de_texto(f, a)? }
+    if f.starts_with("numero.") { return de_numero(f, a)? }
+    if f.starts_with("regla.") { return de_regla(f, a)? }
+    if f.starts_with("fecha.") { return de_fecha(f, a)? }
+    .None
+}
+
+priv fn de_qr(f: str, a: std.json.Value) -> Option<std.json.Value>
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    match f {
+        "qr.tablero" => {
+            let m = testarudo.qr.tablero(testarudo.js.texto_en(a, 0)?)?
+            let filas = [testarudo.js.de_lista([testarudo.js.de_logico(c) for c in fila]) for fila in m]
+            .Some(testarudo.js.de_lista(move filas))
+        },
+        "qr.trazo" => {
+            let t = testarudo.qr.trazo(testarudo.js.texto_en(a, 0)?)?
+            let o = std.json.object()
+            testarudo.js.pon(mut o, "lado", std.json.Value.from_u64(t.lado))
+            testarudo.js.pon(mut o, "d", testarudo.js.de_texto(t.d))
+            .Some(o.finish())
+        },
+        "qr.enLetras" => {
+            .Some(testarudo.js.de_texto(testarudo.qr.en_letras(testarudo.js.texto_en(a, 0)?)?))
+        },
+        _ => .None,
+    }
+}
+
+priv fn de_texto(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
+    let s = testarudo.js.texto_en(a, 0)?
+    match f {
+        "texto.minusculas" => .Some(testarudo.js.de_texto(testarudo.js.minusculas(s))),
+        "texto.mayusculas" => .Some(testarudo.js.de_texto(testarudo.js.mayusculas(s))),
+        "texto.descompuesta" => .Some(testarudo.js.de_texto(testarudo.js.descompuesta(s))),
+        "texto.sinMarcas" => .Some(testarudo.js.de_texto(testarudo.js.sin_marcas(s))),
+        "texto.recorta" => .Some(testarudo.js.de_texto(testarudo.js.recorta(s))),
+        "texto.recortaInicio" => .Some(testarudo.js.de_texto(testarudo.js.recorta_inicio(s))),
+        "texto.recortaFin" => .Some(testarudo.js.de_texto(testarudo.js.recorta_fin(s))),
+        "texto.cambiaEspacios" => {
+            let por = testarudo.js.texto_en(a, 1)?
+            .Some(testarudo.js.de_texto(testarudo.js.cambia_espacios(s, por)))
+        },
+        "texto.aOcteto" => {
+            let k = testarudo.js.entero_en(a, 1)?
+            .Some(std.json.Value.from_u64(testarudo.js.a_octeto(s, k.to_u64())))
+        },
+        "texto.largo" => .Some(std.json.Value.from_u64(testarudo.js.largo(s))),
+        "texto.corta" => {
+            let desde = testarudo.js.entero_en(a, 1)?
+            let hasta = testarudo.js.entero_en(a, 2)?
+            .Some(testarudo.js.de_texto(testarudo.js.corta(s, desde, hasta)))
+        },
+        "texto.indiceDe" => {
+            let que = testarudo.js.texto_en(a, 1)?
+            match testarudo.js.indice_de(s, que) {
+                .Some(i) => .Some(std.json.Value.from_u64(i)),
+                .None => .Some(std.json.Value.from_i64(-1)),
+            }
+        },
+        "texto.clases" => .Some(testarudo.js.de_texto(clases(s))),
+        _ => .None,
+    }
+}
+
+/// Por cada letra del texto, un número con un bit por cada clase a la que pertenece.
+priv fn clases(s: str) -> str {
+    let r = ""
+    for c: u32 in s.chars() {
+        let n: u64 = 0
+        if testarudo.js.es_letra(c) { n |= 1 }
+        if testarudo.js.es_numero(c) { n |= 2 }
+        if testarudo.js.es_marca(c) { n |= 4 }
+        if testarudo.js.es_mayuscula(c) { n |= 8 }
+        if testarudo.js.es_simbolo(c) { n |= 16 }
+        if testarudo.js.es_privada(c) { n |= 32 }
+        if testarudo.js.es_espacio(c) { n |= 64 }
+        if testarudo.js.es_cifra(c) { n |= 128 }
+        if testarudo.js.es_de_palabra(c) { n |= 256 }
+        r.push_u64(n)
+        r.push(" ")
+    }
+    r
+}
+
+priv fn de_numero(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
+    match f {
+        "numero.deNumero" => .Some(testarudo.js.de_texto(testarudo.js.de_numero(testarudo.js.decimal_en(a, 0)?))),
+        "numero.redondea" => .Some(testarudo.js.de_decimal(testarudo.js.redondea(testarudo.js.decimal_en(a, 0)?))),
+        "numero.sonCifras" => .Some(testarudo.js.de_logico(testarudo.js.son_cifras(testarudo.js.texto_en(a, 0)?))),
+        _ => .None,
+    }
+}
+
+/// Los argumentos son el patrón, las banderas y el texto.
+priv fn de_regla(f: str, a: std.json.Value) -> Option<std.json.Value>
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    let r = testarudo.js.regla_de_fuera(testarudo.js.texto_en(a, 0)?, testarudo.js.texto_en(a, 1)?)?
+    let s = testarudo.js.texto_en(a, 2)?
+    match f {
+        "regla.todas" => .Some(testarudo.js.de_lista([hallado(h, s) for h in r.todas(s)])),
+        "regla.prueba" => .Some(testarudo.js.de_logico(r.prueba(s))),
+        "regla.cambia" => .Some(testarudo.js.de_texto(r.cambia(s, { h => "<${h.texto(s)}>" }))),
+        "regla.pon" => .Some(testarudo.js.de_texto(r.cambia_todo(s, testarudo.js.texto_en(a, 3)?))),
+        "regla.fecha" => .Some(testarudo.js.de_textos([
+            testarudo.js.regla(r"\s+$", "").cambia_todo(s, ""),
+            el_mes(r, s) ?? "no hay",
+        ])),
+        "regla.parte" => .Some(testarudo.js.de_textos(r.parte(s))),
+        _ => .None,
+    }
+}
+
+/// Lo que hay en el grupo `mes` de la primera vez que se cumple.
+priv fn el_mes(r: testarudo.js.Regla, s: str) -> Option<str> {
+    match r.busca(s) {
+        .Some(h) => r.con_nombre(h, s, "mes"),
+        .None => .None,
+    }
+}
+
+/// Dónde está, contado como en JavaScript, y el texto de cada grupo.
+priv fn hallado(h: testarudo.js.Hallazgo, s: str) -> std.json.Value {
+    let l: Vec<std.json.Value> = [std.json.Value.from_u64(testarudo.js.a_trozo(s, h.desde))]
+    for i in 0..h.cuantos() {
+        l.push(match h.grupo(s, i) {
+            .Some(g) => testarudo.js.de_texto(g),
+            .None => testarudo.js.indefinido(),
+        })
+    }
+    testarudo.js.de_lista(move l)
+}
+
+/// El primer argumento es el sitio, como `Europe/Madrid`.
+priv fn de_fecha(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Fs }
+    fails { testarudo.js.MalPedido } {
+    let z = testarudo.js.zona(testarudo.js.texto_en(a, 0)?)
+    match f {
+        "fecha.partes" => {
+            let p = testarudo.js.partes_de(z, testarudo.js.entero_en(a, 1)?)
+            let l = [std.json.Value.from_i64(n) for n in [p.ano, p.mes, p.dia, p.hora, p.minuto, p.segundo, p.ms, p.semana]]
+            .Some(testarudo.js.de_lista(move l))
+        },
+        "fecha.momento" => {
+            let p = testarudo.js.Partes {
+                ano: testarudo.js.entero_en(a, 1)?,
+                mes: testarudo.js.entero_en(a, 2)?,
+                dia: testarudo.js.entero_en(a, 3)?,
+                hora: testarudo.js.entero_en(a, 4)?,
+                minuto: testarudo.js.entero_en(a, 5)?,
+                segundo: testarudo.js.entero_en(a, 6)?,
+                ms: testarudo.js.entero_en(a, 7)?,
+            }
+            .Some(std.json.Value.from_i64(testarudo.js.momento_de(z, p)))
+        },
+        "fecha.iso" => .Some(testarudo.js.de_texto(testarudo.js.en_iso(testarudo.js.entero_en(a, 1)?))),
+        _ => .None,
+    }
+}

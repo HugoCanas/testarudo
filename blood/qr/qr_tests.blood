@@ -1,0 +1,20 @@
+/// Lo básico del código cuadrado. Que sea igual que el de qr.mjs lo mira iguales.mjs.
+namespace testarudo.qr
+
+test "crece con el texto y a partir de 106 octetos ya no cabe" {
+    assert tablero("")?.len() == 21
+    assert tablero("x".repeat(106))?.len() == 41
+    assert (try tablero("x".repeat(107))).is_err()
+}
+
+test "el trazo cuenta el margen" {
+    let t = trazo("hola")?
+    assert t.lado == 29
+    assert t.d.starts_with("M4 4h7v1h-7z")
+}
+
+test "en letras, todas las lineas miden lo mismo" {
+    let lineas = en_letras("hola")?.lines()
+    assert lineas.len() == 13
+    for l in lineas { assert testarudo.js.largo(l) == 25 }
+}
