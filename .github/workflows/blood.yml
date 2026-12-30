@@ -1,0 +1,47 @@
+# Comprueba lo que está pasado a Blood (la carpeta blood/): que compila y que contesta lo mismo que el JavaScript. Solo cuando se toca algo de allí.
+name: Blood
+on:
+  push:
+    paths: ['blood/**', '.github/workflows/blood.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: # si se sube algo más, lo de antes ya no hace falta
+  group: blood-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  iguales:
+    name: Blood contesta lo mismo que el JavaScript
+    runs-on: ubuntu-24.04 # ya trae el Clang que hace falta para compilar
+    timeout-minutes: 15
+    env:
+      VERSION: 0.0.26
+      # La huella del archivo que se baja: si algún día no es el mismo, esto se para antes de abrirlo
+      HUELLA: 48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.24.0 # exacta: cada Node trae su Unicode, y js/tablas.blood está hecha con el de esta
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts # algunos archivos de Testarudo no se abren sin sus paquetes, aunque aquí no se usen
+      - name: Bajar Blood y comprobar que es el de verdad
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --output blood.tar.gz "https://github.com/anomalyco/blood/releases/download/v$VERSION/blood-$VERSION-linux-x86_64.tar.gz"
+          echo "$HUELLA  blood.tar.gz" | sha256sum --check
+          mkdir blood && tar -xzf blood.tar.gz -C blood
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - run: blood pkg fetch # los dos paquetes de Blood que se usan, los que dice package.lock
+        working-directory: blood
+      - run: blood check --frozen
+        working-directory: blood
+      - run: blood lint
+        working-directory: blood
+      - run: blood test
+        working-directory: blood
+      - run: blood build -o salida/testarudo-blood
+        working-directory: blood
+      - run: node blood/iguales.mjs --casos=5000
+      - name: Las tablas de letras son las que salen de tablas.mjs
+        run: node blood/tablas.mjs && git diff --exit-code -- blood/js/tablas.blood
