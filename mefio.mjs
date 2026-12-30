@@ -15,7 +15,7 @@ import { ayudas } from './dentro.mjs';
 import { claveDe, direccionDe, NO_ABRE, urlDe } from './direcciones.mjs';
 import { consejos, dominioDe, enlacesDe, esDe, esDentro, juicio, loQuePide, miraDireccion, miraMensaje, miraPagina, mirada, ORDEN, PRISA, prisas, quienMira, relojes, sePresenta, SIN_CASA, TITULO, trucos } from './enganos.mjs';
 import { buscaIA, leeJSON, turno, veFotos } from './ia.mjs';
-import { di, LENGUA, LENGUA_WEB } from './idioma.mjs';
+import { di, IDIOMA, LENGUA, LENGUA_WEB } from './idioma.mjs';
 import { pagina, seguro } from './informe.mjs';
 import { NO_TOCAR } from './juzga.mjs';
 
@@ -210,7 +210,7 @@ function informeDe(r) {
 <section class="haz"><h2>${di`Qué hacer`}</h2>${r.consejos.length > 1 ? `<ol>${r.consejos.map((x) => `<li>${seguro(x)}</li>`).join('')}</ol>` : `<p>${seguro(r.consejos[0])}</p>`}</section>
 <section class="fio" style="margin-top:0"><div>${graves.length ? `<ul>${graves.map(linea).join('')}</ul>` : ''}${datos.length ? `<h2 style="font-size:1.375rem;margin:${graves.length ? '2.5rem' : '0'} 0 1rem">${di`Y además`}</h2><ul>${datos.map(linea).join('')}</ul>` : ''}</div>
 <aside class="vista">${f ? `<figure><img src="${f.movil ?? f.pc}" alt="${seguro(di`Lo que se ve al abrirlo`)}"><figcaption>${seguro(di`Lo que se ve al abrirlo. Lo he abierto yo en un navegador vacío: no he escrito ni pulsado nada.`)}</figcaption></figure>` : r.abiertas[0]?.cae ? `<p>${seguro(r.abiertas[0].cae)}</p>` : r.sinAbrir ? `<p>${seguro(r.sinAbrir)}</p>` : ''}</aside></section>
-${r.texto ? `<section><h2>${di`El mensaje`}</h2><blockquote class="mensaje">${seguro(r.texto)}</blockquote></section>` : ''}</main><footer>${seguro(di`Mirado el ${new Date(r.cuando).toLocaleString(LENGUA, { dateStyle: 'long', timeStyle: 'short' })}. Son pistas, no una garantía: que no haya nada raro no quiere decir que sea de fiar.`)}</footer>`, r.que);
+${r.texto ? `<section><h2>${di`El mensaje`}</h2><blockquote class="mensaje">${seguro(r.texto)}</blockquote></section>` : ''}</main><footer>${seguro(di`Mirado el ${new Date(r.cuando).toLocaleString(LENGUA, { dateStyle: 'long', timeStyle: 'short' })}. Son pistas, no una garantía: que no haya nada raro no quiere decir que sea de fiar.`)}</footer>`, r.que, IDIOMA);
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
