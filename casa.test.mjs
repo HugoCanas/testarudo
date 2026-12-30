@@ -271,6 +271,14 @@ it('antes de que una foto salga del ordenador se pregunta en la página, una vez
     sabe = true; await p.reload(); await p.locator('.quien').waitFor(); await p.locator('.la-foto').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer }); await puesta.getByText('se le manda, como me dijiste').waitFor(); await puesta.getByRole('button', { name: 'No mandarle más fotos' }).waitFor(); assert.deepEqual(fallos, []);
   } finally { await n.close(); c.cierra(); }
 });
+it('no se pone al día con una rutina a medias, y mientras se pone no empieza nada', async () => {
+  const { nuevaRutina, quitaRutina } = await import('./rutinas.mjs'), { x } = await nuevaRutina({ que: 'cuéntame algo', hora: '8:00' }), sha = 'a'.repeat(40); let sueltaIa, sueltaNueva, puestas = 0; const espera2 = async (f) => { for (let i = 0; i < 100 && !(await f()); i++) await new Promise((ok) => { setTimeout(ok, 50); }); };
+  const { c } = await conGuias([], { buscaIa: () => new Promise((ok) => { sueltaIa = ok; }), alDia: { hayOtra: async () => ({ estado: 'nueva', sha, dice: '' }), actualiza: () => { puestas++; return new Promise((ok) => { sueltaNueva = () => ok({ dice: 'Hecho.' }); }); } } });
+  try {
+    await manda(c, 'version', {}); await manda(c, 'rutina', { id: x.id }); await espera2(() => sueltaIa); assert.match((await manda(c, 'actualiza', { sha })).fallo, /Estoy haciendo algo/); assert.equal(puestas, 0); sueltaIa(undefined);
+    let pone; await espera2(async () => { pone = manda(c, 'actualiza', { sha }); await Promise.race([pone, espera2(() => puestas)]); return puestas; }); assert.equal(puestas, 1); assert.match((await manda(c, 'pide', { texto: 'hola' })).fallo, /Me estoy poniendo al día/); assert.match((await manda(c, 'actualiza', { sha })).fallo, /Ya está en ello/); sueltaNueva(); assert.equal((await pone).dice, 'Hecho.');
+  } finally { await quitaRutina(x.id); c.cierra(); }
+});
 it('«Que la use una IA» también pregunta por las fotos, ahí mismo y una sola vez, y dice cuáles piensan en Internet', async () => {
   const nube = { id: 'kimi-k2:cloud', nube: 'ollama.com', manos: true, ojos: true }, casera = { id: 'casera:4b', manos: true, ojos: true, encendido: true }, van = []; let modelos = [casera, nube];
   const { c } = await conGuias([], { ias: async () => [{ nombre: 'Ollama', url: 'http://127.0.0.1:11434/v1', modelos }], trabajos: { prueba: (x) => { van.push([x.modelo, fotosFuera({ url: 'http://127.0.0.1:11434/v1', modelo: 'kimi-k2:cloud' })]); return ['-e', '0']; } } }), n = await lanza();
