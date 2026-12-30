@@ -240,6 +240,11 @@ test('si otro programa no suelta el cuaderno, no se hace nada, pero tampoco se q
   assert.equal(texto(await a.usa('read_file', { path: s.archivo('a.txt') })), 'hola'); await a.cierra();
 });
 
+test('no se fía de una carpeta donde puede escribir cualquiera', { skip: WINDOWS && 'allí los permisos son otra cosa' }, async () => {
+  const s = sitio(), suya = join(s.d, 'suya'); mkdirSync(suya); chmodSync(suya, 0o777); const a = await app(s, { saluda: false }); assert.notEqual(await a.fin, 0); assert.match(a.errores(), /puede escribir cualquier usuario/); assert.equal(s.llego().length, 0);
+  chmodSync(suya, 0o755); const b = await app(s); assert.equal(texto(await b.usa('read_file', { path: s.archivo('a.txt') })), 'hola'); await b.cierra(); assert.equal(statSync(join(suya, 'registro.jsonl')).mode & 0o777, 0o600);
+});
+
 test('lo que no se acaba no se queda en memoria', async () => {
   const s = sitio(), a = await app(s), q = 'y'.repeat(8e6); for (let i = 0; i < 40; i++) a.usa('get_nothing', { q }); await hasta(() => s.usos().length === 40, 'que lleguen todas', 60000); const kb = ocupa(a.p.pid); assert.ok(kb < 350000, `ocupaba ${Math.round(kb / 1024)} MB`); a.p.kill('SIGKILL'); await a.fin;
 });

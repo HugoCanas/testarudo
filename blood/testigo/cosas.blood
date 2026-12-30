@@ -373,11 +373,12 @@ test "dentro de una carpeta, también con .. y con nombres que se parecen" {
         let c = std.sys.Fs.resolve(t.path())?
         std.sys.Fs.make_dir_all("$c/uno")?
         std.sys.Fs.make_dir_all("$c/dos")?
-        std.sys.Fs.symlink("$c/dos", "$c/uno/enlace")?
+        // En Windows hacer enlaces pide permisos que casi nadie tiene: allí lo mira prueba.mjs con otra clase de enlace
+        if !std.os.windows() { std.sys.Fs.symlink("$c/dos", "$c/uno/enlace")? }
         let uno = std.sys.Fs.resolve("$c/uno")?
         assert estan_dentro(uno, ["$c/uno/nuevo.txt"])
         assert !estan_dentro(uno, ["$c/uno/../dos/x"])
-        assert !estan_dentro(uno, ["$c/uno/enlace/x"])
+        assert std.os.windows() || !estan_dentro(uno, ["$c/uno/enlace/x"])
         assert !estan_dentro(uno, ["$c/uno/a", "/etc/hosts"])
         assert carpeta_ofrecida(["$c/uno/a.txt"]) == .Some(uno.clone())
         assert carpeta_ofrecida(["/a.txt"]) is .None
