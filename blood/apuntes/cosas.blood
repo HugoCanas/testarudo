@@ -40,8 +40,6 @@ const PARTE: str = "(?:de|del|la|las|los|y|da|dos|van|von|der)"
 /// Lo que hace falta para encontrarlo todo. Prepararlo cuesta más que usarlo: se hace una vez.
 pub struct Cosas {
     pub fechas: Fechas
-    /// El día de hoy de verdad: un teléfono no puede ser una fecha
-    priv hoy: Dia
     priv correo: testarudo.js.Regla
     priv iban: testarudo.js.Regla
     priv dni: testarudo.js.Regla
@@ -60,10 +58,10 @@ pub struct Cosas {
     priv de_pila: testarudo.js.Regla
 }
 
-pub fn Cosas.new(hoy: Dia) -> Cosas {
+pub fn Cosas.new() -> Cosas {
     let entero = "$NOMBRE(?:(?: $PARTE)* $NOMBRE){0,4}"
     Cosas {
-        fechas: Fechas.new(), hoy,
+        fechas: Fechas.new(),
         correo: testarudo.js.regla(r"[\w.+-]+@[\p{L}\d-]+(?:\.[\p{L}\d-]+)+", "u"),
         iban: testarudo.js.regla(r"\b[A-Z]{2}\d{2}(?:[ -]?[A-Z\d]{4}){3,7}(?:[ -]?[A-Z\d]{1,3})?\b", ""),
         dni: testarudo.js.regla(r"\b(?:\d{1,2}\.?\d{3}\.?\d{3}|[XYZ][ -]?\d{7})[ -]?[A-Z]\b", "i"),
@@ -81,8 +79,9 @@ pub fn Cosas.new(hoy: Dia) -> Cosas {
     }
 }
 
-/// Las cosas de esa clase que hay en el texto. De las que no tienen una forma propia, ninguna.
-pub fn Cosas.las_de(c: Cosas, clase: Clase, t: str) -> Vec<Visto> {
+/// Las cosas de esa clase que hay en el texto. De las que no tienen una forma propia, ninguna. `hoy` es para saber
+/// qué cifras son una fecha.
+pub fn Cosas.las_de(c: Cosas, clase: Clase, t: str, hoy: Dia) -> Vec<Visto> {
     match clase {
         .Correo => tal_cual(c.correo, t),
         .Postal => tal_cual(c.postal, t),
@@ -92,7 +91,7 @@ pub fn Cosas.las_de(c: Cosas, clase: Clase, t: str) -> Vec<Visto> {
             for x in tal_cual(c.dni, t) { if c.del_dni(x.de) is .Some(valor) { l.push(Visto { valor, de: x.de.clone() }) } }
             l
         },
-        .Telefono => c.telefonos(t),
+        .Telefono => c.telefonos(t, hoy),
         .Web => [c.web_entera(x.de) for x in tal_cual(c.web, t)],
         _ => [],
     }
@@ -115,9 +114,9 @@ priv fn Cosas.del_dni(c: Cosas, t: str) -> Option<str> {
 }
 
 /// Los teléfonos. Antes se tapan las cuentas, los DNI y las fechas, que también son cifras seguidas.
-priv fn Cosas.telefonos(c: Cosas, t: str) -> Vec<Visto> {
+priv fn Cosas.telefonos(c: Cosas, t: str, hoy: Dia) -> Vec<Visto> {
     let sin = t.clone()
-    for l in [c.las_de(.Iban, t), c.las_de(.Dni, t), c.fechas.fechas_en(t, c.hoy, false)] {
+    for l in [c.las_de(.Iban, t, hoy), c.las_de(.Dni, t, hoy), c.fechas.fechas_en(t, hoy, false)] {
         for x in l { sin = sin.replace(x.de, espacios(testarudo.js.largo(x.de))) }
     }
     let l: Vec<Visto> = []

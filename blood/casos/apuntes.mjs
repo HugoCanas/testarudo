@@ -52,7 +52,7 @@ export function unasCasillas(azar) {
 }
 /** Lo que podría contestar una IA: lo que hay en el texto, algo parecido, un invento o cualquier cosa. */
 function contesta(azar, t) {
-  const { elige, entero, uno, varias, texto } = azar, palabras = t.split(/\s+/), v = () => elige([() => { const i = entero(0, palabras.length); return palabras.slice(i, i + entero(1, 4)).join(' '); }, () => elige(DATOS), () => elige(GENTE), () => unaFecha(azar), () => unaHora(azar), () => elige(elige(OPCIONES)), () => elige(['', 'sí', 'Si', 'no', 'No consta', 'n/a', 'null', '…', 'vacío', 'no aparece en el texto', '2027-02-31', '2027-13-01', '25:99', 3, 2.5, null, true, ['a', null, 1], { a: 1 }]), () => texto(3)])();
+  const { elige, entero, uno, varias, texto } = azar, palabras = t.split(/\s+/), v = () => elige([() => { const i = entero(0, palabras.length); return palabras.slice(i, i + entero(1, 4)).join(' '); }, () => elige(DATOS), () => elige(GENTE), () => unaFecha(azar), () => unaHora(azar), () => elige(elige(OPCIONES)), () => elige(['', 'sí', 'Si', 'no', 'No consta', 'n/a', 'null', '…', 'vacío', 'no aparece en el texto', '2027-02-31', '2027-13-01', '2027-02-29', '25:99', '24:00', '17:60', 3, 2.5, null, true, ['a', null, 1], { a: 1 }]), () => texto(3)])();
   const j = JSON.stringify(Object.fromEntries(varias(entero(0, 9), (i) => [`c${i + 1}`, v()])));
   return elige([j, j, j, j, j, `Aquí lo tienes:\n\`\`\`json\n${j}\n\`\`\``, `${j} }`, j.slice(0, -3), '', 'no sé', '} {']);
 }

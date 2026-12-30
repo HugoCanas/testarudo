@@ -6,7 +6,7 @@ namespace testarudo.registro
 
 /// Llama a la función `f` con los argumentos `a`. Si no es de este grupo, `.None`.
 pub fn grupo2(f: str, a: std.json.Value) -> Option<std.json.Value>
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs }
+    needs { std.sys.Env, std.sys.Fs }
     fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
     if f.starts_with("dicho.") { return testarudo.registro.dos.de_dicho(f, a)? }
     if f.starts_with("patron.") { return testarudo.registro.dos.de_patron(f, a)? }

@@ -114,6 +114,7 @@ pub struct Fechas {
     priv con_parte: testarudo.js.Regla
     priv mediodia: testarudo.js.Regla
     priv tarde: testarudo.js.Regla
+    priv noche: testarudo.js.Regla
     priv madrugada: testarudo.js.Regla
 }
 
@@ -136,7 +137,8 @@ pub fn Fechas.new() -> Fechas {
         con_letras: suelto("(?:(?:a|sobre) las? |at )($numero)(?: (y media|y cuarto|menos cuarto))?(?: ?h(?:oras)?)?(?: ?(?:de|por) la (mañana|tarde|noche|madrugada)| ?([ap]\\.?m\\.?))?"),
         con_parte: suelto(r"(\d{1,2}) ?(?:([ap]\.?m\.?)|h|(?:de|por) la (mañana|tarde|noche|madrugada))"),
         mediodia: suelto("(?:al |a )?mediod[ií]a|noon"),
-        tarde: testarudo.js.regla("tarde|noche|^p", "i"),
+        tarde: testarudo.js.regla("tarde|^p", "i"),
+        noche: testarudo.js.regla("noche", "i"),
         madrugada: testarudo.js.regla("madrugada|^a", "i"),
     }
 }
@@ -246,9 +248,8 @@ pub fn Fechas.horas_en(f: Fechas, t: str) -> Vec<Visto> {
     }
     for m in f.con_letras.todas(t) {
         let n = cifra(m.grupo(t, 1) ?? "") ?? continue
-        let y = m.grupo(t, 2) ?? ""
-        // La expresión no mira si va en mayúsculas, pero esto en JavaScript sí
-        let menos = y.contains("menos")
+        let y = testarudo.js.minusculas(m.grupo(t, 2) ?? "")
+        let menos = y.starts_with("menos")
         let minutos = if y.is_empty() { "00" } else if y.contains("media") { "30" } else if menos { "45" } else { "15" }
         f.pon_hora(mut r, m, if menos { n - 1.0 } else { n }, minutos, m.grupo(t, 3) ?? m.grupo(t, 4) ?? "")
     }
@@ -265,11 +266,13 @@ priv fn es_precio(s: str) -> bool {
     testarudo.js.son_cifras(s[..at].clone()) && testarudo.js.son_cifras(s[at + 1..].clone())
 }
 
-/// Apunta una hora, si existe. `parte`: «de la tarde» o «pm» suman doce.
+/// Apunta una hora, si existe. `parte`: «de la tarde» o «pm» suman doce. De noche, las 12 son las 00:00 y de la 1 a
+/// las 5 ya es de madrugada.
 priv fn Fechas.pon_hora(f: Fechas, mut r: Hallados, m: testarudo.js.Hallazgo, hora: f64, minutos: str, parte: str) {
     if !(hora >= 0.0 && hora < 24.0) || a_numero(minutos) > 59.0 { return }
     let n = hora
-    if f.tarde.prueba(parte) && n < 12.0 { n += 12.0 }
-    if f.madrugada.prueba(parte) && n == 12.0 { n = 0.0 }
+    let noche = f.noche.prueba(parte)
+    if (f.tarde.prueba(parte) || (noche && n > 5.0)) && n < 12.0 { n += 12.0 }
+    if (noche || f.madrugada.prueba(parte)) && n == 12.0 { n = 0.0 }
     r.apunta(m, "${testarudo.js.con_ceros(n.to_i64(), 2)}:$minutos")
 }

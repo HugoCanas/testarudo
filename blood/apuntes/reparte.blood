@@ -29,10 +29,10 @@ pub struct Apuntes {
     priv tres_letras: testarudo.js.Regla
 }
 
-pub fn Apuntes.new(hoy: Dia) -> Apuntes {
+pub fn Apuntes.new() -> Apuntes {
     let numero = numero()
     Apuntes {
-        cosas: Cosas.new(hoy),
+        cosas: Cosas.new(),
         clases: Clases.new(),
         renglon: testarudo.js.regla(r"^\s*(?:[-*•·]\s*)?([^:=\n]{2,40}?)\s*[:=]\s*(\S.*?)\s*$", "u"),
         no_es_nombre: testarudo.js.regla(r"//|\d$", ""),
@@ -317,10 +317,10 @@ priv fn hay_apellidos(l: Vec<Pregunta>) -> bool {
 /// Un correo, un teléfono… el de su renglón, o el único que haya.
 priv fn Apuntes.pon_cosa(a: Apuntes, mut r: Reparto, k: u64, p: Pregunta) fails { testarudo.js.Fallo } {
     if a.suyo(r, p.campo.nombre) is .Some(x) {
-        let l = a.cosas.las_de(p.clase, x.vale)
+        let l = a.cosas.las_de(p.clase, x.vale, r.hoy)
         if !l.is_empty() { return a.pon(mut r, k, l[0].valor, l[0].de)? }
     }
-    let todas = a.cosas.las_de(p.clase, r.texto)
+    let todas = a.cosas.las_de(p.clase, r.texto, r.hoy)
     if todas.len() == 1 { a.pon(mut r, k, todas[0].valor, todas[0].de)? }
 }
 

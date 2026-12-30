@@ -31,7 +31,7 @@ pub fn Apuntes.encargo(a: Apuntes, texto: str, campos: Vec<Campo>, hechos: Vec<P
     let huecos: Vec<Hueco> = []
     for p in a.clases.preguntas(campos) {
         if p.clase == .Nunca || ya_esta(p, hechos) { continue }
-        let hay = testarudo.listas.sin_repetir(valores(a.cosas.las_de(p.clase, texto)))
+        let hay = testarudo.listas.sin_repetir(valores(a.cosas.las_de(p.clase, texto, hoy)))
         // Un teléfono o un correo que no han visto las reglas es que no está: ni se pregunta. Si hay varios, que elija entre esos
         if p.clase.es_segura() && hay.is_empty() { continue }
         if huecos.len() < 30 { huecos.push(Hueco { valen: que_valen(p, hay), pista: pista_de(p, hay), p: p.clone() }) }
@@ -161,14 +161,12 @@ priv fn Apuntes.lo_que_vale(a: Apuntes, e: Encargo, p: Pregunta, v: str) -> Opti
         .Opcion => if p.rotulos.contains(v) { .Some(buena(v, if esta { .Some(v.clone()) } else { .None })) } else { .None },
         .Marca => if testarudo.js.regla(r"^s[ií]$", "i").prueba(v) { .Some(buena(v, .None)) } else { .None },
         .Fecha => {
-            let l = a.cosas.fechas.fechas_en(v, e.hoy, e.mes_primero)
-            let f = if a.clases.fecha_iso.prueba(v) { v.clone() } else if l.is_empty() { return .None } else { l[0].valor.clone() }
-            if !vale_de_fecha(f) { return .None }
+            // Un día que no existe, como el 31 de febrero, no lo encuentra
+            let f = el_primero(a.cosas.fechas.fechas_en(v, e.hoy, e.mes_primero))?
             .Some(buena(f, donde_esta(a.cosas.fechas.fechas_en(e.texto, e.hoy, e.mes_primero), f)))
         },
         .Hora => {
-            let l = a.cosas.fechas.horas_en(v)
-            let h = if !l.is_empty() { l[0].valor.clone() } else if testarudo.js.regla(r"^\d\d:\d\d$", "").prueba(v) { v.clone() } else { return .None }
+            let h = el_primero(a.cosas.fechas.horas_en(v))?
             .Some(buena(h, donde_esta(a.cosas.fechas.horas_en(e.texto), h)))
         },
         .Numero => {
@@ -179,19 +177,13 @@ priv fn Apuntes.lo_que_vale(a: Apuntes, e: Encargo, p: Pregunta, v: str) -> Opti
         },
         _ => {
             if !casi_todo_esta(dice, testarudo.dicho.llano(v)) { return .None }
-            if p.clase.es_segura() && p.clase != .Postal && a.cosas.las_de(p.clase, v).is_empty() { return .None }
+            if p.clase.es_segura() && p.clase != .Postal && a.cosas.las_de(p.clase, v, e.hoy).is_empty() { return .None }
             .Some(buena(v, if esta && !e.dichos.contains(testarudo.dicho.llano(v)) { .Some(v.clone()) } else { .None }))
         },
     }
 }
 
-/// `new Date('2027-03-15')` no mira cuántos días tiene el mes: del 1 al 31 vale todo.
-priv fn vale_de_fecha(f: str) -> bool {
-    let n = f.len()
-    let mes = a_numero(f[n - 5..n - 3].clone())
-    let dia = a_numero(f[n - 2..].clone())
-    mes >= 1.0 && mes <= 12.0 && dia >= 1.0 && dia <= 31.0
-}
+priv fn el_primero(l: Vec<Visto>) -> Option<str> { if l.is_empty() { .None } else { .Some(l[0].valor.clone()) } }
 
 priv fn donde_esta(l: Vec<Visto>, valor: str) -> Option<str> {
     for x in l { if x.valor == valor { return .Some(x.de.clone()) } }

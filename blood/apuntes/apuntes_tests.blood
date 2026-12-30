@@ -18,8 +18,19 @@ test "entiende las fechas y las horas como las dice la gente" {
     assert l.len() == 1 && l[0].valor == "17:30"
 }
 
+/// La primera hora de un texto, o vacío.
+priv fn hora(t: str) -> str {
+    for x in Fechas.new().horas_en(t) { return x.valor.clone() }
+    ""
+}
+
+test "la hora se entiende también en mayúsculas, y las doce de la noche no son las del mediodía" {
+    assert hora("A LAS 5 Y MEDIA") == "05:30" && hora("A LAS 5 MENOS CUARTO") == "04:45"
+    assert hora("a las 12 de la noche") == "00:00" && hora("a las 9 de la noche") == "21:00"
+}
+
 test "reparte un correo por las casillas, y no se cree un DNI con otra letra" {
-    let a = Apuntes.new(ese_lunes())
+    let a = Apuntes.new()
     let campos: Vec<Campo> = [Campo { nombre: "Nombre" }, Campo { nombre: "Apellidos" }, Campo { nombre: "DNI" }]
     let bien = a.reparte("Soy María José Gil y mi DNI es 12345678Z.", campos, ese_lunes(), false)?
     assert [x.dice.clone() for x in bien] == ["María José", "Gil", "12345678Z"]
@@ -27,8 +38,22 @@ test "reparte un correo por las casillas, y no se cree un DNI con otra letra" {
 }
 
 test "de lo que dice la IA, solo vale lo que está en el texto" {
-    let a = Apuntes.new(ese_lunes())
+    let a = Apuntes.new()
     let t = "Uno es celíaco y venimos con un bebé."
     let e = a.encargo(t, [Campo { nombre: "Alergias" }, Campo { nombre: "Provincia" }], [], ese_lunes(), false)
     assert e is .Some(x) && a.lee(x, "{\"c1\":\"Uno es celíaco\",\"c2\":\"Vizcaya\"}")?.len() == 1
+}
+
+test "un día o una hora que no existen no se ponen" {
+    let a = Apuntes.new()
+    let campos: Vec<Campo> = [Campo { nombre: "Día", tipo: "date" }, Campo { nombre: "Hora", tipo: "time" }]
+    let e = a.encargo("Quiero una cita", campos, [], ese_lunes(), false) ?? return
+    assert a.lee(e, "{\"c1\":\"2027-02-28\",\"c2\":\"17:30\"}")?.len() == 2
+    assert a.lee(e, "{\"c1\":\"2027-02-31\",\"c2\":\"25:99\"}")?.is_empty()
+}
+
+test "un teléfono pegado a una fecha se busca con el día que se le da" {
+    let hoy = Dia.de(testarudo.js.Partes { ano: 2028, mes: 0, dia: 10 })
+    let l = Apuntes.new().reparte("Quedamos el febrero 29 612 345 678", [Campo { nombre: "Teléfono", tipo: "tel" }], hoy, false)?
+    assert l.len() == 1 && l[0].dice == "612 345 678"
 }
