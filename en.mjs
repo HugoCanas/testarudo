@@ -1780,6 +1780,7 @@ export const EN = {
   "Eso solo lo puede escribir la persona.": "Only the person can type that.",
   "Me he parado antes de escribir {0} en «{1}»": "I've stopped before typing {0} in “{1}”",
   "no sé qué hace, porque no tiene nombre": "I don't know what it does, because it has no name",
+  "el cuadro no dice qué pregunta": "the box doesn't say what it is asking",
   "lo que hay copiado es de la persona, y no lo pego: escríbelo": "what's on the clipboard belongs to the person, so I won't paste it: type it instead",
   "esa tecla no la pulso. Busca el botón o el menú que hace lo mismo": "I don't press that key. Look for the button or menu that does the same thing",
   "Me he parado antes de pulsar la tecla {0}{1}": "I've stopped before pressing the {0} key{1}",
