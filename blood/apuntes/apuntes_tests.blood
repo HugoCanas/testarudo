@@ -1,0 +1,34 @@
+/// Lo que más fácil es romper. La prueba de verdad es la comparación (casos/apuntes.mjs).
+namespace testarudo.apuntes
+
+/// Lunes, 28 de diciembre de 2026.
+priv fn ese_lunes() -> Dia { Dia.de(testarudo.js.Partes { ano: 2026, mes: 11, dia: 28 }) }
+
+/// La primera fecha de un texto, o vacío.
+priv fn fecha(t: str) -> str {
+    for x in Fechas.new().fechas_en(t, ese_lunes(), false) { return x.valor.clone() }
+    ""
+}
+
+test "entiende las fechas y las horas como las dice la gente" {
+    assert fecha("el jueves 14") == "2027-01-14"
+    assert fecha("dentro de tres días") == "2026-12-31"
+    assert fecha("29/2/2027") == "" && fecha("por la mañana") == ""
+    let l = Fechas.new().horas_en("a las cinco y media de la tarde")
+    assert l.len() == 1 && l[0].valor == "17:30"
+}
+
+test "reparte un correo por las casillas, y no se cree un DNI con otra letra" {
+    let a = Apuntes.new(ese_lunes())
+    let campos: Vec<Campo> = [Campo { nombre: "Nombre" }, Campo { nombre: "Apellidos" }, Campo { nombre: "DNI" }]
+    let bien = a.reparte("Soy María José Gil y mi DNI es 12345678Z.", campos, ese_lunes(), false)?
+    assert [x.dice.clone() for x in bien] == ["María José", "Gil", "12345678Z"]
+    assert a.reparte("Mi DNI es 12345678A", campos, ese_lunes(), false)?.is_empty()
+}
+
+test "de lo que dice la IA, solo vale lo que está en el texto" {
+    let a = Apuntes.new(ese_lunes())
+    let t = "Uno es celíaco y venimos con un bebé."
+    let e = a.encargo(t, [Campo { nombre: "Alergias" }, Campo { nombre: "Provincia" }], [], ese_lunes(), false)
+    assert e is .Some(x) && a.lee(x, "{\"c1\":\"Uno es celíaco\",\"c2\":\"Vizcaya\"}")?.len() == 1
+}

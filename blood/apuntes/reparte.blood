@@ -1,0 +1,350 @@
+/// Un correo o una nota, repartido en las casillas de un formulario. Solo con reglas, sin ninguna IA.
+namespace testarudo.apuntes
+
+/// Todo lo que hace falta para repartir. Prepararlo cuesta más que usarlo: se hace una vez.
+pub struct Apuntes {
+    pub cosas: Cosas
+    pub clases: Clases
+    /// «Nombre: Ana»
+    priv renglon: testarudo.js.Regla
+    priv no_es_nombre: testarudo.js.Regla
+    /// Palabras de una pregunta que no dicen de qué va
+    priv relleno: testarudo.js.Regla
+    /// Las opciones que solo dicen «Elige una»
+    priv elige: testarudo.js.Regla
+    /// Opciones que son un número: «2 personas», y no una hora
+    priv empieza_por_numero: testarudo.js.Regla
+    priv con_hora: testarudo.js.Regla
+    priv plural: testarudo.js.Regla
+    /// Lo que pregunta cuánta gente, y cómo se dice
+    priv de_gente: testarudo.js.Regla
+    priv somos: testarudo.js.Regla
+    priv personas: testarudo.js.Regla
+    priv numero_y_cosa: testarudo.js.Regla
+    pub numero: testarudo.js.Regla
+    priv desde: testarudo.js.Regla
+    priv hasta: testarudo.js.Regla
+    priv saludo: testarudo.js.Regla
+    priv frase: testarudo.js.Regla
+    priv tres_letras: testarudo.js.Regla
+}
+
+pub fn Apuntes.new(hoy: Dia) -> Apuntes {
+    let numero = numero()
+    Apuntes {
+        cosas: Cosas.new(hoy),
+        clases: Clases.new(),
+        renglon: testarudo.js.regla(r"^\s*(?:[-*•·]\s*)?([^:=\n]{2,40}?)\s*[:=]\s*(\S.*?)\s*$", "u"),
+        no_es_nombre: testarudo.js.regla(r"//|\d$", ""),
+        relleno: testarudo.js.regla(r"^(que|cual|cuant[oa]s?|numero|los|las|del|para|tu|sus?|the|how|many|your|por|una?)$", ""),
+        elige: testarudo.js.regla(r"^(elige|selecciona|escoge|choose|select|pick)\b", ""),
+        empieza_por_numero: testarudo.js.regla(r"^\d+\b", ""),
+        con_hora: testarudo.js.regla(r"\d[:/]\d", ""),
+        plural: testarudo.js.regla(r"e?s$", ""),
+        de_gente: testarudo.js.regla(r"person|comensal|asistent|invitad|guest|people|adult", "i"),
+        somos: suelto("(?:somos|para|seremos|for) ($numero)(?! (?:de|d[ií]as?|noches?|days?|nights?))"),
+        personas: suelto("($numero) (?:personas?|people|guests?|comensales)"),
+        numero_y_cosa: suelto("($numero) (\\p{L}+)"),
+        numero: suelto(numero),
+        desde: testarudo.js.regla(r"entrada|llegada|desde|inicio|comienzo|\bida\b|recogida|check.?in|arrival|from|start|depart", "i"),
+        hasta: testarudo.js.regla(r"salida|hasta|fin(al)?\b|vuelta|regreso|devoluci|check.?out|departure|\bto\b|end|return", "i"),
+        saludo: testarudo.js.regla(r"^[¡\s]*(hola|buenas|buenos|gracias|muchas gracias|un saludo|saludos|un abrazo|atentamente|espero|datos (de|para)|hi|hello|dear|thanks|thank you|many thanks|(kind |best )?regards|cheers)(?![\p{L}])[^.]{0,25}[.!,:)]*$", "iu"),
+        frase: testarudo.js.regla(r"(?<=[.!?])\s+(?=[\p{Lu}¿¡])|\n+", "u"),
+        tres_letras: testarudo.js.regla(r"\p{L}{3}", "u"),
+    }
+}
+
+/// Un renglón de los de «Nombre: Ana»: de qué habla y qué dice.
+priv struct Renglon { priv de: str, priv es: Vec<str>, priv vale: str }
+
+/// El texto que se reparte, con lo que ya se ha sacado de él.
+priv struct Reparto {
+    priv texto: str
+    priv renglones: Vec<Renglon>
+    priv preguntas: Vec<Pregunta>
+    priv hoy: Dia
+    priv mes_primero: bool
+    priv salen: Vec<Puesto>
+    /// Las preguntas que ya tienen respuesta segura
+    priv usadas: Vec<u64>
+}
+
+/// Reparte el texto por las casillas. Falla si una casilla pide una forma que no se entiende.
+pub fn Apuntes.reparte(a: Apuntes, texto: str, campos: Vec<Campo>, hoy: Dia, mes_primero: bool) -> Vec<Puesto>
+    fails { testarudo.js.Fallo } {
+    let t = texto.replace("\r", "")
+    let r = Reparto {
+        renglones: a.renglones(t), texto: t, preguntas: a.clases.preguntas(campos), hoy, mes_primero, salen: [], usadas: [],
+    }
+    for k in 0..r.preguntas.len() {
+        let p = r.preguntas[k].clone()
+        match p.clase {
+            .Nunca | .Marca => {},
+            .Opcion => a.pon_opcion(mut r, k, p)?,
+            .Fecha | .Hora => a.pon_momento(mut r, k, p)?,
+            .Numero => a.pon_numero(mut r, k, p)?,
+            .Nombre | .Apellidos => a.pon_nombre(mut r, k, p)?,
+            .Correo | .Telefono | .Postal | .Dni | .Iban | .Web => a.pon_cosa(mut r, k, p)?,
+            .Largo | .Otro => if a.suyo(r, p.campo.nombre) is .Some(x) { a.pon(mut r, k, x.vale, x.de)? },
+        }
+    }
+    a.pon_lo_que_sobra(mut r)?
+    r.salen
+}
+
+/// Apunta la respuesta de una pregunta, y el trozo de donde sale.
+priv fn Apuntes.pon(a: Apuntes, mut r: Reparto, k: u64, valor: str, de: str) fails { testarudo.js.Fallo } {
+    r.salen.push(Puesto { de: .Some(testarudo.dicho.limpio(de)), ..a.clases.puesta(r.preguntas[k], valor)? })
+    r.usadas.push(k)
+}
+
+priv fn Apuntes.renglones(a: Apuntes, t: str) -> Vec<Renglon> {
+    let l: Vec<Renglon> = []
+    for x in t.split("\n") {
+        let s = x.clone()
+        let m = a.renglon.busca(s) ?? continue
+        let nombre = m.grupo(s, 1) ?? ""
+        if a.no_es_nombre.prueba(nombre) { continue }
+        let vale = m.grupo(s, 2) ?? ""
+        if vale.ends_with(".") || vale.ends_with(";") { vale = vale[..vale.len() - 1].clone() }
+        l.push(Renglon { de: testarudo.js.recorta(s), es: palabras(nombre), vale })
+    }
+    l
+}
+
+/// El renglón que habla de esa casilla.
+priv fn Apuntes.suyo(a: Apuntes, r: Reparto, casilla: str) -> Option<Renglon> {
+    let n = palabras(casilla)
+    if n.is_empty() { return .None }
+    let importan = a.sin_relleno(n)
+    for x in r.renglones {
+        if !x.es.is_empty() && (estan_en(x.es, n) || estan_en(importan, x.es)) { return .Some(x.clone()) }
+    }
+    .None
+}
+
+priv fn Apuntes.sin_relleno(a: Apuntes, l: Vec<str>) -> Vec<str> { [x.clone() for x in l if !a.relleno.prueba(x)] }
+
+/// Si todas las de `l` están en `otras`.
+priv fn estan_en(l: Vec<str>, otras: Vec<str>) -> bool {
+    for x in l { if !otras.contains(x) { return false } }
+    true
+}
+
+/// Lo que se llama de varias maneras. Vale la primera de cada renglón.
+const IGUALES: [str; 6] = [
+    "ciudad localidad poblacion municipio city town", "direccion domicilio calle address street", "motivo asunto subject reason",
+    "mensaje comentario comentarios observaciones notas message comments notes", "dia fecha date day", "empresa compania company",
+]
+
+/// Las palabras de más de dos letras, y las que quieren decir lo mismo, cambiadas por una sola.
+priv fn palabras(t: str) -> Vec<str> {
+    let l: Vec<str> = []
+    for x in testarudo.dicho.llano(t).split(" ") { if testarudo.js.largo(x) > 2 { l.push(comun(x)) } }
+    l
+}
+
+priv fn comun(x: str) -> str {
+    for grupo in IGUALES {
+        if testarudo.dicho.lleva(grupo, x) { for primera in grupo.split(" ") { return primera.clone() } }
+    }
+    x.clone()
+}
+
+/// Si empiezan igual: «enfermera» y «enfermeria».
+priv fn parecidas(a: str, b: str) -> bool {
+    let x = en_trozos(a)
+    let y = en_trozos(b)
+    let n: u64 = 0
+    while n < x.len() && n < y.len() && x[n] == y[n] { n += 1 }
+    n > 4 && n.to_f64() >= std.num.max(x.len(), y.len()).to_f64() * 0.6
+}
+
+/// Las letras de un texto como las cuenta JavaScript: las que no caben en 16 bits son dos.
+priv fn en_trozos(s: str) -> Vec<u32> {
+    let l: Vec<u32> = []
+    for c: u32 in s.chars() { if c > 0xffff { l.push(0xd7c0 + (c >> 10)); l.push(0xdc00 | (c & 0x3ff)) } else { l.push(c) } }
+    l
+}
+
+/// Una opción: la que se dice en su renglón o en el texto. Si no está pero hay una que se parece, esa, para que se mire.
+priv fn Apuntes.pon_opcion(a: Apuntes, mut r: Reparto, k: u64, p: Pregunta) fails { testarudo.js.Fallo } {
+    if a.son_numeros(p.rotulos) && a.cuantas(r, p.campo.nombre) is .Some(n) {
+        for x in p.rotulos { if cifra(n.vale) == a.numero_del_principio(x) { return a.pon(mut r, k, x, n.de)? } }
+        return
+    }
+    let suyo = a.suyo(r, p.campo.nombre)
+    if suyo is .Some(x) && a.opcion(r, p.rotulos, x.vale) is .Some(v) { return a.pon(mut r, k, v, x.de)? }
+    if a.opcion(r, p.rotulos, r.texto) is .Some(v) { return a.pon(mut r, k, v, if suyo is .Some(x) { x.de } else { v })? }
+    if casi(p.rotulos, r.texto) is .Some(x) {
+        r.salen.push(Puesto { de: .Some(x.de.clone()), mira: true, ..a.clases.puesta(p, x.valor)? })
+    }
+}
+
+priv fn Apuntes.son_numeros(a: Apuntes, rotulos: Vec<str>) -> bool {
+    for x in rotulos { if !a.empieza_por_numero.prueba(x) || a.con_hora.prueba(x) { return false } }
+    true
+}
+
+priv fn Apuntes.numero_del_principio(a: Apuntes, t: str) -> Option<f64> {
+    let h = a.empieza_por_numero.busca(t) ?? return .None
+    .Some(testarudo.dicho.numero_de(h.texto(t)))
+}
+
+/// La opción que se dice en `de`, si solo hay una. De «Mañana» y «Mañana por la tarde», la que lo dice más entero.
+priv fn Apuntes.opcion(a: Apuntes, r: Reparto, rotulos: Vec<str>, de: str) -> Option<str> {
+    let dice = testarudo.dicho.llano(de)
+    let fechas = valores(a.cosas.fechas.fechas_en(de, r.hoy, r.mes_primero))
+    let horas = valores(a.cosas.fechas.horas_en(de))
+    let van: Vec<str> = []
+    for x in rotulos {
+        let y = testarudo.dicho.llano(x)
+        if y.is_empty() || a.elige.prueba(y) { continue }
+        if testarudo.js.largo(y) > 1 && testarudo.dicho.lleva(dice, y) { van.push(x.clone()); continue }
+        // «Jueves 14, 10:00» también es la opción de quien escribe «el 14 a las diez»
+        let sus_fechas = valores(a.cosas.fechas.fechas_en(x, r.hoy, r.mes_primero))
+        let sus_horas = valores(a.cosas.fechas.horas_en(x))
+        if sus_fechas.len() + sus_horas.len() > 0 && estan_en(sus_fechas, fechas) && estan_en(sus_horas, horas) { van.push(x.clone()) }
+    }
+    let ganan = [x.clone() for x in van if !dentro_de_otra(x, van)]
+    if ganan.len() == 1 { .Some(ganan[0].clone()) } else { .None }
+}
+
+priv fn valores(l: Vec<Visto>) -> Vec<str> { [x.valor.clone() for x in l] }
+
+priv fn dentro_de_otra(x: str, van: Vec<str>) -> bool {
+    for otra in van { if otra != x && testarudo.dicho.lleva(testarudo.dicho.llano(otra), testarudo.dicho.llano(x)) { return true } }
+    false
+}
+
+/// La única opción con una palabra que se parece a otra del texto: «con la enfermera» es Enfermería.
+priv fn casi(rotulos: Vec<str>, t: str) -> Option<Visto> {
+    let dichas = palabras(t)
+    let van: Vec<Visto> = []
+    for x in rotulos {
+        let suyas = palabras(x)
+        for z in dichas {
+            if se_parece_a_alguna(z, suyas) { van.push(Visto { valor: x.clone(), de: z.clone() }); break }
+        }
+    }
+    if van.len() == 1 { .Some(van[0].clone()) } else { .None }
+}
+
+priv fn se_parece_a_alguna(z: str, l: Vec<str>) -> bool {
+    for y in l { if parecidas(y, z) { return true } }
+    false
+}
+
+/// Un número dicho de una cosa: el trozo del texto y el número, como esté escrito.
+priv struct Cuantas { priv de: str, priv vale: str }
+
+/// Cuántas hay de lo que pregunta la casilla: «2 adultos», o «somos cuatro» si pregunta por gente.
+priv fn Apuntes.cuantas(a: Apuntes, r: Reparto, casilla: str) -> Option<Cuantas> {
+    let n = [a.plural.cambia_todo(x, "") for x in a.sin_relleno(palabras(casilla))]
+    let t = r.texto
+    for m in a.numero_y_cosa.todas(t) {
+        if n.contains(a.plural.cambia_todo(testarudo.dicho.llano(m.grupo(t, 2) ?? ""), "")) {
+            return .Some(Cuantas { de: m.texto(t), vale: m.grupo(t, 1) ?? "" })
+        }
+    }
+    if !a.de_gente.prueba(casilla) { return .None }
+    let m = a.somos.busca(t) ?? a.personas.busca(t) ?? return .None
+    .Some(Cuantas { de: m.texto(t), vale: m.grupo(t, 1) ?? "" })
+}
+
+/// Una fecha o una hora: la de su renglón, la única que haya, o la entrada y la salida si hay dos.
+priv fn Apuntes.pon_momento(a: Apuntes, mut r: Reparto, k: u64, p: Pregunta) fails { testarudo.js.Fallo } {
+    let suyo = a.suyo(r, p.campo.nombre)
+    let x = a.su_momento(r, k, p, suyo) ?? return
+    if p.campo.tipo == "datetime-local" {
+        let horas = a.cosas.fechas.horas_en(if suyo is .Some(y) { y.vale } else { r.texto })
+        if horas.len() == 1 { return a.pon(mut r, k, "${x.valor}T${horas[0].valor}", "${x.de}, ${horas[0].de}")? }
+    }
+    a.pon(mut r, k, x.valor, x.de)?
+}
+
+priv fn Apuntes.momentos(a: Apuntes, r: Reparto, clase: Clase, t: str) -> Vec<Visto> {
+    if clase == .Fecha { a.cosas.fechas.fechas_en(t, r.hoy, r.mes_primero) } else { a.cosas.fechas.horas_en(t) }
+}
+
+priv fn Apuntes.su_momento(a: Apuntes, r: Reparto, k: u64, p: Pregunta, suyo: Option<Renglon>) -> Option<Visto> {
+    if suyo is .Some(x) {
+        let l = a.momentos(r, p.clase, x.vale)
+        if !l.is_empty() { return .Some(l[0].clone()) }
+    }
+    let todas = a.momentos(r, p.clase, r.texto)
+    let suyas = [j for j in 0..r.preguntas.len() if r.preguntas[j].clase == p.clase]
+    if todas.len() == 1 && suyas.len() == 1 { return .Some(todas[0].clone()) }
+    if todas.len() != 2 || suyas.len() != 2 || todas[0].valor >= todas[1].valor { return .None }
+    let son_ida_y_vuelta = a.desde.prueba(r.preguntas[suyas[0]].campo.nombre) && a.hasta.prueba(r.preguntas[suyas[1]].campo.nombre)
+    if !son_ida_y_vuelta { return .None }
+    .Some(todas[if suyas[0] == k { 0 } else { 1 }].clone())
+}
+
+/// Un número, si cabe entre el mínimo y el máximo de la casilla.
+priv fn Apuntes.pon_numero(a: Apuntes, mut r: Reparto, k: u64, p: Pregunta) fails { testarudo.js.Fallo } {
+    let x: Option<Cuantas> = match a.suyo(r, p.campo.nombre) {
+        .Some(y) => if a.numero.busca(y.vale) is .Some(h) { .Some(Cuantas { de: y.de.clone(), vale: h.texto(y.vale) }) } else { .None },
+        .None => a.cuantas(r, p.campo.nombre),
+    }
+    let n = x ?? return
+    let v = cifra(n.vale) ?? return
+    let c = p.campo
+    if !c.min.is_empty() && v < testarudo.dicho.numero_de(c.min) { return }
+    if !c.max.is_empty() && v > testarudo.dicho.numero_de(c.max) { return }
+    a.pon(mut r, k, testarudo.js.de_numero(v), n.de)?
+}
+
+/// El nombre o los apellidos: los de su renglón, o los de quien escribe.
+priv fn Apuntes.pon_nombre(a: Apuntes, mut r: Reparto, k: u64, p: Pregunta) fails { testarudo.js.Fallo } {
+    let con_apellidos = hay_apellidos(r.preguntas)
+    if a.suyo(r, p.campo.nombre) is .Some(x) && (!con_apellidos || !x.vale.contains(" ") || p.clase == .Apellidos) {
+        return a.pon(mut r, k, x.vale, x.de)?
+    }
+    let entero = if a.suyo(r, "nombre") is .Some(x) { x.vale.clone() } else { "" }
+    let quien = if !entero.is_empty() && !con_apellidos { entero } else { a.cosas.quien_escribe(r.texto) ?? entero }
+    if quien.is_empty() { return }
+    let partido = a.cosas.parte_nombre(quien)
+    let v = if p.clase == .Apellidos { partido.apellidos.clone() } else if con_apellidos { partido.nombre.clone() } else { quien.clone() }
+    if !v.is_empty() { a.pon(mut r, k, v, quien)? }
+}
+
+priv fn hay_apellidos(l: Vec<Pregunta>) -> bool {
+    for p in l { if p.clase == .Apellidos { return true } }
+    false
+}
+
+/// Un correo, un teléfono… el de su renglón, o el único que haya.
+priv fn Apuntes.pon_cosa(a: Apuntes, mut r: Reparto, k: u64, p: Pregunta) fails { testarudo.js.Fallo } {
+    if a.suyo(r, p.campo.nombre) is .Some(x) {
+        let l = a.cosas.las_de(p.clase, x.vale)
+        if !l.is_empty() { return a.pon(mut r, k, l[0].valor, l[0].de)? }
+    }
+    let todas = a.cosas.las_de(p.clase, r.texto)
+    if todas.len() == 1 { a.pon(mut r, k, todas[0].valor, todas[0].de)? }
+}
+
+/// Lo que no va en ninguna otra casilla es lo que quería decir: va a la del mensaje, si solo hay una.
+priv fn Apuntes.pon_lo_que_sobra(a: Apuntes, mut r: Reparto) fails { testarudo.js.Fallo } {
+    let huecos = [k for k in 0..r.preguntas.len() if r.preguntas[k].clase == .Largo && !r.usadas.contains(k)]
+    if huecos.len() != 1 || r.salen.is_empty() { return }
+    let ya: Vec<str> = []
+    for x in r.salen {
+        if x.si { continue }
+        if x.de is .Some(de) && !de.is_empty() { for trozo in de.split(", ") { ya.push(testarudo.dicho.llano(trozo)) } }
+    }
+    let frases: Vec<str> = []
+    for x in a.frase.parte(r.texto) {
+        let f = testarudo.dicho.limpio(x)
+        if !f.is_empty() && !a.saludo.prueba(f) && a.tres_letras.prueba(f) && !lleva_alguna(f, ya) { frases.push(f) }
+    }
+    if frases.is_empty() { return }
+    let v = std.text.join(frases, " ")
+    r.salen.push(Puesto { de: .Some(v.clone()), mira: true, ..a.clases.puesta(r.preguntas[huecos[0]], v)? })
+}
+
+priv fn lleva_alguna(f: str, l: Vec<str>) -> bool {
+    let dice = testarudo.dicho.llano(f)
+    for x in l { if testarudo.dicho.lleva(dice, x) { return true } }
+    false
+}

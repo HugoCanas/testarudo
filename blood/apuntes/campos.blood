@@ -1,0 +1,156 @@
+/// Qué se pide en cada casilla de un formulario, y cómo se escribe ahí lo que se ha encontrado.
+namespace testarudo.apuntes
+
+/// Una casilla, como la ve la página.
+pub struct Campo {
+    pub tipo: str = "text"
+    pub nombre: str = ""
+    pub auto: str = ""
+    pub min: str = ""
+    pub max: str = ""
+    pub patron: str = ""
+    /// Cuántas letras caben
+    pub largo: Option<f64> = .None
+    /// Lo que vale cada opción y lo que se lee en ella
+    pub opciones: Option<Vec<str>> = .None
+    pub rotulos: Option<Vec<str>> = .None
+    /// Las de elegir una: de qué grupo son y qué se pregunta
+    pub grupo: Option<str> = .None
+    pub rotulo: str = ""
+}
+
+/// Lo que se le pregunta a la persona. Las casillas de opción que van juntas son una sola pregunta.
+pub struct Pregunta {
+    pub campo: Campo
+    pub clase: Clase
+    /// Qué casilla es. En las de elegir una, no se usa
+    priv i: u64 = 0
+    pub rotulos: Vec<str> = []
+    /// En las de elegir una, qué casilla es cada opción
+    pub cuales: Vec<u64> = []
+}
+
+/// Una casilla rellena: `si` es que se marca, y si no, `valor` es lo que se escribe.
+pub struct Puesto {
+    pub i: u64
+    pub si: bool = false
+    pub valor: str = ""
+    /// Lo que se le enseña a la persona, y el nombre de la casilla
+    pub dice: str
+    pub casilla: str
+    /// De qué trozo del texto sale
+    pub de: Option<str> = .None
+    /// Si conviene que lo mire, porque se ha entendido a su manera
+    pub mira: bool = false
+}
+
+/// Lo que hace falta para saber qué pide cada casilla.
+pub struct Clases {
+    priv segun: Vec<(Clase, testarudo.js.Regla)>
+    priv acepta: testarudo.js.Regla
+    priv fecha: testarudo.js.Regla
+    priv hora: testarudo.js.Regla
+    priv cuantos: testarudo.js.Regla
+    priv fecha_iso: testarudo.js.Regla
+}
+
+pub fn Clases.new() -> Clases {
+    Clases {
+        // Vale la primera que se cumple
+        segun: [
+            (.Nunca, testarudo.js.regla(r"cc-|tarjeta|\bcard\b|\bcv[cv]\b|contrase|password|\bpin\b|captcha", "i")), (.Correo, testarudo.js.regla(r"e-?mail|correo", "i")), (.Telefono, testarudo.js.regla(r"tel[eé]?f|m[oó]vil|phone|whatsapp|\btel\b|celular", "i")),
+            (.Postal, testarudo.js.regla(r"(c[oó]digo|cod\.?)[ _-]?postal|\bc\.?p\.?\b|\bzip|post.?(al.?)?code", "i")), (.Dni, testarudo.js.regla(r"\b(dni|nif|nie)\b", "i")), (.Iban, testarudo.js.regla(r"\biban\b|cuenta bancaria", "i")), (.Apellidos, testarudo.js.regla(r"apellido|last.?name|surname|family.?name", "i")),
+            (.Otro, testarudo.js.regla(r"usuario|user.?name|\bnick|alias|empresa|compa[nñ][ií]a|company|organi[sz]a|calle|street|address|direcci[oó]n|localidad|ciudad|city|mascota|producto", "i")), (.Nombre, testarudo.js.regla(r"nombre|\bname\b|given.?name|titular", "i")), (.Web, testarudo.js.regla(r"\burl\b|\bweb\b|website", "i")),
+        ],
+        acepta: testarudo.js.regla(r"acept|acuerdo|privacidad|condiciones|t[eé]rminos|consent|autoriz|agree|accept|terms|privacy|publicidad|newsletter|bolet[ií]n|ofertas|promocion|comunicaciones|marketing", "i"),
+        fecha: testarudo.js.regla(r"\b(fecha|d[ií]a|date)\b", "i"),
+        hora: testarudo.js.regla(r"\b(hora|time)\b", "i"),
+        cuantos: testarudo.js.regla(r"cu[aá]nt|cantidad|n[uú]mero de|how many|number of", "i"),
+        fecha_iso: testarudo.js.regla(r"^\d{4}-\d\d-\d\d$", ""),
+    }
+}
+
+/// Qué se pide en la casilla.
+pub fn Clases.clase_de(r: Clases, c: Campo) -> Clase {
+    match c.tipo {
+        "checkbox" => return if r.acepta.prueba(c.nombre) { .Nunca } else { .Marca },
+        "radio" | "select" => return .Opcion,
+        "password" | "file" | "color" | "range" | "week" => return .Nunca,
+        "date" | "datetime-local" | "month" => return .Fecha,
+        "time" => return .Hora,
+        "email" => return .Correo,
+        "tel" => return .Telefono,
+        "url" => return .Web,
+        _ => {},
+    }
+    for (clase, regla) in r.segun { if regla.prueba(c.nombre) { return clase } }
+    for (clase, regla) in r.segun { if regla.prueba(c.auto) { return clase } }
+    if c.tipo == "number" { return .Numero }
+    if c.tipo == "textarea" { return .Largo }
+    if r.fecha.prueba(c.nombre) { return .Fecha }
+    if r.hora.prueba(c.nombre) { return .Hora }
+    if r.cuantos.prueba(c.nombre) { .Numero } else { .Otro }
+}
+
+/// Las preguntas que hay en unas casillas.
+pub fn Clases.preguntas(r: Clases, campos: Vec<Campo>) -> Vec<Pregunta> {
+    let l: Vec<Pregunta> = []
+    let grupos: Vec<(str, u64)> = [] // cada grupo, y qué pregunta de `l` es
+    for i in 0..campos.len() {
+        let c = campos[i]
+        if c.tipo != "radio" {
+            l.push(Pregunta { campo: c.clone(), clase: r.clase_de(c), i, rotulos: (c.rotulos ?? c.opciones ?? []).clone() })
+            continue
+        }
+        let grupo = (c.grupo ?? "solo $i").clone()
+        let en: Option<u64> = .None
+        for (nombre, k) in grupos { if nombre == grupo { en = .Some(k) } }
+        if en is .None {
+            en = .Some(l.len())
+            grupos.push((grupo, l.len()))
+            l.push(Pregunta { campo: Campo { tipo: "radio", nombre: c.rotulo.clone() }, clase: .Opcion })
+        }
+        if en is .Some(k) {
+            l[k].rotulos.push(c.nombre.clone())
+            l[k].cuales.push(i)
+        }
+    }
+    l
+}
+
+/// Pone un valor en la casilla que toca, escrito como ella lo quiere. Falla si la página pide una forma que no se entiende.
+pub fn Clases.puesta(r: Clases, p: Pregunta, valor: str) -> Puesto fails { testarudo.js.Fallo } {
+    if !p.cuales.is_empty() {
+        let k = cual_es(p.rotulos, valor)
+        return Puesto { i: p.cuales[k], si: true, dice: valor.clone(), casilla: if p.campo.nombre.is_empty() { valor.clone() } else { p.campo.nombre.clone() } }
+    }
+    if p.campo.tipo == "select" {
+        let valen = p.campo.opciones ?? p.rotulos
+        return Puesto { i: p.i, valor: valen[cual_es(p.rotulos, valor)].clone(), dice: valor.clone(), casilla: p.campo.nombre.clone() }
+    }
+    if p.clase == .Marca { return Puesto { i: p.i, si: true, dice: "✓", casilla: p.campo.nombre.clone() } }
+    let v = r.ajusta(p, valor)?
+    Puesto { i: p.i, valor: v.clone(), dice: v, casilla: p.campo.nombre.clone() }
+}
+
+priv fn cual_es(rotulos: Vec<str>, valor: str) -> u64 {
+    for k in 0..rotulos.len() { if rotulos[k] == valor { return k } }
+    0
+}
+
+/// El valor con la forma que pide la casilla: una fecha con hora, un teléfono sin espacios…
+priv fn Clases.ajusta(r: Clases, p: Pregunta, t: str) -> str fails { testarudo.js.Fallo } {
+    let c = p.campo
+    if c.tipo == "datetime-local" { return if t.contains("T") { t.clone() } else { "${t}T12:00" } }
+    if c.tipo == "month" { return testarudo.js.corta(t, 0, 7) }
+    if p.clase == .Fecha && c.tipo != "date" && r.fecha_iso.prueba(t) { return "${t[8..]}/${t[5..7]}/${t[..4]}" }
+    if p.clase == .Telefono && !c.patron.is_empty() {
+        let vale = testarudo.js.regla_de_fuera("^(?:${c.patron})$$", "u")?
+        if !vale.prueba(t) {
+            let n = solo_cifras(t)
+            for x in [n.clone(), testarudo.js.corta_desde(n, -9), "+$n"] { if vale.prueba(x) { return x.clone() } }
+            return t.clone()
+        }
+    }
+    if c.largo is .Some(n) && n >= 1.0 { testarudo.js.corta(t, 0, std.num.min(n, 1e15).to_i64()) } else { t.clone() }
+}
