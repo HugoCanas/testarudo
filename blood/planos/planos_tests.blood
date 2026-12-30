@@ -1,0 +1,25 @@
+/// Lo que más fácil es romper. La prueba de verdad es la comparación (casos/planos.mjs).
+namespace testarudo.planos
+
+priv fn entidad(nombre: str, dentro: str) -> Archivo {
+    Archivo { ruta: "$nombre.php", texto: "<?php\n#[ORM\\Entity]\nclass $nombre { #[ORM\\Id] $dentro }" }
+}
+
+priv fn tipos(l: Vec<Tabla>) -> Vec<str> { [t.columnas[0].tipo.clone() ?? "nada" for t in l] }
+
+test "la clave que se toma de otra clase es del tipo de la otra" {
+    let l = tablas([
+        entidad("A", "#[ORM\\Column(type: 'guid')] private $$id;"),
+        entidad("B", "#[ORM\\OneToOne] private A $$a;"),
+        entidad("C", "#[ORM\\OneToOne] private B $$b;"),
+    ])?
+    assert tipos(l) == ["guid", "guid", "guid"]
+}
+
+test "dos que se piden la clave una a la otra no se quedan dando vueltas" {
+    let l = tablas([
+        entidad("A", "#[ORM\\OneToOne] private B $$b;"),
+        entidad("B", "#[ORM\\OneToOne] private A $$a;"),
+    ])?
+    assert tipos(l) == ["int", "int"]
+}

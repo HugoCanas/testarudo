@@ -76,6 +76,21 @@ priv fn Clases.clave(c: Clases, i: u64) -> Campo fails { testarudo.js.Fallo } {
     fail demasiadas()
 }
 
+/// De qué tipo es su clave. Si la toma de otra clase, el de aquella. Si se la piden unas a otras, `int`.
+priv fn Clases.tipo_de_la_clave(c: Clases, i: u64) -> Option<str> fails { testarudo.js.Fallo } {
+    let cual = i
+    let ya: Vec<u64> = []
+    for _ in 0..MAX_MADRES {
+        let k = c.clave(cual)?
+        let suyo = k.tipo.clone() ?? "int"
+        if ya.contains(cual) { return .Some(suyo) }
+        let .Some(otra) = c.de(k.a) else { return .Some(suyo) }
+        ya.push(cual)
+        cual = otra
+    }
+    fail demasiadas()
+}
+
 /// En qué tabla se guarda: la suya, o la de su madre si van juntas.
 priv fn Clases.tabla(c: Clases, i: u64) -> str fails { testarudo.js.Fallo } {
     let cual = i
@@ -113,7 +128,7 @@ priv fn Clases.columna(c: Clases, x: Campo) -> Columna fails { testarudo.js.Fall
     let suyo = x.tipo.clone() ?? "int"
     Columna {
         nombre: x.nombre.clone(),
-        tipo: if otra is .Some(o) { c.clave(o)?.tipo } else { .Some(suyo) },
+        tipo: if otra is .Some(o) { c.tipo_de_la_clave(o)? } else { .Some(suyo) },
         clave: x.clave,
         nula: x.nula,
         unica: x.unica,
@@ -126,7 +141,7 @@ priv fn Clases.columna(c: Clases, x: Campo) -> Columna fails { testarudo.js.Fall
 priv fn Clases.apunta(c: Clases, i: u64, nombre: str, unica: bool) -> Columna fails { testarudo.js.Fallo } {
     Columna {
         nombre: nombre.clone(),
-        tipo: c.clave(i)?.tipo,
+        tipo: c.tipo_de_la_clave(i)?,
         clave: true,
         nula: false,
         unica,
