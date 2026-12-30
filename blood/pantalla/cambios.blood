@@ -1,0 +1,172 @@
+/// Comparar dos pantallas: qué ha cambiado entre dos momentos, y si dos pasadas han dado lo mismo.
+namespace testarudo.pantalla
+
+/// Qué aparece (+), desaparece (−) o cambia (→) entre dos momentos. Lo que no tiene nombre ni se puede tocar
+/// solo sale con `todos`: una imagen sin `alt`, por ejemplo.
+pub fn cambios(antes: Vec<Entrada>, despues: Vec<Entrada>, todos: bool) -> Vec<str> {
+    let menos: Vec<Entrada> = []
+    let mas: Vec<Entrada> = []
+    separa([e.clone() for e in antes if cuenta(e, todos)], [e.clone() for e in despues if cuenta(e, todos)], mut menos, mut mas)
+    let idas = [ruta_de(e) for e in menos if !e.nombre.is_empty() && testarudo.listas.esta(LUGARES, e.rol)]
+    let dichos: Vec<(str, str)> = [] // el sitio y lo que ha pasado en él
+    for e in menos {
+        if va_dentro_de_alguna(e.lugar, idas) { continue }
+        match mas.find_index({ d => d.lugar == e.lugar && quien(d) == quien(e) }) {
+            .None => dichos.push((e.lugar.clone(), "− ${frase(e)}")),
+            .Some(i) => {
+                dichos.push((e.lugar.clone(), "${quien(e)}: ${como_o_vacio(e)} → ${como_o_vacio(mas[i])}"))
+                let _ = mas.try_remove(i)
+            },
+        }
+    }
+    for e in mas { dichos.push((e.lugar.clone(), "+ ${frase(e)}")) }
+    como_mucho(por_lugar(dichos), 45)
+}
+
+/// Si dice algo a quien mira la pantalla.
+priv fn cuenta(e: Entrada, todos: bool) -> bool {
+    !e.valor.is_empty() || ((!e.nombre.is_empty() || todos) && !testarudo.listas.esta(MUDOS, e.rol)) || es_tocable(e)
+}
+
+/// Pone en `menos` lo que solo está antes y en `mas` lo que solo está después. Si algo sale tres veces antes y
+/// dos después, falta una.
+priv fn separa(antes: Vec<Entrada>, despues: Vec<Entrada>, mut menos: Vec<Entrada>, mut mas: Vec<Entrada>) {
+    let habia = testarudo.listas.agrupa([clave_de(e) for e in antes])
+    let vistas = Vec.filled(habia.sitios.len(), 0u64)
+    for e in despues {
+        match habia.busca(clave_de(e)) {
+            .Some(g) if vistas[g] < habia.sitios[g].len() => vistas[g] += 1,
+            _ => mas.push(e.clone()),
+        }
+    }
+    for g in habia.por_llegada() {
+        for i in vistas[g]..habia.sitios[g].len() { menos.push(antes[habia.sitios[g][i]].clone()) }
+    }
+}
+
+priv fn clave_de(e: Entrada) -> str { "${e.lugar}|${frase(e)}" }
+
+/// Dónde está algo, contando lo que hay fuera: `region "Notas" › form "Nueva"`.
+priv fn ruta_de(e: Entrada) -> str {
+    let suya = "${e.rol} \"${testarudo.frases.corta(e.nombre, 60)}\""
+    if e.lugar.is_empty() { suya } else { "${e.lugar} › $suya" }
+}
+
+/// Si ya se ha dicho que se ha ido algo que lo llevaba dentro.
+priv fn va_dentro_de_alguna(lugar: str, idas: Vec<str>) -> bool {
+    idas.any({ z => lugar == z || lugar.starts_with("$z › ") })
+}
+
+priv fn como_o_vacio(e: Entrada) -> str {
+    let c = como(e)
+    if c.is_empty() { "vacío" } else { c }
+}
+
+/// Las líneas, juntas las del mismo sitio, con el sitio delante.
+priv fn por_lugar(dichos: Vec<(str, str)>) -> Vec<str> {
+    let todo: Vec<str> = []
+    let lugares = testarudo.listas.agrupa([d.0.clone() for d in dichos])
+    for g in lugares.por_llegada() {
+        let lugar = dichos[lugares.sitios[g][0]].0.clone()
+        if !lugar.is_empty() { todo.push("en $lugar:") }
+        let margen = if lugar.is_empty() { "" } else { "  " }
+        for i in lugares.sitios[g] { todo.push("$margen${dichos[i].1}") }
+    }
+    todo
+}
+
+/// Si hay más de `n`, las primeras y cuántas faltan.
+priv fn como_mucho(l: Vec<str>, n: u64) -> Vec<str> {
+    if l.len() <= n { return l.clone() }
+    let r = l.slice(0, n - 1)
+    r.push("… y ${l.len() - (n - 1)} cambios más")
+    r
+}
+
+/// Lo que tiene que volver a salir para que un fallo cuente: la pantalla del final y lo que pasó en el último
+/// paso. La hora y los códigos inventados cambian siempre. `pasada` es `{ texto, hechos }`.
+pub fn huella(pasada: testarudo.ficha.Ficha) -> str {
+    let l: Vec<std.json.Value> = [valor_o_nulo(pasada, "texto")]
+    let hechos = testarudo.ficha.varias(pasada.mira("hechos") ?? .Null)
+    for clave in ["error", "cambios", "sucesos", "leido"] {
+        l.push(if hechos.is_empty() { .Null } else { valor_o_nulo(hechos[hechos.len() - 1], clave) })
+    }
+    sin_inventados(sin_horas(testarudo.ficha.en_json(testarudo.js.de_lista(move l))))
+}
+
+priv fn valor_o_nulo(o: testarudo.ficha.Ficha, clave: str) -> std.json.Value {
+    match o.mira(clave) {
+        .Some(v) => v.to_owned(),
+        .None => .Null,
+    }
+}
+
+/// `t.replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, 'hora')`
+priv fn sin_horas(t: str) -> str {
+    testarudo.js.regla(r"\b\d{1,2}:\d{2}(:\d{2})?\b", "").cambia_todo(t, "hora")
+}
+
+/// `t.replace(/\b(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{8,}\b/gi, 'código')`: lo que mezcla letras y números y es largo.
+priv fn sin_inventados(t: str) -> str {
+    let r = ""
+    let i: u64 = 0
+    while i < t.len() {
+        let desde = t.skip_bytes(i, { b => !es_de_codigo(b) })
+        let hasta = t.skip_bytes(desde, { b => es_de_codigo(b) })
+        r.push(t[i..desde])
+        pon_tramo(mut r, t[desde..hasta].clone())
+        i = hasta
+    }
+    r
+}
+
+priv fn es_de_codigo(b: u8) -> bool { b == '-' || es_de_palabra(b) }
+
+/// Un tramo seguido de letras, cifras y guiones: si es un código inventado se cambia, y si no, se queda. Un
+/// código empieza y acaba en letra o cifra: los guiones de los lados se quedan fuera.
+priv fn pon_tramo(mut r: str, tramo: str) {
+    let desde = tramo.skip_bytes(0, { b => b == '-' })
+    let hasta = tramo.rskip_bytes(tramo.len(), { b => b == '-' })
+    if desde >= hasta || hasta - desde < 8 || !mezcla(tramo[desde..hasta]) {
+        r.push(tramo)
+        return
+    }
+    r.push(tramo[..desde])
+    r.push("código")
+    r.push(tramo[hasta..])
+}
+
+/// Si tiene alguna cifra y alguna letra.
+priv fn mezcla(s: str) -> bool {
+    let cifra = false
+    let letra = false
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if std.text.is_ascii_digit(b) { cifra = true }
+        if std.text.is_ascii_alpha(b) { letra = true }
+    }
+    cifra && letra
+}
+
+/// Si dos pasadas dan lo mismo. Con algo en marcha en la primera (un contador, un entrenamiento) los números
+/// salen distintos cada vez: entonces cuenta todo menos ellos.
+pub fn mismo(a: testarudo.ficha.Ficha, b: testarudo.ficha.Ficha) -> bool {
+    let x = huella(a)
+    let y = huella(b)
+    if x == y { return true }
+    let en_marcha = testarudo.ficha.varias(a.mira("hechos") ?? .Null).any({ h => h.cierto("viva") })
+    en_marcha && sin_numeros(x) == sin_numeros(y)
+}
+
+/// `t.replace(/\d[\d.,]*/g, '#')`
+priv fn sin_numeros(t: str) -> str {
+    let r = ""
+    let en_numero = false
+    for c: u32 in t.chars() {
+        let cifra = testarudo.js.es_cifra(c)
+        if cifra && !en_numero { r.push("#") }
+        en_numero = cifra || (en_numero && (c == '.' || c == ','))
+        if !en_numero { testarudo.js.pon_letra(mut r, c) }
+    }
+    r
+}

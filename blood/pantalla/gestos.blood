@@ -1,0 +1,58 @@
+/// Lo que se hace en una pantalla, dicho con palabras: mover algo, adelantar el reloj, señalar un control.
+namespace testarudo.pantalla
+
+/// Cómo se llama en una frase lo que la IA ha señalado: `button "Guardar"` es «Guardar».
+pub fn llamado(h: testarudo.idioma.Habla, en: str) -> str {
+    let ultimo = testarudo.frases.ultimo_de(en)
+    let t = testarudo.js.recorta(testarudo.frases.sin_comillas(testarudo.frases.sin_rol(ultimo)))
+    if !t.is_empty() && !testarudo.frases.es_un_numero(t) { return h.di("«{0}»", [t]) }
+    let r = h.dice("uno que no tiene nombre")
+    if !t.is_empty() { r.push(" ($t)") }
+    r
+}
+
+/// `+200,-50` como los dos números, si lo es.
+pub fn distancia(a: str) -> Option<(f64, f64)> {
+    let r = testarudo.js.regla(r"^\s*([+-]?\d+)\s*[,;]\s*([+-]?\d+)\s*$", "")
+    match r.busca(a) {
+        .Some(h) => .Some((numero(h.grupo(a, 1) ?? ""), numero(h.grupo(a, 2) ?? ""))),
+        .None => .None,
+    }
+}
+
+/// `Number(s)`, para cifras con su signo.
+priv fn numero(s: str) -> f64 {
+    let menos = s.starts_with("-")
+    let cifras: str = if menos || s.starts_with("+") { s[1..].clone() } else { s.clone() }
+    let n = std.num.parse_f64(cifras) ?? std.f64.INFINITY
+    if menos { -n } else { n }
+}
+
+/// Cuánto se adelanta el reloj con «+2 días» o «3 horas», en milisegundos.
+pub fn salto(texto: str) -> f64 fails { testarudo.js.Fallo } {
+    let r = testarudo.js.regla(r"([+-]?\d+)\s*(d[ií]a|hora|minuto)", "i")
+    match r.busca(texto) {
+        .Some(h) => {
+            let dura = match std.text.ascii_lower_str(h.grupo(texto, 2) ?? "") {
+                "hora" => 3_600_000.0,
+                "minuto" => 60_000.0,
+                _ => 86_400_000.0,
+            }
+            numero(h.grupo(texto, 1) ?? "") * dura
+        },
+        .None => fail testarudo.js.Fallo { mensaje: "falta decir cuánto: +2 días, +3 horas" },
+    }
+}
+
+/// Hacia dónde se ha movido: «120 px a la derecha y 30 px hacia arriba».
+pub fn hacia(x: f64, y: f64) -> str {
+    let l: Vec<str> = []
+    if hay_algo(x) { l.push("${pixeles(x)} a la ${if x > 0.0 { "derecha" } else { "izquierda" }}") }
+    if hay_algo(y) { l.push("${pixeles(y)} hacia ${if y > 0.0 { "abajo" } else { "arriba" }}") }
+    std.text.join(l, " y ")
+}
+
+/// Si el número cuenta como cierto en JavaScript.
+priv fn hay_algo(x: f64) -> bool { x != 0.0 && !x.is_nan() }
+
+priv fn pixeles(x: f64) -> str { "${testarudo.js.de_numero(if x < 0.0 { -x } else { x })} px" }

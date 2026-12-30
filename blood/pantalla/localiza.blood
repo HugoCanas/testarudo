@@ -1,0 +1,212 @@
+/// Encontrar un control como lo llamaría una persona: `Guardar`, `button "Guardar"`, o `Prioridad #2` si hay
+/// varios.
+namespace testarudo.pantalla
+
+/// Lo que sale de buscarlo.
+pub enum Localizado {
+    /// En qué sitio de la lista está.
+    Esta { sitio: u64 }
+    /// No está: qué se buscaba, y qué decirle a quien lo pide. `n` es el número que ha puesto detrás.
+    Falta { nombre: str, n: Option<str>, dice: str }
+}
+
+/// Lo que se ha pedido, en trozos: `button "Guardar" #2`.
+priv struct Pedido { rol: str, nombre: str, n: Option<str> }
+
+/// Donde se puede hacer cada cosa. Lo demás se hace en cualquier sitio.
+priv fn sirve_para(accion: str, e: Entrada) -> Option<bool> {
+    match accion {
+        "escribe" => .Some(match e.rol {
+            "textbox" | "searchbox" | "combobox" | "spinbutton" | "slider" => true,
+            _ => false,
+        }),
+        "elige" => .Some(e.rol == "combobox" || e.rol == "listbox"),
+        _ => .None,
+    }
+}
+
+/// Lo busca. Si se dice qué se va a hacer (`accion`), no duda entre la caja «Buscar» y el botón «Buscar» para
+/// escribir. Falla si hay varios y no se dice cuál.
+pub fn localiza(h: testarudo.idioma.Habla, ruta: str, entradas: Vec<Entrada>, accion: str) -> Localizado
+    fails { testarudo.js.Fallo } {
+    let en = testarudo.frases.ultimo_de(ruta) // a veces copia la ruta entera: region "Notas" › button "Borrar"
+    let p = trocea(en, entradas)
+    let hay = los_que_valen(p, en, entradas, accion)
+    if hay.len() > 1 && p.n is .None { fail testarudo.js.Fallo { mensaje: hay_varios(h, p, en, entradas, hay) } }
+    if el_que_toca(hay, p.n) is .Some(sitio) { return .Esta(sitio) }
+    let nombre = if p.nombre.is_empty() { en.clone() } else { p.nombre.clone() }
+    .Falta { nombre, n: p.n.clone(), dice: no_esta(h, p, en, entradas, accion) }
+}
+
+/// Parte lo pedido. Hace lo mismo que
+/// `/^\s*(?:([a-z]+)(?=\s+["«]|\s*#\d|\s*$)\s*)?["«]?(.*?)["»]?\s*(?:#(\d+))?\s*$/s`
+priv fn trocea(en: str, entradas: Vec<Entrada>) -> Pedido {
+    let resto = testarudo.js.recorta(en)
+    let rol = rol_de(resto)
+    resto = testarudo.js.recorta_inicio(resto[rol.len()..].clone())
+    resto = quita_del_principio(resto, "\"", "«")
+    let (sin_n, n) = separa_numero(resto)
+    let nombre = quita_del_final(sin_n, "\"", "»")
+    if !rol.is_empty() && !testarudo.listas.esta(TOCABLES, rol) && !entradas.any({ e => e.rol == rol }) {
+        nombre = "$rol $nombre" // «guardar» es un nombre, no un tipo de control
+        rol = ""
+    }
+    Pedido { rol, nombre: testarudo.js.recorta(nombre), n }
+}
+
+/// La primera palabra, si es un tipo de control: detrás lleva unas comillas, un número o nada.
+priv fn rol_de(s: str) -> str {
+    let fin = s.skip_bytes(0, { b => std.text.is_ascii_lower(b) })
+    let resto: str = s[fin..].clone()
+    let detras = testarudo.js.recorta_inicio(resto)
+    let comillas = detras.len() < resto.len() && (detras.starts_with("\"") || detras.starts_with("«"))
+    let numero = detras.len() > 1 && detras.byte(0) == '#' && std.text.is_ascii_digit(detras.byte(1))
+    if detras.is_empty() || comillas || numero { s[..fin].clone() } else { "" }
+}
+
+/// Quita del principio uno de los dos, si está.
+priv fn quita_del_principio(s: str, uno: str, otro: str) -> str {
+    if s.starts_with(uno) { s[uno.len()..].clone() } else if s.starts_with(otro) { s[otro.len()..].clone() } else { s.clone() }
+}
+
+priv fn quita_del_final(s: str, uno: str, otro: str) -> str {
+    let n = s.len()
+    if s.ends_with(uno) { s[..n - uno.len()].clone() } else if s.ends_with(otro) { s[..n - otro.len()].clone() } else { s.clone() }
+}
+
+/// Separa el `#2` del final, si lo lleva.
+priv fn separa_numero(s: str) -> (str, Option<str>) {
+    let t = testarudo.js.recorta_fin(s)
+    let cifras = t.rskip_bytes(t.len(), { b => std.text.is_ascii_digit(b) })
+    if cifras == t.len() || cifras == 0 || t.byte(cifras - 1) != '#' { return (t, .None) }
+    (testarudo.js.recorta_fin(t[..cifras - 1].clone()), .Some(t[cifras..].clone()))
+}
+
+/// Los sitios de los que se podrían llamar así, del parecido más justo al más flojo.
+priv fn los_que_valen(p: Pedido, en: str, entradas: Vec<Entrada>, accion: str) -> Vec<u64> {
+    let vacio = en.contains("\"\"") || en.contains("«»") // button "" es el que no tiene nombre; button #2, el segundo
+    let con_rol: Vec<u64> = [i for i in 0..entradas.len() if p.rol.is_empty() || entradas[i].rol == p.rol]
+    let hay = con_rol.clone()
+    if !p.nombre.is_empty() || vacio { hay.retain { i => entradas[i].nombre == p.nombre } }
+    if hay.is_empty() && !p.nombre.is_empty() {
+        let buscado = testarudo.js.minusculas(p.nombre)
+        hay = [i for i in con_rol if se_llama(entradas[i], buscado)]
+        if hay.is_empty() {
+            hay = [i for i in con_rol if es_tocable(entradas[i]) && lo_lleva(entradas[i].nombre, buscado)]
+        }
+    }
+    if p.rol.is_empty() { quedate_con(mut hay, { i => es_tocable(entradas[i]) }) }
+    if hay.len() > 1 && p.n is .None { quedate_con(mut hay, { i => sirve_para(accion, entradas[i]) ?? false }) }
+    hay
+}
+
+/// Si alguno de sus nombres es ese, sin mirar mayúsculas.
+priv fn se_llama(e: Entrada, buscado: str) -> bool {
+    for x in [e.nombre.clone(), e.pista.clone(), e.id.clone()] {
+        if !x.is_empty() && testarudo.js.minusculas(x) == buscado { return true }
+    }
+    false
+}
+
+priv fn lo_lleva(nombre: str, buscado: str) -> bool { testarudo.js.minusculas(nombre).contains(buscado) }
+
+/// Se queda con los que cumplen algo, si hay alguno; si no, con todos.
+priv fn quedate_con(mut l: Vec<u64>, vale: u64 -> bool) {
+    let buenos: Vec<u64> = []
+    for i in l {
+        if vale(i) { buenos.push(i) }
+    }
+    if !buenos.is_empty() { l = buenos }
+}
+
+/// `hay[(n ?? 1) - 1]`
+priv fn el_que_toca(hay: Vec<u64>, n: Option<str>) -> Option<u64> {
+    let turno = match n {
+        .Some(cifras) => std.num.parse_u64(cifras) ?? std.u64.MAX,
+        .None => 1,
+    }
+    if turno == 0 { .None } else { hay.get_cloned(turno - 1) }
+}
+
+priv fn hay_varios(h: testarudo.idioma.Habla, p: Pedido, en: str, entradas: Vec<Entrada>, hay: Vec<u64>) -> str {
+    let l: Vec<str> = []
+    for i in 0..std.num.min(hay.len(), 6) {
+        let e: view Entrada = entradas[hay[i]]
+        let lugar = if e.lugar.is_empty() { h.dice("la página") } else { e.lugar.clone() }
+        l.push(h.di("#{0} {1} en {2}", ["${i + 1}", e.rol.clone(), lugar]))
+    }
+    let que = if p.nombre.is_empty() { p.rol.clone() } else { p.nombre.clone() }
+    h.di("Hay {0} «{1}»: {2}. Pon el número detrás: {3} #1", [
+        "${hay.len()}", que, std.text.join(l, "; "), testarudo.js.recorta(en),
+    ])
+}
+
+/// Lo que se contesta cuando no está: lo que se le parece o, si nada, lo que hay.
+priv fn no_esta(h: testarudo.idioma.Habla, p: Pedido, en: str, entradas: Vec<Entrada>, accion: str) -> str {
+    let r = "${h.di("No está «{0}» en la pantalla.", [en.clone()])} "
+    let parecidos = parecidos_a(p, entradas)
+    let valen = nombres_de(entradas, { e => sirve_para(accion, e) ?? es_tocable(e) })
+    // Si iba a escribir, solo se le enseñan las cajas, con un ejemplo: hay quien pone en «en» lo que quiere escribir
+    let cajas = (accion == "escribe" || accion == "elige") && !valen.is_empty()
+    if !parecidos.is_empty() {
+        r.push("${h.dice("Parecidos")}: ${los_primeros(parecidos, 8)}")
+    } else if !cajas {
+        r.push("${h.dice("Lo que se puede tocar")}: ${los_primeros(nombres_de(entradas, { e => es_tocable(e) }), 14)}")
+    } else {
+        let donde = if accion == "elige" { "Donde se puede elegir" } else { "Donde se puede escribir" }
+        r.push("${h.dice(donde)}: ${los_primeros(valen, 14)}")
+    }
+    if cajas {
+        let caja = if parecidos.is_empty() { valen[0].clone() } else { parecidos[0].clone() }
+        r.push(". ${h.dice("En «en» va el nombre de la caja y en «texto» lo que se pone en ella")}: ")
+        r.push(ejemplo(accion, solo_el_nombre(caja), en))
+    }
+    r
+}
+
+/// Los que se pueden tocar y comparten alguna palabra con lo que se busca.
+priv fn parecidos_a(p: Pedido, entradas: Vec<Entrada>) -> Vec<str> {
+    let palabras = palabras_de(testarudo.js.minusculas(p.nombre))
+    nombres_de(entradas, { e => es_tocable(e) && !e.nombre.is_empty() && if !p.rol.is_empty() {
+        e.rol == p.rol
+    } else {
+        lleva_alguna(testarudo.js.minusculas(e.nombre), palabras)
+    } })
+}
+
+/// Las palabras de más de dos letras.
+priv fn palabras_de(s: str) -> Vec<str> {
+    let l = testarudo.js.cambia_espacios(s, " ").split(" ")
+    l.retain { w => testarudo.js.largo(w) > 2 }
+    l
+}
+
+priv fn lleva_alguna(s: str, palabras: Vec<str>) -> bool { palabras.any({ w => s.contains(w) }) }
+
+/// Cómo se llaman los que cumplen algo, cada uno una vez.
+priv fn nombres_de(entradas: Vec<Entrada>, vale: Entrada -> bool) -> Vec<str> {
+    let l: Vec<str> = []
+    for e in entradas {
+        if vale(e) { l.push(quien(e)) }
+    }
+    testarudo.listas.sin_repetir(l)
+}
+
+priv fn los_primeros(l: Vec<str>, n: u64) -> str { std.text.join(l.slice(0, std.num.min(n, l.len())), ", ") }
+
+/// `s.replace(/^\w+ "(.*)"$/s, '$1')`: de `textbox "Qué"`, `Qué`.
+priv fn solo_el_nombre(s: str) -> str {
+    let rol = testarudo.frases.primera_palabra(s)
+    let resto: str = s[rol.len()..].clone()
+    if rol.is_empty() || !resto.starts_with(" \"") || !resto.ends_with("\"") || resto.len() < 3 { return s.clone() }
+    resto[2..resto.len() - 1].clone()
+}
+
+/// El paso como habría que haberlo pedido, en JSON.
+priv fn ejemplo(accion: str, en: str, texto: str) -> str {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "accion", testarudo.js.de_texto(accion))
+    testarudo.js.pon(mut o, "en", testarudo.js.de_texto(en))
+    testarudo.js.pon(mut o, "texto", testarudo.js.de_texto(texto))
+    testarudo.ficha.en_json(o.finish())
+}

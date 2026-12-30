@@ -1,0 +1,26 @@
+/// Lo básico de las pantallas. Que sea igual que pantalla.mjs lo mira iguales.mjs.
+namespace testarudo.pantalla
+
+priv fn boton(nombre: str) -> Entrada { Entrada { rol: "button", nombre: nombre.clone() } }
+
+test "dice que aparece, que desaparece y que cambia" {
+    let antes: Vec<Entrada> = [boton("Guardar"), Entrada { rol: "textbox", nombre: "Correo" }]
+    let despues: Vec<Entrada> = [Entrada { rol: "textbox", nombre: "Correo", valor: "a@b.es" }, boton("Enviar")]
+    assert cambios(antes, despues, false) == ["− button \"Guardar\"", "textbox \"Correo\": vacío → a@b.es", "+ button \"Enviar\""]
+}
+
+test "para escribir solo vale la caja" {
+    let h = testarudo.idioma.habla("es")
+    let l: Vec<Entrada> = [boton("Buscar"), Entrada { rol: "searchbox", nombre: "Buscar" }]
+    assert localiza(h, "Buscar", l, "escribe")? is .Esta(1)
+    assert (try localiza(h, "Buscar", l, "pulsa")).is_err()
+    assert localiza(h, "Buscar #1", l, "pulsa")? is .Esta(0)
+}
+
+test "dos pasadas que solo cambian en la hora son la misma" {
+    let a = testarudo.ficha.Ficha {}
+    a.pon("texto", testarudo.js.de_texto("Son las 12:30"))
+    let b = testarudo.ficha.Ficha {}
+    b.pon("texto", testarudo.js.de_texto("Son las 8:05"))
+    assert mismo(a, b)
+}

@@ -1,0 +1,156 @@
+/// Las funciones de pantalla/ que se comparan con las de pantalla.mjs. Las que dicen algo a la persona reciben
+/// delante el idioma.
+namespace testarudo.pantalla
+
+pub fn llama(f: str, a: std.json.Value) -> Option<std.json.Value>
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    if de_textos(f, a)? is .Some(r) { return .Some(move r) }
+    if de_gestos(f, a)? is .Some(r) { return .Some(move r) }
+    if de_fotos(f, a)? is .Some(r) { return .Some(move r) }
+    match f {
+        "pantalla.localiza" => {
+            let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
+            let accion = if testarudo.js.dado(a, 3) is .Some(v) { v.as_str() ?? "" } else { "" }
+            .Some(de_localizado(localiza(h, testarudo.js.texto_en(a, 1)?, entradas_en(a, 2), accion)?))
+        },
+        "pantalla.cambios" => {
+            let todos = if testarudo.js.dado(a, 2) is .Some(v) { testarudo.ficha.es_cierto(v) } else { false }
+            .Some(testarudo.js.de_textos(cambios(entradas_en(a, 0), entradas_en(a, 1), todos)))
+        },
+        "pantalla.huella" => .Some(testarudo.js.de_texto(huella(ficha_en(a, 0)))),
+        "pantalla.mismo" => .Some(.Bool(mismo(ficha_en(a, 0), ficha_en(a, 1)))),
+        _ => .None,
+    }
+}
+
+/// Las que reciben entradas y dan un texto.
+priv fn de_textos(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
+    let r = match f {
+        "pantalla.corta" => testarudo.frases.corta(
+            testarudo.js.texto_en(a, 0)?,
+            testarudo.js.entero_en(a, 1)?.to_u64(),
+        ),
+        "pantalla.quien" => quien(entrada_en(a, 0)),
+        "pantalla.frase" => frase(entrada_en(a, 0)),
+        "pantalla.resumen" => resumen(entradas_en(a, 0)),
+        "pantalla.sinCifras" => sin_cifras(testarudo.js.texto_en(a, 0)?),
+        "pantalla.molde" => molde(entrada_en(a, 0)),
+        "pantalla.firma" => firma(entradas_en(a, 0)),
+        "pantalla.zona" => zona(testarudo.js.texto_en(a, 0)?, entradas_en(a, 1), textos_en(a, 2)),
+        "pantalla.control" => control(entrada_en(a, 0), textos_en(a, 1)),
+        _ => return .None,
+    }
+    .Some(testarudo.js.de_texto(r))
+}
+
+priv fn de_gestos(f: str, a: std.json.Value) -> Option<std.json.Value>
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    match f {
+        "pantalla.llamado" => {
+            let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
+            .Some(testarudo.js.de_texto(llamado(h, testarudo.js.texto_en(a, 1)?)))
+        },
+        "pantalla.distancia" => match distancia(testarudo.js.texto_en(a, 0)?) {
+            .Some((x, y)) => .Some(testarudo.js.de_lista([testarudo.js.de_decimal(x), testarudo.js.de_decimal(y)])),
+            .None => .Some(testarudo.js.indefinido()),
+        },
+        "pantalla.salto" => .Some(testarudo.js.de_decimal(salto(testarudo.js.texto_en(a, 0)?)?)),
+        "pantalla.hacia" => {
+            .Some(testarudo.js.de_texto(hacia(testarudo.js.decimal_en(a, 0)?, testarudo.js.decimal_en(a, 1)?)))
+        },
+        "pantalla.nombres" => .Some(testarudo.js.de_lista([
+            testarudo.js.de_textos([x.clone() for x in TOCABLES]),
+            testarudo.js.de_textos([x.clone() for x in LUGARES]),
+        ])),
+        _ => .None,
+    }
+}
+
+/// Las fotos llegan en base64.
+priv fn de_fotos(f: str, a: std.json.Value) -> Option<std.json.Value>
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    match f {
+        "pantalla.distinta" => {
+            let r = match (foto_en(a.at_view(0) ?? .Null)?, foto_en(a.at_view(1) ?? .Null)?) {
+                (.Some(x), .Some(y)) => distinta(x, y)?,
+                _ => 0.0,
+            }
+            .Some(testarudo.js.de_decimal(r))
+        },
+        "pantalla.cambiada" => {
+            let x = foto_de(foto_en(a.at_view(0) ?? .Null)? ?? [])?
+            let y = foto_de(foto_en(a.at_view(1) ?? .Null)? ?? [])?
+            let l = [v.as_i64() ?? 0 for v in testarudo.ficha.elementos(a.at_view(2) ?? .Null)]
+            let t = if l.len() == 4 {
+                Trozo { izquierda: l[0], arriba: l[1], derecha: l[2], abajo: l[3] }
+            } else {
+                entera(x)
+            }
+            .Some(testarudo.js.de_decimal(cambiada(x, y, t)))
+        },
+        "pantalla.fueraDe" => {
+            let antes = Momento { entradas: entradas_en(a, 1), foto: foto_en(a.at_view(3) ?? .Null)? }
+            let ahora = Momento { entradas: entradas_en(a, 2), foto: foto_en(a.at_view(4) ?? .Null)? }
+            let cajas = [caja_de(v) for v in testarudo.ficha.elementos(a.at_view(5) ?? .Null)]
+            match fuera_de(testarudo.js.entero_en(a, 0)?.to_u64(), antes, ahora, cajas)? {
+                .Some(x) => .Some(testarudo.js.de_decimal(x)),
+                .None => .Some(testarudo.js.indefinido()),
+            }
+        },
+        _ => .None,
+    }
+}
+
+priv fn foto_en(v: std.json.Value) -> Option<Vec<u8>> fails { testarudo.js.MalPedido } {
+    let .Some(texto) = v.as_str() else { return .None }
+    try { .Some(std.enc.base64_decode_vec(texto, .Standard)?) } catch {
+        std.Malformed { .. } => fail testarudo.js.MalPedido { que: "una foto no está en base64" },
+    }
+}
+
+priv fn caja_de(v: std.json.Value) -> Caja {
+    let l = [x.as_f64() ?? 0.0 for x in testarudo.ficha.elementos(v)]
+    Caja { x: l[0], y: l[1], ancho: l[2], alto: l[3] }
+}
+
+priv fn de_localizado(l: Localizado) -> std.json.Value {
+    let o = std.json.object()
+    match l {
+        .Esta(sitio) => testarudo.js.pon(mut o, "e", std.json.Value.from_u64(sitio)),
+        .Falta { nombre, n, dice } => {
+            testarudo.js.pon(mut o, "nombre", testarudo.js.de_texto(nombre))
+            testarudo.js.pon(mut o, "n", match n {
+                .Some(cifras) => testarudo.js.de_texto(cifras),
+                .None => std.json.Value.from_u64(1),
+            })
+            testarudo.js.pon(mut o, "nada", testarudo.js.de_texto(dice))
+        },
+    }
+    o.finish()
+}
+
+/// Una entrada, como la dan las manos. Lo que no traiga queda vacío.
+pub fn entrada_de(o: testarudo.ficha.Ficha) -> Entrada {
+    Entrada {
+        nivel: (o.entero("nivel") ?? 0).to_u64(),
+        rol: o.texto("rol"),
+        nombre: o.texto("nombre"),
+        estado: [v.as_str() ?? "" for v in testarudo.ficha.elementos(o.mira("estado") ?? .Null)],
+        valor: o.texto("valor"),
+        lugar: o.texto("lugar"),
+        pista: o.texto("pista"),
+        id: o.texto("id"),
+    }
+}
+
+priv fn ficha_en(a: std.json.Value, i: u64) -> testarudo.ficha.Ficha { testarudo.ficha.Ficha.de(a.at_view(i) ?? .Null) }
+
+priv fn entrada_en(a: std.json.Value, i: u64) -> Entrada { entrada_de(ficha_en(a, i)) }
+
+priv fn entradas_en(a: std.json.Value, i: u64) -> Vec<Entrada> {
+    [entrada_de(o) for o in testarudo.ficha.varias(a.at_view(i) ?? .Null)]
+}
+
+priv fn textos_en(a: std.json.Value, i: u64) -> Vec<str> {
+    [v.as_str() ?? "" for v in testarudo.ficha.elementos(a.at_view(i) ?? .Null)]
+}

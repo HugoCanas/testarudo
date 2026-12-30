@@ -1,0 +1,47 @@
+/// Escribir un valor como lo escribe JavaScript.
+namespace testarudo.ficha
+
+/// `JSON.stringify(v)`: lo que es `undefined` no sale en un objeto, y en una lista es `null`.
+pub fn en_json(v: std.json.Value) -> str {
+    let r = ""
+    escribe(mut r, v)
+    r
+}
+
+priv fn escribe(mut r: str, v: std.json.Value) {
+    match v {
+        .Null => r.push("null"),
+        .Bool(b) => r.push(if b { "true" } else { "false" }),
+        .Str(s) => r.push(testarudo.js.de_texto(s).encode()),
+        .Number(_) => r.push(testarudo.js.de_numero(v.as_f64() ?? 0.0)),
+        .List(_) => escribe_lista(mut r, elementos(v)),
+        .Object { .. } => if testarudo.js.es_indefinido(v) || v.get_view("$$numero") is .Some(_) {
+            r.push(if v.get_view("$$numero") is .Some(n) && n.as_str_view() is .Some("-0") { "0" } else { "null" })
+        } else {
+            escribe_objeto(mut r, Ficha.de(v))
+        },
+    }
+}
+
+priv fn escribe_lista(mut r: str, l: Vec<std.json.Value>) {
+    r.push("[")
+    for i in 0..l.len() {
+        if i > 0 { r.push(",") }
+        escribe(mut r, l[i])
+    }
+    r.push("]")
+}
+
+priv fn escribe_objeto(mut r: str, o: Ficha) {
+    r.push("{")
+    let primera = true
+    for i in 0..o.claves.len() {
+        if testarudo.js.es_indefinido(o.valores[i]) { continue }
+        if !primera { r.push(",") }
+        primera = false
+        r.push(testarudo.js.de_texto(o.claves[i]).encode())
+        r.push(":")
+        escribe(mut r, o.valores[i])
+    }
+    r.push("}")
+}
