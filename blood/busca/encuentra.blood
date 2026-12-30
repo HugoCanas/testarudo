@@ -191,7 +191,7 @@ priv fn los_que_llevan(x: Indice, p: Pregunta, q: Pregunta) -> Vec<Posible> {
 
 /// Busca de verdad: los documentos, y en cada uno la frase. `p` es lo que se busca, y `q`, lo mismo con las palabras que
 /// se le parecen, para ordenar mejor.
-priv fn encuentra(x: Indice, p: Pregunta, q_: Pregunta, carpetas: Vec<str>, e: Encargo) -> Vec<Acierto> needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+priv fn encuentra(x: Indice, p: Pregunta, q_: Pregunta, carpetas: Vec<str>, e: Encargo) -> Vec<Acierto> needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, Ventanas } {
     let r: Vec<Acierto> = []
     if p.terminos.is_empty() { return r }
     let empieza = std.sys.Clock.now()
@@ -206,6 +206,9 @@ priv fn encuentra(x: Indice, p: Pregunta, q_: Pregunta, carpetas: Vec<str>, e: E
         if f.largo > 0 && e.saltar.contains(f.ruta) {
             a.se_resiste = true
             a.falta = .SeCuelga
+        } else if f.largo > 0 && esta_en_la_nube(f.ruta) {
+            a.se_resiste = true
+            a.falta = .EnLaNube
         } else if f.largo > 0 {
             dice_que_abre(f.ruta)
             let .Ok(d) = try abre_documento(f.ruta, carpetas) else { continue }

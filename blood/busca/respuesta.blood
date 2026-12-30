@@ -21,7 +21,7 @@ pub struct Respuesta {
 const BASTA_SIN_PALABRA: f64 = 0.5
 
 /// Busca primero lo que se ha preguntado. Solo si no hay nada, o si la persona lo pide, vale lo que se le parece.
-priv fn responde(x: Indice, carpetas: Vec<str>, e: Encargo) -> Respuesta needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+priv fn responde(x: Indice, carpetas: Vec<str>, e: Encargo) -> Respuesta needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, Ventanas } {
     let vacias = las_vacias()
     let p = entiende(e.pregunta, x, vacias, false)
     let hay = p.terminos.any({ t => t.hay_parecidas })

@@ -101,10 +101,11 @@ priv fn sin_indice(i: Idioma) -> testarudo.js.Fallo {
 }
 
 /// Un trozo de un documento que ya está en el índice. De los demás ni se dice si existen.
-priv fn un_documento(i: Idioma, x: Indice, carpetas: Vec<str>, ruta: str, desde: u64) -> str needs { std.sys.Fs } fails { testarudo.js.Fallo, std.sys.IoError } {
+priv fn un_documento(i: Idioma, x: Indice, carpetas: Vec<str>, ruta: str, desde: u64) -> str needs { std.sys.Fs, Ventanas } fails { testarudo.js.Fallo, std.sys.IoError } {
     let esta = false
     for p in x.partes { for j in 0..p.fichas.len() { if !p.bajas[j] && p.fichas[j].ruta == ruta && p.fichas[j].largo > 0 { esta = true } } }
     if !esta { fail no_es_de_los_leidos(i) }
+    if esta_en_la_nube(ruta) { fail testarudo.js.Fallo { mensaje: porque_dicho(i, .EnLaNube) } }
     let l = lee_formato(formato_de(ruta) ?? .Texto, abre_documento(ruta, carpetas)?)
     if lleva_una_llave(l) { fail testarudo.js.Fallo { mensaje: porque_dicho(i, .ConLlave) } }
     let s = "$ruta\n\n"

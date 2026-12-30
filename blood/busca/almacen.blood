@@ -113,7 +113,7 @@ pub struct Cambios { pub nuevos: u64, pub quitados: u64, pub secretos: u64, pub 
 
 /// Mira qué hay ahora en las carpetas y cambia en el índice solo lo que ha cambiado.
 priv fn pon_al_dia(mia: str, avisa: bool) -> Cambios
-    needs { std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio } fails { std.sys.IoError } {
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio, Ventanas } fails { std.sys.IoError } {
     let carpetas = las_carpetas(mia)
     let x = abre_indice(mia) ?? Indice { partes: [], cuando: 0 }
     let paseo = Paseo { hallados: [], cerradas: [], secretos: 0, lleno: false }
@@ -131,7 +131,12 @@ priv fn pon_al_dia(mia: str, avisa: bool) -> Cambios
         let estaba = sabidos.remove(h.ruta)
         if estaba is .Some((i, j)) {
             let f = x.partes[i.to_u64()].fichas[j.to_u64()]
-            if f.sello == h.sello && f.len == h.len { continue }
+            // Uno que se leyó y ya no está descargado: lo que se sabía de él sigue valiendo
+            if h.en_la_nube && f.len == h.len { continue }
+            let bajado = f.falta == .EnLaNube && !h.en_la_nube
+            // Lo que no se dejaba abrir, porque lo tenía otro programa, puede que ya se deje
+            let se_deja = f.falta == .SinPermiso && se_puede_abrir(h.ruta)
+            if f.sello == h.sello && f.len == h.len && !bajado && !se_deja { continue }
             sabidos.insert(h.ruta.clone(), (i, j))
         }
         hacer.push(h.clone())
@@ -149,11 +154,13 @@ priv fn pon_al_dia(mia: str, avisa: bool) -> Cambios
             c.quitados += 1
         }
     })
+    dice_por_donde_va(mia, 0, hacer.len())
     haz_los_nuevos(mia, carpetas, hacer, malos, pendientes, mut x, avisa)?
     x.cuando = std.sys.Clock.wall().ns
     if conviene_juntar(x) { junta_partes(mia, mut x)? }
     guarda_lista(mia, x)?
     let _ = quita_si_esta(en_casa(mia, "mirando.txt"))
+    dice_que_ha_acabado(mia, c)
     c
 }
 
@@ -174,6 +181,7 @@ priv fn haz_los_nuevos(mia: str, carpetas: Vec<str>, hacer: Vec<Hallado>, malos:
         if pendientes.get_cloned(h.ruta) is .Some((i, j)) { x.partes[i.to_u64()].bajas[j.to_u64()] = true }
         van += 1
         if avisa && (van % 50 == 0 || van == hacer.len()) { std.sys.Stdio.write_err_bytes("\r  $van / ${hacer.len()} ")? }
+        if van % 20 == 0 { dice_por_donde_va(mia, van, hacer.len()) }
         let ahora = std.sys.Clock.now()
         if t.fichas.len() >= DOCS_POR_PARTE || t.pesa >= PESO_POR_PARTE || ahora - desde >= TIEMPO_POR_PARTE {
             cierra_taller(mia, t, mut x)?
@@ -185,6 +193,12 @@ priv fn haz_los_nuevos(mia: str, carpetas: Vec<str>, hacer: Vec<Hallado>, malos:
     cierra_taller(mia, t, mut x)?
 }
 
+priv fn se_puede_abrir(ruta: str) -> bool needs { std.sys.Fs } {
+    let .Ok(fd) = try std.sys.Fs.open(ruta, std.sys.OpenHow.Read) else { return false }
+    std.sys.Fs.close_quiet(move fd)
+    true
+}
+
 priv fn sin_leer(porque: Porque) -> Leido {
     let l = leido_nuevo()
     l.falta = porque
@@ -192,6 +206,7 @@ priv fn sin_leer(porque: Porque) -> Leido {
 }
 
 priv fn lee_archivo(h: Hallado) -> Leido needs { std.sys.Fs } {
+    if h.en_la_nube { return sin_leer(.EnLaNube) }
     if h.formato == .NoSeLeer { return sin_leer(.NoSeLeerlo) }
     if h.len > TOPE_ARCHIVO { return sin_leer(.Grande) }
     match try std.sys.Fs.read_regular_bounded_nofollow(h.ruta, TOPE_ARCHIVO) {

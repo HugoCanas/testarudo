@@ -17,11 +17,11 @@ priv fn idioma_de(t: str) -> Idioma {
 }
 
 /// El que se pide en TESTARUDO_IDIOMA, como en el resto de Testarudo, o el del ordenador.
-priv fn idioma_de_aqui() -> Idioma needs { std.sys.Env } {
+priv fn idioma_de_aqui() -> Idioma needs { std.sys.Env, Ventanas } {
     for cual in ["TESTARUDO_IDIOMA", "LC_ALL", "LC_MESSAGES", "LANG"] {
         if std.sys.Env.var_non_empty(cual) is .Some(t) { return idioma_de(t) }
     }
-    .Es
+    idioma_de_windows() ?? .Es
 }
 
 /// Dónde está, para ir a mirarlo.
@@ -47,6 +47,7 @@ priv fn porque_dicho(i: Idioma, p: Porque) -> str {
         .NoSeLeerlo => di(i, "todavía no sé leer ese tipo de archivo", "I cannot read this kind of file yet"),
         .SinPermiso => di(i, "el ordenador no deja abrirlo", "the computer does not allow opening it"),
         .SeCuelga => di(i, "hacía caer al programa o tardaba demasiado", "it crashed the program or took too long"),
+        .EnLaNube => di(i, "está en la nube y no en este ordenador, y no lo descargo por mi cuenta", "it is in the cloud and not on this computer, and I do not download it on my own"),
     }
 }
 

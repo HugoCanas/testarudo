@@ -19,7 +19,7 @@ const ESPERA_POR_UNO: u64 = 15_000_000_000
 const CAIDAS: u64 = 8
 
 /// `busca --mira`: lee el encargo por la entrada y va diciendo por la salida qué documento abre. Lo último es el resultado.
-priv fn atiende_encargo(i: Idioma, mia: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, testarudo.js.Fallo } {
+priv fn atiende_encargo(i: Idioma, mia: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, Ventanas } fails { std.sys.IoError, testarudo.js.Fallo } {
     let e = encargo_de(std.text.from_utf8_lossy(std.sys.Stdio.read_all_bytes(1_000_000)?.view_of()))
     let carpetas = las_carpetas(mia)
     let o = std.json.object()

@@ -23,6 +23,11 @@ Package {
         Dep { name: "csv", source: .Blood }
         Dep { name: "html", source: .Blood }
     ]
+    // Tres preguntas a Windows que Blood no sabe hacer, y ninguna cambia nada: busca/sistema.blood dice por qué
+    ffi: Ffi {
+        symbols: ["GetFileAttributesW", "RegGetValueW", "GetUserDefaultUILanguage"]
+        windows: Link { libs: ["advapi32"] }
+    }
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }
         Grant { via: ["http", "tls"], caps: [.Fs] }

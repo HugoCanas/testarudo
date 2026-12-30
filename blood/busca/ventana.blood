@@ -1,0 +1,213 @@
+/// La ventana: una página que se sirve en este mismo ordenador y se abre en el navegador de la persona. Se cierra sola
+/// cuando se cierra la página, o si se queda abierta y olvidada.
+namespace testarudo.busca
+
+/// Lo que se sabe de quién la está usando. Los tiempos van en milésimas de segundo.
+pub struct Vida {
+    /// Las páginas abiertas y cuándo se supo de cada una por última vez.
+    paginas: Vec<(str, u64)>,
+    ha_entrado: bool,
+    /// Desde cuándo no hay ninguna página.
+    sin_nadie: u64,
+    /// La última vez que se buscó o se tocó algo.
+    uso: u64,
+    /// La última vez que se miró todo esto.
+    miro: u64,
+    /// Con esto se entra. Vale una sola vez, porque al abrir el navegador se puede ver la dirección.
+    codigo: str,
+}
+
+pub linear struct Ventanilla {
+    pub mia: str,
+    pub llave: str,
+    pub puerto: u16,
+    pub vida: std.sync.Shared<std.sync.Mutex<Vida>>,
+}
+
+/// Al recargar la página se va y vuelve: hay que esperar un poco antes de darla por cerrada.
+const AL_CERRAR: u64 = 8_000
+/// Lo que puede tardar en abrirse el navegador la primera vez.
+const AL_ABRIR: u64 = 180_000
+/// La página avisa cada veinte segundos, pero si está detrás de otras el navegador la frena.
+const SIN_SABER: u64 = 900_000
+/// Abierta pero sin tocarla.
+const SIN_USO: u64 = 14_400_000
+
+/// Si ya se puede cerrar. Lo pregunta el servidor cada segundo.
+priv fn debe_cerrarse(mut v: Vida, ahora: u64) -> bool {
+    let pasa = ahora - std.num.min(ahora, v.miro)
+    v.miro = ahora
+    if pasa > 30_000 {
+        // El ordenador ha estado dormido: ese rato no cuenta
+        for p in mut v.paginas { p.1 += pasa }
+        v.sin_nadie += pasa
+        v.uso += pasa
+    }
+    let habia = !v.paginas.is_empty()
+    v.paginas.retain { p => ahora < p.1 + SIN_SABER }
+    if !v.paginas.is_empty() { return ahora >= v.uso + SIN_USO }
+    if habia { v.sin_nadie = ahora }
+    ahora >= v.sin_nadie + if v.ha_entrado { AL_CERRAR } else { AL_ABRIR }
+}
+
+/// Una página sigue ahí.
+priv fn sigue_ahi(mut v: Vida, pagina: str, ahora: u64) {
+    v.ha_entrado = true
+    v.paginas.retain { p => p.0 != pagina }
+    if v.paginas.len() < 50 { v.paginas.push((pagina.clone(), ahora)) }
+}
+
+/// Una página se ha cerrado.
+priv fn se_va(mut v: Vida, pagina: str, ahora: u64) {
+    v.paginas.retain { p => p.0 != pagina }
+    v.sin_nadie = ahora
+}
+
+priv fn en_milesimas() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
+
+/// Lo que se le dice a quien la ha abierto: la dirección y si el navegador se ha podido abrir.
+priv fn aviso_de_abierta(direccion: str, abierto: bool) -> str {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "direccion", .Str(direccion.clone()))
+    testarudo.js.pon(mut o, "abierto", .Bool(abierto))
+    o.finish().encode()
+}
+
+/// `busca` o `busca ventana`: la pone en marcha en otro proceso, sin consola, y termina. Así, al abrirla con doble clic
+/// en Windows, la ventana negra se cierra sola.
+priv fn abre_ventana(i: Idioma) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, testarudo.js.Fallo } {
+    // Si algo está mal, se dice aquí, donde se puede leer
+    let _ = mi_carpeta(i)?
+    let orden = std.sys.command(std.sys.Process.self_path()?)
+    orden.args = ["--ventana"]
+    let como = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+    let hijo = std.sys.spawn_io(orden, como)?
+    let sale = std.bytes.Bytes.new()
+    while std.bytes.find_byte_opt(sale.view_of(), '\n') is .None {
+        if (hijo.read_stdout_within(mut sale, 20_000_000_000) ?? 0) == 0 { break }
+    }
+    let v = testarudo.datos.lee_json(std.text.from_utf8_lossy(sale.view_of())) ?? testarudo.js.indefinido()
+    let direccion = testarudo.datos.texto_de(v, "direccion") ?? ""
+    if direccion.is_empty() {
+        hijo.abort()
+        return no_se_ha_abierto(di(i, "la ventana no se ha podido abrir. Desde aquí también se puede: busca ayuda", "the window could not be opened. You can also use it from here: busca help"))?
+    }
+    let r = hijo.detach()
+    if move r is .Err(e) {
+        let std.sys.IoDetachError { child, error } = move e
+        child.abort()
+        fail error
+    }
+    if testarudo.datos.cierto(v, "abierto") {
+        std.sys.Stdio.write_out(di(i, "Se ha abierto en tu navegador. Se cierra sola cuando cierres la página.\n", "It has opened in your browser. It closes by itself when you close the page.\n"))?
+        return 0
+    }
+    no_se_ha_abierto(di(i, "no he podido abrir el navegador. Abre tú esta dirección, que vale una sola vez: $direccion", "I could not open the browser. Open this address yourself, it works only once: $direccion"))?
+}
+
+/// Con doble clic en Windows, al acabar desaparecería el mensaje: se espera a que se lea.
+priv fn no_se_ha_abierto(que: str) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let _ = queja(que, 1)
+    if std.os.target() is .Windows && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(2) {
+        let nada = std.bytes.Bytes.new()
+        let _ = std.sys.Stdio.read_in(mut nada)?
+    }
+    1
+}
+
+/// `busca --ventana`: el servidor. No acaba hasta que se cierra la página.
+priv fn sirve_ventana(i: Idioma, mia: str) -> u8
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, Ventanas }
+    fails { std.sys.IoError, testarudo.js.Fallo } {
+    let sin_azar = testarudo.js.Fallo { mensaje: "random" }
+    let llave = std.enc.hex_str(std.sys.Random.bytes(32) catch { std.os.Errno { .. } => fail sin_azar })
+    let codigo = std.enc.hex_str(std.sys.Random.bytes(32) catch { std.os.Errno { .. } => fail testarudo.js.Fallo { mensaje: "random" } })
+    // Con el puerto 0, el sistema da uno que esté libre. Solo se oye desde este ordenador
+    let oye = http.listen(0)?
+    defer std.sys.Net.close_quiet(move oye)
+    let puerto = std.sys.Net.local_port(oye)?
+    let ahora = en_milesimas()
+    let vida = std.sync.Shared.new_mutex(Vida { paginas: [], ha_entrado: false, sin_nadie: ahora, uso: ahora, miro: ahora, codigo: codigo.clone() })
+    defer std.sync.Shared.release_mutex(move vida)
+    let sitio = Ventanilla { mia: mia.clone(), llave, puerto, vida: vida.share() }
+    defer suelta_sitio(move sitio)
+
+    // Al abrirla se pone al día por detrás, y mientras ya se puede buscar
+    if !las_carpetas(mia).is_empty() && !empieza_a_ponerse_al_dia(mia) { escribe_marcha(mia, [("hecho", 0)]) }
+    let direccion = "http://127.0.0.1:$puerto/entra/$codigo"
+    let abierto = abre_con(orden_del_navegador(direccion))
+    // A partir de aquí nadie escucha lo que se escriba
+    let _ = std.sys.Stdio.write_out_or_broken_pipe("${aviso_de_abierta(direccion, abierto)}\n")?
+
+    provide { LaPagina(sitio) } {
+        http.serve_on(oye, http.ServeOptions { max_conns: 32, tick_ms: .Some(1000), drain_ms: 500 }, { ahora =>
+            if vida.with_mutex({ mut v => debe_cerrarse(mut v, ahora) }) { .Stop } else { .Continue }
+        }) catch {
+            std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
+            // No puede ser: no se le ha dado ninguna dirección que choque con otra
+            _ => fail testarudo.js.Fallo { mensaje: "routes" },
+        }
+    }
+    0
+}
+
+priv fn suelta_sitio(move s: Ventanilla) {
+    let Ventanilla { vida, .. } = move s
+    std.sync.Shared.release_mutex(move vida)
+}
+
+/// Con BUSCA_NAVEGADOR se abre con otro. Lo usan las pruebas.
+priv fn orden_del_navegador(direccion: str) -> std.sys.Command needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("BUSCA_NAVEGADOR") is .Some(p) { con_un_dato(p, direccion) } else { orden_de_abrir(direccion) }
+}
+
+priv fn vida_de_prueba() -> Vida { Vida { paginas: [], ha_entrado: false, sin_nadie: 1000, uso: 1000, miro: 1000, codigo: "" } }
+
+/// Hace pasar el tiempo de segundo en segundo y dice en cuál se cierra, si se cierra antes del tope.
+priv fn cuando_se_cierra(mut v: Vida, tope: u64) -> u64 {
+    let desde = v.miro
+    let t = desde
+    while t < desde + tope {
+        t += 1000
+        if debe_cerrarse(mut v, t) { return t - desde }
+    }
+    0
+}
+
+test "la ventana se cierra sola, pero no antes de tiempo" {
+    let nadie = vida_de_prueba()
+    assert cuando_se_cierra(mut nadie, 10_000_000) == AL_ABRIR
+
+    let v = vida_de_prueba()
+    sigue_ahi(mut v, "a", 1000)
+    sigue_ahi(mut v, "b", 1000)
+    se_va(mut v, "a", 2000)
+    assert cuando_se_cierra(mut v, 600_000) == 0
+    let t = v.miro
+    se_va(mut v, "b", t)
+    // Al recargar vuelve enseguida
+    assert !debe_cerrarse(mut v, t + 3000)
+    sigue_ahi(mut v, "c", t + 3000)
+    assert !debe_cerrarse(mut v, t + 20_000)
+    se_va(mut v, "c", t + 20_000)
+    assert cuando_se_cierra(mut v, 60_000) == AL_CERRAR
+}
+
+test "si el ordenador se duerme, al despertar sigue abierta" {
+    let v = vida_de_prueba()
+    sigue_ahi(mut v, "a", 1000)
+    assert !debe_cerrarse(mut v, 90_000_000) && !debe_cerrarse(mut v, 90_010_000)
+    // Y si de verdad no se vuelve a saber de la página, se cierra
+    assert cuando_se_cierra(mut v, 2_000_000) > 0
+}
+
+test "olvidada con la página abierta, también se cierra" {
+    let v = vida_de_prueba()
+    let t: u64 = 1000
+    while t < SIN_USO + 5000 {
+        t += 20_000
+        sigue_ahi(mut v, "a", t)
+        if debe_cerrarse(mut v, t) { break }
+    }
+    assert t >= SIN_USO && t < SIN_USO + 25_000
+}

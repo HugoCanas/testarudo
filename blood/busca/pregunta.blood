@@ -124,6 +124,8 @@ priv fn las_que_suenan(x: Indice, raiz: str) -> Vec<(str, u64, u64)> {
             if w.len() + 2 < raiz.len() || w.len() > raiz.len() + 2 || w.len() < 3 { continue }
             let s = std.text.from_utf8_lossy(w)
             let lejos = if sonido(s) == suena || cambiadas_de_sitio(raiz, s) || se_ha_comido_una(raiz, s) { MISMO_SONIDO } else { std.text.damerau_levenshtein(raiz, s, tope) ?? continue }
+            // Casi nadie se equivoca en la primera letra: «barco» no es «marzo»
+            if lejos > MISMO_SONIDO && raiz.len() < 7 && raiz.byte(0) != s.byte(0) { continue }
             if !r.any({ y => y.0 == s }) { r.push((s.clone(), lejos, en_cuantos(x, s))) }
         }
     }
@@ -191,6 +193,8 @@ priv fn que_quiere(llana_: str) -> Quiere {
     for t in [" telefono", " phone", " llamar ", " call "] { if l.contains(t) { return .Telefono } }
     for t in [" que hora", " what time", " horario", " opening hours"] { if l.contains(t) { return .Hora } }
     for t in [" cuando ", " when ", " que dia", " que fecha", " hasta que", " what day", " what date", " caduca", " vence", " expire"] { if l.contains(t) { return .Cuando } }
+    // Lo que dura algo se escribe muchas veces con letras, «tres años», y no es un precio
+    for t in [" cuanto dura", " cuanto tiempo", " cuantos anos", " cuantos meses", " cuantos dias", " how long"] { if l.contains(t) { return .Nada } }
     for t in [" cuanto ", " cuanta ", " cuantos ", " cuantas ", " how much", " how many", " que precio", " cuesta ", " importe "] { if l.contains(t) { return .Cuanto } }
     .Nada
 }

@@ -1,0 +1,46 @@
+/// Lo que hay que preguntarle al ordenador y Blood no trae: qué archivos están solo en la nube, dónde tiene la persona
+/// sus carpetas de siempre y en qué idioma está Windows.
+///
+/// Son las tres únicas cosas que se le piden a Windows por fuera de Blood, y ninguna cambia nada. Abrir un archivo de
+/// OneDrive para ver si está haría que se descargara; y si alguien ha llevado sus Documentos a otro disco, solo lo sabe
+/// el registro.
+namespace testarudo.busca
+
+pub shareable extern service Ventanas {
+    @target(os: "windows")
+    priv fn atributos(@ptr ruta: [u16]) -> u32 = "GetFileAttributesW";
+    @target(os: "windows")
+    priv fn del_registro(raiz: u64, @ptr sitio: [u16], @ptr nombre: [u16], cual: u32, clase: u64, @ptr mut deja: [u16], mut octetos: u32) -> i32 = "RegGetValueW";
+    @target(os: "windows")
+    priv fn lengua() -> u16 = "GetUserDefaultUILanguage";
+}
+
+/// Sin conexión, y las dos maneras de decir «al leerlo se descarga».
+const EN_LA_NUBE: u32 = 0x1000 | 0x40000 | 0x400000
+
+/// Si un archivo de OneDrive, Dropbox o parecido está en la nube y no en el disco. Mirarlo no lo descarga.
+priv fn esta_en_la_nube(ruta: str) -> bool needs { Ventanas } {
+    if !(std.os.target() is .Windows) { return false }
+    let a = Ventanas.atributos(std.sys.to_win32_wide_path(ruta))
+    a != 0xffff_ffff && a & EN_LA_NUBE != 0
+}
+
+/// Un valor de los de la persona en el registro de Windows, con los `%USERPROFILE%` ya cambiados.
+priv fn del_registro_suyo(sitio: str, nombre: str) -> Option<str> needs { Ventanas } {
+    if !(std.os.target() is .Windows) { return .None }
+    let deja: Vec<u16> = [0u16 for _ in 0..2048]
+    let octetos: u32 = 4096
+    // La primera es HKEY_CURRENT_USER; el 2, que solo valen los textos
+    let r = Ventanas.del_registro(0xffff_ffff_8000_0001, std.sys.utf8_to_utf16_nul(sitio), std.sys.utf8_to_utf16_nul(nombre), 2, 0, mut deja, mut octetos)
+    if r != 0 || octetos < 4 { return .None }
+    let t = std.sys.utf16_slice_to_utf8(deja[..(octetos / 2 - 1).to_u64()]) catch { std.sys.Utf16Invalid { .. } => return .None }
+    if t.is_empty() { .None } else { .Some(t) }
+}
+
+/// El idioma de Windows, que no lo dice en ninguna variable. `.None` en los demás.
+priv fn idioma_de_windows() -> Option<Idioma> needs { Ventanas } {
+    if !(std.os.target() is .Windows) { return .None }
+    // Los diez primeros bits dicen la lengua: español, catalán, vasco y gallego
+    let n = Ventanas.lengua() & 0x3ff
+    .Some(if n == 0x0a || n == 0x03 || n == 0x2d || n == 0x56 { .Es } else { .En })
+}

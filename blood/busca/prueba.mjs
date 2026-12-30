@@ -92,9 +92,10 @@ test('los archivos hechos a mala idea ni lo cuelgan ni se comen la memoria, y se
     'cortado.docx': docx('Hola que tal').subarray(0, 200), 'vacio.docx': '', 'vacio.txt': '', 'no.docx': 'no soy un zip', 'antiguo.docx': Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), 'foto.txt': Buffer.from(Array.from({ length: 5000 }, (_, i) => (i * 7919) % 256)),
     'abierto.html': `<p>antes<!-- ${'<div '.repeat(4e5)}`, 'comilla.html': `<p>primero</p><a href="${'x>'.repeat(4e5)}`, 'abierta.csv': `a;"${'b;c\n'.repeat(4e5)}`, 'mil.eml': `${'Content-Type: multipart/mixed; boundary=a\n\n--a\n'.repeat(2000)}fin`, 'linea.txt': 'palabra '.repeat(1e6), 'pegado.txt': 'a'.repeat(5e6), 'tildes.txt': `a${'\u0301'.repeat(1e6)}`,
     'vuelta.pdf': unPdf('/X Do', { mas: [F(6) + '\nstream\n/X Do /X Do /X Do /X Do /X Do /X Do\nendstream'], recursos: '/XObject << /X 6 0 R >>' }), 'bomba.pdf': unPdf(null, { crudo: deflateSync(Buffer.alloc(200e6, 32)) }), 'cortado.pdf': unPdf('BT ET').subarray(0, 150), 'basura.pdf': `%PDF-1.4\n${'<<'.repeat(1e5)}`, 'viejo.doc': 'x', 'bien.txt': 'El tesoro sigue aquí.' });
-  const enorme = s.pon('enorme.txt', 'El principio del archivo enorme.\n'); truncateSync(enorme, 5e9); if (!windows) execFileSync('mkfifo', [join(s.docs, 'tubo.txt')]);
+  // En Windows ocuparía los cinco gigas de verdad
+  const enorme = s.pon('enorme.txt', 'El principio del archivo enorme.\n'); if (windows) rmSync(enorme); else truncateSync(enorme, 5e9); if (!windows) execFileSync('mkfifo', [join(s.docs, 'tubo.txt')]);
   const r = spawnSync(windows ? BUSCA : 'sh', windows ? ['pone-al-dia'] : ['-c', 'ulimit -v 3000000; exec "$0" pone-al-dia', BUSCA], { env: s.env, encoding: 'utf8', timeout: 100000 }); assert.equal(r.status, 0, r.stderr);
-  assert.match(s.uno('tesoro').cita, /sigue aquí/); const sin = s.di('sin-leer').stdout; for (const n of ['bomba.docx', 'mentirosa.docx', 'cortado.docx', 'vacio.docx', 'no.docx', 'antiguo.docx', 'foto.txt', 'enorme.txt', 'cortado.pdf', 'basura.pdf', 'viejo.doc']) assert.match(sin, new RegExp(`${n.replace('.', '\\.')}\\n`), n); assert.doesNotMatch(sin, /hacía caer/); assert.match(s.di('carpetas').stdout, /docs: 25 documentos/);
+  assert.match(s.uno('tesoro').cita, /sigue aquí/); const sin = s.di('sin-leer').stdout; for (const n of ['bomba.docx', 'mentirosa.docx', 'cortado.docx', 'vacio.docx', 'no.docx', 'antiguo.docx', 'foto.txt', ...(windows ? [] : ['enorme.txt']), 'cortado.pdf', 'basura.pdf', 'viejo.doc']) assert.match(sin, new RegExp(`${n.replace('.', '\\.')}\\n`), n); assert.doesNotMatch(sin, /hacía caer/); assert.match(s.di('carpetas').stdout, /docs: 25 documentos/);
   assert.equal(s.uno('fondo pozo').cita, 'fondo del pozo');
 });
 
@@ -142,7 +143,7 @@ test('con una IA de este ordenador, lo redacta solo con las frases encontradas, 
 
 test('en inglés, y con órdenes que se equivocan', () => {
   const s = sitio({ 'lease.txt': 'The deposit is 1,200 pounds and is returned within ten days.' }); s.env.TESTARUDO_IDIOMA = 'en'; assert.match(s.di('how much is the deposit?').stdout, /“?"?«?The deposit is 1,200 pounds/); assert.match(s.di('folders').stdout, /Searching in/); assert.match(s.di('quantum').stdout, /I cannot find it/);
-  s.env.TESTARUDO_IDIOMA = 'es'; assert.equal(s.di().status, 2); assert.equal(s.di('ayuda').status, 0); assert.equal(s.di('--rara', 'x').status, 2); assert.equal(s.di('añade').status, 2); assert.equal(s.di('añade', join(s.d, 'no-esta')).status, 1); assert.equal(s.di('añade', join(s.docs, 'lease.txt')).status, 2); assert.equal(s.di('olvida', '/nada').status, 2); assert.equal(s.di('¿?').status, 1);
+  s.env.TESTARUDO_IDIOMA = 'es'; assert.equal(s.di('ayuda').status, 0); assert.equal(s.di('--rara', 'x').status, 2); assert.equal(s.di('añade').status, 2); assert.equal(s.di('añade', join(s.d, 'no-esta')).status, 1); assert.equal(s.di('añade', join(s.docs, 'lease.txt')).status, 2); assert.equal(s.di('olvida', '/nada').status, 2); assert.equal(s.di('¿?').status, 1);
   chmodSync(s.docs, 0o755);
 });
 
