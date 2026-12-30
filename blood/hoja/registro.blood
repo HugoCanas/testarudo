@@ -1,0 +1,55 @@
+/// Las funciones de hoja/ que se comparan con las de hoja.mjs. Los puntos de las fotos llegan en base64.
+namespace testarudo.hoja
+
+pub fn llama(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Env, std.sys.Fs }
+    fails { testarudo.js.MalPedido } {
+    match f {
+        "hoja.sitio" => {
+            let titulo = if testarudo.js.dado(a, 1) is .Some(v) { v.as_str() ?? "" } else { "" }
+            .Some(testarudo.js.de_texto(testarudo.datos.sitio_de(testarudo.js.texto_en(a, 0)?, titulo)))
+        },
+        "hoja.recorta" => .Some(de_recorta(a)?),
+        "hoja.colorDe" => .Some(testarudo.js.de_texto(color_de(puntos_en(a, 0)?))),
+        "hoja.textosDe" => .Some(textos_de(testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)).valor()),
+        "hoja.paginaGuia" => {
+            let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
+            let g = testarudo.ficha.Ficha.de(a.at_view(1) ?? .Null)
+            let marca = testarudo.js.texto_en(a, 2)?
+            let z = testarudo.js.zona_de_aqui()
+            .Some(testarudo.js.de_texto(pagina_guia(h, g, marca, z, { e => "fotos/${e.texto("foto")}" })))
+        },
+        _ => .None,
+    }
+}
+
+/// Da hasta dónde llega lo que se ve y cómo queda la foto.
+priv fn de_recorta(a: std.json.Value) -> std.json.Value fails { testarudo.js.MalPedido } {
+    let foto = testarudo.pantalla.Foto {
+        puntos: puntos_en(a, 0)?,
+        ancho: testarudo.js.entero_en(a, 1)?,
+        alto: testarudo.js.entero_en(a, 2)?,
+    }
+    let queda = recorta(mut foto, cajas_en(a, 3), cajas_en(a, 4))
+    testarudo.js.de_lista([
+        std.json.Value.from_i64(queda),
+        testarudo.js.de_texto(std.enc.base64_str(foto.puntos, .Standard)),
+    ])
+}
+
+priv fn puntos_en(a: std.json.Value, i: u64) -> Vec<u8> fails { testarudo.js.MalPedido } {
+    try { std.enc.base64_decode_vec(testarudo.js.texto_en(a, i)?, .Standard)? } catch {
+        std.Malformed { .. } => fail testarudo.js.MalPedido { que: "los puntos no están en base64" },
+        testarudo.js.MalPedido { que } => fail testarudo.js.MalPedido { que },
+    }
+}
+
+/// Las cajas de una lista, sin las que son `null`.
+priv fn cajas_en(a: std.json.Value, i: u64) -> Vec<testarudo.pantalla.Caja> {
+    let r: Vec<testarudo.pantalla.Caja> = []
+    for v in testarudo.ficha.elementos(a.at_view(i) ?? .Null) {
+        let l = [x.as_f64() ?? 0.0 for x in testarudo.ficha.elementos(v)]
+        if l.len() >= 4 { r.push(testarudo.pantalla.Caja { x: l[0], y: l[1], ancho: l[2], alto: l[3] }) }
+    }
+    r
+}
