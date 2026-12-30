@@ -1,5 +1,6 @@
-// Testarudo: una IA usa una web o una app de Android como una persona hasta encontrar lo que falla. node testarudo.mjs WEB o CARPETA... [vueltas] [--sigue] [--ia=…] [--modelo=…]
+// Testarudo: una IA usa una web o una app de Android como una persona hasta encontrar lo que falla. node testarudo.mjs WEB o CARPETA... [vueltas] [--sigue] [--guiada] [--libre] [--ia=…] [--modelo=…]
 // La IA es la que haya en el ordenador (Ollama, LM Studio… lo mira ia.mjs) o Hermes con Qwen4, si está instalado.
+// Si es pequeña, la prueba la lleva el programa y a ella le hace preguntas cortas (promesas.mjs): si se le piden más vueltas, las demás las da ella sola. Con --libre las da todas sola, y con --guiada se guía a cualquiera.
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, renameSync, writeFileSync } from 'node:fs';
 import { appendFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -10,12 +11,13 @@ import { deserialize, serialize } from 'node:v8';
 import { abreFuera, AJUSTES, guardaEn, hoy, mata, SUYO } from './ajustes.mjs';
 import { claveDe, deCasa, direccionDe, esDireccion } from './direcciones.mjs';
 import { graba } from './graba-web.mjs';
-import { buscaIA, elegida, encarga as conLaIA, flojo, NO_HAY, turno } from './ia.mjs';
+import { buscaIA, elegida, encarga as conLaIA, flojo, NO_HAY, pequena, turno } from './ia.mjs';
 import { informe, leidas, portada } from './informe.mjs';
 import * as android from './manos-android.mjs';
 import * as manosWeb from './manos-web.mjs';
 import { conQue, ENVIA } from './formularios.mjs';
 import { cambios, corta, huella, localiza, mismo, resumen } from './pantalla.mjs';
+import { guiada as laGuiada } from './promesas.mjs';
 import { servidor } from './servidor.mjs';
 import { suma } from './usado.mjs';
 
@@ -347,6 +349,11 @@ const conOtra = (ia, c, avisa) => async (destino, nombre, texto, turnos) => {
   const r = await conLaIA(ia, suyo, turnos, { registro: join(destino, `ia-${nombre}.jsonl`), herramientas: c.herramientas, usa: manosPara(c, avisa), resumen: () => (c.lista ? `Llevas ${c.pasadas?.length ?? 0} pasadas. Apuntados hasta ahora:\n${c.lista()}${c.sinTocar?.().length ? `\nSin tocar todavía: ${c.sinTocar().slice(0, 20).join(', ')}` : ''}` : '') });
   console.log(`   ${enQue(r.tiempo)}`); await alCSV(destino, nombre, r.tiempo); return r;
 };
+/** La vuelta guiada: la lleva el programa, y a la IA solo le hace preguntas cortas. */
+const conPreguntas = (ia, c, avisa, mas) => async (destino, nombre) => {
+  c.quedan = Infinity; const r = await laGuiada(ia, c, { ...mas, registro: join(destino, `ia-${nombre}.jsonl`), usa: manosPara(c, avisa) }); console.log(`   ${enQue(r.tiempo)}`); await alCSV(destino, nombre, r.tiempo); return r;
+};
+const comprobadas = (l) => `   De ${l.length} cosas comprobadas, ${l.filter((x) => x.cumple).length} van bien, ${l.filter((x) => x.cumple === false).length} no, y de ${l.filter((x) => x.cumple === undefined).length} no se ha podido saber`;
 
 /** Le da a la IA esas herramientas para un solo encargo, y se las quita cuando acaba. */
 export async function manda(c, destino, nombre, texto, turnos, avisa) {
@@ -376,6 +383,7 @@ ${c.lista()}
 ${medias ? `\nLa vuelta anterior se quedó sin turnos y dejó esto escrito. Si cuenta algún fallo que no esté apuntado, empieza por comprobarlo y apuntarlo:\n<<<\n${medias}\n>>>\n` : ''}${raros.length ? `\n${c.manos.COSA.raros}\n${raros.slice(0, 30).map((x) => `- ${x}`).join('\n')}\n` : ''}${c.vistos.size ? `\nSin tocar todavía: ${c.sinTocar().slice(0, 25).join(', ') || 'nada'}\n` : ''}${nadie.length ? `\nDe su código, esto no se ha ejecutado todavía ninguna vez. No son fallos: es una pista de lo que falta por usar. Piensa cómo se llega a cada cosa desde la pantalla y pruébalo; si no se llega de ninguna manera, déjalo:\n${nadie.slice(0, 15).map((x) => `- ${x.archivo}${x.entero ? ', entero: puede ser una pantalla en la que no has entrado' : `, línea ${x.linea}: ${x.codigo}`}`).join('\n')}\n` : ''}
 Cuando no se te ocurra nada más que probar en esta vuelta, responde solo FIN.`;
 
+const GUIADA = 'Vuelta guiada: comprueba con preguntas cortas lo que promete';
 const cual = (x) => (esDireccion(x) ? x : resolve(x));
 const CUADERNO = 'cuaderno.bin', MEDIAS = 'a-medias.json'; // el cuaderno entero, y lo que se dice de él en el Taller
 /** La última sesión de esa carpeta, si se quedó a medias: dónde está, cuántas vueltas acabó y cuántos fallos llevaba. */
@@ -387,20 +395,20 @@ export async function aMedias(carpeta, sesiones = guardaEn('sesiones')) {
 export const olvida = (destino) => Promise.all([MEDIAS, CUADERNO].map((f) => rm(join(destino, f), { force: true })));
 
 /** Prueba esa carpeta. Con `sigue`, si la última vez se quedó a medias continúa por donde iba: la misma copia, los fallos que llevaba y las vueltas que faltan. */
-export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = false, pistas = false, sesiones = guardaEn('sesiones'), encarga, quien, puerto = PUERTO, espera = ESPERA } = {}) {
+export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = false, pistas = false, guiada, sesiones = guardaEn('sesiones'), encarga, quien, puerto = PUERTO, espera = ESPERA } = {}) {
   carpeta = cual(carpeta); quien ??= encarga ? { quien: 'Hermes y Qwen4', hermes: true } : await quienLleva();
   const manos = manosDe(carpeta), previa = sigue ? await aMedias(carpeta, sesiones) : undefined, era = previa ? deserialize(await readFile(join(previa.destino, CUADERNO))) : {};
   const nombre = claveDe(carpeta), destino = previa?.destino ?? join(sesiones, `${nombre}-${hoy()}`), copia = join(destino, 'copia');
-  const { donde, promesas = era.promesas, nota, codigo, cierra } = await (previa && !esDireccion(carpeta) ? manos.abre(copia) : manos.prepara(carpeta, copia)), focos = manos.FOCOS.slice(0, era.vueltas ?? vueltas);
+  const { donde, promesas = era.promesas, nota, codigo, cierra } = await (previa && !esDireccion(carpeta) ? manos.abre(copia) : manos.prepara(carpeta, copia)), guiar = era.guiar ?? !!(quien.ia && manos !== android && (guiada ?? pequena(quien.ia))), van = era.vueltas ?? vueltas, focos = guiar ? [GUIADA, ...manos.FOCOS.slice(0, (van ?? 1) - 1)] : manos.FOCOS.slice(0, van); // la guiada va primero, y si no se piden más, sola
   await mkdir(destino, { recursive: true });
   const c = cuaderno(donde, manos, promesas, era.c), empieza = Date.now() - (era.minutos ?? 0) * 60000;
-  let { medias = '', hechas = 0, cola = [...focos.keys()], raros, tiempos = [] } = era, corte = '', repetida = false, rotas = []; // `cola` son las vueltas que faltan, y `rotas`, las que se han cortado dos veces
+  let { medias = '', hechas = 0, cola = [...focos.keys()], raros, tiempos = [], comprobado = [] } = era, corte = '', repetida = false, rotas = []; // `cola` son las vueltas que faltan, y `rotas`, las que se han cortado dos veces
   // En cada paso: si se corta (se apaga el PC, lo paras para jugar), se puede seguir otro día.
   const guarda = () => {
     const minutos = (Date.now() - empieza) / 60000, cuando = new Date().toISOString();
     try {
       writeFileSync(join(destino, 'fallos.json'), JSON.stringify(c.fallos.map((f) => ({ titulo: f.titulo, promesa: f.promesa, esperado: f.esperado, obtenido: f.obtenido, pasos: f.hechos.map((h) => h.paso) })), null, 1)); // para examen/juez.mjs
-      writeFileSync(join(destino, `${CUADERNO}.nuevo`), serialize({ c: c.guardado(), promesas, vueltas: focos.length, medias, hechas, cola: [...rotas, ...cola], raros, tiempos, minutos }));
+      writeFileSync(join(destino, `${CUADERNO}.nuevo`), serialize({ c: c.guardado(), promesas, vueltas: focos.length, medias, hechas, cola: [...rotas, ...cola], raros, tiempos, minutos, guiar, comprobado }));
       renameSync(join(destino, `${CUADERNO}.nuevo`), join(destino, CUADERNO)); // de golpe, para que nunca quede uno a medio escribir
       writeFileSync(join(destino, MEDIAS), JSON.stringify({ carpeta, vueltas: focos.length, hechas, fallos: c.fallos.length, minutos, cuando }));
     } catch (e) { avisa(`   No se ha podido guardar por dónde va: ${e.message}`); }
@@ -420,8 +428,9 @@ export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = fa
       const [i] = cola;
       avisa(`Vuelta ${i + 1} de ${focos.length}: ${focos[i].split(/[:.]/)[0]}`);
       c.quedan = TURNOS;
-      const antes = c.pasadas.length, a = await (quien.ia ? conOtra(quien.ia, c, cuentaLo) : encarga ?? hermes)(destino, libre(i + 1), encargo(c, focos[i], promesas, nota, medias, raros, pistas ? nadie()?.faltan : []), TURNOS), usada = c.pasadas.length > antes;
+      const antes = c.pasadas.length, a = guiar && i === 0 ? await conPreguntas(quien.ia, c, cuentaLo, { promesas, nota, raros })(destino, libre(i + 1)) : await (quien.ia ? conOtra(quien.ia, c, cuentaLo) : encarga ?? hermes)(destino, libre(i + 1), encargo(c, focos[i], promesas, nota, medias, raros, pistas ? nadie()?.faltan : []), TURNOS), usada = c.pasadas.length > antes;
       const pena = (c.pasadas.length - antes < TURNOS / 2 && a.corte) || (usada ? '' : `${quien.ia ? 'La IA' : 'Hermes'} no usó ${manos.COSA.la}`), van = c.fallos.length; // cortada con media vuelta hecha, vale: repetirla entera cuesta otros 25 minutos
+      if (a.comprobado) { comprobado = a.comprobado; avisa(comprobadas(comprobado)); }
       medias = a.medias; if (a.tiempo) tiempos.push({ vuelta: i + 1, ...a.tiempo });
       raros = manos === android && i === 1 && !pena ? await c.tuerce().catch(() => []) : pena ? raros : [];
       if (manos === android && i === 1 && !pena) avisa(`Al repetirlo girando el móvil salen distintas ${raros.length} cosas${c.fallos.slice(van).map((f) => `\n   ✖ fallo: ${f.titulo}`).join('')}`);
@@ -436,11 +445,11 @@ export async function sesion(carpeta, vueltas, avisa = console.log, { sigue = fa
     }
   } catch (e) { cierra(); throw e; } // con la web todavía servida, el programa no acabaría nunca
   finally { if (quien.hermes) await paraHermes(); mcp?.close(); mcp?.closeAllConnections(); }
-  return { c, quien: quien.quien, destino, nombre, carpeta, donde, cierra, vueltas: focos.length, hechas, corte, tiempos, codigo: nadie(), minutos: (Date.now() - empieza) / 60000 };
+  return { c, quien: quien.quien, destino, nombre, carpeta, donde, cierra, vueltas: focos.length, hechas, corte, tiempos, comprobado, codigo: nadie(), minutos: (Date.now() - empieza) / 60000 };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) (async () => { // sin esperarlo aquí: lo que carga después puede necesitar este mismo archivo, y se quedarían esperándose los dos
-  const [abre, arregla, sigue, pistas] = ['--abre', '--arregla', '--sigue', '--pistas'].map((x) => process.argv.includes(x)), carpetas = process.argv.slice(2).filter((x) => !x.startsWith('--')), vueltas = /^\d+$/.test(carpetas.at(-1)) ? Number(carpetas.pop()) : undefined;
+  const [abre, arregla, sigue, pistas, guiada, libre] = ['--abre', '--arregla', '--sigue', '--pistas', '--guiada', '--libre'].map((x) => process.argv.includes(x)), carpetas = process.argv.slice(2).filter((x) => !x.startsWith('--')), vueltas = /^\d+$/.test(carpetas.at(-1)) ? Number(carpetas.pop()) : undefined;
   const sesiones = guardaEn('sesiones');
   if (!carpetas.length) { console.log('Escribe detrás la dirección de una web (mi-web.com, localhost:5173) o la carpeta de un proyecto.'); process.exit(1); }
   const quien = await quienLleva().catch((e) => { console.log(e.message); process.exit(1); });
@@ -453,10 +462,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const app = !esDireccion(carpeta) && android.esApp(resolve(carpeta));
     try {
       await enciende(app); // cada vez, por si se ha caído a mitad de la noche
-      const libre = freemem() / 2 ** 30; // el emulador llega a gastar 4,6 GB, Hermes medio, y Qwen4 se para si quedan menos de 2
-      if (app && libre < 7.5) throw new Error(`quedan ${libre.toLocaleString('es', { maximumFractionDigits: 1 })} GB de memoria libre y hacen falta 7,5. Cierra lo que tengas abierto; si Qwen4 ya lo estaba, también su ventana, y lo enciendo yo con menos memoria`);
+      const memoria = freemem() / 2 ** 30; // el emulador llega a gastar 4,6 GB, Hermes medio, y Qwen4 se para si quedan menos de 2
+      if (app && memoria < 7.5) throw new Error(`quedan ${memoria.toLocaleString('es', { maximumFractionDigits: 1 })} GB de memoria libre y hacen falta 7,5. Cierra lo que tengas abierto; si Qwen4 ya lo estaba, también su ventana, y lo enciendo yo con menos memoria`);
       const medias = !sigue && (await aMedias(carpeta)); if (medias) console.log(`La última vez se quedó a medias (${medias.hechas} de ${medias.vueltas} vueltas, ${medias.fallos} fallos) y esta empieza de cero. Para seguir aquella, repite lo mismo con --sigue`);
-      const s = await sesion(carpeta, vueltas, console.log, { sigue, pistas }), { c, destino, minutos } = s;
+      const s = await sesion(carpeta, vueltas, console.log, { sigue, pistas, guiada: guiada || (libre ? false : undefined) }), { c, destino, minutos } = s;
       console.log('Grabo los vídeos');
       await informe(s).finally(s.cierra);
       if (!s.corte) await olvida(destino); // si le falta alguna vuelta, se puede seguir

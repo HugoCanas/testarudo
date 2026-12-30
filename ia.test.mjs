@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
-import { buscaIA, delTexto, elige, encarga, encoge, endereza, examina, flojo, leeJSON, prepara, turno } from './ia.mjs';
+import { buscaIA, delTexto, elige, encarga, encoge, endereza, examina, flojo, leeJSON, pequena, prepara, turno } from './ia.mjs';
 import { cuaderno, sesion } from './testarudo.mjs';
 
 /** Una IA de mentira. `contesta` recibe la ruta y lo que se le manda, y devuelve lo que diría. */
@@ -28,6 +28,12 @@ it('lee con paciencia lo que escribe una IA pequeña', () => {
   assert.deepEqual(endereza({ pasos: ['{"action":"click","target":"Pagar"}'] }, USAR), { pasos: [{ accion: 'pulsa', en: 'Pagar' }] }, 'un paso escrito como JSON');
   // Un dato con lo que haga falta dentro, como «valores», también puede llegar escrito
   const AVISA = { type: 'object', properties: { valores: { type: 'object' } } }; for (const v of [{ cuando: 'jueves' }, '{"cuando":"jueves"}', " {'cuando': 'jueves',}"]) assert.deepEqual(endereza({ valores: v }, AVISA), { valores: { cuando: 'jueves' } }, JSON.stringify(v)); for (const v of ['el jueves', '["jueves"]', ['jueves'], 3]) assert.deepEqual(endereza({ valores: v }, AVISA), {}, JSON.stringify(v));
+});
+
+it('sabe cuáles son pequeñas y hay que llevarlas de la mano', () => {
+  for (const modelo of ['qwen3.5:4b', 'q4b/Qwen3.5-4B-Q4_K_M.gguf', 'gemma3n:e4b', 'llama3.2:1b-instruct', 'smollm2:1.7b', 'qwen3.5:9b']) assert.ok(pequena({ modelo, casa: true }), modelo);
+  for (const modelo of ['llama3.3:70b', 'qwen3-30b-a3b', 'gemma3:27b', 'gpt-oss:20b', 'la-mia']) assert.ok(!pequena({ modelo, casa: true }), modelo);
+  assert.deepEqual([pequena({ modelo: 'la-mia', pesa: 3e9, casa: true }), pequena({ modelo: 'la-mia', pesa: 2e10, casa: true }), pequena({ modelo: 'otra-8b', casa: false })], [true, false, false]);
 });
 
 it('encuentra la IA que haya, elige la que mejor vale y no guarda ninguna llave', async () => {
@@ -53,7 +59,7 @@ it('prueba una web entera con una IA cualquiera, sin Hermes, y sale el fallo dem
     { content: 'Creo que ya está.' }, { content: 'FIN' }];
   let van = 0; const ia = await falsa((u) => (u === '/api/chat' ? { message: { role: 'assistant', content: '', ...guion[Math.min(van++, guion.length - 1)] }, done_reason: 'stop', prompt_eval_count: 900, eval_count: 40, prompt_eval_duration: 2e9, eval_duration: 1e9 } : undefined));
   try {
-    const suya = prepara({ url: ia.url, nombre: 'Ollama', modelo: 'buena:8b', ollama: true, ojos: true }), dice = [], s = await sesion(web, 1, (x) => dice.push(x), { sesiones: join(d, 'sesiones'), quien: { quien: 'buena:8b, con Ollama', ia: suya } }); s.cierra();
+    const suya = prepara({ url: ia.url, nombre: 'Ollama', modelo: 'buena:8b', ollama: true, ojos: true }), dice = [], s = await sesion(web, 1, (x) => dice.push(x), { guiada: false, sesiones: join(d, 'sesiones'), quien: { quien: 'buena:8b, con Ollama', ia: suya } }); s.cierra();
     assert.deepEqual(s.c.fallos.map((f) => f.titulo), ['Sube de dos en dos'], dice.join('\n')); assert.deepEqual([s.hechas, s.corte, s.quien, s.tiempos[0].modelo], [1, '', 'buena:8b, con Ollama', 'buena:8b']); assert.equal(Math.round(s.tiempos[0].leyendo / 1000), 10);
     const chats = ia.pedido.filter(([u]) => u === '/api/chat').map(([, b]) => b); assert.equal(chats.length, 5); assert.ok(chats[0].options.num_ctx >= 16384); assert.deepEqual(chats[0].tools.map((t) => t.function.name), ['usar', 'apuntar']);
     const ultima = chats.at(-1).messages; assert.deepEqual(ultima.map((m) => m.role), ['system', 'user', 'assistant', 'tool', 'user', 'assistant', 'tool', 'assistant', 'tool', 'assistant', 'user']); assert.ok(!ultima[1].content.includes('mcp__')); assert.equal(ultima[3].tool_name, 'usar'); assert.match(ultima[4].images[0], /^(iVBOR|\/9j)/); assert.ok(!ultima[5].content.includes('Tiene que subir'), 'lo que piensa no se le vuelve a contar'); assert.match(ultima[6].content, /Pasada 2/); assert.match(ultima[8].content, /Se repite siempre: apuntado/);

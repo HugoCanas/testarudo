@@ -51,6 +51,7 @@ Para añadir otra: de un autor conocido, con licencia, y leída entera antes de 
 | `servidor.mjs` | Lo que comparten las páginas que se sirven en este ordenador: que una petición mala no las cierre, y la llave para que solo entre su dueño |
 | `ajustes.mjs` | Lo que usan todos. Dónde se guarda cada cosa: `guardaEn`, `MIO`, `carpetaNueva` (la crea, y si ya existe le pone detrás -2). Guardar sin dejar nada a medias: `guardaEntero`. Que dos Testarudos no hagan lo mismo a la vez: `candado`. Abrir un navegador: `lanza` para lo de casa, `lanzaDeFuera` para las webs de fuera y `lanzaEncerrado` para lo que no es de fiar |
 | `testarudo.mjs`, `manos-*.mjs` | Que una IA use un programa hasta encontrar lo que falla |
+| `promesas.mjs` | La vuelta guiada, para las IA pequeñas (`pequena`, en `ia.mjs`): el programa rellena, añade, quita, recarga y hace las cuentas, y a la IA solo le hace preguntas cortas. Un fallo se apunta con algo que ha visto el programa; lo que solo opina la IA va aparte en el informe |
 | `extension/` | La extensión del navegador |
 
 ## Cómo está escrito
