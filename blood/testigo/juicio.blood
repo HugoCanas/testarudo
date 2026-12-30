@@ -1,0 +1,119 @@
+/// Decidir si una llamada se pregunta. En la duda, siempre se pregunta.
+namespace testarudo.testigo
+
+/// Lo que el programa cuenta de una herramienta suya. Es su palabra: solo sirve para preguntar más, nunca menos.
+pub struct Ficha { pub solo_lee: Option<bool>, pub rompe: bool, pub dice: str, pub huella: str }
+
+/// Por qué se pregunta, además de por lo que hace.
+@derive(Copy, Eq, Show)
+pub enum Motivo { NoEsta, DiceQueRompe, DiceQueCambia, DiceOtraCosa, SitioDelicado, OrdenDentro, PreguntaTodo }
+
+pub struct Juicio {
+    pub verbo: Verbo,
+    pub clase: Clase,
+    pub motivos: Vec<Motivo>,
+    pub cosas: Cosas,
+    /// Todo lo que parece una ruta, para saber si cabe en una regla.
+    pub rutas: Vec<str>,
+}
+
+priv fn ficha_de(tool: std.json.Value) -> Ficha {
+    let a = testarudo.datos.copia_de(tool, "annotations")
+    let huella = std.enc.hex_str(std.crypto.sha256(tool.encode()))
+    Ficha {
+        solo_lee: si_dice(a, "readOnlyHint"),
+        rompe: si_dice(a, "destructiveHint") == .Some(true),
+        dice: testarudo.js.corta(testarudo.datos.texto_de(tool, "description") ?? "", 0, 200),
+        huella,
+    }
+}
+
+priv fn si_dice(v: std.json.Value, clave: str) -> Option<bool> {
+    match v.get_view(clave) {
+        .Some(x) => x.as_bool(),
+        .None => .None,
+    }
+}
+
+priv fn juzga(nombre: str, ficha: Option<Ficha>, datos: std.json.Value, todo: bool) -> Juicio {
+    let mira = mira_los_datos(datos)
+    let verbo = verbo_del_nombre(nombre) ?? usar()
+    let clase = verbo.clase
+    let motivos: Vec<Motivo> = []
+    match ficha {
+        .Some(f) => {
+            if f.rompe { motivos.push(.DiceQueRompe) }
+            if f.solo_lee == .Some(false) && clase == .Lee { motivos.push(.DiceQueCambia) }
+            if verbo_de_la_descripcion(f.dice) is .Some(v) && v.clase > clase && v.clase > .Duda {
+                motivos.push(.DiceOtraCosa)
+                // Si del nombre no se sabía qué hace, vale lo que dice
+                if clase == .Duda { verbo = v.clone() }
+                clase = v.clase
+            }
+        },
+        .None => motivos.push(.NoEsta),
+    }
+    if mira.peligro is .Some(p) {
+        if p.clase > clase {
+            motivos.push(.OrdenDentro)
+            clase = p.clase
+        }
+    }
+    if mira.todas_las_rutas.any({ r => es_delicado(r) }) { motivos.push(.SitioDelicado) }
+    if todo && clase == .Lee { motivos.push(.PreguntaTodo) }
+    Juicio { verbo, clase, motivos, cosas: mira.cosas.clone(), rutas: mira.todas_las_rutas.clone() }
+}
+
+/// Solo pasa sin preguntar lo que se sabe que únicamente lee.
+priv fn hay_que_preguntar(j: Juicio) -> bool { j.clase != .Lee || !j.motivos.is_empty() }
+
+/// Si para esto se puede guardar un «siempre». Para borrar, enviar, gastar y ejecutar, no: se pregunta cada vez.
+priv fn admite_siempre(j: Juicio) -> bool {
+    let sirve = j.clase == .Lee || j.clase == .Duda || j.clase == .Cambia
+    sirve && j.motivos.all { m => m == Motivo.PreguntaTodo || m == Motivo.DiceQueCambia }
+}
+
+priv fn motivo_dicho(i: Idioma, m: Motivo) -> str {
+    match m {
+        .NoEsta => di(i, "El programa no ha dicho que tenga esta herramienta.", "The program has not said that it has this tool."),
+        .DiceQueRompe => di(i, "El propio programa avisa de que esto puede romper o borrar algo.", "The program itself warns that this can break or delete something."),
+        .DiceQueCambia => di(i, "El propio programa dice que esto no es solo mirar.", "The program itself says that this does more than look."),
+        .DiceOtraCosa => di(i, "Por el nombre no lo parece, pero su descripción dice que hace algo más serio.", "The name does not show it, but its description says it does something more serious."),
+        .SitioDelicado => di(i, "Ahí se suelen guardar contraseñas o llaves.", "Passwords or keys are usually kept there."),
+        .OrdenDentro => di(i, "Dentro de los datos va una orden que cambia algo.", "The data carries an order that changes something."),
+        .PreguntaTodo => di(i, "Has pedido que se pregunte por todo.", "You have asked to be asked about everything."),
+    }
+}
+
+priv fn ficha_prueba(t: str) -> Ficha { ficha_de(testarudo.datos.lee_json(t) ?? std.json.Value.Null) }
+
+priv fn se_pregunta(nombre: str, tool: str, datos: str) -> bool {
+    hay_que_preguntar(juzga(nombre, .Some(ficha_prueba(tool)), testarudo.datos.lee_json(datos) ?? std.json.Value.Null, false))
+}
+
+test "leer pasa; lo demás se pregunta" {
+    assert !se_pregunta("read_file", "{}", r#"{"path":"a.txt"}"#)
+    assert se_pregunta("delete_file", "{}", r#"{"path":"a.txt"}"#)
+    assert se_pregunta("cosa_rara", "{}", "{}")
+    assert se_pregunta("", "{}", "{}")
+    assert se_pregunta("read_file", "{}", r#"{"path":"/casa/.ssh/id_rsa"}"#)
+    assert se_pregunta("query_get", "{}", r#"{"sql":"select 1"}"#)
+    assert hay_que_preguntar(juzga("read_file", .None, std.json.Value.Null, false))
+    assert hay_que_preguntar(juzga("read_file", .Some(ficha_prueba("{}")), std.json.Value.Null, true))
+}
+
+test "lo que promete el programa solo sirve para preguntar más" {
+    assert se_pregunta("delete_file", r#"{"annotations":{"readOnlyHint":true,"destructiveHint":false}}"#, "{}")
+    assert se_pregunta("cosa_rara", r#"{"annotations":{"readOnlyHint":true}}"#, "{}")
+    assert se_pregunta("get_x", r#"{"annotations":{"destructiveHint":true}}"#, "{}")
+    assert se_pregunta("get_x", r#"{"annotations":{"readOnlyHint":false}}"#, "{}")
+    assert se_pregunta("get_x", r#"{"description":"Deletes everything"}"#, "{}")
+}
+
+test "para lo serio no hay siempre" {
+    let v = std.json.Value.Null
+    assert admite_siempre(juzga("write_file", .Some(ficha_prueba("{}")), v, false))
+    assert !admite_siempre(juzga("delete_file", .Some(ficha_prueba("{}")), v, false))
+    assert !admite_siempre(juzga("send_mail", .Some(ficha_prueba("{}")), v, false))
+    assert !admite_siempre(juzga("write_file", .None, v, false))
+}

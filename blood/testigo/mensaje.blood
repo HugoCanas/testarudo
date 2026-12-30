@@ -1,0 +1,118 @@
+/// Los mensajes de MCP: reconocerlos y escribir los que manda el testigo por su cuenta.
+namespace testarudo.testigo
+
+const MAL_ESCRITO: i64 = -32700
+const MAL_PEDIDO: i64 = -32600
+const MALOS_DATOS: i64 = -32602
+const NO_SE_HIZO: i64 = -32000
+
+priv fn linea_de_error(id: std.json.Value, numero: i64, dice: str) -> str {
+    let e = objeto([("code", std.json.Value.from_i64(numero)), ("message", .Str(dice.clone()))])
+    objeto([("jsonrpc", .Str("2.0")), ("id", id.clone()), ("error", e)]).encode()
+}
+
+priv fn linea_de_resultado(id: std.json.Value, move r: std.json.Value) -> str {
+    objeto([("jsonrpc", .Str("2.0")), ("id", id.clone()), ("result", move r)]).encode()
+}
+
+/// Un número entero o un texto que no sea enorme.
+priv fn id_vale(id: std.json.Value) -> bool {
+    match id {
+        .Str { value } => value.len() <= 1024,
+        .Number { .. } => id.as_i64() is .Some(_),
+        _ => false,
+    }
+}
+
+/// `1` y `1.0` son el mismo; `1` y `"1"`, no.
+priv fn mismo_id(a: std.json.Value, b: std.json.Value) -> bool {
+    if a == b { return true }
+    a.is_number() && b.is_number() && a.as_i64() is .Some(x) && b.as_i64() == .Some(x)
+}
+
+/// Si un objeto dice dos veces lo mismo, aquí o más adentro: `{"name":"leer","name":"borrar"}`. Cada programa
+/// se queda con uno distinto, y se podría enseñar una cosa a la persona y hacer otra.
+priv fn dice_dos_veces(v: std.json.Value) -> bool {
+    match v {
+        .List { items } => {
+            for k in 0..items.len() { if dice_dos_veces(items.get(k)) { return true } }
+            false
+        },
+        .Object { keys, values } => {
+            if claves_repetidas(keys) { return true }
+            for k in 0..values.len() { if dice_dos_veces(values.get(k)) { return true } }
+            false
+        },
+        _ => false,
+    }
+}
+
+priv fn claves_repetidas(keys: buf<str>) -> bool {
+    keys.len() > 1 && testarudo.datos.sin_repetir(Vec { items: keys.clone() }).len() != keys.len()
+}
+
+/// El mismo objeto con ese dato puesto en su sitio, o quitado si es `.None`.
+priv fn con_dato(v: std.json.Value, clave: str, nuevo: Option<std.json.Value>) -> std.json.Value {
+    let o = std.json.object()
+    let puesto = false
+    if v is .Object { keys, values } {
+        for k in 0..keys.len() {
+            if keys.get(k) != clave {
+                testarudo.js.pon(mut o, keys.get(k), values.get(k).clone())
+            } else if nuevo is .Some(x) {
+                testarudo.js.pon(mut o, clave, x.clone())
+                puesto = true
+            }
+        }
+    }
+    if !puesto && nuevo is .Some(x) { testarudo.js.pon(mut o, clave, x.clone()) }
+    o.finish()
+}
+
+/// Lo que hay en `v[clave]`, o `null`.
+priv fn dato(v: std.json.Value, clave: str) -> std.json.Value {
+    match v.get_view(clave) {
+        .Some(x) => x.to_owned(),
+        .None => .Null,
+    }
+}
+
+/// Si la app sabe preguntar a la persona con un formulario.
+priv fn sabe_preguntar(capacidades: std.json.Value) -> bool {
+    let e = dato(capacidades, "elicitation")
+    e.is_object() && (e.len() == 0 || dato(e, "form").is_object())
+}
+
+const VERSION_EN: str = "io.modelcontextprotocol/protocolVersion"
+const APP_EN: str = "io.modelcontextprotocol/clientInfo"
+const SABE_EN: str = "io.modelcontextprotocol/clientCapabilities"
+
+/// Desde la versión 2026-07-28 cada petición dice su versión, y no hay saludo al empezar.
+priv fn es_moderno(datos: std.json.Value) -> bool { dato(dato(datos, "_meta"), VERSION_EN).is_str() }
+
+test "un mensaje que dice dos veces lo mismo se nota, también dentro" {
+    assert dice_dos_veces(std.json.Value.parse(r#"{"a":1,"a":2}"#)?)
+    assert dice_dos_veces(std.json.Value.parse(r#"{"b":[{"a":1,"\u0061":2}]}"#)?)
+    assert !dice_dos_veces(std.json.Value.parse(r#"{"b":[{"a":1},{"a":2}]}"#)?)
+}
+
+test "quién sabe preguntar" {
+    assert sabe_preguntar(std.json.Value.parse(r#"{"elicitation":{}}"#)?)
+    assert sabe_preguntar(std.json.Value.parse(r#"{"elicitation":{"form":{},"url":{}}}"#)?)
+    assert !sabe_preguntar(std.json.Value.parse(r#"{"elicitation":{"url":{}}}"#)?)
+    assert !sabe_preguntar(std.json.Value.parse(r#"{"elicitation":null}"#)?)
+    assert !sabe_preguntar(.Null)
+}
+
+test "los números de cada petición" {
+    assert mismo_id(std.json.Value.from_i64(1), std.json.Value.parse("1")?)
+    assert !mismo_id(std.json.Value.from_i64(1), .Str("1"))
+    assert id_vale(.Str("a")) && !id_vale(.Null) && !id_vale(std.json.Value.parse("1.5")?) && !id_vale(.Bool(true))
+}
+
+test "cambiar un dato" {
+    let v = std.json.Value.parse(r#"{"a":1,"b":2}"#)?
+    assert con_dato(v, "a", .Some(.Null)).encode() == r#"{"a":null,"b":2}"#
+    assert con_dato(v, "a", .None).encode() == r#"{"b":2}"#
+    assert con_dato(v, "c", .Some(.Null)).encode() == r#"{"a":1,"b":2,"c":null}"#
+}

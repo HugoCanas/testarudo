@@ -1,0 +1,147 @@
+/// Lo que el testigo tiene en la cabeza mientras está en medio. No lee ni escribe en ningún sitio: deja en
+/// `al_cliente` y `al_servidor` lo que hay que mandar a cada lado.
+namespace testarudo.testigo
+
+pub struct Ajustes {
+    pub idioma: Idioma,
+    /// Cómo se llama el programa que hay detrás, y la huella de la orden con la que se abre.
+    pub programa: str,
+    pub orden: str,
+    pub carpeta: str,
+    /// Un texto al azar que cambia cada vez que se abre.
+    pub sesion: str,
+    /// Preguntar también antes de leer.
+    pub todo: bool,
+    /// No fiarse de la app para preguntar: siempre en la página.
+    pub solo_pagina: bool,
+    pub espera_ns: u64,
+}
+
+/// Dónde está una petición.
+@derive(Copy, Eq, Show)
+pub enum Estado {
+    /// Esperando a que la persona conteste en la página, o en la app.
+    EnPagina, EnApp,
+    /// La app tiene que repetir la petición con la respuesta (versión 2026-07-28).
+    DeVuelta,
+    /// Mandada al programa, que todavía no ha contestado.
+    Dentro,
+}
+
+pub struct Viva {
+    pub num: u64,
+    pub id: std.json.Value,
+    pub metodo: str,
+    /// El grupo de mensajes con el que llegó, o 0.
+    pub lote: u64,
+    pub moderna: bool,
+    pub estado: Estado,
+    /// Lo que se mandará al programa si la persona dice que sí: esto y nada más.
+    pub mensaje: std.json.Value,
+    /// Solo lo tiene lo que se apunta para contarlo luego.
+    pub hecho: Option<Hecho>,
+    pub pregunta: Option<Pregunta>,
+    /// Cuándo se deja de esperar. 0 es nunca.
+    pub vence: u64,
+    /// Cuántas veces se le ha dicho a la app que sigue esperando a la persona, y cuándo toca otra.
+    pub avisos: u64 = 0,
+    pub otro_aviso: u64 = 0,
+}
+
+/// Lo que se le enseña a la persona.
+pub struct Pregunta { pub num: u64, pub titulo: str, pub motivos: Vec<str>, pub datos: str, pub siempre: Option<Regla> }
+
+/// Mensajes que llegaron juntos y hay que contestar juntos.
+pub struct Lote { pub num: u64, pub faltan: u64, pub respuestas: Vec<str> }
+
+/// Una llamada ya aprobada que el programa dejó a medias: la app la repetirá con esta marca.
+pub struct Sigue { pub marca: str, pub llamada: str, pub vence: u64 }
+
+pub struct Testigo {
+    pub a: Ajustes,
+    pub tapa: Tapa,
+    pub quien: str,
+    pub app_pregunta: bool,
+    pub fichas: std.SecureMap<str, Ficha>,
+    pub vivas: Vec<Viva>,
+    pub lotes: Vec<Lote>,
+    pub siguen: Vec<Sigue>,
+    /// Lo que ha pedido el programa y la app aún no ha contestado.
+    pub suyas: Vec<std.json.Value>,
+    pub cuenta: u64,
+    pub raros: u64,
+    pub al_cliente: Vec<str>,
+    pub al_servidor: Vec<str>,
+}
+
+/// Lo que se espera, después de cancelar algo, a que el programa conteste.
+const TRAS_CANCELAR_NS: u64 = 300_000_000_000
+/// Cada cuánto se le dice a la app que se sigue esperando.
+const CADA_AVISO_NS: u64 = 10_000_000_000
+/// Más peticiones a la vez que estas no se admiten, ni más preguntas esperando.
+const MUCHAS_VIVAS: u64 = 1000
+const MUCHAS_PREGUNTAS: u64 = 20
+/// De las cosas raras solo se apuntan las primeras: si no, un programa podría llenar el cuaderno.
+const MUCHOS_RAROS: u64 = 200
+
+priv fn testigo_nuevo(move a: Ajustes) -> Testigo needs { std.sys.Random } fails { std.sys.IoError } {
+    let quien = di(a.idioma, "La IA", "The AI")
+    Testigo {
+        a: move a, tapa: tapa_nueva(), quien, app_pregunta: false, fichas: std.SecureMap.new()?,
+        vivas: [], lotes: [], siguen: [], suyas: [], cuenta: 0, raros: 0, al_cliente: [], al_servidor: [],
+    }
+}
+
+/// Apunta algo de esta vez: `tipo`, y lo que haga falta.
+priv fn anota(t: Testigo, tipo: str, move mas: Vec<(str, std.json.Value)>, firme: bool) -> bool needs { Apuntes } {
+    let l: Vec<(str, std.json.Value)> = [("tipo", .Str(tipo.clone())), ("s", .Str(t.a.sesion.clone()))]
+    l.append_move(move mas)
+    Apuntes.apunta(objeto(move l), firme)
+}
+
+/// Algo que no debería haber llegado. Se tira, y se apunta que se ha tirado.
+priv fn raro(mut t: Testigo, que: str) needs { Apuntes } {
+    t.raros += 1
+    if t.raros <= MUCHOS_RAROS { let _ = anota(t, "raro", [("que", .Str(que.clone()))], false) }
+}
+
+/// Manda a la app una respuesta. Si venía en un grupo, espera a tenerlas todas.
+priv fn responde(mut t: Testigo, lote: u64, linea: str) {
+    if lote == 0 {
+        t.al_cliente.push(linea.clone())
+        return
+    }
+    for l in mut t.lotes { if l.num == lote { l.respuestas.push(linea.clone()) } }
+    uno_menos(mut t, lote)
+}
+
+/// Ya hay uno menos por contestar en ese grupo.
+priv fn uno_menos(mut t: Testigo, lote: u64) {
+    if lote == 0 { return }
+    let lista = ""
+    for l in mut t.lotes {
+        if l.num != lote { continue }
+        l.faltan -= std.num.min(l.faltan, 1)
+        if l.faltan == 0 && !l.respuestas.is_empty() { lista = "[${std.text.join(l.respuestas, ",")}]" }
+    }
+    t.lotes.retain { l => l.faltan > 0 }
+    if !lista.is_empty() { t.al_cliente.push(lista) }
+}
+
+/// Contesta que no se ha hecho, de forma que la IA lo entienda y no insista.
+priv fn niega(mut t: Testigo, v: Viva, dice: str) {
+    if v.metodo != "tools/call" {
+        responde(mut t, v.lote, linea_de_error(v.id, NO_SE_HIZO, dice))
+        return
+    }
+    let texto = objeto([("type", .Str("text")), ("text", .Str(dice.clone()))])
+    let l: Vec<(str, std.json.Value)> = [("content", testarudo.js.de_lista([texto])), ("isError", .Bool(true))]
+    if v.moderna { l.push(("resultType", .Str("complete"))) }
+    responde(mut t, v.lote, linea_de_resultado(v.id, objeto(move l)))
+}
+
+/// Saca de la lista la primera petición que cumpla eso, si hay alguna.
+priv fn saca(mut t: Testigo, cual: Viva -> bool) -> Option<Viva> {
+    let at = t.vivas.find_index(cual)?
+    (try t.vivas.remove(at)).ok()
+}

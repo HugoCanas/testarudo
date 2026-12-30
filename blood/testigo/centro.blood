@@ -1,0 +1,130 @@
+/// El testigo en marcha: junta los dos lados, la página y el reloj, y le da cada cosa al centro.
+namespace testarudo.testigo
+
+/// Si la página ha pedido las preguntas hace menos de esto, es que está abierta.
+const PAGINA_ABIERTA_NS: u64 = 4_000_000_000
+/// Lo que se espera antes de volver a abrir el navegador.
+const OTRA_VEZ_NS: u64 = 30_000_000_000
+
+pub linear struct Enchufe {
+    pub al_programa: Boca,
+    pub a_la_app: Boca,
+    pub tablon: std.sync.Shared<std.sync.Mutex<Tablon>>,
+    /// Aquí se deja la dirección que hay que abrir.
+    pub abre: std.sync.Sink<str>,
+    pub puerto: u16,
+}
+
+priv fn suelta_enchufe(move e: Enchufe) {
+    let Enchufe { al_programa, a_la_app, tablon, abre, .. } = move e
+    suelta_boca(move al_programa)
+    suelta_boca(move a_la_app)
+    std.sync.Shared.release_mutex(move tablon)
+    std.sync.Sink.release(move abre)
+}
+
+/// Lo que va cambiando mientras está abierto.
+priv struct Marcha { app_fuera: bool, abierto: u64, publicado: str, sin_navegador: bool }
+
+/// Da vueltas hasta que se cierra uno de los dos lados. Dice con qué número tiene que acabar.
+priv fn en_medio(mut t: Testigo, llega: std.sync.Channel<Llega>, e: Enchufe, avisos: std.sys.SignalWatcher) -> u8
+    needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals, std.sys.Stdio } {
+    let m = Marcha { app_fuera: false, abierto: 0, publicado: "[]", sin_navegador: false }
+    loop {
+        let cual = llega.recv_timeout(100 * MS).ok()
+        if cual is .Some(x) {
+            if una_llegada(mut t, e, mut m, x) is .Some(codigo) {
+                saca_lo_que_hay(mut t, e)
+                return codigo
+            }
+        }
+        // Ctrl+C, o la app diciendo que se acabe
+        let senal = std.sys.Signals.try_recv(avisos) catch { std.sys.IoError { .. } => .None }
+        if senal is .Some(_) { la_app_se_va(mut t, e, mut m) }
+        se_acabo_el_tiempo(mut t)
+        avisa_de_que_espera(mut t)
+        pon_en_la_pagina(mut t, e, mut m)
+        saca_lo_que_hay(mut t, e)
+    }
+}
+
+/// Una cosa que ha llegado. Si es la última, el número con el que hay que acabar.
+priv fn una_llegada(mut t: Testigo, e: Enchufe, mut m: Marcha, x: Llega) -> Option<u8>
+    needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
+    match x {
+        .DeLaApp { linea } => if !m.app_fuera { del_cliente(mut t, linea) },
+        .LargaDeLaApp => larga_del_cliente(mut t),
+        .DelPrograma { linea } => del_servidor(mut t, linea),
+        .LargaDelPrograma => larga_del_servidor(mut t),
+        .DeLaPagina { num, d } => contesta_la_pagina(mut t, num, d),
+        .NoSeAbre => m.sin_navegador = true,
+        .SeFueLaApp => la_app_se_va(mut t, e, mut m),
+        .NoArranca { porque } => {
+            let que = a_la_vista(t.a.programa, 80)
+            std.sys.Stdio.eprintln(di(t.a.idioma, "testigo: no he podido abrir «$que»: $porque", "testigo: could not open \"$que\": $porque"))
+            let _ = anota(t, "cierra", [("codigo", std.json.Value.from_u64(127))], false)
+            se_cerro_el_servidor(mut t)
+            return .Some(127)
+        },
+        .SeCerro { codigo } => {
+            let _ = anota(t, "cierra", [("codigo", std.json.Value.from_u64(codigo.to_u64()))], false)
+            se_cerro_el_servidor(mut t)
+            return .Some(if m.app_fuera { 0 } else { codigo })
+        },
+    }
+    .None
+}
+
+/// Lo que esperaba a la persona ya no se hace, y al programa se le dice que acabe.
+priv fn la_app_se_va(mut t: Testigo, e: Enchufe, mut m: Marcha) needs { Apuntes } {
+    if m.app_fuera { return }
+    m.app_fuera = true
+    se_fue_la_app(mut t)
+    saca_lo_que_hay(mut t, e)
+    e.al_programa.mete.close()
+}
+
+/// Reparte lo que el centro ha dejado para cada lado.
+priv fn saca_lo_que_hay(mut t: Testigo, e: Enchufe) {
+    for l in t.al_servidor { mete(e.al_programa, l) }
+    for l in t.al_cliente { mete(e.a_la_app, l) }
+    t.al_servidor.clear()
+    t.al_cliente.clear()
+}
+
+/// Deja las preguntas donde las lee la página, y abre el navegador si nadie la está mirando.
+priv fn pon_en_la_pagina(mut t: Testigo, e: Enchufe, mut m: Marcha) needs { Apuntes, std.sys.Clock, std.sys.Random } {
+    let l = preguntas_de_la_pagina(t)
+    let escritas = preguntas_escritas(t.a.idioma, l)
+    if escritas != m.publicado {
+        e.tablon.with_mutex { x => x.preguntas = escritas.clone() }
+        m.publicado = escritas
+    }
+    if l.is_empty() { return }
+    let ahora = std.sys.Clock.now()
+    let visto = e.tablon.with_mutex { x => x.visto }
+    if visto != 0 && ahora - std.num.min(visto, ahora) < PAGINA_ABIERTA_NS { return }
+    if m.sin_navegador {
+        // Sin sitio donde preguntar, es que no. La próxima se vuelve a intentar
+        m.sin_navegador = false
+        m.abierto = 0
+        for p in l { sin_donde_preguntar(mut t, p.num) }
+        return
+    }
+    if m.abierto != 0 && ahora - m.abierto < OTRA_VEZ_NS { return }
+    m.abierto = ahora
+    let azar = std.sys.Random.bytes(16) catch { std.os.Errno { .. } => {
+        m.sin_navegador = true
+        return
+    } }
+    let codigo = std.enc.hex_str(azar)
+    e.tablon.with_mutex { x => x.codigo = codigo.clone() }
+    let _ = e.abre.send("http://127.0.0.1:${e.puerto}/entra/$codigo")
+}
+
+priv fn sin_donde_preguntar(mut t: Testigo, num: u64) needs { Apuntes } {
+    let .Some(x) = saca(mut t, { y => y.estado == .EnPagina && y.num == num }) else { return }
+    let _ = apunta_decision(t, num, "no", "sin_pagina")
+    niega(mut t, x, di(t.a.idioma, "No se ha hecho: hacía falta preguntar a la persona y no se ha podido abrir la página para hacerlo.",
+        "It was not done: the person had to be asked, and the page for it could not be opened."))
+}

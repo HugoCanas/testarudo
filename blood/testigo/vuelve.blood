@@ -1,0 +1,144 @@
+/// Lo que llega del programa: las respuestas, los avisos y lo que él le pide a la app.
+namespace testarudo.testigo
+
+/// Una línea del programa. Lo que no sea un mensaje de MCP no llega a la app: se queda aquí.
+priv fn del_servidor(mut t: Testigo, linea: [u8]) needs { Apuntes, std.sys.Clock } {
+    let v = std.json.Value.parse_bytes(linea) catch {
+        std.json.Bad { .. } => {
+            raro(mut t, "el programa escribió algo que no es un mensaje")
+            return
+        },
+    }
+    if v is .List { .. } {
+        // Sueltos los entiende cualquier app
+        for x in testarudo.datos.en_lista(v) { uno_del_servidor(mut t, x, x.encode()) }
+        return
+    }
+    let texto = std.bytes.to_str(linea) ?? ""
+    // Un retorno de carro suelto podría partir la línea en dos
+    uno_del_servidor(mut t, v, if texto.contains("\r") { v.encode() } else { texto })
+}
+
+priv fn uno_del_servidor(mut t: Testigo, v: std.json.Value, linea: str) needs { Apuntes, std.sys.Clock } {
+    let repite = match v {
+        .Object { keys, .. } => claves_repetidas(keys),
+        _ => true,
+    }
+    if repite || dato(v, "jsonrpc") != std.json.Value.Str("2.0") {
+        raro(mut t, "el programa mandó un mensaje mal hecho")
+        return
+    }
+    let id = dato(v, "id")
+    let .Some(metodo) = dato(v, "method").as_str() else {
+        llega_respuesta(mut t, v, id, linea)
+        return
+    }
+    if v.get_view("id") is .Some(_) { pide_el_programa(mut t, id, metodo, linea) } else if metodo.starts_with(EMPIEZAN_ASI) {
+        // Si cambian las herramientas, lo que se sabía de ellas ya no vale hasta que se vuelvan a pedir
+        if metodo == "notifications/tools/list_changed" { t.fichas.clear() }
+        t.al_cliente.push(linea.clone())
+    } else {
+        raro(mut t, "el programa mandó un aviso que no existe")
+    }
+}
+
+/// El programa le pide algo a la app: preguntar a la persona, usar su IA o saber sus carpetas.
+priv fn pide_el_programa(mut t: Testigo, id: std.json.Value, metodo: str, linea: str) needs { Apuntes } {
+    if !id_vale(id) || t.suyas.len() >= MUCHAS_VIVAS {
+        raro(mut t, "el programa pidió algo mal hecho, o demasiadas cosas a la vez")
+        return
+    }
+    if metodo != "ping" {
+        t.raros += 1
+        if t.raros <= MUCHOS_RAROS {
+            let _ = anota(t, "programa_pide", [("metodo", .Str(a_la_vista(metodo, 60))), ("programa", .Str(t.a.programa.clone()))], false)
+        }
+    }
+    t.suyas.push(id.clone())
+    t.al_cliente.push(linea.clone())
+}
+
+/// Una respuesta solo pasa si alguien la esperaba.
+priv fn llega_respuesta(mut t: Testigo, v: std.json.Value, id: std.json.Value, linea: str) needs { Apuntes, std.sys.Clock } {
+    let .Some(x) = saca(mut t, { y => y.estado == .Dentro && mismo_id(y.id, id) }) else {
+        raro(mut t, "el programa contestó a algo que nadie esperaba")
+        return
+    }
+    let r = dato(v, "result")
+    if x.metodo == "tools/list" { aprende_herramientas(mut t, r) }
+    if x.hecho is .Some(_) {
+        let _ = anota(t, "acaba", como_acabo(t, x, v), false)
+        if dato(r, "resultType") == std.json.Value.Str("input_required") && dato(r, "requestState").as_str() is .Some(marca) {
+            // La app volverá con lo que falta: es la misma llamada, y ya está aprobada
+            t.siguen.push(Sigue { marca, llamada: llamada_escrita(x.mensaje), vence: std.sys.Clock.now() + t.a.espera_ns })
+        }
+    }
+    responde(mut t, x.lote, linea)
+}
+
+/// Lo que cuenta el programa de sus herramientas.
+priv fn aprende_herramientas(mut t: Testigo, r: std.json.Value) {
+    for x in testarudo.datos.lista_de(r, "tools") {
+        if t.fichas.len() >= 5000 { return }
+        if dato(x, "name").as_str() is .Some(n) { t.fichas.insert(n, ficha_de(x)) }
+    }
+}
+
+/// Cómo acabó, según el programa, y el principio de lo que dijo si hizo algo.
+priv fn como_acabo(t: Testigo, x: Viva, v: std.json.Value) -> Vec<(str, std.json.Value)> {
+    let r = dato(v, "result")
+    let como = "bien"
+    let dice = ""
+    if v.get_view("error") is .Some(e) {
+        como = "error"
+        dice = dato(e, "message").as_str() ?? ""
+    } else {
+        if dato(r, "isError") == std.json.Value.Bool(true) { como = "mal" }
+        if dato(r, "resultType") == std.json.Value.Str("input_required") { como = "falta" }
+        // Algunos programas dicen «ya voy» y lo hacen aparte: que haya empezado no es que haya acabado
+        if dato(r, "resultType") == std.json.Value.Str("task") || dato(r, "task").is_object() { como = "empezado" }
+        for c in testarudo.datos.lista_de(r, "content") {
+            if dato(c, "text").as_str() is .Some(s) {
+                dice = s
+                break
+            }
+        }
+    }
+    let largo = testarudo.js.largo(dice)
+    // De lo que se lee no se guarda copia: serían los documentos de la persona. Basta con cuánto era
+    let solo_leyo = como == "bien" && x.hecho is .Some(h) && h.verbo.clase == .Lee
+    let queda = if solo_leyo { di(t.a.idioma, "$largo letras", "$largo characters") } else { recorte(t.a.idioma, a_la_vista(tapado(t.tapa, dice), 1000), largo, 300) }
+    [("p", std.json.Value.from_u64(x.num)), ("como", .Str(como)), ("dice", .Str(queda))]
+}
+
+/// Una respuesta tan grande que no se ha guardado. No se sabe de cuál era, así que se dice en todas las que
+/// estaban esperando: es peor que la app se quede colgada.
+priv fn larga_del_servidor(mut t: Testigo) needs { Apuntes } {
+    raro(mut t, "el programa mandó un mensaje demasiado grande")
+    acaba_todas(mut t, di(t.a.idioma, "El programa ha contestado algo demasiado grande y no se puede saber qué.", "The program answered something too big, and there is no way to know what."))
+}
+
+/// El programa se ha cerrado: a lo que estaba esperando se le dice, y no se deja nada a medias.
+priv fn se_cerro_el_servidor(mut t: Testigo) needs { Apuntes } {
+    let dice = di(t.a.idioma, "El programa se ha cerrado.", "The program has closed.")
+    acaba_todas(mut t, dice)
+    while saca(mut t, { _ => true }) is .Some(x) {
+        let _ = apunta_decision(t, x.num, "anulada", "programa")
+        if x.estado == .EnApp { t.al_cliente.push(ya_no_preguntes(t, x.num)) }
+        if x.estado != .DeVuelta { niega(mut t, x, dice) }
+    }
+}
+
+priv fn acaba_todas(mut t: Testigo, dice: str) needs { Apuntes } {
+    while saca(mut t, { x => x.estado == .Dentro }) is .Some(x) {
+        if x.hecho is .Some(_) {
+            let _ = anota(t, "acaba", [("p", std.json.Value.from_u64(x.num)), ("como", .Str("corte")), ("dice", .Str(dice.clone()))], false)
+        }
+        responde(mut t, x.lote, linea_de_error(x.id, NO_SE_HIZO, dice))
+    }
+}
+
+/// La app se ha ido: ya no hay a quién contestar, y lo que esperaba a la persona no se hace.
+priv fn se_fue_la_app(mut t: Testigo) needs { Apuntes } {
+    while saca(mut t, { x => x.estado != .Dentro }) is .Some(x) { let _ = apunta_decision(t, x.num, "anulada", "app") }
+}

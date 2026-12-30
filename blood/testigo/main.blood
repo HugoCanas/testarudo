@@ -1,0 +1,209 @@
+/// `testigo`: se pone entre una IA y las herramientas que usa. Apunta todo lo que pide, y antes de borrar, enviar,
+/// comprar o cambiar algo, pregunta a la persona. Después cuenta con palabras corrientes lo que ha pasado.
+namespace testarudo.testigo
+
+const AYUDA_ES: str = """
+    testigo [OPCIONES] -- ORDEN     se pone entre tu IA y el programa que abre ORDEN
+        --nombre=Archivos           cómo llamar a ese programa cuando se cuente
+        --pagina                    preguntar siempre en una página de este ordenador, nunca en la app
+        --todo                      preguntar también antes de leer
+        --espera=5                  minutos que se espera tu respuesta; después, es que no
+    testigo mira [PREGUNTA]         qué ha pasado hoy, o lo que preguntes: testigo mira "¿qué ha borrado ayer?"
+        --detalle                   con todo lo que se mandó y se contestó
+    testigo repasa [HUELLA]         si alguien ha cambiado el cuaderno
+    testigo reglas                  a qué has dicho «siempre»
+    testigo olvida NÚMERO           quita una de esas reglas
+
+    """
+
+const AYUDA_EN: str = """
+    testigo [OPTIONS] -- COMMAND    sits between your AI and the program COMMAND opens
+        --nombre=Files              what to call that program in the report
+        --pagina                    always ask on a page on this computer, never in the app
+        --todo                      ask before reading too
+        --espera=5                  minutes to wait for your answer; after that, it is a no
+    testigo mira [QUESTION]         what happened today, or what you ask: testigo mira "what did it delete yesterday?"
+        --detalle                   with everything that was sent and answered
+    testigo repasa [FINGERPRINT]    whether someone changed the record
+    testigo reglas                  what you said "always" to
+    testigo olvida NUMBER           removes one of those rules
+
+    """
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.Threads.Live } {
+        let i = idioma_de_aqui()
+        try { la_orden(i, std.os.args())? } catch {
+            std.sys.IoError { path, kind } => queja(di(i, "no he podido con «$path»: ${kind.message()}", "could not use \"$path\": ${kind.message()}"), 1),
+            std.os.Errno { code } => queja(di(i, "el sistema no ha dejado (error $code)", "the system did not allow it (error $code)"), 1),
+            testarudo.js.Fallo { mensaje } => queja(mensaje, 2),
+        }
+    }
+}
+
+/// Por la salida solo van los mensajes de MCP: las quejas, por la de errores.
+priv fn queja(que: str, codigo: u8) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("testigo: $que")
+    codigo
+}
+
+priv fn la_orden(i: Idioma, args: Vec<str>) -> u8
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio, std.sys.Threads }
+    fails { std.sys.IoError, std.os.Errno, testarudo.js.Fallo } {
+    let primera = if args.is_empty() { "" } else { args[0].clone() }
+    let resto = args.slice(std.num.min(args.len(), 1), args.len())
+    match primera {
+        "mira" => std.sys.Stdio.write_out(mira(i, resto)?)?,
+        "repasa" => {
+            let buscada = if resto.is_empty() { "" } else { resto[0].trim().clone() }
+            let r = repasa(la_carpeta(i)?, buscada)
+            std.sys.Stdio.write_out(repaso_dicho(i, r, buscada))?
+            return if r.rotas.is_empty() && (buscada.is_empty() || r.esta) { 0 } else { 1 }
+        },
+        "reglas" => std.sys.Stdio.write_out(las_reglas_dichas(i, lee_reglas(la_carpeta(i)?)))?,
+        "olvida" => return olvida(i, resto)?,
+        _ => {
+            if args.contains("--") { return ponte_en_medio(i, args)? }
+            std.sys.Stdio.write_out(di(i, AYUDA_ES, AYUDA_EN))?
+            return if primera.is_empty() || primera == "--help" || primera == "ayuda" || primera == "help" { 0 } else { 2 }
+        },
+    }
+    0
+}
+
+/// Donde se guarda todo: `~/.testigo`, y solo la puede abrir la persona.
+priv fn la_carpeta(i: Idioma) -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, testarudo.js.Fallo } {
+    let puesta = std.sys.Env.var_non_empty("TESTIGO_CARPETA")
+    let c = puesta ?? {
+        let casa = std.sys.Env.var_non_empty("HOME") ?? std.sys.Env.var_non_empty("USERPROFILE") ?? ""
+        if casa.is_empty() { fail testarudo.js.Fallo { mensaje: di(i, "no sé dónde guardar el cuaderno: di una carpeta en TESTIGO_CARPETA", "I do not know where to keep the record: set a folder in TESTIGO_CARPETA") } }
+        std.path.join(casa, ".testigo")
+    }
+    testarudo.datos.carpeta_privada(c)?
+    std.sys.Fs.resolve(c)?
+}
+
+priv fn mira(i: Idioma, args: Vec<str>) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } fails { std.sys.IoError, testarudo.js.Fallo } {
+    let palabras = args.filter { a => !a.starts_with("--") }
+    let z = testarudo.js.zona_de_aqui()
+    let b = lo_que_busca(std.text.join(palabras, " "), z, std.sys.Clock.wall().ns / 1_000_000)
+    let cosas = junta(lo_apuntado(la_carpeta(i)?, b.desde))?
+    cuenta_lo_que_hay(i, z, b, cosas, args.contains("--detalle"))
+}
+
+priv fn las_reglas_dichas(i: Idioma, l: Vec<Regla>) -> str {
+    if l.is_empty() { return di(i, "No has dicho «siempre» a nada: se pregunta cada vez.\n", "You have not said \"always\" to anything: it asks every time.\n") }
+    let s = di(i, "Esto se hace sin preguntarte, porque dijiste «siempre»:\n", "This is done without asking, because you said \"always\":\n")
+    for r in l { s.push("  ${r.num}. ${a_la_vista(regla_dicha(i, r), 500)}\n") }
+    s.push(di(i, "Para quitar una: testigo olvida NÚMERO\n", "To remove one: testigo olvida NUMBER\n"))
+    s
+}
+
+priv fn olvida(i: Idioma, args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, testarudo.js.Fallo } {
+    let n: i64 = if args.is_empty() { -1 } else { std.num.parse_i64(args[0]) ?? -1 }
+    if quita_regla(la_carpeta(i)?, n)? {
+        std.sys.Stdio.write_out(di(i, "Quitada: a partir de ahora se vuelve a preguntar.\n", "Removed: from now on it will ask again.\n"))?
+        return 0
+    }
+    queja(di(i, "no hay ninguna regla con ese número. Para verlas: testigo reglas", "there is no rule with that number. To see them: testigo reglas"), 2)
+}
+
+/// Las opciones de delante de `--`, y la orden de detrás.
+priv fn los_ajustes(i: Idioma, args: Vec<str>) -> (Ajustes, Vec<str>)
+    needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { std.sys.IoError, std.os.Errno, testarudo.js.Fallo } {
+    let at = args.find_index({ a => a == "--" }) ?? 0
+    let detras = args.slice(at + 1, args.len())
+    if detras.is_empty() { fail testarudo.js.Fallo { mensaje: di(i, "falta la orden del programa detrás de --", "the command of the program is missing after --") } }
+    // Desde otra carpeta, la misma orden puede abrir otro programa
+    let aqui = std.sys.Fs.resolve(".")?
+    let entera = objeto([("orden", testarudo.js.de_textos(detras)), ("desde", .Str(aqui))]).encode()
+    let a = Ajustes {
+        idioma: i, programa: nombre_del_programa(detras), orden: huella_de(entera), carpeta: la_carpeta(i)?,
+        sesion: std.enc.hex_str(std.sys.Random.bytes(12)?), todo: false, solo_pagina: false, espera_ns: 5 * 60_000 * MS,
+    }
+    for k in 0..at {
+        let x: str = args[k].clone()
+        if x == "--todo" { a.todo = true } else if x == "--pagina" { a.solo_pagina = true } else if x.starts_with("--nombre=") && x.len() > 9 { a.programa = a_la_vista(x[9..], 60) } else {
+            let n = if x.starts_with("--espera=") { std.num.parse_f64(x[9..]) ?? 0.0 } else { 0.0 }
+            if !(n > 0.0 && n <= 1440.0) { fail testarudo.js.Fallo { mensaje: di(i, "no entiendo «$x». Para ver lo que hay: testigo ayuda", "I do not understand \"$x\". To see the options: testigo ayuda") } }
+            a.espera_ns = (n * 60_000_000_000.0).to_u64()
+        }
+    }
+    (a, detras)
+}
+
+/// De `npx -y @modelcontextprotocol/server-filesystem /casa`, `server-filesystem`: la primera palabra que no es
+/// quien lo abre ni una opción.
+priv fn nombre_del_programa(orden: Vec<str>) -> str {
+    for x in orden {
+        let n = nombre_de(x)
+        if x.starts_with("-") || esta(["npx", "npm", "node", "uvx", "uv", "run", "exec", "python", "python3", "bunx", "deno", "docker", "cmd", "cmd.exe", "/c", "sh", "bash", "env"], x) || esta(["node", "python", "python3", "node.exe", "python.exe", "npx", "uvx", "cmd.exe"], n) { continue }
+        return a_la_vista(n, 60)
+    }
+    a_la_vista(nombre_de(orden[0]), 60)
+}
+
+/// Abre los hilos y la página, y da vueltas hasta que se acaba.
+priv fn ponte_en_medio(i: Idioma, args: Vec<str>) -> u8
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio, std.sys.Threads }
+    fails { std.sys.IoError, std.os.Errno, testarudo.js.Fallo } {
+    let (a, orden) = los_ajustes(i, args)?
+    let carpeta = a.carpeta.clone()
+    let t = testigo_nuevo(move a)?
+    let llave = std.enc.hex_str(std.sys.Random.bytes(32)?)
+    // Antes que los hilos, para que las señales las vea solo este
+    let avisos = std.sys.Signals.open([.Int, .Term, .Hup])?
+    errdefer cierra_avisos(move avisos)
+    // Con el puerto 0, el sistema da uno que esté libre
+    let oye = http.listen(0)?
+    errdefer std.sys.Net.close_quiet(move oye)
+    let puerto = std.sys.Net.local_port(oye)?
+
+    let llega: std.sync.Channel<Llega> = std.sync.Channel.new(256)
+    let programa = cola_nueva()
+    let app = cola_nueva()
+    let direcciones = std.sync.Channel.unbounded<str>()
+    let tablon = std.sync.Shared.new_mutex(Tablon { preguntas: "[]", visto: 0, codigo: "" })
+    let e = Enchufe { al_programa: boca_de(programa), a_la_app: boca_de(app), tablon: tablon.share(), abre: direcciones.sink(), puerto }
+
+    let hilos = Vec.new_linear<std.sys.Thread<()>>()
+    // El primero es el que le habla a la app: es al que hay que esperar al acabar
+    let salida = lanza_salida(mut hilos, HiloSalida { cola: move app, centro: llega.sink() })
+    let entrada = lanza_entrada(mut hilos, HiloEntrada { centro: llega.sink(), pesa: e.al_programa.pesa.share() })
+    let abre = lanza_abre(mut hilos, HiloAbre { orden: orden_de_abrir(), direcciones: move direcciones, centro: llega.sink() })
+    let pagina = lanza_pagina(mut hilos, HiloPagina { sitio: Sitio { llave, puerto, idioma: i, tablon: move tablon, centro: llega.sink() }, oye: move oye })
+    let suyo = lanza_programa(mut hilos, HiloPrograma { orden, cola: move programa, app: e.a_la_app.pesa.share(), centro: llega.sink() })
+    let codigo: u8 = 1
+    if salida && entrada && abre && pagina && suyo {
+        provide { EnDisco(move carpeta) } {
+            let _ = anota(t, "abre", [("programa", .Str(t.a.programa.clone())), ("orden", .Str(a_la_vista(tapado(t.tapa, orden_escrita(args)), 400)))], false)
+            codigo = en_medio(mut t, llega, e, avisos)
+        }
+        e.a_la_app.mete.close()
+        espera_a_que_acabe(hilos)
+    }
+    // Aquí se acaba de verdad: el hilo que lee de la app se quedaría esperando para siempre
+    std.sys.Process.exit(codigo)
+    // Esto no llega a pasar, pero Blood quiere ver que todo se suelta
+    hilos.drain_with { move h => std.sys.Thread.join(move h) }
+    suelta_enchufe(move e)
+    std.sync.Channel.release(move llega)
+    cierra_avisos(move avisos)
+    codigo
+}
+
+priv fn cierra_avisos(move a: std.sys.SignalWatcher) needs { std.sys.Signals, std.sys.Stdio } {
+    try { std.sys.Signals.close(move a)? } catch { std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("testigo: ${kind.message()}") }
+}
+
+/// Lo que se ha dicho para abrir el programa, sin las opciones del testigo.
+priv fn orden_escrita(args: Vec<str>) -> str {
+    let at = args.find_index({ a => a == "--" }) ?? 0
+    std.text.join(args.slice(at + 1, args.len()), " ")
+}
+
+/// Unos segundos para que la app lea lo último. Si no lee, no se la espera más.
+priv fn espera_a_que_acabe(hilos: Vec<std.sys.Thread<()>>) needs { std.sys.Clock } {
+    let limite = std.sys.Clock.now() + 3000 * MS
+    while !hilos.view_linear()[0].is_finished() && std.sys.Clock.now() < limite { std.sys.Clock.sleep(std.time.millis(2)) }
+}

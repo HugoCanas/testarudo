@@ -1,0 +1,263 @@
+/// El cuaderno: una línea de JSON por cada cosa que pasa, y nunca se cambia lo ya escrito.
+///
+/// Cada línea lleva la huella de la anterior. Si alguien cambia, quita o mete una línea en medio, las huellas
+/// dejan de cuadrar. No protege de quien pueda escribir en el archivo y se moleste en rehacer todas las huellas,
+/// ni dice si faltan las últimas líneas: para eso hay que tener la última huella apuntada en otro sitio.
+namespace testarudo.testigo
+
+/// Cuando un archivo pasa de aquí se empieza otro.
+const TOPE_ARCHIVO: u64 = 5000000
+/// Y se guardan estos, además del que se está usando: unos 100 MB en total.
+const ARCHIVOS_QUE_QUEDAN: u64 = 20
+/// Una línea no ocupa más de esto.
+const TOPE_LINEA: u64 = 16000
+/// La huella de antes de la primera línea.
+const NADA_ANTES: str = "0000000000000000000000000000000000000000000000000000000000000000"
+
+pub service Apuntes {
+    /// Escribe una línea. Con `firme`, no vuelve hasta que está en el disco. Dice si se ha podido.
+    fn apunta(datos: std.json.Value, firme: bool) -> bool
+}
+
+/// El de verdad, en la carpeta de la persona.
+pub layer EnDisco(move carpeta: str): Apuntes needs { std.sys.Fs, std.sys.Clock } {
+    fn apunta(datos: std.json.Value, firme: bool) -> bool { (try escribe_en(carpeta, datos, firme, TOPE_ARCHIVO)) is .Ok(_) }
+}
+
+priv fn archivo_de(carpeta: str) -> str { std.path.join(carpeta, "registro.jsonl") }
+
+/// Una cosa cada vez, aunque haya varios testigos abiertos.
+priv fn escribe_en(carpeta: str, datos: std.json.Value, firme: bool, tope: u64) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let ahora = std.sys.Clock.wall().ns / 1_000_000
+    std.sys.Fs.with_lock(std.path.join(carpeta, "candado"), .Exclusive, { =>
+        escribe_ya(carpeta, datos, firme, tope, ahora)?
+    })?
+}
+
+priv fn escribe_ya(carpeta: str, datos: std.json.Value, firme: bool, tope: u64, ahora: i64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let ruta = archivo_de(carpeta)
+    let fin = como_acaba(ruta)?
+    if fin.largo >= tope {
+        std.sys.Fs.rename(ruta, archivo_viejo(carpeta, siguiente_viejo(carpeta)))?
+        limpia_viejos(carpeta)?
+        fin = Fin { largo: 0, huella: fin.huella.clone(), suelto: "" }
+    }
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(ruta), .Append, 0o600)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let texto = ""
+    if !fin.suelto.is_empty() {
+        // Se apagó a medias: esa línea se deja como está, y se dice
+        let corte = linea_con(objeto([("tipo", .Str("corte")), ("hora", std.json.Value.from_i64(ahora)), ("trozo", .Str(huella_de(fin.suelto)))]), fin.huella)
+        texto = "\n${corte.0}\n"
+        fin.huella = corte.1
+    }
+    let nueva = linea_con(con_hora(datos, ahora), fin.huella)
+    texto.push("${nueva.0}\n")
+    std.sys.Fs.write_all(fd, texto)?
+    if firme { std.sys.Fs.sync(fd, .Stable)? }
+}
+
+/// Un objeto de JSON a partir de parejas.
+priv fn objeto(move l: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let o = std.json.object()
+    for (k, v) in move l { testarudo.js.pon(mut o, k, move v) }
+    o.finish()
+}
+
+priv fn con_hora(datos: std.json.Value, ahora: i64) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "hora", std.json.Value.from_i64(ahora))
+    if datos is .Object { keys, values } {
+        for k in 0..keys.len() { testarudo.js.pon(mut o, keys.get(k), values.get(k).clone()) }
+    }
+    o.finish()
+}
+
+priv fn huella_de(t: str) -> str { std.enc.hex_str(std.crypto.sha256(t)) }
+
+/// La línea con su huella, y la huella suelta. La huella se hace de todo lo de delante, con la anterior dentro.
+priv fn linea_con(datos: std.json.Value, antes: str) -> (str, str) {
+    let t = datos.encode()
+    if t.len() > TOPE_LINEA {
+        // No debería pasar, porque los datos vienen ya recortados
+        t = objeto([("hora", testarudo.datos.copia_de(datos, "hora")), ("tipo", testarudo.datos.copia_de(datos, "tipo")), ("p", testarudo.datos.copia_de(datos, "p")), ("larga", .Bool(true))]).encode()
+    }
+    let cuerpo = "${t[..t.len() - 1]},\"antes\":\"$antes\"}"
+    let h = huella_de(cuerpo)
+    ("${cuerpo[..cuerpo.len() - 1]},\"huella\":\"$h\"}", h)
+}
+
+/// Lo que va detrás del cuerpo: `,"huella":"` y 64 letras y `"}`.
+const LARGO_HUELLA: u64 = 77
+
+/// La huella de una línea, si está bien hecha. No mira la anterior.
+priv fn huella_buena(linea: str) -> Option<str> {
+    if linea.len() < LARGO_HUELLA + 2 { return .None }
+    let at = linea.len() - LARGO_HUELLA
+    if !linea.is_char_boundary(at) || !linea[at..].starts_with(",\"huella\":\"") || !linea.ends_with("\"}") { return .None }
+    let h = linea[at + 11..linea.len() - 2]
+    if huella_de("${linea[..at]}}") == h { .Some(h.clone()) } else { .None }
+}
+
+/// Cómo acaba el archivo: cuánto ocupa, la última huella, y lo que quede de una línea a medias.
+struct Fin { largo: u64, huella: str, suelto: str }
+
+priv fn como_acaba(ruta: str) -> Fin needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(ruta), .ReadCreate, 0o600)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let largo = std.sys.Fs.size(fd)?
+    let cola = std.bytes.Bytes.new()
+    // Con esto cabe seguro la última línea entera y lo que haya quedado a medias
+    let desde = largo - std.num.min(largo, TOPE_LINEA * 4)
+    let _ = std.sys.Fs.read_at(fd, desde, largo - desde, mut cola)?
+    let l = std.text.from_utf8_lossy(cola.view_of()).split("\n")
+    let suelto: str = l[l.len() - 1].clone()
+    let k = l.len() - 1
+    while k > 0 {
+        k -= 1
+        if huella_buena(l[k]) is .Some(huella) { return Fin { largo, huella, suelto } }
+    }
+    Fin { largo, huella: NADA_ANTES, suelto }
+}
+
+priv fn archivo_viejo(carpeta: str, n: u64) -> str { std.path.join(carpeta, "registro-${testarudo.js.con_ceros(n.to_i64(), 6)}.jsonl") }
+
+/// Los números de los archivos viejos, del más antiguo al más nuevo.
+priv fn viejos(carpeta: str) -> Vec<u64> needs { std.sys.Fs } {
+    let l: Vec<u64> = []
+    for n in testarudo.datos.hay_en(carpeta) {
+        if n.starts_with("registro-") && n.ends_with(".jsonl") && n.len() == 21 {
+            let k: Option<u64> = try std.num.parse_u64(n[9..15])
+            if k is .Some(x) { l.push(x) }
+        }
+    }
+    l.sort()
+    l
+}
+
+priv fn siguiente_viejo(carpeta: str) -> u64 needs { std.sys.Fs } {
+    let l = viejos(carpeta)
+    if l.is_empty() { 1 } else { l[l.len() - 1] + 1 }
+}
+
+priv fn limpia_viejos(carpeta: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let l = viejos(carpeta)
+    let sobran = l.len() - std.num.min(l.len(), ARCHIVOS_QUE_QUEDAN)
+    for k in 0..sobran { testarudo.datos.borra(archivo_viejo(carpeta, l[k]))? }
+}
+
+/// Todos los archivos, del más antiguo al que se está usando.
+priv fn los_archivos(carpeta: str) -> Vec<str> needs { std.sys.Fs } {
+    let l: Vec<str> = [archivo_viejo(carpeta, n) for n in viejos(carpeta)]
+    l.push(archivo_de(carpeta))
+    l
+}
+
+/// Lo que sale de repasar el cuaderno.
+pub struct Repaso { pub lineas: u64, pub rotas: Vec<str>, pub cortes: u64, pub ultima: str, pub esta: bool, pub empieza_de_cero: bool }
+
+/// Comprueba las huellas una a una. Con `buscada`, dice además si esa huella sigue ahí.
+priv fn repasa(carpeta: str, buscada: str) -> Repaso needs { std.sys.Fs } {
+    let r = Repaso { lineas: 0, rotas: [], cortes: 0, ultima: "", esta: false, empieza_de_cero: true }
+    for ruta in los_archivos(carpeta) { repasa_uno(mut r, ruta, buscada) }
+    r
+}
+
+priv fn repasa_uno(mut r: Repaso, ruta: str, buscada: str) needs { std.sys.Fs } {
+    let l = (testarudo.datos.lee_texto(ruta) ?? "").split("\n")
+    // Una línea que no se entiende solo vale si la de detrás dice que se cortó ahí
+    let mala = ""
+    for k in 0..l.len() {
+        if l[k].is_empty() { continue }
+        r.lineas += 1
+        let donde = "${nombre_de(ruta)}:${k + 1}"
+        let .Some(h) = huella_buena(l[k]) else {
+            if !mala.is_empty() { r.rotas.push(donde.clone()) }
+            mala = l[k].clone()
+            if k + 1 == l.len() { r.cortes += 1 } else if k + 2 >= l.len() || !explica_el_corte(l[k + 1], mala) { r.rotas.push(donde) } else { r.cortes += 1 }
+            continue
+        }
+        mala = ""
+        let v = testarudo.datos.lee_json(l[k]) ?? std.json.Value.Null
+        let antes = testarudo.datos.texto_de(v, "antes") ?? ""
+        if r.ultima.is_empty() { r.empieza_de_cero = antes == NADA_ANTES } else if antes != r.ultima { r.rotas.push(donde) }
+        if h == buscada { r.esta = true }
+        r.ultima = h
+    }
+}
+
+priv fn explica_el_corte(linea: str, trozo: str) -> bool {
+    let v = testarudo.datos.lee_json(linea) ?? std.json.Value.Null
+    testarudo.datos.texto_de(v, "tipo") == .Some("corte") && testarudo.datos.texto_de(v, "trozo") == .Some(huella_de(trozo))
+}
+
+/// Lo apuntado desde `desde` (en milisegundos), en orden. Lo que no se entiende se salta.
+priv fn lo_apuntado(carpeta: str, desde: i64) -> Vec<std.json.Value> needs { std.sys.Fs } {
+    let l: Vec<std.json.Value> = []
+    for ruta in los_archivos(carpeta) {
+        for linea in (testarudo.datos.lee_texto(ruta) ?? "").split("\n") {
+            if huella_buena(linea) is .None { continue }
+            let .Some(v) = testarudo.datos.lee_json(linea) else { continue }
+            if testarudo.datos.entero_de(v, "hora") >= desde { l.push(v) }
+        }
+    }
+    l
+}
+
+priv fn dato_de_prueba(t: str) -> std.json.Value { objeto([("tipo", .Str("prueba")), ("t", .Str(t.clone()))]) }
+
+test "las huellas cuadran, y se ve lo que se toca, se quita o se mete" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("registro")?
+        defer std.test.TempDir.close_quiet(move t)
+        let c = t.path().clone()
+        for x in ["uno", "dos", "tres", "cuatro"] { escribe_en(c, dato_de_prueba(x), false, 100000)? }
+        let sano = std.sys.Fs.read_text(archivo_de(c))?
+        let bien = repasa(c, "")
+        assert bien.lineas == 4 && bien.rotas == [] && bien.empieza_de_cero
+        assert repasa(c, bien.ultima).esta && !repasa(c, "otra").esta
+        assert lo_apuntado(c, 0).len() == 4
+
+        std.sys.write_text(archivo_de(c), sano.replace("dos", "DOS"))?
+        assert !repasa(c, "").rotas.is_empty()
+        let l = sano.split("\n")
+        std.sys.write_text(archivo_de(c), "${l[0]}\n${l[2]}\n${l[3]}\n")?
+        assert repasa(c, "").rotas == ["registro.jsonl:2"]
+        std.sys.write_text(archivo_de(c), "${l[0]}\n${l[1]}\n${l[1]}\n${l[2]}\n")?
+        assert !repasa(c, "").rotas.is_empty()
+        // Quitar las últimas no se nota mirando solo el cuaderno: hace falta la huella apuntada fuera
+        std.sys.write_text(archivo_de(c), "${l[0]}\n${l[1]}\n")?
+        assert repasa(c, "").rotas == [] && !repasa(c, bien.ultima).esta
+    }
+}
+
+test "si se apaga a mitad de una línea, sigue y lo cuenta" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("registro")?
+        defer std.test.TempDir.close_quiet(move t)
+        let c = t.path().clone()
+        escribe_en(c, dato_de_prueba("uno"), false, 100000)?
+        let antes = std.sys.Fs.read_text(archivo_de(c))?
+        std.sys.write_text(archivo_de(c), "$antes{\"tipo\":\"a med")?
+        assert repasa(c, "").rotas == []
+        escribe_en(c, dato_de_prueba("dos"), true, 100000)?
+        let r = repasa(c, "")
+        assert r.rotas == [] && r.cortes == 1
+        assert lo_apuntado(c, 0).len() == 3
+        // Pero una línea estropeada que nadie explica sí se canta
+        std.sys.write_text(archivo_de(c), "${antes}basura\n${antes}")?
+        assert !repasa(c, "").rotas.is_empty()
+    }
+}
+
+test "al llenarse empieza otro archivo y las huellas siguen" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("registro")?
+        defer std.test.TempDir.close_quiet(move t)
+        let c = t.path().clone()
+        for n in 0u64..120 { escribe_en(c, dato_de_prueba("$n"), false, 400)? }
+        let r = repasa(c, "")
+        assert viejos(c).len() == ARCHIVOS_QUE_QUEDAN
+        assert r.rotas == [] && !r.empieza_de_cero
+    }
+}

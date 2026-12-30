@@ -1,0 +1,30 @@
+/// En qué idioma se habla: español o inglés. Cada frase va escrita dos veces, una al lado de la otra.
+namespace testarudo.testigo
+
+@derive(Copy, Eq, Show)
+pub enum Idioma { Es, En }
+
+/// Lo que se dice en el idioma de la persona.
+priv fn di(i: Idioma, es: str, en: str) -> str { if i is .En { en.clone() } else { es.clone() } }
+
+/// El idioma que quiere decir `es_ES.UTF-8`, `en`, `ca`… Si no dice nada, español.
+priv fn idioma_de(t: str) -> Idioma {
+    let corto: str = testarudo.js.minusculas(testarudo.js.corta(t, 0, 2))
+    match corto {
+        "" | "c" | "c." | "po" | "es" | "ca" | "gl" | "eu" => .Es,
+        _ => .En,
+    }
+}
+
+/// El que se pide en TESTARUDO_IDIOMA, como en el resto de Testarudo, o el del ordenador.
+priv fn idioma_de_aqui() -> Idioma needs { std.sys.Env } {
+    for cual in ["TESTARUDO_IDIOMA", "LC_ALL", "LC_MESSAGES", "LANG"] {
+        if std.sys.Env.var_non_empty(cual) is .Some(t) { return idioma_de(t) }
+    }
+    .Es
+}
+
+test "el idioma sale de lo que dice el ordenador" {
+    assert idioma_de("es_ES.UTF-8") == .Es && idioma_de("ca") == .Es && idioma_de("C.UTF-8") == .Es
+    assert idioma_de("en_GB.UTF-8") == .En && idioma_de("fr") == .En && idioma_de("") == .Es
+}

@@ -1,0 +1,220 @@
+/// Contar lo que ha pasado: leer el cuaderno, juntar lo que va junto y decirlo con palabras corrientes.
+namespace testarudo.testigo
+
+/// Lo que se ha preguntado: desde cuándo y hasta cuándo, qué clase de cosas, y de qué.
+pub struct Busca { pub desde: i64, pub hasta: i64, pub dia: str, pub clases: Vec<Clase>, pub que: Vec<str> }
+
+/// Una cosa que pidió la IA, con lo que pasó después. `clave` es la sesión y el número de la petición.
+pub struct Cosa { pub hora: i64, pub clave: str, pub hecho: Hecho, pub como: Como, pub dice: str, pub manda: str, pub permiso: str }
+
+const MS_UN_DIA: i64 = 86_400_000
+
+/// Las palabras de una pregunta como «¿qué ha borrado hoy?». Las que no se conocen se buscan en lo apuntado.
+priv fn lo_que_busca(pregunta: str, z: time.TimeZone, ahora: i64) -> Busca {
+    let p = testarudo.js.partes_de(z, ahora)
+    let hoy = testarudo.js.momento_de(z, testarudo.js.Partes { ano: p.ano, mes: p.mes, dia: p.dia })
+    let b = Busca { desde: hoy, hasta: std.i64.MAX, dia: "hoy", clases: [], que: [] }
+    for trozo in testarudo.js.minusculas(pregunta).split(" ") {
+        // Un nombre de archivo se busca entero, con su punto
+        let limpio = sin_signos(trozo)
+        if limpio.is_empty() { continue }
+        let l = testarudo.js.sin_marcas(limpio)
+        match l {
+            "hoy" | "today" => {},
+            "ayer" | "yesterday" => {
+                b.desde = testarudo.js.momento_de(z, testarudo.js.Partes { ano: p.ano, mes: p.mes, dia: p.dia - 1 })
+                b.hasta = hoy
+                b.dia = "ayer"
+            },
+            "semana" | "week" => {
+                b.desde = testarudo.js.momento_de(z, testarudo.js.Partes { ano: p.ano, mes: p.mes, dia: p.dia - 6 })
+                b.dia = "semana"
+            },
+            "todo" | "siempre" | "all" | "everything" | "ever" => {
+                b.desde = 0
+                b.dia = "todo"
+            },
+            "tocado" | "cambiado" | "hecho" | "tocar" | "touched" | "touch" | "changed" | "change" | "done" => b.clases = [.Duda, .Cambia, .Ejecuta, .Envia, .Borra, .Compra],
+            "borrado" | "borro" | "borrar" | "deleted" | "delete" | "removed" => b.clases = [.Borra],
+            "enviado" | "envio" | "mandado" | "enviar" | "publicado" | "sent" | "send" | "published" => b.clases = [.Envia],
+            "comprado" | "pagado" | "compro" | "pago" | "gastado" | "bought" | "paid" | "spent" => b.clases = [.Compra],
+            "leido" | "visto" | "mirado" | "leyo" | "read" | "seen" | "looked" => b.clases = [.Lee],
+            "escrito" | "creado" | "written" | "wrote" | "created" => b.clases = [.Cambia],
+            "ejecutado" | "ordenes" | "ran" | "run" | "commands" => b.clases = [.Ejecuta],
+            _ => if !es_relleno(l) { b.que.push(limpio) },
+        }
+    }
+    b
+}
+
+/// Sin los signos de alrededor: `¿factura.pdf?` es `factura.pdf`.
+priv fn sin_signos(t: str) -> str {
+    testarudo.js.regla(r"^[^\p{L}\p{N}\/~._-]+|[^\p{L}\p{N}\/_-]+$", "u").cambia_todo(t, "")
+}
+
+/// Palabras de la pregunta que no dicen nada.
+priv fn es_relleno(l: str) -> bool {
+    esta(["que", "ha", "has", "han", "la", "el", "lo", "ia", "de", "en", "se", "mi", "mis", "con", "por", "esta", "este", "dia", "cosas", "archivo", "archivos", "correo", "correos", "paso", "pasado", "del", "los", "las", "y", "a",
+        "what", "did", "the", "ai", "it", "in", "my", "this", "has", "have", "been", "file", "files", "happened", "to", "of", "and", "is", "day", "me", "testigo", "you"], l)
+}
+
+/// Junta cada petición con lo que se contestó y con cómo acabó.
+priv fn junta(l: Vec<std.json.Value>) -> Vec<Cosa> needs { std.sys.Random } fails { std.sys.IoError } {
+    let cosas: Vec<Cosa> = []
+    let donde: std.SecureMap<str, u64> = std.SecureMap.new()?
+    for v in l {
+        let clave = "${dato(v, "s").as_str() ?? ""}/${testarudo.datos.entero_de(v, "p")}"
+        let tipo = dato(v, "tipo").as_str() ?? ""
+        if tipo == "pide" || tipo == "sigue" {
+            donde.insert(clave.clone(), cosas.len())
+            let pregunta = dato(v, "pregunta") == std.json.Value.Bool(true)
+            cosas.push(Cosa {
+                hora: testarudo.datos.entero_de(v, "hora"), clave: clave.clone(), hecho: hecho_leido(v),
+                como: if pregunta { .NoSeHizo } else { .NoSeSabe }, dice: "", manda: dato(v, "datos").encode(), permiso: "",
+            })
+            continue
+        }
+        let at = donde.get_cloned_str(clave)
+        let .Some(k) = at else { continue }
+        if tipo == "decide" { con_lo_decidido(mut cosas[k], v) }
+        if tipo == "acaba" { con_el_final(mut cosas[k], v) }
+    }
+    cosas
+}
+
+priv fn con_lo_decidido(mut c: Cosa, v: std.json.Value) {
+    let que = dato(v, "que").as_str() ?? ""
+    c.permiso = "$que ${dato(v, "donde").as_str() ?? ""}"
+    c.como = match que {
+        // Con permiso y sin saber aún cómo acabó
+        "si" | "siempre" => .NoSeSabe,
+        "no" => if c.permiso == "no app" || c.permiso == "no pagina" { .DijisteNo } else { .NoSeHizo },
+        "sin_respuesta" => .NadieContesto,
+        _ => .LoDejo,
+    }
+}
+
+priv fn con_el_final(mut c: Cosa, v: std.json.Value) {
+    c.dice = dato(v, "dice").as_str() ?? ""
+    c.como = match dato(v, "como").as_str() ?? "" {
+        "bien" => .Hecho,
+        "mal" | "error" => .Fallo,
+        "falta" => .Falta,
+        _ => .NoSeSabe,
+    }
+}
+
+/// Si una cosa es de las que se buscan.
+priv fn casa_con(b: Busca, c: Cosa) -> bool {
+    if c.hora < b.desde || c.hora >= b.hasta { return false }
+    if !b.clases.is_empty() && !b.clases.contains(c.hecho.verbo.clase) { return false }
+    let h = c.hecho
+    let todo = testarudo.js.minusculas("${std.text.join(h.cosas.rutas, " ")} ${std.text.join(h.cosas.webs, " ")} ${std.text.join(h.cosas.para, " ")} ${h.cosas.orden} ${h.herramienta} ${h.programa} ${h.quien}")
+    b.que.all { q => todo.contains(q) }
+}
+
+/// `A las 10:32, Claude borró el archivo factura.pdf (le dijiste que sí).`
+priv fn contada(i: Idioma, z: time.TimeZone, c: Cosa, con_dia: bool) -> str {
+    let p = testarudo.js.partes_de(z, c.hora)
+    let hora = "${testarudo.js.con_ceros(p.hora, 2)}:${testarudo.js.con_ceros(p.minuto, 2)}"
+    let dia = "${p.dia}/${p.mes + 1}/${p.ano}"
+    let cuando = if con_dia { di(i, "El $dia a las $hora", "On ${p.ano}-${testarudo.js.con_ceros(p.mes + 1, 2)}-${testarudo.js.con_ceros(p.dia, 2)} at $hora") } else { di(i, "A las $hora", "At $hora") }
+    "$cuando, ${frase(i, c.hecho, c.como)}${por_permiso(i, c)}."
+}
+
+priv fn por_permiso(i: Idioma, c: Cosa) -> str {
+    if c.como == .Hecho || c.como == .Fallo || c.como == .NoSeSabe {
+        if c.permiso == "si regla" { return di(i, " (por una regla tuya)", " (by one of your rules)") }
+        if c.permiso.starts_with("si ") || c.permiso.starts_with("siempre ") { return di(i, " (dijiste que sí)", " (you said yes)") }
+    }
+    if c.permiso == "no sin_pagina" { return di(i, " (no se pudo abrir la página para preguntarte)", " (the page to ask you could not be opened)") }
+    ""
+}
+
+/// Todo lo que se contesta a una pregunta, ya escrito.
+priv fn cuenta_lo_que_hay(i: Idioma, z: time.TimeZone, b: Busca, l: Vec<Cosa>, detalle: bool) -> str {
+    let salen = l.filter { c => casa_con(b, c) }
+    if salen.is_empty() { return nada_apuntado(i, b) }
+    let s = ""
+    let leidas: u64 = 0
+    for c in salen {
+        // Leer es lo que más se hace: si no se pregunta por ello, solo se cuenta cuántas veces
+        if c.hecho.verbo.clase == .Lee && c.como == .Hecho && b.clases.is_empty() && b.que.is_empty() && !detalle {
+            leidas += 1
+            continue
+        }
+        s.push("${contada(i, z, c, b.dia == "semana" || b.dia == "todo")}\n")
+        if detalle { s.push(con_detalle(i, c)) }
+    }
+    if leidas > 0 { s.push(di(i, "Además, solo miró o leyó $leidas ${if leidas == 1 { "vez" } else { "veces" }}. Para verlo: testigo mira leído\n", "It also only looked or read $leidas ${if leidas == 1 { "time" } else { "times" }}. To see it: testigo mira read\n")) }
+    s
+}
+
+priv fn con_detalle(i: Idioma, c: Cosa) -> str {
+    let s = "    ${di(i, "Mandó", "It sent")}: ${a_la_vista(c.manda, 600)}\n"
+    if !c.dice.is_empty() { s.push("    ${di(i, "El programa contestó", "The program answered")}: ${a_la_vista(c.dice, 600)}\n") }
+    s
+}
+
+priv fn nada_apuntado(i: Idioma, b: Busca) -> str {
+    let cuando = match b.dia {
+        "ayer" => di(i, " ayer", " yesterday"),
+        "semana" => di(i, " en los últimos siete días", " in the last seven days"),
+        "todo" => "",
+        _ => di(i, " hoy", " today"),
+    }
+    let de = if b.que.is_empty() { "" } else { di(i, " con «${std.text.join(b.que, " ")}»", " with \"${std.text.join(b.que, " ")}\"") }
+    di(i, "No hay nada así apuntado$cuando$de.\n", "Nothing like that is written down$cuando$de.\n")
+}
+
+/// Lo que dice `testigo repasa`.
+priv fn repaso_dicho(i: Idioma, r: Repaso, buscada: str) -> str {
+    if r.lineas == 0 { return di(i, "El cuaderno está vacío.\n", "The record is empty.\n") }
+    let s = ""
+    if r.rotas.is_empty() {
+        s.push(di(i, "Las ${r.lineas} líneas del cuaderno cuadran: nadie ha cambiado una suelta ni ha quitado una de en medio.\n", "The ${r.lineas} lines of the record add up: nobody changed a single one or took one out of the middle.\n"))
+    } else {
+        s.push(di(i, "El cuaderno NO cuadra: alguien o algo lo ha cambiado. Empieza a fallar en: ${enumera(i, r.rotas.slice(0, std.num.min(r.rotas.len(), 5)))}\n", "The record does NOT add up: someone or something changed it. It starts to fail at: ${enumera(i, r.rotas.slice(0, std.num.min(r.rotas.len(), 5)))}\n"))
+    }
+    if r.cortes > 0 { s.push(di(i, "Se cortó a mitad de una línea ${r.cortes} veces (un apagón, por ejemplo). Eso es normal.\n", "It was cut in the middle of a line ${r.cortes} times (a power cut, for example). That is normal.\n")) }
+    if !r.empieza_de_cero { s.push(di(i, "Lo más antiguo ya no está: se borra solo cuando ocupa demasiado.\n", "The oldest part is gone: it is deleted on its own when it takes up too much.\n")) }
+    if !buscada.is_empty() {
+        s.push(if r.esta { di(i, "La huella que apuntaste sigue ahí: lo de antes de ella está como estaba.\n", "The fingerprint you wrote down is still there: what came before it is as it was.\n") } else { di(i, "La huella que apuntaste NO está: han quitado cosas o han rehecho el cuaderno.\n", "The fingerprint you wrote down is NOT there: things were removed or the record was rebuilt.\n") })
+    }
+    s.push(di(i, "Última huella: ${r.ultima}\nApúntala fuera de este ordenador y otro día haz «testigo repasa HUELLA». Sin eso, quien pueda escribir en tus archivos podría quitar el final o rehacerlo entero sin que se note.\n",
+        "Last fingerprint: ${r.ultima}\nWrite it down outside this computer and another day run \"testigo repasa FINGERPRINT\". Without that, whoever can write to your files could remove the end or rebuild it all without a trace.\n"))
+    s
+}
+
+priv fn linea_prueba(t: str) -> std.json.Value { testarudo.datos.lee_json(t) ?? std.json.Value.Null }
+
+test "lo que se pregunta con palabras" {
+    provide { std.sys.Host } {
+        let z = testarudo.js.zona("Europe/Madrid")
+        let ahora: i64 = 1_798_628_400_000
+        let hoy = lo_que_busca("¿Qué ha tocado hoy?", z, ahora)
+        assert hoy.dia == "hoy" && hoy.que == [] && hoy.clases.contains(Clase.Borra) && !hoy.clases.contains(Clase.Lee)
+        assert hoy.desde <= ahora && ahora - hoy.desde < MS_UN_DIA
+        let ayer = lo_que_busca("what did Claude delete yesterday?", z, ahora)
+        assert ayer.dia == "ayer" && ayer.hasta == hoy.desde && ayer.clases == [Clase.Borra] && ayer.que == ["claude"]
+        assert lo_que_busca("¿ha borrado «factura.pdf»?", z, ahora).que == ["factura.pdf"]
+        assert lo_que_busca("", z, ahora).clases == []
+    }
+}
+
+test "se junta lo pedido con lo que pasó" {
+    provide { std.sys.Host } {
+        let z = testarudo.js.zona("Europe/Madrid")
+        let pide = r#""tipo":"pide","s":"a","quien":"Claude","programa":"Notas","herramienta":"delete_file","clase":"borra","verbo":["borrar","borró","delete","deleted"],"rutas":["/x/factura.pdf"],"pregunta":true"#
+        let l: Vec<std.json.Value> = [
+            linea_prueba("{\"hora\":1798628400000,\"p\":1,$pide}"), linea_prueba("{\"hora\":1798628400000,\"p\":2,$pide}"), linea_prueba("{\"hora\":1798628400000,\"p\":3,$pide}"),
+            linea_prueba(r#"{"tipo":"decide","s":"a","p":1,"que":"si","donde":"app"}"#), linea_prueba(r#"{"tipo":"acaba","s":"a","p":1,"como":"bien","dice":"hecho"}"#),
+            linea_prueba(r#"{"tipo":"decide","s":"a","p":2,"que":"no","donde":"pagina"}"#), linea_prueba(r#"{"tipo":"acaba","s":"otra","p":3,"como":"bien"}"#),
+        ]
+        let c = junta(l)?
+        assert contada(.Es, z, c[0], false) == "A las 12:00, Claude borró el archivo factura.pdf (dijiste que sí)."
+        assert contada(.Es, z, c[1], false) == "A las 12:00, Claude quiso borrar el archivo factura.pdf, dijiste que no y no se hizo."
+        assert contada(.En, z, c[2], true) == "On 2026-12-30 at 12:00, Claude wanted to delete the file factura.pdf and it was not done."
+        assert cuenta_lo_que_hay(.Es, z, lo_que_busca("leído todo", z, 0), c, false) == "No hay nada así apuntado.\n"
+    }
+}

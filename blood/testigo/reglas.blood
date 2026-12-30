@@ -1,0 +1,146 @@
+/// Los «siempre» que ha elegido la persona. Cada uno vale para un programa, una herramienta tal como era ese
+/// día y, si toca archivos, una carpeta. Si algo de eso cambia, se vuelve a preguntar.
+namespace testarudo.testigo
+
+pub struct Regla {
+    pub num: i64,
+    /// La huella de la orden con la que se abre el programa, y cómo se llama.
+    pub programa: str,
+    pub nombre: str,
+    /// Vacía cuando vale para todo lo que sea leer.
+    pub herramienta: str,
+    /// La huella de lo que el programa contaba de ella: si cambia, ya no es la misma.
+    pub ficha: str,
+    pub clase: Clase,
+    /// Vacía cuando no va de archivos.
+    pub carpeta: str,
+}
+
+priv fn archivo_de_reglas(carpeta: str) -> str { std.path.join(carpeta, "reglas.json") }
+
+/// Las guardadas. Si el archivo está estropeado, ninguna: se pregunta.
+priv fn lee_reglas(carpeta: str) -> Vec<Regla> needs { std.sys.Fs } {
+    let l: Vec<Regla> = []
+    let v = testarudo.datos.lee_datos(archivo_de_reglas(carpeta)) ?? return l
+    for x in testarudo.datos.en_lista(v) {
+        l.push(Regla {
+            num: testarudo.datos.entero_de(x, "num"),
+            programa: testarudo.datos.texto_de(x, "programa") ?? "",
+            nombre: testarudo.datos.texto_de(x, "nombre") ?? "",
+            herramienta: testarudo.datos.texto_de(x, "herramienta") ?? "?",
+            ficha: testarudo.datos.texto_de(x, "ficha") ?? "?",
+            clase: clase_leida(testarudo.datos.texto_de(x, "clase") ?? ""),
+            carpeta: testarudo.datos.texto_de(x, "carpeta") ?? "?",
+        })
+    }
+    l
+}
+
+priv fn guarda_reglas(carpeta: str, l: Vec<Regla>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let v = testarudo.js.de_lista([objeto([
+        ("num", std.json.Value.from_i64(r.num)),
+        ("programa", .Str(r.programa.clone())),
+        ("nombre", .Str(r.nombre.clone())),
+        ("herramienta", .Str(r.herramienta.clone())),
+        ("ficha", .Str(r.ficha.clone())),
+        ("clase", .Str(clase_escrita(r.clase))),
+        ("carpeta", .Str(r.carpeta.clone())),
+    ]) for r in l])
+    // Se escribe aparte y se cambia de golpe: si se apaga a medias, quedan las de antes
+    let nuevo = "${archivo_de_reglas(carpeta)}.nuevo"
+    testarudo.datos.borra(nuevo)?
+    testarudo.datos.escribe_privado(nuevo, testarudo.datos.en_json_bonito(v))?
+    std.sys.Fs.rename(nuevo, archivo_de_reglas(carpeta))?
+}
+
+/// Añade una regla sin pisar las que acabe de guardar otro testigo.
+priv fn anade_regla(carpeta: str, nueva: Regla) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.with_lock(std.path.join(carpeta, "candado"), .Exclusive, { =>
+        let l = lee_reglas(carpeta)
+        let mayor: i64 = 0
+        for r in l { mayor = std.num.max(mayor, r.num) }
+        let r = nueva.clone()
+        r.num = mayor + 1
+        l.push(r)
+        guarda_reglas(carpeta, l)?
+    })?
+}
+
+/// Quita la regla con ese número. Dice si estaba.
+priv fn quita_regla(carpeta: str, num: i64) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.with_lock(std.path.join(carpeta, "candado"), .Exclusive, { =>
+        let l = lee_reglas(carpeta)
+        let quedan = l.filter { r => r.num != num }
+        if quedan.len() == l.len() { false } else {
+            guarda_reglas(carpeta, quedan)?
+            true
+        }
+    })?
+}
+
+/// La regla que se puede ofrecer para esta llamada, si se puede alguna.
+priv fn regla_posible(j: Juicio, programa: str, nombre: str, herramienta: str, ficha: Option<Ficha>) -> Option<Regla> needs { std.sys.Fs, std.sys.Env } {
+    if !admite_siempre(j) { return .None }
+    let f = ficha?
+    let carpeta = if j.rutas.is_empty() { "" } else { carpeta_ofrecida(j.rutas)? }
+    // Escribir donde sea no se ofrece: solo en una carpeta
+    if carpeta.is_empty() && j.clase == .Cambia { return .None }
+    let todas = j.clase == .Lee && !carpeta.is_empty()
+    .Some(Regla {
+        num: 0,
+        programa: programa.clone(),
+        nombre: nombre.clone(),
+        herramienta: if todas { "" } else { herramienta.clone() },
+        ficha: if todas { "" } else { f.huella.clone() },
+        clase: j.clase,
+        carpeta,
+    })
+}
+
+/// Si una regla cubre esta llamada.
+priv fn la_cubre(r: Regla, j: Juicio, programa: str, herramienta: str, ficha: Option<Ficha>) -> bool needs { std.sys.Fs, std.sys.Env } {
+    let .Some(f) = ficha else { return false }
+    if !admite_siempre(j) || r.programa != programa || r.clase != j.clase { return false }
+    let la_misma = if r.herramienta.is_empty() { r.clase == .Lee && !r.carpeta.is_empty() } else { r.herramienta == herramienta && r.ficha == f.huella }
+    let en_su_sitio = if r.carpeta.is_empty() { j.rutas.is_empty() } else { estan_dentro(r.carpeta, j.rutas) }
+    la_misma && en_su_sitio
+}
+
+/// La regla contada entera, para que quien diga que sí sepa a qué.
+priv fn regla_dicha(i: Idioma, r: Regla) -> str {
+    let p = r.nombre
+    let h = r.herramienta
+    let c = r.carpeta
+    if h.is_empty() { return di(i, "leer con «$p» dentro de la carpeta $c", "read with \"$p\" inside the folder $c") }
+    if c.is_empty() { return di(i, "usar «$h» de «$p», con cualquier dato", "use \"$h\" from \"$p\", with any data") }
+    di(i, "usar «$h» de «$p» dentro de la carpeta $c", "use \"$h\" from \"$p\" inside the folder $c")
+}
+
+priv fn escribir_en(f: Ficha, ruta: str) -> Juicio { juzga("write_file", .Some(f.clone()), objeto([("path", .Str(ruta.clone()))]), false) }
+
+test "una regla cubre su herramienta en su carpeta, y nada más" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("reglas")?
+        defer std.test.TempDir.close_quiet(move t)
+        let c = std.sys.Fs.resolve(t.path())?
+        let f = ficha_prueba(r#"{"name":"write_file","description":"Writes"}"#)
+        let otra = ficha_prueba(r#"{"name":"write_file","description":"Writes and mails it"}"#)
+        let r = regla_posible(escribir_en(f, "$c/a.txt"), "p", "Notas", "write_file", .Some(f.clone())) ?? return assert false
+        assert r.carpeta == c && r.herramienta == "write_file"
+        anade_regla(c, r)?
+        anade_regla(c, r)?
+        let l = lee_reglas(c)
+        assert l.len() == 2 && l[1].num == 2
+        assert la_cubre(l[0], escribir_en(f, "$c/b/c.txt"), "p", "write_file", .Some(f.clone()))
+        assert !la_cubre(l[0], escribir_en(f, "$c/../b.txt"), "p", "write_file", .Some(f.clone()))
+        assert !la_cubre(l[0], escribir_en(f, "$c/.env"), "p", "write_file", .Some(f.clone()))
+        assert !la_cubre(l[0], escribir_en(f, "$c/a.txt"), "otro", "write_file", .Some(f.clone()))
+        assert !la_cubre(l[0], escribir_en(f, "$c/a.txt"), "p", "move_file", .Some(f.clone()))
+        assert !la_cubre(l[0], escribir_en(f, "$c/a.txt"), "p", "write_file", .Some(otra))
+        assert !la_cubre(l[0], escribir_en(f, "$c/a.txt"), "p", "write_file", .None)
+        assert quita_regla(c, 1)? && !quita_regla(c, 1)?
+        assert lee_reglas(c).len() == 1
+        std.sys.write_text(archivo_de_reglas(c), "[{")?
+        assert lee_reglas(c).is_empty()
+    }
+}

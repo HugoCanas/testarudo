@@ -1,0 +1,169 @@
+/// Qué hace una herramienta, sacado de su nombre. No se le pregunta a nadie: es una lista de palabras.
+namespace testarudo.testigo
+
+/// De menos a más serio. Solo `Lee` pasa sin preguntar.
+@derive(Copy, Eq, Ord, Show)
+pub enum Clase { Lee, Duda, Cambia, Ejecuta, Envia, Borra, Compra }
+
+/// Una acción, para poder contarla: «borrar» y «borró», y lo mismo en inglés.
+pub struct Verbo { pub clase: Clase, pub hacer: str, pub hizo: str, pub to_do: str, pub did: str }
+
+priv fn verbo_nuevo(clase: Clase, hacer: str, hizo: str, to_do: str, did: str) -> Verbo {
+    Verbo { clase, hacer: hacer.clone(), hizo: hizo.clone(), to_do: to_do.clone(), did: did.clone() }
+}
+
+/// La acción que hay detrás de una palabra. Las que no están aquí no dicen nada.
+priv fn verbo_de(palabra: str) -> Option<Verbo> {
+    if verbo_serio(palabra) is .Some(v) { return .Some(v) }
+    let v = match palabra {
+        "write" | "save" | "overwrite" | "append" | "escribe" | "escribir" | "guarda" | "guardar" =>
+            verbo_nuevo(.Cambia, "escribir", "escribió", "write", "wrote"),
+        "edit" | "modify" | "update" | "patch" | "set" | "change" | "replace" | "edita" | "editar" | "cambia" | "cambiar" | "actualiza" | "modifica" =>
+            verbo_nuevo(.Cambia, "cambiar", "cambió", "change", "changed"),
+        "create" | "add" | "make" | "mkdir" | "insert" | "crea" | "crear" | "add_file" | "put" =>
+            verbo_nuevo(.Cambia, "crear", "creó", "create", "created"),
+        "move" | "rename" | "mv" | "mueve" | "mover" | "renombra" => verbo_nuevo(.Cambia, "mover", "movió", "move", "moved"),
+        "copy" | "cp" | "copia" | "copiar" => verbo_nuevo(.Cambia, "copiar", "copió", "copy", "copied"),
+        "install" | "instala" | "instalar" => verbo_nuevo(.Ejecuta, "instalar", "instaló", "install", "installed"),
+        "run" | "execute" | "exec" | "eval" | "evaluate" | "shell" | "bash" | "command" | "spawn" | "script" | "terminal" | "ejecuta" | "ejecutar" =>
+            verbo_nuevo(.Ejecuta, "ejecutar", "ejecutó", "run", "ran"),
+        "read" | "cat" | "view" | "lee" | "leer" | "head" | "tail" => verbo_nuevo(.Lee, "leer", "leyó", "read", "read"),
+        "search" | "find" | "grep" | "lookup" | "busca" | "buscar" => verbo_nuevo(.Lee, "buscar", "buscó", "search", "searched"),
+        "list" | "ls" | "get" | "show" | "describe" | "count" | "stat" | "status" | "info" | "tree" | "diff" | "look" | "inspect" | "lista" | "mira" | "mirar" | "ver" =>
+            verbo_nuevo(.Lee, "mirar", "miró", "look at", "looked at"),
+        // Hacen algo, pero la palabra sola no dice si es serio: se pregunta
+        "sync" | "merge" | "commit" | "apply" | "enable" | "disable" | "start" | "restart" | "launch" | "open" | "close" | "archive" | "restore" | "approve" | "reject" | "sign" | "assign" | "schedule" | "subscribe" | "unsubscribe" | "revert" | "rollback" | "import" | "export" | "format" | "fill" | "click" | "press" | "type" | "upsert" | "store" | "register" | "lock" | "unlock" | "grant" | "ban" | "block" | "mark" | "fix" | "call" | "do" | "abre" | "cierra" | "pulsa" | "rellena" | "firma" =>
+            usar(),
+        _ => return .None,
+    }
+    .Some(v)
+}
+
+/// Las que no tienen marcha atrás: borrar, enviar y gastar.
+priv fn verbo_serio(palabra: str) -> Option<Verbo> {
+    let v = match palabra {
+        "delete" | "remove" | "rm" | "rmdir" | "erase" | "del" | "destroy" | "unlink" | "purge" | "wipe" | "trash" | "drop" | "prune" | "discard" | "borra" | "borrar" | "elimina" | "eliminar" | "quita" | "quitar" =>
+            verbo_nuevo(.Borra, "borrar", "borró", "delete", "deleted"),
+        "clear" | "truncate" | "clean" | "reset" | "vacia" | "vaciar" | "limpia" => verbo_nuevo(.Borra, "vaciar", "vació", "clear", "cleared"),
+        "uninstall" | "desinstala" => verbo_nuevo(.Borra, "desinstalar", "desinstaló", "uninstall", "uninstalled"),
+        "cancel" | "revoke" | "cancela" | "cancelar" | "anula" => verbo_nuevo(.Borra, "cancelar", "canceló", "cancel", "cancelled"),
+        "kill" | "terminate" | "stop" | "shutdown" | "mata" | "para" => verbo_nuevo(.Borra, "parar", "paró", "stop", "stopped"),
+        "send" | "submit" | "forward" | "mail" | "email" | "message" | "reply" | "comment" | "envia" | "enviar" | "manda" | "mandar" | "contesta" | "responde" =>
+            verbo_nuevo(.Envia, "enviar", "envió", "send", "sent"),
+        "publish" | "post" | "tweet" | "deploy" | "push" | "publica" | "publicar" => verbo_nuevo(.Envia, "publicar", "publicó", "publish", "published"),
+        "upload" | "sube" | "subir" => verbo_nuevo(.Envia, "subir", "subió", "upload", "uploaded"),
+        "share" | "invite" | "comparte" | "compartir" | "invita" => verbo_nuevo(.Envia, "compartir", "compartió", "share", "shared"),
+        "buy" | "purchase" | "checkout" | "order" | "book" | "compra" | "comprar" | "reserva" => verbo_nuevo(.Compra, "comprar", "compró", "buy", "bought"),
+        "pay" | "charge" | "transfer" | "donate" | "refund" | "withdraw" | "trade" | "paga" | "pagar" | "transfiere" => verbo_nuevo(.Compra, "pagar", "pagó", "pay", "paid"),
+        _ => return .None,
+    }
+    .Some(v)
+}
+
+/// Palabras que además de acción son cosas: `get_order` mira un pedido, no lo hace.
+priv fn tambien_es_cosa(p: str) -> bool {
+    match p {
+        "order" | "book" | "post" | "mail" | "email" | "message" | "comment" | "reply" | "charge" | "transfer" | "trade" | "patch" | "command" | "script" | "terminal" | "copy" | "compra" | "reserva" | "copia" | "para" => true,
+        "commit" | "merge" | "schedule" | "import" | "export" | "format" | "type" | "store" | "register" | "block" | "lock" | "mark" | "call" | "archive" | "fix" | "open" | "set" | "stop" | "firma" => true,
+        _ => false,
+    }
+}
+
+/// La acción más seria que hay en un nombre. `get_order` es mirar, y `get_and_delete`, borrar.
+priv fn verbo_del_nombre(nombre: str) -> Option<Verbo> {
+    let l = palabras_de(nombre)
+    // «read and send» son dos acciones seguidas
+    let dos = esta(l, "and") || esta(l, "y") || esta(l, "or") || esta(l, "then")
+    let lee = false
+    let mejor: Option<Verbo> = .None
+    for p in l {
+        let .Some(v) = verbo_de(p) else { continue }
+        if lee && !dos && tambien_es_cosa(p) { continue }
+        if v.clase == .Lee { lee = true }
+        let gana = match mejor {
+            .Some(m) => v.clase > m.clase,
+            .None => true,
+        }
+        if gana { mejor = .Some(v) }
+    }
+    // «read_and_frobnicate»: de una de las dos no se sabe qué hace
+    if dos && mejor is .Some(m) && m.clase == .Lee && l.filter({ p => verbo_de(p) is .Some(_) }).len() < 2 { return .Some(usar()) }
+    mejor
+}
+
+/// Si una descripción empieza con una acción seria: «Deletes the file…». Solo sirve para preguntar de más.
+priv fn verbo_de_la_descripcion(t: str) -> Option<Verbo> {
+    let l = palabras_de(testarudo.js.corta(t, 0, 60))
+    if l.is_empty() { return .None }
+    let p: str = l[0].clone()
+    if verbo_de(p) is .Some(v) { return .Some(v) }
+    // deletes, publishes
+    if p.ends_with("s") && verbo_de(p[..p.len() - 1]) is .Some(v) { return .Some(v) }
+    if p.ends_with("es") && p.len() > 2 { return verbo_de(p[..p.len() - 2]) }
+    .None
+}
+
+/// Usar algo que no se sabe qué hace.
+priv fn usar() -> Verbo { verbo_nuevo(.Duda, "usar", "usó", "use", "used") }
+
+priv fn clase_escrita(c: Clase) -> str {
+    match c {
+        .Lee => "lee",
+        .Duda => "duda",
+        .Cambia => "cambia",
+        .Ejecuta => "ejecuta",
+        .Envia => "envia",
+        .Borra => "borra",
+        .Compra => "compra",
+    }
+}
+
+priv fn clase_leida(t: str) -> Clase {
+    match t {
+        "lee" => .Lee,
+        "cambia" => .Cambia,
+        "ejecuta" => .Ejecuta,
+        "envia" => .Envia,
+        "borra" => .Borra,
+        "compra" => .Compra,
+        _ => .Duda,
+    }
+}
+
+priv fn clase_del_nombre(n: str) -> Clase {
+    match verbo_del_nombre(n) {
+        .Some(v) => v.clase,
+        .None => .Duda,
+    }
+}
+
+test "el nombre dice qué hace" {
+    assert clase_del_nombre("read_file") == .Lee
+    assert clase_del_nombre("github_list_issues") == .Lee
+    assert clase_del_nombre("get_order") == .Lee
+    assert clase_del_nombre("deleteFile") == .Borra
+    assert clase_del_nombre("write_file") == .Cambia
+    assert clase_del_nombre("send_email") == .Envia
+    assert clase_del_nombre("email") == .Envia
+    assert clase_del_nombre("pagar_recibo") == .Compra
+    assert clase_del_nombre("browser_click") == .Duda
+}
+
+test "una acción seria escondida detrás de leer manda" {
+    assert clase_del_nombre("get_and_delete") == .Borra
+    assert clase_del_nombre("read_and_email") == .Envia
+    assert clase_del_nombre("find_replace") == .Cambia
+    assert clase_del_nombre("listar_y_borrar") == .Borra
+    assert clase_del_nombre("read_and_frobnicate") == .Duda && clase_del_nombre("get_and_sync") == .Duda
+    assert clase_del_nombre("list_commits") == .Lee && clase_del_nombre("get_commit") == .Lee && clase_del_nombre("search_and_read") == .Lee
+}
+
+test "la descripción" {
+    assert verbo_de_la_descripcion("Deletes the file after reading") is .Some(_)
+    assert verbo_de_la_descripcion("This tool does not delete") is .None
+    assert verbo_de_la_descripcion("") is .None
+}
+
+test "las clases se escriben y se leen" {
+    for c in [Clase.Lee, .Duda, .Cambia, .Ejecuta, .Envia, .Borra, .Compra] { assert clase_leida(clase_escrita(c)) == c }
+}
