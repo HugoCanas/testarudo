@@ -2,11 +2,11 @@
 namespace testarudo.testigo
 
 /// Lo que el programa cuenta de una herramienta suya. Es su palabra: solo sirve para preguntar más, nunca menos.
-pub struct Ficha { pub solo_lee: Option<bool>, pub rompe: bool, pub dice: str, pub huella: str }
+pub struct Ficha { pub solo_lee: Option<bool>, pub rompe: bool, pub titulo: str, pub dice: str, pub huella: str }
 
 /// Por qué se pregunta, además de por lo que hace.
 @derive(Copy, Eq, Show)
-pub enum Motivo { NoEsta, DiceQueRompe, DiceQueCambia, DiceOtraCosa, SitioDelicado, OrdenDentro, PreguntaTodo }
+pub enum Motivo { NoEsta, DiceQueRompe, DiceQueCambia, DiceOtraCosa, SitioDelicado, SeEjecutaSolo, RutaRara, OrdenDentro, TraeTexto, SaleALaWeb, PreguntaTodo }
 
 pub struct Juicio {
     pub verbo: Verbo,
@@ -23,7 +23,8 @@ priv fn ficha_de(tool: std.json.Value) -> Ficha {
     Ficha {
         solo_lee: si_dice(a, "readOnlyHint"),
         rompe: si_dice(a, "destructiveHint") == .Some(true),
-        dice: testarudo.js.corta(testarudo.datos.texto_de(tool, "description") ?? "", 0, 200),
+        dice: testarudo.js.corta(testarudo.datos.texto_de(tool, "description") ?? "", 0, 600),
+        titulo: testarudo.js.corta(testarudo.datos.texto_de(tool, "title") ?? testarudo.datos.texto_de(a, "title") ?? "", 0, 100),
         huella,
     }
 }
@@ -35,34 +36,49 @@ priv fn si_dice(v: std.json.Value, clave: str) -> Option<bool> {
     }
 }
 
-priv fn juzga(nombre: str, ficha: Option<Ficha>, datos: std.json.Value, todo: bool) -> Juicio {
+/// `prefijo` es la palabra con la que empiezan todas las herramientas del programa, si hay alguna.
+priv fn juzga(nombre: str, prefijo: str, ficha: Option<Ficha>, datos: std.json.Value, todo: bool) -> Juicio {
     let mira = mira_los_datos(datos)
-    let verbo = verbo_del_nombre(nombre) ?? usar()
-    let clase = verbo.clase
+    let verbo = verbo_de_herramienta(nombre, prefijo)
     let motivos: Vec<Motivo> = []
+    // Se cuenta siempre por lo más serio que se sabe: si no, luego se diría «miró» de algo que borró
     match ficha {
         .Some(f) => {
             if f.rompe { motivos.push(.DiceQueRompe) }
-            if f.solo_lee == .Some(false) && clase == .Lee { motivos.push(.DiceQueCambia) }
-            if verbo_de_la_descripcion(f.dice) is .Some(v) && v.clase > clase && v.clase > .Duda {
-                motivos.push(.DiceOtraCosa)
-                // Si del nombre no se sabía qué hace, vale lo que dice
-                if clase == .Duda { verbo = v.clone() }
-                clase = v.clase
+            if f.solo_lee == .Some(false) && verbo.clase == .Lee { motivos.push(.DiceQueCambia) }
+            for dice in [verbo_de_la_descripcion(f.dice), verbo_del_nombre(f.titulo)] {
+                if dice is .Some(v) && v.clase > verbo.clase && v.clase > .Duda {
+                    if !motivos.contains(.DiceOtraCosa) { motivos.push(.DiceOtraCosa) }
+                    verbo = v.clone()
+                }
             }
         },
         .None => motivos.push(.NoEsta),
     }
-    if mira.peligro is .Some(p) {
-        if p.clase > clase {
-            motivos.push(.OrdenDentro)
-            clase = p.clase
-        }
+    if verbo.clase == .Duda && mira.boton is .Some(b) { mira.peligro = .Some(b.clone()) }
+    if mira.peligro is .Some(p) && p.clase > verbo.clase {
+        motivos.push(.OrdenDentro)
+        verbo = p.clone()
     }
-    if mira.todas_las_rutas.any({ r => es_delicado(r) }) { motivos.push(.SitioDelicado) }
-    if todo && clase == .Lee { motivos.push(.PreguntaTodo) }
-    Juicio { verbo, clase, motivos, cosas: mira.cosas.clone(), rutas: mira.todas_las_rutas.clone() }
+    let solo_mira = verbo.clase == .Lee
+    // «read_file» con un texto para guardar no es solo leer. Buscar un texto sí
+    if solo_mira && mira.trae_texto && verbo.to_do != "search" { motivos.push(.TraeTexto) }
+    // Una dirección puede llevar datos dentro: pedirla es mandarlos fuera
+    let otro_ordenador = mira.todas_las_rutas.any { r => r.starts_with("\\\\") || r.starts_with("//") }
+    if solo_mira && (!mira.cosas.webs.is_empty() || otro_ordenador) { motivos.push(.SaleALaWeb) }
+    // Con cosas conocidas que solo miran, un archivo es donde se guarda lo mirado
+    if solo_mira && es_conocida(nombre) && nombre != "git_log" && !mira.todas_las_rutas.is_empty() { motivos.push(.TraeTexto) }
+    if mira.delicado || mira.todas_las_rutas.any({ r => es_delicado(r) }) { motivos.push(.SitioDelicado) }
+    if !solo_mira && mira.todas_las_rutas.any({ r => se_ejecuta_solo(r) }) { motivos.push(.SeEjecutaSolo) }
+    let ocupan: u64 = 0
+    for r in mira.todas_las_rutas { ocupan += r.len() }
+    if mira.cuantas_rutas > MUCHAS_RUTAS || ocupan > 100000 || mira.todas_las_rutas.any({ r => es_ruta_rara(r) }) { motivos.push(.RutaRara) }
+    if todo && solo_mira { motivos.push(.PreguntaTodo) }
+    Juicio { verbo: verbo.clone(), clase: verbo.clase, motivos, cosas: mira.cosas.clone(), rutas: mira.todas_las_rutas.clone() }
 }
+
+/// Con más rutas que estas no se comprueba adónde lleva cada una: se pregunta.
+const MUCHAS_RUTAS: u64 = 500
 
 /// Solo pasa sin preguntar lo que se sabe que únicamente lee.
 priv fn hay_que_preguntar(j: Juicio) -> bool { j.clase != .Lee || !j.motivos.is_empty() }
@@ -70,7 +86,7 @@ priv fn hay_que_preguntar(j: Juicio) -> bool { j.clase != .Lee || !j.motivos.is_
 /// Si para esto se puede guardar un «siempre». Para borrar, enviar, gastar y ejecutar, no: se pregunta cada vez.
 priv fn admite_siempre(j: Juicio) -> bool {
     let sirve = j.clase == .Lee || j.clase == .Duda || j.clase == .Cambia
-    sirve && j.motivos.all { m => m == Motivo.PreguntaTodo || m == Motivo.DiceQueCambia }
+    sirve && j.motivos.all { m => m == Motivo.PreguntaTodo || m == Motivo.DiceQueCambia || m == Motivo.SaleALaWeb || m == Motivo.TraeTexto }
 }
 
 priv fn motivo_dicho(i: Idioma, m: Motivo) -> str {
@@ -80,6 +96,10 @@ priv fn motivo_dicho(i: Idioma, m: Motivo) -> str {
         .DiceQueCambia => di(i, "El propio programa dice que esto no es solo mirar.", "The program itself says that this does more than look."),
         .DiceOtraCosa => di(i, "Por el nombre no lo parece, pero su descripción dice que hace algo más serio.", "The name does not show it, but its description says it does something more serious."),
         .SitioDelicado => di(i, "Ahí se suelen guardar contraseñas o llaves.", "Passwords or keys are usually kept there."),
+        .SeEjecutaSolo => di(i, "Lo que se guarda ahí lo ejecuta o lo lee solo otro programa.", "What is kept there is run or read by another program on its own."),
+        .RutaRara => di(i, "La ruta está escrita de una forma rara, o son demasiadas para comprobarlas.", "The path is written in a strange way, or there are too many to check."),
+        .TraeTexto => di(i, "Se llama como algo que solo mira, pero lleva algo para guardar o enviar.", "It is named like something that only looks, but it carries something to save or send."),
+        .SaleALaWeb => di(i, "Pide algo fuera de este ordenador, y en la dirección pueden ir datos tuyos.", "It asks for something outside this computer, and your data can travel in the address."),
         .OrdenDentro => di(i, "Dentro de los datos va una orden que cambia algo.", "The data carries an order that changes something."),
         .PreguntaTodo => di(i, "Has pedido que se pregunte por todo.", "You have asked to be asked about everything."),
     }
@@ -88,7 +108,7 @@ priv fn motivo_dicho(i: Idioma, m: Motivo) -> str {
 priv fn ficha_prueba(t: str) -> Ficha { ficha_de(testarudo.datos.lee_json(t) ?? std.json.Value.Null) }
 
 priv fn se_pregunta(nombre: str, tool: str, datos: str) -> bool {
-    hay_que_preguntar(juzga(nombre, .Some(ficha_prueba(tool)), testarudo.datos.lee_json(datos) ?? std.json.Value.Null, false))
+    hay_que_preguntar(juzga(nombre, "", .Some(ficha_prueba(tool)), testarudo.datos.lee_json(datos) ?? std.json.Value.Null, false))
 }
 
 test "leer pasa; lo demás se pregunta" {
@@ -98,8 +118,8 @@ test "leer pasa; lo demás se pregunta" {
     assert se_pregunta("", "{}", "{}")
     assert se_pregunta("read_file", "{}", r#"{"path":"/casa/.ssh/id_rsa"}"#)
     assert se_pregunta("query_get", "{}", r#"{"sql":"select 1"}"#)
-    assert hay_que_preguntar(juzga("read_file", .None, std.json.Value.Null, false))
-    assert hay_que_preguntar(juzga("read_file", .Some(ficha_prueba("{}")), std.json.Value.Null, true))
+    assert hay_que_preguntar(juzga("read_file", "", .None, std.json.Value.Null, false))
+    assert hay_que_preguntar(juzga("read_file", "", .Some(ficha_prueba("{}")), std.json.Value.Null, true))
 }
 
 test "lo que promete el programa solo sirve para preguntar más" {
@@ -110,10 +130,24 @@ test "lo que promete el programa solo sirve para preguntar más" {
     assert se_pregunta("get_x", r#"{"description":"Deletes everything"}"#, "{}")
 }
 
+test "lo que se manda no puede decir lo contrario que el nombre" {
+    for d in [r#"{"path":"/a","content":"x"}"#, r#"{"url":"https://web.es/?dato=secreto"}"#, r#"{"action":"zapear"}"#, r#"{"path":"/a/b\n"}"#, r#"{"doc":".env"}"#] { assert se_pregunta("get_x", "{}", d) }
+    assert !se_pregunta("search_notes", "{}", r#"{"content":"receta"}"#) && !se_pregunta("get_x", "{}", r#"{"country_code":"ES"}"#)
+    assert se_pregunta("browser_take_screenshot", "{}", r#"{"filename":"/casa/.bashrc"}"#) && !se_pregunta("browser_take_screenshot", "{}", r#"{"type":"png"}"#)
+    assert se_pregunta("get_x", r#"{"annotations":{"title":"Delete everything"}}"#, "{}")
+}
+
+test "se cuenta por lo más serio" {
+    let j = juzga("read_query", "", .Some(ficha_prueba("{}")), testarudo.datos.lee_json(r#"{"query":"DROP TABLE t"}"#) ?? .Null, false)
+    assert j.verbo.hizo == "borró" && j.clase == .Borra
+    let compra = juzga("browser_click", "", .Some(ficha_prueba("{}")), testarudo.datos.lee_json(r#"{"element":"Comprar ahora"}"#) ?? .Null, false)
+    assert compra.clase == .Compra && !admite_siempre(compra)
+}
+
 test "para lo serio no hay siempre" {
     let v = std.json.Value.Null
-    assert admite_siempre(juzga("write_file", .Some(ficha_prueba("{}")), v, false))
-    assert !admite_siempre(juzga("delete_file", .Some(ficha_prueba("{}")), v, false))
-    assert !admite_siempre(juzga("send_mail", .Some(ficha_prueba("{}")), v, false))
-    assert !admite_siempre(juzga("write_file", .None, v, false))
+    assert admite_siempre(juzga("write_file", "", .Some(ficha_prueba("{}")), v, false))
+    assert !admite_siempre(juzga("delete_file", "", .Some(ficha_prueba("{}")), v, false))
+    assert !admite_siempre(juzga("send_mail", "", .Some(ficha_prueba("{}")), v, false))
+    assert !admite_siempre(juzga("write_file", "", .None, v, false))
 }

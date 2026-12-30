@@ -1,0 +1,195 @@
+/// Las órdenes de base de datos que cambian algo, aunque vayan en una herramienta que dice que solo mira.
+namespace testarudo.testigo
+
+/// Lo que cambia un texto si es una orden de base de datos. Un texto corriente, como «cómo borrar una tabla», no lo es.
+priv fn orden_de_base_de_datos(t: str) -> Option<Verbo> {
+    // Un texto enorme se mira hasta aquí. Si empieza como una orden, lo de más allá no se sabe qué hace
+    let s: str = if t.len() > MIRA_HASTA { testarudo.js.corta(t, 0, MIRA_HASTA.to_i64()) } else { t.clone() }
+    if s.trim().starts_with("mutation") && s.contains("{") { return verbo_de("update") }
+    let mejor: Option<Verbo> = .None
+    // Cada base de datos lee las comillas y los comentarios a su manera: vale lo más serio de las dos
+    for limpio in [sin_adornos(s, true), sin_adornos(s, false)] {
+        for orden in limpio.split(";") {
+            let v = una_orden(orden) ?? continue
+            if mejor is .None || mejor is .Some(m) && v.clase > m.clase { mejor = .Some(v) }
+        }
+        if mejor is .None && t.len() > MIRA_HASTA && empieza_a_mirar(primera_palabra(limpio)) { mejor = .Some(usar()) }
+    }
+    mejor
+}
+
+const MIRA_HASTA: u64 = 200000
+
+priv fn primera_palabra(t: str) -> str {
+    let l = palabras_sueltas(testarudo.js.corta(t, 0, 200))
+    if l.is_empty() { "" } else { l[0].clone() }
+}
+
+priv fn empieza_a_mirar(p: str) -> bool { esta(["select", "with", "explain", "values", "show", "match"], p) }
+
+/// Las palabras tal cual, con sus guiones bajos y en minúsculas: `pg_read_file`.
+priv fn palabras_sueltas(t: str) -> Vec<str> {
+    let l: Vec<str> = []
+    let p = ""
+    for c: u32 in t.chars() {
+        if (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95 { testarudo.js.pon_letra(mut p, c) } else if c >= 65 && c <= 90 { testarudo.js.pon_letra(mut p, c + 32) } else if !p.is_empty() {
+            l.push(p)
+            p = ""
+        }
+    }
+    if !p.is_empty() { l.push(p) }
+    l
+}
+
+/// Sin comentarios y sin lo que va entre comillas, que son datos: `/* solo miro */ DELETE FROM x`. Lo que va en
+/// `/*! … */` sí lo hace MySQL, y se deja. En MySQL, además, `\'` sigue dentro del texto, `#` empieza un comentario y
+/// `--` necesita un espacio detrás. Se va letra a letra, sin volver atrás: así un texto con trampa no hace esperar.
+priv fn sin_adornos(t: str, mysql: bool) -> str {
+    if !t.contains("--") && !t.contains("/*") && !t.contains("'") && !t.contains("#") && !t.contains("\"") { return t.clone() }
+    let s = ""
+    let k: u64 = 0
+    // Desde dónde falta por copiar
+    let desde: u64 = 0
+    while k < t.len() {
+        let c = t.byte(k)
+        let sigue: u8 = if k + 1 < t.len() { t.byte(k + 1) } else { 0 }
+        let hasta = k
+        let pone = " "
+        if c == '\'' || c == '"' {
+            hasta = tras_las_comillas(t, k, mysql)
+            pone = " q "
+        } else if c == '/' && sigue == '*' {
+            let mysql_lo_hace = k + 2 < t.len() && t.byte(k + 2) == '!'
+            hasta = if mysql_lo_hace { tras_las_cifras(t, k + 3) } else { tras(t, k + 2, "*/") }
+        } else if (c == '-' && sigue == '-' && (!mysql || k + 2 >= t.len() || t.byte(k + 2) <= 32)) || (c == '#' && mysql) {
+            hasta = tras(t, k, "\n")
+        }
+        if hasta == k {
+            k += 1
+            continue
+        }
+        s.push(t[desde..k])
+        s.push(pone)
+        k = hasta
+        desde = hasta
+    }
+    s.push(t[desde..])
+    s
+}
+
+/// Detrás de la próxima vez que salga `fin`, que son una o dos letras corrientes, o el final si no sale.
+priv fn tras(t: str, desde: u64, fin: str) -> u64 {
+    let k = desde
+    while k + fin.len() <= t.len() {
+        if t.byte(k) == fin.byte(0) && (fin.len() == 1 || t.byte(k + 1) == fin.byte(1)) { return k + fin.len() }
+        k += 1
+    }
+    t.len()
+}
+
+/// Detrás de un texto entre comillas que empieza en `desde`. Dos comillas seguidas son una comilla del texto.
+priv fn tras_las_comillas(t: str, desde: u64, mysql: bool) -> u64 {
+    let comilla = t.byte(desde)
+    let k = desde + 1
+    while k < t.len() {
+        if mysql && t.byte(k) == '\\' {
+            k += 2
+            continue
+        }
+        if t.byte(k) == comilla {
+            if k + 1 >= t.len() || t.byte(k + 1) != comilla { return k + 1 }
+            k += 1
+        }
+        k += 1
+    }
+    t.len()
+}
+
+priv fn tras_las_cifras(t: str, desde: u64) -> u64 {
+    let k = desde
+    while k < t.len() && t.byte(k) >= '0' && t.byte(k) <= '9' { k += 1 }
+    k
+}
+
+/// Una sola orden, sin el punto y coma.
+priv fn una_orden(t: str) -> Option<Verbo> {
+    let l = palabras_sueltas(t)
+    // «EXPLAIN ANALYZE DELETE…» la hace de verdad
+    if !l.is_empty() && l[0] == "explain" { l = l.slice(1, l.len()).filter { p => !esta(["analyze", "verbose", "format", "json", "buffers", "query", "plan"], p) } }
+    if l.len() < 2 { return .None }
+    let segunda = l[1].clone()
+    match l[0] {
+        "delete" => return if esta(l.slice(1, std.num.min(l.len(), 6)), "from") { verbo_serio("delete") } else { .None },
+        "drop" => return if es_de_base(segunda) { verbo_serio("delete") } else { .None },
+        "truncate" => return if segunda == "table" || l.len() < 4 { verbo_serio("delete") } else { .None },
+        "insert" | "merge" => return if esta(["into", "ignore", "or", "overwrite"], segunda) { verbo_de("update") } else { .None },
+        "replace" => return if segunda == "into" { verbo_de("update") } else { .None },
+        "update" => return if esta(l, "set") { verbo_de("update") } else { .None },
+        "create" | "alter" | "rename" | "comment" => return if es_de_base(segunda) { verbo_de("update") } else { .None },
+        "grant" | "revoke" => return if esta(l, "on") && (esta(l, "to") || esta(l, "from")) || t.contains(",") { verbo_de("update") } else { .None },
+        "copy" => return if esta(l, "program") || esta(l, "stdin") || esta(l, "stdout") || esta(l, "with") || t.contains("(") { .Some(ejecutar()) } else { .None },
+        "exec" | "execute" | "call" => return if t.contains("(") || segunda.starts_with("sp_") || segunda.starts_with("xp_") { .Some(ejecutar()) } else { .None },
+        "do" => return if t.contains("$$$$") { .Some(ejecutar()) } else { .None },
+        "attach" | "detach" => return if segunda == "database" { verbo_de("update") } else { .None },
+        "pragma" => return if t.contains("=") { verbo_de("update") } else { .None },
+        "vacuum" | "reindex" | "load" => return .Some(usar()),
+        "match" | "optional" | "unwind" => if !t.contains("(") { return .None },
+        _ => if !empieza_a_mirar(l[0]) { return .None },
+    }
+    metida_dentro(l)
+}
+
+/// Una orden que cambia algo dentro de otra que mira: `WITH x AS (…) DELETE FROM y`, `SELECT … INTO y`.
+priv fn metida_dentro(l: Vec<str>) -> Option<Verbo> {
+    let grafo = l[0] == "match" || l[0] == "optional" || l[0] == "unwind"
+    let mejor: Option<Verbo> = .None
+    // Dónde está el último `set`, para no buscarlo en cada vuelta
+    let pone: u64 = 0
+    for k in 0..l.len() { if l[k] == "set" { pone = k } }
+    for k in 1..l.len() {
+        let p: str = l[k].clone()
+        let sigue = if k + 1 < l.len() { l[k + 1].clone() } else { "" }
+        if (p == "delete" && (sigue == "from" || grafo)) || (p == "drop" && es_de_base(sigue)) || (p == "truncate" && sigue == "table") { return verbo_serio("delete") }
+        if es_funcion_seria(p) { mejor = .Some(ejecutar()) }
+        let cambia = p == "into" || (p == "update" && pone > k) || (p == "alter" && es_de_base(sigue)) || (p == "create" && es_de_base(sigue))
+        if mejor is .None && (cambia || grafo && esta(["set", "create", "merge", "remove"], p)) { mejor = verbo_de("update") }
+    }
+    mejor
+}
+
+/// Funciones que se llaman desde un SELECT y hacen cosas de verdad.
+priv fn es_funcion_seria(p: str) -> bool {
+    for x in ["pg_terminate", "pg_cancel", "pg_read", "pg_write", "pg_ls", "pg_reload", "lo_", "dblink", "xp_", "load_"] { if p.starts_with(x) { return true } }
+    esta(["setval", "nextval", "set_config", "sys_exec", "sys_eval", "query_to_xml", "openrowset"], p)
+}
+
+/// Lo que se crea, se cambia o se quita en una base de datos.
+priv fn es_de_base(p: str) -> bool {
+    esta(["table", "tables", "database", "schema", "index", "view", "function", "procedure", "trigger", "role", "user", "column", "sequence", "type", "extension", "materialized", "policy", "owned", "temporary", "temp", "unique", "or",
+        "global", "virtual", "tablespace", "system", "session", "server", "event", "aggregate", "login", "collection", "constraint", "keyspace", "on"], p)
+}
+
+priv fn que_hace(t: str) -> Clase {
+    match orden_de_base_de_datos(t) {
+        .Some(v) => v.clase,
+        .None => .Lee,
+    }
+}
+
+test "las órdenes que cambian una base de datos se ven, se escriban como se escriban" {
+    for t in ["DELETE FROM t", "/* solo miro */ DELETE FROM t", "-- hola\nDROP TABLE t", "select 1; delete from t", "TRUNCATE t", "DROP USER ana", "with a as (select 1) delete from t", "explain analyze delete from t", "/*!50000 DROP TABLE t */", "MATCH (n) DETACH DELETE n", "delete\n\tt.* from t",
+        "select 'a\\'; drop table t; --'", "select 1 # 2; drop table t", "select \"'\"; drop table t; --'", "select 5--1\n; drop table t", "TRUNCATE \"t\""] {
+        assert que_hace(t) == .Borra
+    }
+    assert que_hace("select 1 ${std.text.join([" and 1 = 1" for _ in 0u64..100], "")}; drop table t") == .Borra
+    for t in ["UPDATE t SET a = 1", "with a as (select 1) update t set a = 1", "select * into otra from t", "insert into t values (1)", "create unique index i on t(a)", "ALTER SYSTEM SET x = 1", "mutation { borra(id: 1) }", "MATCH (n) SET n.a = 1", "PRAGMA writable_schema = 1", "grant all on t to ana"] {
+        assert que_hace(t) == .Cambia
+    }
+    for t in ["COPY t TO PROGRAM 'sh'", "select pg_read_file('/etc/passwd')", "exec xp_cmdshell 'dir'", "call borra_todo()"] { assert que_hace(t) == .Ejecuta }
+}
+
+test "mirar una base de datos, y hablar de ella, no es cambiarla" {
+    for t in ["select * from t where nota = 'delete from t; drop table t'", "SELECT updated, deleted FROM t", "with a as (select 1) select * from a", "PRAGMA table_info(t)", "cómo borrar una tabla", "drop shipping", "delete account", "copy from phone to pc", "create a table in markdown", "call mom", "", ";;"] {
+        assert que_hace(t) == .Lee
+    }
+}

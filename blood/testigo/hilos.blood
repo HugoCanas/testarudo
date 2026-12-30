@@ -59,7 +59,7 @@ priv fn abre_lo_que_llegue(h: HiloAbre) needs { std.sys.Process } {
 }
 
 /// Sirve la página hasta que se cierra el testigo. Si el servidor se rompe, no hay donde preguntar: es que no.
-priv fn sirve(h: HiloPagina) needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random } {
+priv fn sirve(h: HiloPagina) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random } {
     let como = http.ServeOptions { max_conns: 32 }
     provide { Pagina(h.sitio) } {
         let r: Option<()> = try http.serve_on(h.oye, como, { _ => .Continue })
@@ -140,7 +140,7 @@ priv fn lanza_abre(mut hilos: Vec<std.sys.Thread<()>>, move h: HiloAbre) -> bool
     }
 }
 
-priv fn lanza_pagina(mut hilos: Vec<std.sys.Thread<()>>, move h: HiloPagina) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Threads } {
+priv fn lanza_pagina(mut hilos: Vec<std.sys.Thread<()>>, move h: HiloPagina) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Threads } {
     let r = std.sys.Thread.spawn(move h, { move h =>
         sirve(h)
         suelta_pagina(move h)

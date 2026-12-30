@@ -69,6 +69,18 @@ priv fn con_dato(v: std.json.Value, clave: str, nuevo: Option<std.json.Value>) -
     o.finish()
 }
 
+/// El mismo objeto, solo con esas claves.
+priv fn con_solo(v: std.json.Value, claves: Vec<str>) -> std.json.Value {
+    let o = std.json.object()
+    if v is .Object { keys, values } {
+        for k in 0..keys.len() { if esta(claves, keys.get(k)) { testarudo.js.pon(mut o, keys.get(k), values.get(k).clone()) } }
+    }
+    o.finish()
+}
+
+/// Cuántas claves tiene un objeto.
+priv fn cuantos(v: std.json.Value) -> u64 { if v.is_object() { v.len() } else { 0 } }
+
 /// Lo que hay en `v[clave]`, o `null`.
 priv fn dato(v: std.json.Value, clave: str) -> std.json.Value {
     match v.get_view(clave) {

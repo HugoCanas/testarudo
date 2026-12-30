@@ -113,7 +113,15 @@ priv fn casa_con(b: Busca, c: Cosa) -> bool {
     b.que.all { q => todo.contains(q) }
 }
 
-/// `A las 10:32, Claude borró el archivo factura.pdf (le dijiste que sí).`
+/// El reloj de aquí en ese momento. Windows no guarda los suyos en archivos: hay que preguntarle cuánto se apartaba de
+/// UTC entonces, que en verano no es lo mismo que en invierno.
+priv fn reloj_en(z: time.TimeZone, momento: i64) -> time.TimeZone needs { std.sys.Clock } {
+    if !std.os.windows() { return z.clone() }
+    let t = std.time.Timestamp { ns: momento * 1_000_000 }
+    time.TimeZone.fixed(((try std.sys.Clock.zone_offset(t)).ok() ?? 0).to_i32(), "")
+}
+
+/// `A las 10:32, Claude borró el archivo factura.pdf (dijiste que sí).`
 priv fn contada(i: Idioma, z: time.TimeZone, c: Cosa, con_dia: bool) -> str {
     let p = testarudo.js.partes_de(z, c.hora)
     let hora = "${testarudo.js.con_ceros(p.hora, 2)}:${testarudo.js.con_ceros(p.minuto, 2)}"
@@ -125,6 +133,8 @@ priv fn contada(i: Idioma, z: time.TimeZone, c: Cosa, con_dia: bool) -> str {
 priv fn por_permiso(i: Idioma, c: Cosa) -> str {
     if c.como == .Hecho || c.como == .Fallo || c.como == .NoSeSabe {
         if c.permiso == "si regla" { return di(i, " (por una regla tuya)", " (by one of your rules)") }
+        // Hay apps que se pueden poner para que contesten solas: no se sabe quién fue
+        if c.permiso == "si app" || c.permiso == "siempre app" { return di(i, " (en la app se dijo que sí)", " (the app said yes)") }
         if c.permiso.starts_with("si ") || c.permiso.starts_with("siempre ") { return di(i, " (dijiste que sí)", " (you said yes)") }
     }
     if c.permiso == "no sin_pagina" { return di(i, " (no se pudo abrir la página para preguntarte)", " (the page to ask you could not be opened)") }
@@ -132,18 +142,18 @@ priv fn por_permiso(i: Idioma, c: Cosa) -> str {
 }
 
 /// Todo lo que se contesta a una pregunta, ya escrito.
-priv fn cuenta_lo_que_hay(i: Idioma, z: time.TimeZone, b: Busca, l: Vec<Cosa>, detalle: bool) -> str {
+priv fn cuenta_lo_que_hay(i: Idioma, z: time.TimeZone, b: Busca, l: Vec<Cosa>, detalle: bool) -> str needs { std.sys.Clock } {
     let salen = l.filter { c => casa_con(b, c) }
     if salen.is_empty() { return nada_apuntado(i, b) }
     let s = ""
     let leidas: u64 = 0
     for c in salen {
         // Leer es lo que más se hace: si no se pregunta por ello, solo se cuenta cuántas veces
-        if c.hecho.verbo.clase == .Lee && c.como == .Hecho && b.clases.is_empty() && b.que.is_empty() && !detalle {
+        if c.hecho.verbo.clase == .Lee && c.como == .Hecho && c.permiso.is_empty() && b.clases.is_empty() && b.que.is_empty() && !detalle {
             leidas += 1
             continue
         }
-        s.push("${contada(i, z, c, b.dia == "semana" || b.dia == "todo")}\n")
+        s.push("${contada(i, reloj_en(z, c.hora), c, b.dia == "semana" || b.dia == "todo")}\n")
         if detalle { s.push(con_detalle(i, c)) }
     }
     if leidas > 0 { s.push(di(i, "Además, solo miró o leyó $leidas ${if leidas == 1 { "vez" } else { "veces" }}. Para verlo: testigo mira leído\n", "It also only looked or read $leidas ${if leidas == 1 { "time" } else { "times" }}. To see it: testigo mira read\n")) }
@@ -163,7 +173,8 @@ priv fn nada_apuntado(i: Idioma, b: Busca) -> str {
         "todo" => "",
         _ => di(i, " hoy", " today"),
     }
-    let de = if b.que.is_empty() { "" } else { di(i, " con «${std.text.join(b.que, " ")}»", " with \"${std.text.join(b.que, " ")}\"") }
+    let que = sin_comillas(std.text.join(b.que, " "), 200)
+    let de = if b.que.is_empty() { "" } else { di(i, " con «$que»", " with \"$que\"") }
     di(i, "No hay nada así apuntado$cuando$de.\n", "Nothing like that is written down$cuando$de.\n")
 }
 
@@ -190,7 +201,7 @@ priv fn linea_prueba(t: str) -> std.json.Value { testarudo.datos.lee_json(t) ?? 
 
 test "lo que se pregunta con palabras" {
     provide { std.sys.Host } {
-        let z = testarudo.js.zona("Europe/Madrid")
+        let z = time.TimeZone.fixed(3600, "")
         let ahora: i64 = 1_798_628_400_000
         let hoy = lo_que_busca("¿Qué ha tocado hoy?", z, ahora)
         assert hoy.dia == "hoy" && hoy.que == [] && hoy.clases.contains(Clase.Borra) && !hoy.clases.contains(Clase.Lee)
@@ -204,7 +215,7 @@ test "lo que se pregunta con palabras" {
 
 test "se junta lo pedido con lo que pasó" {
     provide { std.sys.Host } {
-        let z = testarudo.js.zona("Europe/Madrid")
+        let z = time.TimeZone.fixed(3600, "")
         let pide = r#""tipo":"pide","s":"a","quien":"Claude","programa":"Notas","herramienta":"delete_file","clase":"borra","verbo":["borrar","borró","delete","deleted"],"rutas":["/x/factura.pdf"],"pregunta":true"#
         let l: Vec<std.json.Value> = [
             linea_prueba("{\"hora\":1798628400000,\"p\":1,$pide}"), linea_prueba("{\"hora\":1798628400000,\"p\":2,$pide}"), linea_prueba("{\"hora\":1798628400000,\"p\":3,$pide}"),
@@ -212,7 +223,7 @@ test "se junta lo pedido con lo que pasó" {
             linea_prueba(r#"{"tipo":"decide","s":"a","p":2,"que":"no","donde":"pagina"}"#), linea_prueba(r#"{"tipo":"acaba","s":"otra","p":3,"como":"bien"}"#),
         ]
         let c = junta(l)?
-        assert contada(.Es, z, c[0], false) == "A las 12:00, Claude borró el archivo factura.pdf (dijiste que sí)."
+        assert contada(.Es, z, c[0], false) == "A las 12:00, Claude borró el archivo factura.pdf (en la app se dijo que sí)."
         assert contada(.Es, z, c[1], false) == "A las 12:00, Claude quiso borrar el archivo factura.pdf, dijiste que no y no se hizo."
         assert contada(.En, z, c[2], true) == "On 2026-12-30 at 12:00, Claude wanted to delete the file factura.pdf and it was not done."
         assert cuenta_lo_que_hay(.Es, z, lo_que_busca("leído todo", z, 0), c, false) == "No hay nada así apuntado.\n"

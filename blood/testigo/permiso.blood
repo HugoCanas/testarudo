@@ -46,7 +46,7 @@ priv fn pide_permiso(mut t: Testigo, move x: Viva, j: Juicio, datos: std.json.Va
 /// Los datos de la llamada, para leerlos antes de contestar. Si no caben, se dice.
 priv fn datos_a_la_vista(t: Testigo, datos: std.json.Value) -> str {
     let i = t.a.idioma
-    let d = datos_tapados(t.tapa, datos, 2000, i)
+    let d = datos_tapados(t.tapa, datos, 2000, i, true)
     let s = sin_invisibles(std.json.format_pretty(d.encode()) ?? d.encode())
     let largo = testarudo.js.largo(s)
     if largo <= 20000 { return s }

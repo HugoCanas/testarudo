@@ -35,7 +35,10 @@ priv fn uno_del_servidor(mut t: Testigo, v: std.json.Value, linea: str) needs { 
     }
     if v.get_view("id") is .Some(_) { pide_el_programa(mut t, id, metodo, linea) } else if metodo.starts_with(EMPIEZAN_ASI) {
         // Si cambian las herramientas, lo que se sabía de ellas ya no vale hasta que se vuelvan a pedir
-        if metodo == "notifications/tools/list_changed" { t.fichas.clear() }
+        if metodo == "notifications/tools/list_changed" {
+            t.fichas.clear()
+            t.prefijo = ""
+        }
         t.al_cliente.push(linea.clone())
     } else {
         raro(mut t, "el programa mandó un aviso que no existe")
@@ -68,9 +71,11 @@ priv fn llega_respuesta(mut t: Testigo, v: std.json.Value, id: std.json.Value, l
     if x.metodo == "tools/list" { aprende_herramientas(mut t, r) }
     if x.hecho is .Some(_) {
         let _ = anota(t, "acaba", como_acabo(t, x, v), false)
-        if dato(r, "resultType") == std.json.Value.Str("input_required") && dato(r, "requestState").as_str() is .Some(marca) {
+        if dato(r, "resultType") == std.json.Value.Str("input_required") && dato(r, "requestState").as_str() is .Some(marca) && marca.len() <= TOPE_MARCA {
+            // La más vieja se olvida: si la app vuelve con ella, se vuelve a preguntar
+            if t.siguen.len() >= MUCHAS_A_MEDIAS { t.siguen = t.siguen.slice(1, t.siguen.len()) }
             // La app volverá con lo que falta: es la misma llamada, y ya está aprobada
-            t.siguen.push(Sigue { marca, llamada: llamada_escrita(x.mensaje), vence: std.sys.Clock.now() + t.a.espera_ns })
+            t.siguen.push(Sigue { marca, llamada: x.llamada.clone(), vence: std.sys.Clock.now() + t.a.espera_ns })
         }
     }
     responde(mut t, x.lote, linea)
@@ -78,10 +83,23 @@ priv fn llega_respuesta(mut t: Testigo, v: std.json.Value, id: std.json.Value, l
 
 /// Lo que cuenta el programa de sus herramientas.
 priv fn aprende_herramientas(mut t: Testigo, r: std.json.Value) {
+    let nuevas: Vec<str> = []
     for x in testarudo.datos.lista_de(r, "tools") {
-        if t.fichas.len() >= 5000 { return }
-        if dato(x, "name").as_str() is .Some(n) { t.fichas.insert(n, ficha_de(x)) }
+        if t.fichas.len() >= 5000 { break }
+        if dato(x, "name").as_str() is .Some(n) {
+            nuevas.push(n.clone())
+            t.fichas.insert(n, ficha_de(x))
+        }
     }
+    if !nuevas.is_empty() { t.prefijo = prefijo_de(nuevas) }
+}
+
+/// La primera palabra, si es la misma en todas y no dice qué hacen. Con una o dos no se puede saber.
+priv fn prefijo_de(nombres: Vec<str>) -> str {
+    if nombres.len() < 3 { return "" }
+    let primera = palabras_de(nombres[0])
+    if primera.is_empty() || verbo_de(primera[0]) is .Some(_) { return "" }
+    if nombres.all({ n => palabras_de(n).len() > 1 && palabras_de(n)[0] == primera[0] }) { primera[0].clone() } else { "" }
 }
 
 /// Cómo acabó, según el programa, y el principio de lo que dijo si hizo algo.
@@ -105,6 +123,9 @@ priv fn como_acabo(t: Testigo, x: Viva, v: std.json.Value) -> Vec<(str, std.json
         }
     }
     let largo = testarudo.js.largo(dice)
+    // De una respuesta enorme solo se guarda el principio
+    dice = testarudo.js.corta(dice, 0, 20000)
+    for s in x.secretos { dice = dice.replace(s, TAPADO) }
     // De lo que se lee no se guarda copia: serían los documentos de la persona. Basta con cuánto era
     let solo_leyo = como == "bien" && x.hecho is .Some(h) && h.verbo.clase == .Lee
     let queda = if solo_leyo { di(t.a.idioma, "$largo letras", "$largo characters") } else { recorte(t.a.idioma, a_la_vista(tapado(t.tapa, dice), 1000), largo, 300) }

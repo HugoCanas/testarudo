@@ -12,7 +12,7 @@ priv fn a_la_vista(t: str, tope: u64) -> str {
             break
         }
         van += 1
-        if c < 32 || c == 127 || (c >= 128 && c < 160) || c == 0x2028 || c == 0x2029 {
+        if es_hueco(c) {
             if !s.ends_with(" ") { s.push(" ") }
         } else if es_invisible(c) {
             s.push("⟨${en_hexadecimal(c)}⟩")
@@ -22,6 +22,16 @@ priv fn a_la_vista(t: str, tope: u64) -> str {
     }
     s.trim().clone()
 }
+
+/// Un nombre que viene de fuera, puesto en una frase nuestra. Si lleva espacios va entre comillas, para que un
+/// archivo que se llame «a.txt, dijiste que no y no se hizo» no parezca parte de la frase.
+priv fn entre_comillas(t: str, tope: u64) -> str {
+    let s = sin_comillas(t, tope)
+    if s.is_empty() || s.contains(" ") || s != a_la_vista(t, tope) { "«$s»" } else { s }
+}
+
+/// Lo mismo, para ponerlo donde ya hay comillas: las suyas se cambian, y así no puede cerrar las nuestras.
+priv fn sin_comillas(t: str, tope: u64) -> str { a_la_vista(t, tope).replace("«", "‹").replace("»", "›").replace("\"", "'") }
 
 /// El texto con sus líneas, pero sin nada escondido.
 priv fn sin_invisibles(t: str) -> str {
@@ -36,9 +46,15 @@ priv fn sin_invisibles(t: str) -> str {
     s
 }
 
+/// Espacios de todos los tamaños, saltos de línea y órdenes de terminal: muchos seguidos se quedan en uno, para que
+/// nadie pueda empujar algo a la línea siguiente.
+priv fn es_hueco(c: u32) -> bool {
+    c <= 32 || (c >= 127 && c <= 160) || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000 || c == 0x2800
+}
+
 /// Letras que no se ven, o que cambian el orden en que se leen las demás.
 priv fn es_invisible(c: u32) -> bool {
-    c == 0xad || c == 0x61c || c == 0x180e || c == 0xfeff || (c >= 0x200b && c <= 0x200f)
+    c == 0xad || c == 0x34f || c == 0x61c || (c >= 0x115f && c <= 0x1160) || (c >= 0x17b4 && c <= 0x17b5) || (c >= 0x180b && c <= 0x180f) || c == 0x3164 || c == 0xffa0 || (c >= 0xfff0 && c <= 0xfffb) || c == 0xfeff || (c >= 0x200b && c <= 0x200f)
         || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x206f) || (c >= 0xe0000 && c <= 0xe01ef)
 }
 
@@ -73,6 +89,12 @@ priv fn palabras_de(nombre: str) -> Vec<str> {
     l
 }
 
+/// Si hay letras que no son de las nuestras: una «е» rusa se ve igual que la nuestra y es otra.
+priv fn hay_letras_raras(t: str) -> bool {
+    for c: u32 in testarudo.js.sin_marcas(t).chars() { if c > 127 { return true } }
+    false
+}
+
 /// Si `t` está en la lista.
 priv fn esta(l: Vec<str>, t: str) -> bool { l.any { x => x == t } }
 
@@ -90,6 +112,9 @@ test "lo invisible se ve y las órdenes de terminal no llegan" {
     assert a_la_vista("a\u{1b}[2Jb\nc", 50) == "a [2Jb c"
     assert a_la_vista("foto\u{202e}gpj.exe", 50) == "foto⟨U+202E⟩gpj.exe"
     assert a_la_vista("abcdef", 3) == "abc…"
+    assert a_la_vista("a.txt\u{3000}   \u{a0}\u{2800}fin", 50) == "a.txt fin" && a_la_vista("a\u{3164}b", 50) == "a⟨U+3164⟩b"
+    assert entre_comillas("a.txt, dijiste que no", 50) == "«a.txt, dijiste que no»" && entre_comillas("factura.pdf", 50) == "factura.pdf"
+    assert entre_comillas("a» y borró «b", 50) == "«a› y borró ‹b»"
 }
 
 test "las palabras de un nombre" {

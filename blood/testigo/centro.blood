@@ -103,7 +103,11 @@ priv fn pon_en_la_pagina(mut t: Testigo, e: Enchufe, mut m: Marcha) needs { Apun
     if l.is_empty() { return }
     let ahora = std.sys.Clock.now()
     let visto = e.tablon.with_mutex { x => x.visto }
-    if visto != 0 && ahora - std.num.min(visto, ahora) < PAGINA_ABIERTA_NS { return }
+    if visto != 0 && ahora - std.num.min(visto, ahora) < PAGINA_ABIERTA_NS {
+        // Está abierta: da igual que antes no se pudiera abrir
+        m.sin_navegador = false
+        return
+    }
     if m.sin_navegador {
         // Sin sitio donde preguntar, es que no. La próxima se vuelve a intentar
         m.sin_navegador = false

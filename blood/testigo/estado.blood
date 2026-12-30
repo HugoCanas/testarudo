@@ -36,11 +36,15 @@ pub struct Viva {
     pub lote: u64,
     pub moderna: bool,
     pub estado: Estado,
-    /// Lo que se mandará al programa si la persona dice que sí: esto y nada más.
+    /// Lo que se mandará al programa si la persona dice que sí: esto y nada más. Al mandarlo se suelta, porque puede
+    /// ocupar mucho, y solo queda la huella de la llamada.
     pub mensaje: std.json.Value,
+    pub llamada: str = "",
     /// Solo lo tiene lo que se apunta para contarlo luego.
     pub hecho: Option<Hecho>,
     pub pregunta: Option<Pregunta>,
+    /// Los secretos que lleva, por si el programa los repite en su respuesta.
+    pub secretos: Vec<str> = [],
     /// Cuándo se deja de esperar. 0 es nunca.
     pub vence: u64,
     /// Cuántas veces se le ha dicho a la app que sigue esperando a la persona, y cuándo toca otra.
@@ -63,6 +67,8 @@ pub struct Testigo {
     pub quien: str,
     pub app_pregunta: bool,
     pub fichas: std.SecureMap<str, Ficha>,
+    /// La palabra con la que empiezan todas las herramientas, como `obsidian`. Vacía si no hay ninguna.
+    pub prefijo: str,
     pub vivas: Vec<Viva>,
     pub lotes: Vec<Lote>,
     pub siguen: Vec<Sigue>,
@@ -81,13 +87,16 @@ const CADA_AVISO_NS: u64 = 10_000_000_000
 /// Más peticiones a la vez que estas no se admiten, ni más preguntas esperando.
 const MUCHAS_VIVAS: u64 = 1000
 const MUCHAS_PREGUNTAS: u64 = 20
+/// Llamadas dejadas a medias que se recuerdan, y lo larga que puede ser la marca de cada una.
+const MUCHAS_A_MEDIAS: u64 = 100
+const TOPE_MARCA: u64 = 65536
 /// De las cosas raras solo se apuntan las primeras: si no, un programa podría llenar el cuaderno.
 const MUCHOS_RAROS: u64 = 200
 
 priv fn testigo_nuevo(move a: Ajustes) -> Testigo needs { std.sys.Random } fails { std.sys.IoError } {
     let quien = di(a.idioma, "La IA", "The AI")
     Testigo {
-        a: move a, tapa: tapa_nueva(), quien, app_pregunta: false, fichas: std.SecureMap.new()?,
+        a: move a, tapa: tapa_nueva(), quien, app_pregunta: false, fichas: std.SecureMap.new()?, prefijo: "",
         vivas: [], lotes: [], siguen: [], suyas: [], cuenta: 0, raros: 0, al_cliente: [], al_servidor: [],
     }
 }
