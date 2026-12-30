@@ -46,21 +46,38 @@ it('encuentra lo que está mal en una lista aunque la IA no diga nada', { timeou
   assert.ok(r.c.fallos.every((f) => f.esperado && f.obtenido && f.hechos.length)); assert.ok(r.si.some((x) => /Se guardan/.test(x)), 'lo que sí va, también se dice');
 });
 
+/** Una lista de tareas. Con «r», al recargar se olvida de cuáles estaban hechas; con «q», «Quitar las hechas» las quita todas; con «c», no descuenta las hechas. */
+const tareas = (mal = '') => `<h1>Tareas</h1><p>Marca lo que ya está hecho. Se guardan solas.</p><form id="f"><label>Tarea <input id="q" required></label><button>Añadir</button></form><p id="c"></p><ul id="l"></ul><button id="h">Quitar las hechas</button>
+<script>let l0 = JSON.parse(localStorage.t || '[]'); const mal = '${mal}';
+const pinta = () => { localStorage.t = JSON.stringify(l0.map((x) => (mal.includes('r') ? { q: x.q } : x))); c.textContent = 'Te quedan ' + l0.filter((x) => mal.includes('c') || !x.ya).length; l.replaceChildren(...l0.map((x) => { const li = document.createElement('li'), a = document.createElement('label'), i = document.createElement('input'); i.type = 'checkbox'; i.checked = x.ya; i.onchange = () => { x.ya = i.checked; pinta(); }; a.append(i, x.q); li.append(a); return li; })); };
+f.onsubmit = (e) => { e.preventDefault(); l0.push({ q: q.value }); f.reset(); pinta(); }; h.onclick = () => { l0 = mal.includes('q') ? [] : l0.filter((x) => !x.ya); pinta(); }; pinta();</script>`;
+
+it('en una lista de tareas, marca una y mira qué pasa', { timeout: 300000 }, async () => {
+  const guion = [[/Te quedan ▢/, (q) => ({ 'Te quedan ▢': /ha marcado/.test(q) ? '3 - 1' : '1' })], [/¿Quién tiene razón/, { porque: '', razon: 'la persona' }]], mala = await abre(tareas('rqc'), guion);
+  assert.equal(mala.fallos.length, 3, mala.fallos.join('\n')); for (const x of [/se desmarca al recargar/, /Quitar las hechas» no quita solo la marcada/, /Pone «Te quedan 3» y tendría que ser 2/]) assert.ok(mala.fallos.some((y) => x.test(y)), `${x}\n${mala.fallos.join('\n')}`);
+  const buena = await abre(tareas(), guion); assert.deepEqual(buena.fallos, []); for (const x of [/sigue marcado/, /quita solo las marcadas/, /Te quedan 2/]) assert.ok(buena.si.some((y) => x.test(y)), `${x}\n${buena.si.join('\n')}`);
+});
+
 /** Entradas a 8 €, y con 5 o más, la mitad de precio. Con «t», la rebaja no se hace; con «m», deja pedir más de 6; con «n», empezar de nuevo no quita lo que había. */
 const entradas = (mal = '') => `<h1>Cine</h1><p>Cada entrada cuesta 8 €. Con 4 entradas o más, un 50 % de descuento. Máximo 6 entradas por compra.</p><label>Entradas <input id="q" inputmode="numeric"></label><button id="k">Calcular</button><button id="z">Empezar de nuevo</button><p id="r"></p>
 <script>k.onclick = () => { const n = Number(q.value); r.textContent = !(n > 0) ? 'Tiene que ser una entrada por lo menos' : n > 6 && !'${mal}'.includes('m') ? 'No pueden ser más de 6' : 'A pagar: ' + (n * 8 * (n >= 4 && !'${mal}'.includes('t') ? 0.5 : 1)).toFixed(2).replace('.', ',') + ' €'; }; z.onclick = () => { q.value = ''; if (!'${mal}'.includes('n')) r.textContent = ''; };</script>`;
 const LIMITE = [/Busca solo las frases/, { limites: [{ frase: 'Máximo 6 entradas por compra.', casilla: 'Entradas', no_vale: '9', vale: '6' }] }], PAGAR = [/A pagar: ▢/, (q) => { const n = Number(/Entradas: (\d+)/.exec(q)[1]); return { 'A pagar: ▢ €': n >= 4 ? `${n} * 8 * 50%` : `${n} * 8` }; }];
 
 it('la IA dice la cuenta y el límite; el resultado lo mira el programa', { timeout: 240000 }, async () => {
-  const mala = await abre(entradas('tmn'), [LIMITE, PAGAR, [/¿Quién tiene razón/, { porque: '', razon: 'la persona' }], [/es un fallo/, { porque: '', es_fallo: true }]]);
+  const mala = await abre(entradas('tmn'), [LIMITE, PAGAR, [/¿Quién tiene razón/, { porque: '', razon: 'la persona' }], [/qué tiene que hacer la web/, { porque: '', tiene_que: 'no aceptarlo' }], [/es un fallo/, { porque: '', es_fallo: true }]]);
   assert.equal(mala.fallos.length, 3, mala.fallos.join('\n')); for (const x of [/Pone «A pagar: 32,00 €» y tendría que ser 16/, /Empezar de nuevo» no quita lo que había: sigue «A pagar: 16,00 €/, /en «Entradas» se escribe «9», lo acepta/]) assert.ok(mala.fallos.some((y) => x.test(y)), `${x}\n${mala.fallos.join('\n')}`);
   assert.ok(mala.preguntas.filter((q) => /▢/.test(q)).every((q) => !/A pagar: \d/.test(q)), 'la cuenta se le pide sin enseñarle el resultado'); assert.equal(mala.c.fallos.find((f) => /lo acepta/.test(f.titulo)).promesa, 'Máximo 6 entradas por compra.');
   const buena = await abre(entradas(), [LIMITE, PAGAR]); assert.deepEqual(buena.fallos, []); for (const x of [/Máximo 6/, /A pagar/, /Empezar de nuevo/, /negativa/]) assert.ok(buena.si.some((y) => x.test(y)), `${x}\n${buena.si.join('\n')}`);
 });
 
 it('si la IA se equivoca o se contradice, no se apunta nada', { timeout: 240000 }, async () => {
-  let n = 0; const loca = await abre(entradas(), [[/Busca solo las frases/, { limites: [{ frase: 'Máximo 6 entradas por compra.', casilla: 'Entradas', no_vale: '5', vale: '6' }] }], [/▢/, () => ({ 'A pagar: ▢ €': `${++n} * 1000` })], [/¿Incumple/, { porque: '5 es menos que 6', es_fallo: false }], [/elige las que prometen/, { lista: [{ frase: 'Cada entrada cuesta 8 €.', comprobar: 'Calcular una' }] }], [/Di los pasos/, { pasos: [{ accion: 'escribe', en: 'textbox "Entradas"', texto: '1' }, { accion: 'pulsa', en: 'button "Calcular"', texto: '' }] }], [/Lo que promete/, { tendria: '8', pasa: '8', cumple: 'no', falla: 'No me gusta' }]]);
+  let n = 0; const loca = await abre(entradas(), [[/Busca solo las frases/, { limites: [{ frase: 'Máximo 6 entradas por compra.', casilla: 'Entradas', no_vale: '5', vale: '6' }] }], [/▢/, () => ({ 'A pagar: ▢ €': `${++n} * 1000` })], [/qué tiene que hacer la web/, { porque: '5 es menos que 6', tiene_que: 'aceptarlo' }], [/elige las que prometen/, { lista: [{ frase: 'Cada entrada cuesta 8 €.', comprobar: 'Calcular una' }] }], [/Di los pasos/, { pasos: [{ accion: 'escribe', en: 'textbox "Entradas"', texto: '1' }, { accion: 'pulsa', en: 'button "Calcular"', texto: '' }] }], [/Lo que promete/, { tendria: '8', pasa: '8', cumple: 'no', falla: 'No me gusta' }]]);
   assert.deepEqual(loca.fallos, []); const x = loca.comprobado.find((y) => y.sospecha); assert.deepEqual([x.promesa, x.cumple, x.opina, x.sospecha], ['Cada entrada cuesta 8 €.', undefined, true, 'No me gusta'], 'lo que solo opina se cuenta aparte');
+});
+
+it('una oferta no es una norma', { timeout: 240000 }, async () => {
+  const r = await abre(entradas(), [[/Busca solo las frases/, { limites: [{ frase: 'Con 4 entradas o más, un 50 % de descuento.', casilla: 'Entradas', no_vale: '3', vale: '4' }] }], [/qué tiene que hacer la web/, { porque: '', tiene_que: 'no aceptarlo' }], [/¿Qué es esa frase/, { es: 'algo gratis o con descuento' }]]);
+  assert.deepEqual(r.fallos, []); assert.ok(!r.comprobado.some((x) => /50 %/.test(x.promesa)), 'ni bien ni mal: no era un límite');
 });
 
 it('con una IA pequeña la prueba va guiada, y el informe dice también lo que va bien', { timeout: 300000 }, async () => {
