@@ -119,7 +119,7 @@ export function alPulsar(e, { l = [], exe = '', lleva, nuestro, doble = false, c
   }
   if (aqui && archivos.guarda && GUARDA.test(n)) { if (MALA_IDEA.test(archivos.nombre) || MALA_IDEA.test(/\*(\.\w+)/.exec(archivos.tipo)?.[1] ?? '') || AL_ENCENDER.test(archivos.nombre) || AL_ENCENDER.test(archivos.carpeta)) return { no: 'programa' }; return { ...x, que: 'guarda', archivos }; }
   if (explora && ((e.rol === 'button' && /^(ir a|go to) |^(ir|go)$/.test(n)))) return { ...x, que: 'abre' }; if (explora && /^(cambiar (el )?nombre|rename)|^(restaurar|restore) \S/.test(n)) return { ...x, que: 'mueve' };
-  if (x.pega && explora) return { ...x, que: 'mueve' }; if (explora && /^(subir|up)(?!\p{L}) ?/u.test(n)) return x; // la flecha de ir a la carpeta de arriba
+  if (x.pega && explora) return { ...x, que: 'mueve' }; if (explora && /^(subir|up|adelante|forward)(?!\p{L}) ?/u.test(n)) return x; // las flechas de ir de una carpeta a otra
   if ((explora || aqui) && ABRE.test(n)) return { ...x, que: carpeta ? undefined : 'abre' };
   // Un cuadro aparte y sin casillas es una pregunta: cualquiera de sus botones la contesta. En lo demás, solo los que por sí solos no dicen nada
   const boton = ['button', 'link', 'text', ''].includes(e.rol), contesta = boton && ((c.aparte && !c.casillas) || RESPUESTA.test(n) || (/^cancel/.test(n) && NADA.test(n))); if (c.aparte && RESPUESTA.test(n) && YA_ESTA.test(liso(c.texto)) && !/\?/.test(c.texto) && !HARA.test(liso(c.texto)) && l.filter((y) => y.ventana === e.ventana && y.rol === 'button' && !CIERRA.test(liso(y.nombre))).length === 1) return x; // «Factura enviada correctamente»: ya está hecho
@@ -128,6 +128,8 @@ export function alPulsar(e, { l = [], exe = '', lleva, nuestro, doble = false, c
   const pista = liso(e.pista), id = palabras(e.id); if (!que && !NADA.test(n)) que = verbo(pista) ?? (['button', 'link', 'menuitem', 'img', 'text', 'group', ''].includes(e.rol) && !(n && INOCUO.test(n)) ? verbo(id) : undefined);
   if (que === 'nose' && e.nombre.trim() && !con.lleva && (pista || id)) que = verbo(pista) ?? verbo(id); // un dibujo, pero dice qué es
   if (que === 'manda' && ['radio', 'checkbox', 'menuitem'].includes(e.rol) && ELECCION.test(n) && !/ (ahora|now)$/.test(n) && n !== 'firma') que = undefined; // «Pago con tarjeta», de una lista de maneras de pagar
+  if (que === 'manda' && ['radio', 'checkbox'].includes(e.rol) && l.some((y) => y.rol === 'button' && y.ventana === e.ventana && (GUARDA.test(liso(y.nombre)) || ACABA.test(liso(y.nombre))))) que = undefined; // «Enviar la factura por correo», en un formulario: hasta que no se acepte es solo una marca
+  if (que === 'guarda' && EDITORES.test(exe) && e.rol === 'menuitem' && /^(guardar como|save as)$/.test(n)) que = undefined; // abre el cuadro, y allí se pregunta ya con el nombre y la carpeta
   if (que === 'borra' && !contesta && con.editor && /^(reemplaz|replace)/.test(n)) que = undefined;
   if (!que && !e.nombre.trim() && !pista) que = 'nose'; return { ...x, que };
 }
