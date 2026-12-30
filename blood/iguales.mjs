@@ -43,10 +43,10 @@ function enBlood(lineas) {
   while (salen.length < lineas.length) {
     const quedan = lineas.slice(salen.length);
     const r = spawnSync(PROGRAMA, ['--iguales'], { input: `${quedan.join('\n')}\n`, encoding: 'utf8', maxBuffer: 2 ** 30, timeout: MUCHO });
-    if (r.error && r.error.code !== 'ETIMEDOUT') throw r.error;
+    if (r.error && !['ETIMEDOUT', 'EPIPE'].includes(r.error.code)) throw r.error; // EPIPE: ha reventado sin leer todo lo que se le daba
     const van = r.stdout.split('\n').slice(0, -1);
     for (const x of van) salen.push(JSON.parse(x));
-    if (van.length < quedan.length) salen.push({ revienta: r.error ? 'no acaba' : r.stderr.trim().split('\n')[0] || `ha acabado con ${r.status ?? r.signal}` });
+    if (van.length < quedan.length) salen.push({ revienta: r.error?.code === 'ETIMEDOUT' ? 'no acaba' : r.stderr.trim().split('\n')[0] || `ha acabado con ${r.status ?? r.signal}` });
   }
   return salen;
 }
