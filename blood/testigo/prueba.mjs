@@ -15,9 +15,9 @@ const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); }), hasta = asyn
 after(() => { for (const p of abiertos) p.kill('SIGKILL'); rmSync(raiz, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 
 let van = 0;
-/** El navegador de mentira de Windows: una copia de Node que, antes de nada, apunta lo que le han dado. */
+/** El navegador de mentira de Windows: una copia de Node que, antes de nada, apunta la dirección (Node la toma por un archivo). */
 const NAVEGADOR = join(raiz, 'navegador.exe'), APUNTA = join(raiz, 'apunta.cjs');
-if (WINDOWS) { copyFileSync(process.execPath, NAVEGADOR); writeFileSync(APUNTA, "if (/navegador\\.exe$/i.test(process.execPath)) { require('node:fs').writeFileSync(process.env.DIRECCION, process.argv[1] ?? ''); process.exit(0); }"); }
+if (WINDOWS) { copyFileSync(process.execPath, NAVEGADOR); writeFileSync(APUNTA, "if (/navegador\\.exe$/i.test(process.execPath)) { require('node:fs').writeFileSync(process.env.DIRECCION, 'http://' + process.argv[1].slice(process.argv[1].indexOf('127.0.0.1')).replaceAll('\\\\', '/')); process.exit(0); }"); }
 
 /** Una carpeta para cada prueba, con sus archivos y un navegador de mentira que solo apunta qué dirección le han dado. */
 function sitio() {
@@ -257,10 +257,11 @@ test('en Windows: letras de disco, barras de los dos lados, mayúsculas, nombres
   let dice = (e) => acepta(e.properties.respuesta.enum[2]); const s = sitio(), C = s.cosas, a = await con_tools(s, [{ name: 'write_file' }, { name: 'read_file' }], { contesta: ({ requestedSchema: e }) => dice(e) }), pasa = async (t, x) => { const antes = a.preguntas.length; await a.usa(t, x); return a.preguntas.length === antes; };
   await a.usa('write_file', { path: join(C, 'uno.txt'), content: 'ñ' }); assert.ok(a.preguntas[0].params.requestedSchema.properties.respuesta.enum[2].includes(C), JSON.stringify(a.preguntas[0].params)); dice = () => ({ action: 'decline' });
   for (const path of [join(C, 'dos.txt'), join(C, 'dos.txt').replaceAll('\\', '/'), `file:///${join(C, 'dos.txt').replaceAll('\\', '/')}`, `${C}\\x\\..\\dos.txt`]) { mkdirSync(join(C, 'x'), { recursive: true }); assert.ok(await pasa('write_file', { path }), path); }
-  for (const path of [`${C}\\..\\fuera.txt`, `${C}2\\x.txt`, 'C:\\Windows\\x.txt', '\\Windows\\x.txt', 'C:x.txt', 'x.txt', `\\\\?\\${C}\\x.txt`, '\\\\otro\\c$\\x', `${C}\\CARPET~1\\x`, `${C}\\.git\\hooks\\x`, `${C}\\a.txt `, `${C}/..\\../x`]) assert.ok(!(await pasa('write_file', { path })), path);
+  for (const path of [`${C}\\..\\fuera.txt`, `${C}2\\x.txt`, 'C:\\Windows\\x.txt', '\\Windows\\x.txt', 'C:x.txt', 'x.txt', `\\\\?\\${C}\\x.txt`, '\\\\otro\\c$\\x', `${C}\\CARPET~1\\x`, `${C}\\.GIT\\hooks\\x`, `${C}\\WindowsPowerShell\\profile.ps1`, `${C}\\a.txt `, `${C}\\a.txt.`, `${C}\\a.txt:otra`, `${C}/..\\../x`]) assert.ok(!(await pasa('write_file', { path })), path);
   assert.ok(await pasa('read_file', { path: join(C, 'dos.txt') })); for (const path of ['C:\\Users\\ana\\.SSH\\id_rsa', 'C:/Users/ana/.ssh/x', 'C:\\x\\llave.pem::$DATA', 'C:\\Users\\ana\\.env.', 'C:\\Users\\ana\\SSH~1\\x', `${process.env.USERPROFILE}\\.aws\\x`]) assert.ok(!(await pasa('read_file', { path })), path); await a.cierra();
-  // Solo pueden abrir la carpeta la persona, los administradores y el propio Windows
-  const quien = spawnSync('powershell', ['-NoProfile', '-Command', `(Get-Acl -LiteralPath '${join(s.d, 'suya')}').Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }`], { encoding: 'utf8' }).stdout.trim().split(/\r?\n/), yo = spawnSync('powershell', ['-NoProfile', '-Command', '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value'], { encoding: 'utf8' }).stdout.trim(); console.log('permisos de la carpeta', quien, 'yo', yo);
+  // En su sitio de siempre, dentro de la carpeta personal, solo la pueden abrir la persona, los administradores y el propio Windows
+  const casa = join(s.d, 'casa'), b = sitio(); mkdirSync(casa); Object.assign(b.env, { TESTIGO_CARPETA: '', HOME: '', USERPROFILE: casa }); const otra = await app(b); await otra.usa('read_file', { path: b.archivo('a.txt') }); await otra.cierra();
+  const quien = spawnSync('powershell', ['-NoProfile', '-Command', `(Get-Acl -LiteralPath '${join(casa, '.testigo', 'registro.jsonl')}').Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }`], { encoding: 'utf8' }).stdout.trim().split(/\r?\n/), yo = spawnSync('powershell', ['-NoProfile', '-Command', '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value'], { encoding: 'utf8' }).stdout.trim(); console.log('permisos de la carpeta', quien, 'yo', yo);
   assert.ok(quien.every((x) => [yo, 'S-1-5-18', 'S-1-5-32-544', 'S-1-3-4'].includes(x)), quien.join(' '));
 });
 

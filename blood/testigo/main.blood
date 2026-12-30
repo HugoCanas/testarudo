@@ -85,8 +85,9 @@ priv fn la_carpeta(i: Idioma) -> str needs { std.sys.Env, std.sys.Fs } fails { s
 
 priv fn mira(i: Idioma, args: Vec<str>) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } fails { std.sys.IoError, testarudo.js.Fallo } {
     let palabras = args.filter { a => !a.starts_with("--") }
-    let z = testarudo.js.zona_de_aqui()
-    let b = lo_que_busca(std.text.join(palabras, " "), z, std.sys.Clock.wall().ns / 1_000_000)
+    let ahora = std.sys.Clock.wall().ns / 1_000_000
+    let z = reloj_en(testarudo.js.zona_de_aqui(), ahora)
+    let b = lo_que_busca(std.text.join(palabras, " "), z, ahora)
     let carpeta = la_carpeta(i)?
     let cosas = junta(lo_apuntado(carpeta, b.desde))?
     let dicho = cuenta_lo_que_hay(i, z, b, cosas, args.contains("--detalle"))

@@ -284,7 +284,7 @@ test "un siempre vale para la próxima, y solo si se ofreció" {
         std.sys.Fs.make_dir_all(suya)?
         provide { EnDisco(suya.clone()) } {
             let t = en_marcha(suya, "{}")?
-            let datos = "{\"path\":\"$c/a.txt\"}"
+            let datos = objeto([("path", .Str(std.path.join(c, "a.txt")))]).encode()
             llega(mut t, llama("1", "write_file", datos))
             contesta_la_pagina(mut t, preguntas_de_la_pagina(t)[0].num, .Siempre)
             llega(mut t, llama("2", "write_file", datos.replace("a.txt", "b.txt")))
@@ -307,7 +307,7 @@ test "la carpeta del testigo no entra en ninguna regla" {
         let c = std.sys.Fs.resolve(d.path())?
         provide { EnDisco(c.clone()) } {
             let t = en_marcha(c, "{}")?
-            llega(mut t, llama("1", "read_file", "{\"path\":\"$c/reglas.json\"}"))
+            llega(mut t, llama("1", "read_file", objeto([("path", .Str(std.path.join(c, "reglas.json")))]).encode()))
             assert t.al_servidor.is_empty() && preguntas_de_la_pagina(t)[0].siempre is .None
         }
     }

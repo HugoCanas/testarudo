@@ -244,7 +244,7 @@ priv fn suena_delicado(t: str) -> bool {
 /// ajustes de las apps de IA, donde está puesto el testigo.
 priv fn se_ejecuta_solo(ruta: str) -> bool {
     trozos_de(ruta).any { n =>
-        esta([".git", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile", ".zshrc", ".zshenv", ".zprofile", ".zlogin", ".vscode", ".idea", ".claude", ".claude.json", ".cursor", ".codex", ".gemini", ".mcp.json", "mcp.json",
+        esta([".git", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile", ".zshrc", ".zshenv", ".zprofile", ".zlogin", ".vscode", ".idea", ".claude", ".claude.json", "windowspowershell", "microsoft.powershell_profile.ps1", ".cursor", ".codex", ".gemini", ".mcp.json", "mcp.json",
             "claude_desktop_config.json", "autostart", "launchagents", "launchdaemons", "startup", "systemd", "crontab", "cron.d", "sudoers", "sudoers.d", ".husky", ".envrc", ".gitconfig", "package.json", "makefile"], n)
     }
 }
@@ -305,7 +305,7 @@ priv fn carpeta_ofrecida(rutas: Vec<str>) -> Option<str> needs { std.sys.Fs, std
     if rutas.is_empty() { return .None }
     let primera = ruta_segura(rutas[0])?
     let es_carpeta = testarudo.datos.clase_de(primera) is .Some(.Dir)
-    let c = if es_carpeta { primera } else { (try std.path.parent(primera)).ok()? }
+    let c = if es_carpeta { primera } else { (try std.path.parent_in(std.path.host_flavor(), primera)).ok()? }
     let casa = ruta_de_verdad("~") ?? ""
     if es_delicado(c) || c.replace("\\", "/").split("/").len() < 3 || dentro_de(c, casa) { return .None }
     if estan_dentro(c, rutas) { .Some(c) } else { .None }
@@ -374,13 +374,14 @@ test "dentro de una carpeta, también con .. y con nombres que se parecen" {
         std.sys.Fs.make_dir_all("$c/uno")?
         std.sys.Fs.make_dir_all("$c/dos")?
         std.sys.Fs.symlink("$c/dos", "$c/uno/enlace")?
-        assert estan_dentro("$c/uno", ["$c/uno/nuevo.txt"])
-        assert !estan_dentro("$c/uno", ["$c/uno/../dos/x"])
-        assert !estan_dentro("$c/uno", ["$c/uno/enlace/x"])
-        assert !estan_dentro("$c/uno", ["$c/uno/a", "/etc/hosts"])
-        assert carpeta_ofrecida(["$c/uno/a.txt"]) == .Some("$c/uno")
+        let uno = std.sys.Fs.resolve("$c/uno")?
+        assert estan_dentro(uno, ["$c/uno/nuevo.txt"])
+        assert !estan_dentro(uno, ["$c/uno/../dos/x"])
+        assert !estan_dentro(uno, ["$c/uno/enlace/x"])
+        assert !estan_dentro(uno, ["$c/uno/a", "/etc/hosts"])
+        assert carpeta_ofrecida(["$c/uno/a.txt"]) == .Some(uno.clone())
         assert carpeta_ofrecida(["/a.txt"]) is .None
         // Sin decir desde dónde, o escrita con trampa, no hay «siempre»
-        assert carpeta_ofrecida(["a.txt"]) is .None && !estan_dentro("$c/uno", ["$c/uno/a\n"])
+        assert carpeta_ofrecida(["a.txt"]) is .None && !estan_dentro(uno, ["$c/uno/a\n"])
     }
 }
