@@ -31,6 +31,8 @@ priv fn lee_html(d: [u8]) -> Leido {
 /// Mira lo que hay detrás de un `<` y dice por dónde seguir.
 priv fn una_etiqueta(mut p: Pagina, d: [u8], menor: u64) -> u64 {
     if d[menor..].starts_with("<!--") { return tras(d, menor + 4, "-->") }
+    // Un `<` al final del todo ya no abre nada
+    if menor + 2 >= d.len() { return d.len() }
     let cierra = d[menor + 1] == '/'
     let i = menor + (if cierra { 2 } else { 1 })
     let desde = i
