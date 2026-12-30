@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { aparte, guardaEn, hoy, tira } from './ajustes.mjs';
+import { aparte, guardaEn, hoy, pide as trae, tira } from './ajustes.mjs';
 import { misDatos } from './cuentas.mjs';
 import { TUYO } from './ensena.mjs';
 import { apodo, DE_ELLA, tapador } from './haz.mjs';
@@ -39,6 +39,18 @@ export function deLetras(renglones, [x0, y0], ventana) {
   const l = []; for (const r of renglones) { let u; for (const { t, c: [x, y, w, h] } of r) { if (u && x - u.x2 < h * 0.9) { u.nombre += ` ${t}`; u.x2 = x + w; } else l.push(u = { nivel: 0, rol: 'text', nombre: t, estado: [], valor: '', lugar: '', pista: '', ventana, x, y, h, x2: x + w }); } }
   return l.map(({ x, y, h, x2, ...e }) => ({ ...e, punto: [Math.round(x0 + (x + x2) / 2), Math.round(y0 + y + h / 2)], caja: [x0 + x, y0 + y, x0 + x2, y0 + y + h] }));
 }
+const { PNG } = trae('playwright-core/lib/utilsBundle');
+/** Si dos fotos de la ventana, cada una con dónde estaba su esquina, son iguales en ese trozo de la pantalla. Si alguna no se puede mirar, no se sabe, y cuenta como que no. */
+export function mismoTrozo(a, b, [x, y, x2, y2]) {
+  try {
+    const [p, q] = [a, b].map((f) => ({ im: PNG.sync.read(f.datos), en: f.en })); let hay = 0, mal = 0;
+    for (let i = Math.round(y); i < y2; i++) for (let j = Math.round(x); j < x2; j++) {
+      const [c, d] = [p, q].map(({ im, en: [x0, y0] }) => (j < x0 || i < y0 || j >= x0 + im.width || i >= y0 + im.height ? -1 : ((i - y0) * im.width + j - x0) * 4)); if (c < 0 && d < 0) continue; hay++;
+      if (c < 0 || d < 0 || [0, 1, 2].some((k) => Math.abs(p.im.data[c + k] - q.im.data[d + k]) > 24)) mal++;
+    }
+    return hay > 0 && mal <= hay / 500;
+  } catch { return false; }
+}
 const sinArticulo = (t) => liso(t).replace(/^((el|la|los|las|un|una|mi|the|my|a|programa|program|app|aplicacion|ventana|window|de|del) )+/, ''), nota = (t, ...qs) => { const x = liso(t); return !x ? 0 : qs.includes(x) ? 3 : qs.some((q) => q && ` ${x} `.includes(` ${q} `)) ? 2 : 0; };
 /** Lo que hace algo con un solo clic: con dos, el segundo caería en lo que haya salido en su sitio. */
 const DE_UN_CLIC = new Set(['button', 'link', 'menuitem', 'checkbox', 'radio', 'tab']);
@@ -61,6 +73,9 @@ export const loDijo = (nombre, texto) => {
 };
 /** Palabras que salen en el nombre de muchos programas y no nombran a ninguno: decir «de» no es pedir el «Libro de cuentas». */
 const SUELTAS = /^((de|del|la|el|los|las|y|a|en|para|por|con|un|una|the|of|for|and|to|my|mi|app|desktop|escritorio|microsoft|windows|google|adobe|editor|visor|viewer|manager|gestor|programa|explorador|explorer|nuevo|new|pro|free)( |$))+$/, dicePedido = (q, suyo) => !SUELTAS.test(q) && loDijo(q, suyo);
+const BLOC = /^(bloc de notas|notepad)$/, DE_NOTAS = /(?<!\p{L})(notas|notes)(?!\p{L})|^(onenote|evernote|obsidian|notion|joplin|simplenote|google keep|stickynotes|sticky notes)/u;
+/** «Apunta en las notas» es el Bloc de notas, si no hay otro programa de notas con el que confundirlo. «Las notas de clase» o «las notas del examen» son otra cosa. */
+export const diceNotas = (suyo) => { const x = ` ${liso(String(suyo))} `; return /(?<!\p{L})(apunt|anot|escrib|pon|copi|peg|guard|write|jot|note|put|type|add|paste)\p{L}* /u.test(x) && ['en las notas', 'en notas', 'en mis notas', 'in the notes', 'in notes', 'in my notes'].some((q) => x.includes(` ${q} `) && !new RegExp(` ${q} (de|del|of|from)(?!\\p{L})`, 'u').test(x) && loDijo(q, suyo)); };
 const abreInstalado = ({ id }) => new Promise((ok, no) => { const p = spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'explorer.exe'), [`shell:AppsFolder\\${id}`], { detached: true, stdio: 'ignore' }); p.on('error', no).on('spawn', () => { p.unref(); ok(); }); });
 
 /**
@@ -71,7 +86,7 @@ const abreInstalado = ({ id }) => new Promise((ok, no) => { const p = spawn(join
  * El ratón y el teclado son los de verdad: si la persona mueve el ratón a medias, para.
  */
 export function programas({ conQue = ventanas, leeFotos = lee, hay = instalados, lanza = abreInstalado, veta = vetado, avisa = () => {}, cabe = 6000, destinos = guardaEn('encargos'), quieto = 600000, tope = 20000, calma = 250 } = {}) {
-  let m, w, reloj, vez = 0, dados = [], mios = {}, nuestro = false, raton, tecleado, copiado, previas = new Set(), menu, todo, unClic = false; // `vez` cambia al cerrar: lo que estaba a medias lo ve y para
+  let m, w, reloj, vez = 0, dados = [], mios = {}, nuestro = false, raton, tecleado, copiado, previas = new Set(), menu, todo, unClic = false, cuantas = 0; // `vez` cambia al cerrar: lo que estaba a medias lo ve y para
   const cual1 = (x) => (/^(javaw?|electron|pythonw?)$/i.test(x.exe) ? `${x.exe}|${x.pid}` : x.exe), dejados = new Set(), permitidos = new Set(), claves = new Set(), escrito = new Map(), tiene = () => ({ ...misDatos(), ...mios }), tapa = (t) => tapaDatos(t, tiene()), destapa = (t) => Object.entries(tiene()).reduce((s, [k, v]) => s.replaceAll(`[${TUYO[k]}]`, () => v), t);
   const parado = () => Object.assign(new Error(di`Parado.`), { parado: true }), una = (f) => { let ya; return async (x) => { if (ya) throw new Error(di`Eso ya está contestado.`); ya = true; return f(x); }; };
   const cierra = async () => { clearTimeout(reloj); const x = m; vez++; m = w = todo = undefined; dados = []; for (const y of [dejados, permitidos, claves, escrito, previas]) y.clear(); await x?.cierra(); }, descansa = () => { clearTimeout(reloj); reloj = setTimeout(cierra, quieto); reloj.unref?.(); };
@@ -81,12 +96,23 @@ export function programas({ conQue = ventanas, leeFotos = lee, hay = instalados,
   /** Una carpeta para las fotos, que dura lo que se tarda en leerlas: van sin tapar. */
   const conSitio = async (f) => { const d = aparte('programa'); await mkdir(d, { recursive: true }); try { return await f(d); } finally { await tira(d); } };
 
+  const fotoDe = async (d, ventana) => { const a = join(d, `letras-${++cuantas}.png`), en = await pide('foto', { ventana, a }); return { a, en, datos: await readFile(a) }; }, letras = async ({ a, en }, ventana) => { const [r = []] = await leeFotos([a]); return deLetras(r, en, ventana); };
+  /** Si lo que se leyó en una foto sigue ahí justo antes de pulsarlo. Ese programa no dice lo que tiene, así que se mira otra vez el trozo de alrededor (más grande si es algo que ha habido que preguntar): si se ve igual, vale; si no, se vuelve a leer. */
+  const sigueAhi = (x, l, pesa) => conSitio(async (d) => {
+    const alto = x.caja[3] - x.caja[1], m = alto * (pesa ? 10 : 1.5), zona = [x.caja[0] - m, x.caja[1] - m, x.caja[2] + m, x.caja[3] + m], pone = (t) => t.filter((y) => y.punto && y.caja[0] < zona[2] && y.caja[2] > zona[0] && y.caja[1] < zona[3] && y.caja[3] > zona[1]).map((y) => liso(y.nombre)).sort().join('|'); let era = l.foto;
+    for (let n = 0; n < 3; n++) { // leer tarda: después se mira otra vez que no haya cambiado mientras tanto. Si es algo que se mueve siempre, basta con que ponga lo mismo
+      const f = await fotoDe(d, x.ventana); if (era && mismoTrozo(era, f, zona)) return true; const ahora = await letras(f, x.ventana);
+      if (pone(ahora) !== pone(l) || !ahora.some((y) => liso(y.nombre) === liso(x.nombre) && Math.hypot(y.punto[0] - x.punto[0], y.punto[1] - x.punto[1]) <= alto)) return false; era = f;
+    }
+    return true;
+  });
+
   /** Lo que se ve ahora, cuando deja de cambiar. Si el programa ha abierto otra ventana suya y se ha puesto en ella, sigue ahí; en una que ya estaba no, que puede ser otro documento. */
   async function mira() {
     const todas = await lista(), ahora = todas.find((x) => x.delante); if (!w) throw parado(); if (ahora && ahora.ventana !== w.ventana && !previas.has(ahora.ventana) && ahora.pid === w.pid && ahora.exe === w.exe) w = ahora; const yo = todas.find((x) => x.ventana === w.ventana); if (!yo) return undefined; w = yo;
     const suya = EXPLORADOR.test(w.exe) ? await pide('carpeta', { ventana: w.ventana }).catch(() => undefined) : undefined, ruta = suya?.ruta; unClic = suya?.unclic === true; const no = veta({ ...yo, ruta: ruta ?? '' }); if (no) { const n = nombra(yo); w = undefined; throw new Error(di`«${n}» no lo toco: ${no}.`); }
     let antes, l = []; for (const t = Date.now(); Date.now() - t < 6000; await pausa(calma)) { l = deArbol(await pide('arbol', { ventana: yo.ventana }), yo.ventana); const f = firma(l); if (f === antes && l.length) break; antes = f; }
-    if (l.filter((e) => e.nombre && !/^(minimi[sz]ar|maximi[sz]ar|cerrar|minimi[sz]e|maximi[sz]e|close|restore|restaurar|sistema|system)$/i.test(e.nombre)).length < 4) await conSitio(async (d) => { const a = join(d, 'letras.png'), c = await pide('foto', { ventana: yo.ventana, a }), [r = []] = await leeFotos([a]); l.push(...deLetras(r, c, yo.ventana)); });
+    if (l.filter((e) => e.nombre && !/^(minimi[sz]ar|maximi[sz]ar|cerrar|minimi[sz]e|maximi[sz]e|close|restore|restaurar|sistema|system)$/i.test(e.nombre)).length < 4) await conSitio(async (d) => { const f = await fotoDe(d, yo.ventana); l.push(...await letras(f, yo.ventana)); l.foto = f; });
     // Una casilla que ha sido de contraseña lo sigue siendo, aunque ahora enseñe lo que lleva
     const cual = (e) => `${e.ventana}|${e.id || e.nombre || e.caja}`, donde = (e) => `${e.ventana}|en ${e.caja}`; for (const e of l) if (e.clave) { claves.add(cual(e)); if (e.caja) claves.add(donde(e)); } // hay programas que, para enseñarla, ponen otra casilla en el mismo sitio
     for (const e of l) if (esCaja(e) || e.rol === 'textbox') { if (claves.has(cual(e)) || /contrase|password/i.test(e.nombre)) e.clave = true; if (e.clave || claves.has(donde(e)) || suenaAClave(e.nombre)) Object.assign(e, { valor: '', oculta: true }); } else if (e.valor && /contrase|password/i.test(e.nombre)) Object.assign(e, { valor: '', oculta: true }); // una tabla con las claves de todos
@@ -113,11 +139,13 @@ export function programas({ conQue = ventanas, leeFotos = lee, hay = instalados,
     nuestro = mio || (nuestro && x.ventana === w?.ventana); w = x; previas = new Set((await lista()).map((y) => y.ventana)); try { await pide('delante', { ventana: w.ventana }); } catch (e) { throw new Error(LO_QUE_DICE(e.message)); }
     const l = await mira(); if (!l) { w = undefined; throw CERRADA(); } if (!PRESTADA.test(w.exe)) dejados.add(cual1(w)); return va(l, [], conFoto, true);
   }
+  const otroDeNotas = (n) => !BLOC.test(liso(n)) && DE_NOTAS.test(liso(n));
   /** Si la persona ha nombrado ese programa. Que salga en su título no basta: «Chat con Ana» no es lo que pide quien dice «el teléfono de Ana». */
   async function nombrado(x, pedido, suyo) {
     if (typeof suyo !== 'string') return suyo === true; const q = sinArticulo(pedido), suyos = [x.programa, x.programa?.replace(/^(microsoft|adobe|google) (?=\p{L}{3})/iu, ''), x.exe].filter((t) => t && !PRESTADA.test(t));
     if (EXPLORADOR.test(x.exe) && ([/^(.+?)(?: (?:y|and) \d+ .+)?(?: [-–—] |: )/u.exec(x.titulo)?.[1], 'explorador', 'explorador de archivos', 'file explorer'].some((t) => t && loDijo(t, suyo)))) return true; // «Fotos - Explorador de archivos» es la carpeta Fotos
     if (((/\S\s+\S/.test(x.titulo.trim()) || EXPLORADOR.test(x.exe)) && loDijo(x.titulo, suyo)) || suyos.some((t) => (!SUELTAS.test(liso(t)) && loDijo(t, suyo)) || (nota(t, q) && dicePedido(q, suyo)))) return true; // un chat aparte se titula «Ana»: con una palabra sola no basta, salvo en una carpeta
+    if (/^notepad$/i.test(x.exe) && diceNotas(suyo) && !(await lista()).some((y) => y.ventana !== x.ventana && !/^notepad$/i.test(y.exe) && otroDeNotas(y.programa || y.exe))) return true; // de lo que está abierto, es lo único de notas
     const cola = x.titulo.split(/ [-–—] |: /).at(-1); if (!nota(cola, q) || !dicePedido(q, suyo)) return false;
     menu ??= await hay(); return menu.some((a) => liso(a.nombre) === liso(cola)); // «Sin título: Bloc de notas»: lo del final es un programa del menú Inicio
   }
@@ -142,7 +170,7 @@ export function programas({ conQue = ventanas, leeFotos = lee, hay = instalados,
         }
         throw new Error(di`He abierto «${a.nombre}», pero no veo su ventana. Puede que esté tardando, o que ya estuviera abierto.`);
       };
-      return suyo === true || (typeof suyo === 'string' && (loDijo(a.nombre, suyo) || dicePedido(sinArticulo(pedido), suyo))) ? arranca() : { ...base(), estado: 'pregunta', titulo: a.nombre, sitio: a.nombre, pide: [], texto: '', dice: di`Me he parado antes de abrir «${a.nombre}» para usarlo`, sigue: una(arranca), deja: dejado };
+      return suyo === true || (typeof suyo === 'string' && (loDijo(a.nombre, suyo) || dicePedido(sinArticulo(pedido), suyo) || (BLOC.test(liso(a.nombre)) && diceNotas(suyo) && !menu.some((y) => otroDeNotas(y.nombre))))) ? arranca() : { ...base(), estado: 'pregunta', titulo: a.nombre, sitio: a.nombre, pide: [], texto: '', dice: di`Me he parado antes de abrir «${a.nombre}» para usarlo`, sigue: una(arranca), deja: dejado };
     },
     /** Hace esos pasos, uno detrás de otro. Si uno no se puede dar, para ahí y dice por qué. `vale` son las marcas de lo que la persona ha dicho que sí: cada una es de una cosa concreta, y se gasta. */
     async da(pasos, { desde = 0, vale, contado = [], conFoto } = {}) {
@@ -163,13 +191,13 @@ export function programas({ conQue = ventanas, leeFotos = lee, hay = instalados,
           const ctx = () => ({ l, exe: w.exe, titulo: w.titulo, nuestro, todo: todo === v.ventana, lleva: (x) => (x === undefined ? escrito.has(v.ventana) : !!escrito.get(v.ventana)?.has(x)) }), anota = (x) => escrito.set(v.ventana, (escrito.get(v.ventana) ?? new Set()).add(x?.ventana ?? v.ventana)), PORQUE = { nose: paso.accion === 'escribe' ? di`no sé si ahí se escribe` : paso.accion === 'tecla' ? di`no sé dónde está el cursor` : e?.nombre.trim() ? di`el cuadro no dice qué pregunta` : di`no sé qué hace, porque no tiene nombre`, abre: di`puede poner en marcha un programa`, mueve: di`cambia tus archivos de sitio o de nombre` };
           /** Se para si lo que se va a hacer pesa y la persona no ha dicho que sí a esto mismo: la misma cosa, en la misma ventana, con lo mismo escrito y la misma pregunta. */
           const permiso = async ({ que, no, pega, cuadro = '', archivos, boton }, x, dice) => {
-            if (no) throw new Error(no === 'clave' ? di`eso enseñaría una contraseña, y no lo pulso` : di`ahí no guardo: Windows lo abriría como un programa. Que lo guarde la persona`); if (pega && (copiado === undefined || (await haz('puntero')).portapapeles !== copiado)) throw COPIADO(); if (!que) return;
+            if (no) throw new Error(no === 'clave' ? di`eso enseñaría una contraseña, y no lo pulso` : di`ahí no guardo: Windows lo abriría como un programa. Que lo guarde la persona`); if (pega && (copiado === undefined || (await haz('puntero')).portapapeles !== copiado)) throw COPIADO(); if (!que) return; pesaba = true;
             const iguales = x ? l.filter((y) => y.rol === x.rol && y.nombre === x.nombre && y.lugar === x.lugar) : [], marca = JSON.stringify([w.ventana, w.exe, w.titulo, paso.accion, que, k, x && [x.rol, x.nombre, x.id, x.pista, x.lugar, iguales.indexOf(x), iguales.length], cuadro, archivos, boton, paso.texto, l.filter((y) => esCaja(y) && !y.oculta).map((y) => [y.nombre, y.valor])]), n = dichas.indexOf(marca); if (n >= 0) { dichas.splice(n, 1); return; }
             const porque = que.split('+').map((q) => PORQUE[q]).find(Boolean), frase = archivos?.nombre ? (archivos.carpeta && !/^(\w:|\\\\)/.test(archivos.nombre) ? di`Me he parado antes de guardar «${archivos.nombre}» en «${archivos.carpeta}»` : di`Me he parado antes de guardar «${archivos.nombre}»`) : `${dice}${que === 'cuadro' && liso(cuadro) ? `: «${corta(cuadro.replace(/\s+/g, ' ').trim(), 160)}»` : ''}`; throw { para: `${dichas.length ? `${di`Lo que había ha cambiado, así que lo pregunto otra vez`}. ` : ''}${frase}${porque ? `: ${porque}` : ''}`, x: x?.caja ? x : undefined, marca };
           };
           const quieta = async () => { const { punto: [x, y], teclas } = await haz('puntero'); if (teclas !== tecleado) throw new Error('la persona está escribiendo'); if (Math.hypot(x - raton[0], y - raton[1]) > 40) throw new Error(di`la persona ha movido el ratón, así que he parado. Pregúntale si sigues`); };
           const listo = async () => { if (!lista0) avisa(tapa(digo())); await haz('delante', { ...v, sin: !!lista0 || i > desde }); lista0 = true; await quieta(); }; // solo se pone delante al empezar: si la persona cambia de programa a medias, no se le quita
-          const clic = async (x, veces = 1) => { await quieta(); raton = await haz('clic', { ...v, ...(x.punto ? { punto: x.punto } : { i: x.i, nombre: x.nombre }), veces }); await pausa(calma); }, conCopia = async (copia, f) => { const p0 = copia && (await haz('puntero')).portapapeles; await f(); if (!copia) return; await pausa(calma); const p1 = (await haz('puntero')).portapapeles; if (p1 !== p0) copiado = p1; };
+          let pesaba = false; const clic = async (x, veces = 1) => { if (x.punto && !(await sigueAhi(x, l, pesaba))) throw new Error('eso ha cambiado'); sigo(); await quieta(); raton = await haz('clic', { ...v, ...(x.punto ? { punto: x.punto } : { i: x.i, nombre: x.nombre }), veces }); await pausa(calma); }, conCopia = async (copia, f) => { const p0 = copia && (await haz('puntero')).portapapeles; await f(); if (!copia) return; await pausa(calma); const p1 = (await haz('puntero')).portapapeles; if (p1 !== p0) copiado = p1; };
           const eligeTodo = (x) => { if (/^(seleccionar|select) (todo|all)(?!\p{L})/u.test(liso(x.nombre))) todo = v.ventana; else if (esCaja(x)) todo = undefined; }; // sigue elegido aunque entremedias se haga otra cosa
           const esCarpeta = async (x) => EXPLORADOR.test(w.exe) && (await haz('carpeta', { ...v, ...(x && { nombre: x.nombre }) }).catch(() => undefined))?.es === true, quien = e && llamado(paso.en);
           if (['pulsa', 'doble'].includes(paso.accion)) { const fila = renglon(e, l), doble = paso.accion === 'doble' || (unClic && !!fila), q = alPulsar(e, { ...ctx(), doble }), q2 = q.que === 'abre' && (await esCarpeta(doble ? fila ?? e : undefined)) ? alPulsar(e, { ...ctx(), doble, carpeta: true }) : q; await permiso(q2, e, di`Me he parado antes de pulsar ${doble && fila ? `«${fila.nombre}»` : quien}`); await listo(); eligeTodo(e); await conCopia(q2.copia, () => clic(e, paso.accion === 'doble' && !DE_UN_CLIC.has(e.rol) ? 2 : 1)); if (['checkbox', 'radio'].includes(e.rol) || (e.rol === 'option' && l.some((x) => x.rol === 'combobox' && (e.dentro?.includes(x.yo) || x.estado.includes('expanded'))))) anota(e); }

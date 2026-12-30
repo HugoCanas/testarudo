@@ -19,5 +19,6 @@ export const ORDENES = [
   { nombres: ['prueba', 'test'], archivo: 'testarudo.mjs', como: `${di`prueba`} ${di`WEB`}`, dice: di`La IA de tu ordenador (Ollama, LM Studio…) usa la web como una persona hasta encontrar lo que falla, con un vídeo de cada fallo. Si la IA es pequeña, la guía paso a paso y dice también lo que va bien; con --libre va por su cuenta, y con --guiada se guía a cualquiera`, ia: true },
   { nombres: ['ia', 'ai'], archivo: 'ia.mjs', como: `${di`ia`} [${di`MODELO`}]`, dice: di`Mira qué IA hay en tu ordenador, le hace un examen corto y elige cuál se usa`, ia: true },
   { nombres: ['datos', 'me'], archivo: 'cuentas.mjs', como: di`datos`, dice: di`Guarda en tu ordenador tu nombre, tu correo y lo que más escribes, para no darlo cada vez. Ninguna IA los ve` },
+  { nombres: ['actualiza', 'actualizar', 'update'], archivo: 'actualiza.mjs', como: `${di`actualiza`} [${di`CARPETA`}]`, dice: di`Mira si hay una versión más nueva de Testarudo y, si le dices que sí, la pone. Dice de dónde viene, tus datos no se tocan y, si falla, se queda la que tenías` },
   { nombres: ['taller', 'workshop'], archivo: 'taller.mjs', como: di`taller`, dice: di`El Taller, con todas las herramientas para tus propios programas`, ia: true, callada: true },
 ];

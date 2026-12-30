@@ -24,7 +24,7 @@ Quedan un icono en el escritorio y otro en el menú Inicio. Al abrirlo, su pági
 > Es probable que Windows avise de que no conoce el programa. Es porque no lleva firma digital, que es de pago. El aviso no dice que sea malo ni que sea bueno: si has descargado el ZIP de esta página y quieres seguir, pulsa «Ejecutar», o «Más información» y «Ejecutar de todas formas» si la ventana es azul. Si no te fías, o si tu antivirus lo bloquea, no lo instales y no apagues ninguna protección.
 
 - **Para cerrarlo:** cerrar la pestaña no basta. Pulsa «Cerrar Testarudo», abajo en su página.
-- **Para ponerlo al día:** descarga el ZIP otra vez y repite los pasos. Tus datos y tus guías siguen ahí.
+- **Para ponerlo al día:** «Buscar una versión nueva», abajo en su página, o `testarudo actualiza`. Te dice de dónde viene y pregunta antes de cambiar nada. También vale descargar el ZIP otra vez y repetir los pasos. Tus datos y tus guías siguen ahí.
 - **Para quitarlo:** Configuración > Aplicaciones > Testarudo. Lo tuyo no se borra, y te dice en qué carpetas queda.
 
 ### Desde la terminal, en Windows, Mac o Linux

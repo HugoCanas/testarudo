@@ -5,6 +5,7 @@
 // testarudo cada                    las que hay, y lo último que contó cada una
 // testarudo cada --ya=1             hace esa ahora
 // testarudo cada --quita=1          la quita
+// testarudo cada --hora=1,21:00     si duda de a qué hora la querías, se lo dices así
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -48,10 +49,13 @@ export function siguiente({ hora, dias, cada, una }, desde = Date.now()) {
   if (una) return Date.parse(una) > desde ? Date.parse(una) : undefined; if (cada) return desde + cada * 60000; const [h, m] = hora.split(':').map(Number);
   for (let i = 0; i < 8; i++) { const d = new Date(desde); d.setDate(d.getDate() + i); d.setHours(h, m, 0, 0); if (d > desde && dias.includes(d.getDay())) return d.getTime(); } return undefined;
 }
-const enLista = (l) => new Intl.ListFormat(LENGUA, { type: 'conjunction' }).format(l), nombreDia = (n) => new Date(2023, 0, 1 + n).toLocaleDateString(LENGUA, { weekday: 'long' }), aHora = (h) => h.replace(/^0/, '');
+const enLista = (l) => new Intl.ListFormat(LENGUA, { type: 'conjunction' }).format(l), nombreDia = (n) => new Date(2023, 0, 1 + n).toLocaleDateString(LENGUA, { weekday: 'long' });
+/** Una hora que no se confunda: «9:00 de la mañana», y no «9:00», que quien la pidió para la noche puede leer sin darse cuenta. */
+const aHora = (h) => { const n = Number(h.split(':')[0]), t = h.replace(/^0/, ''); return n > 12 ? t : n === 12 ? di`${t} del mediodía` : !n ? di`${t} (medianoche)` : n < 6 ? di`${t} de la madrugada` : di`${t} de la mañana`; };
+const horaEn = (d) => `${dos(d.getHours())}:${dos(d.getMinutes())}`;
 /** «Cada día a las 8:00», «de lunes a viernes a las 7:45». */
 export function diceCuando({ hora, dias, cada, una }) {
-  if (una) return new Date(una).toLocaleString(LENGUA, { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }); if (cada) return cada === 60 ? di`cada hora` : di`cada ${cada} minutos`; const s = new Set(dias);
+  if (una) return `${new Date(una).toLocaleDateString(LENGUA, { weekday: 'long', day: 'numeric', month: 'long' })}, ${aHora(horaEn(new Date(una)))}`; if (cada) return cada === 60 ? di`cada hora` : di`cada ${cada} minutos`; const s = new Set(dias);
   return s.size === 7 ? di`cada día a las ${aHora(hora)}` : s.size === 5 && LABORABLES.every((d) => s.has(d)) ? di`de lunes a viernes a las ${aHora(hora)}` : di`cada ${enLista([...s].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(nombreDia))} a las ${aHora(hora)}`;
 }
 
@@ -65,6 +69,21 @@ export async function nuevaRutina({ que, suyo, guia, valores, hora, dias, cada, 
   const l = una || cada ? undefined : [...new Set((dias?.length ? dias : TODOS).map(Number))].filter((d) => d >= 0 && d < 7), x = { id: Date.now().toString(36), que: String(que ?? '').trim(), ...(suyo !== undefined && { suyo }), ...(guia && { guia: resolve(guia), valores, titulo: JSON.parse(readFileSync(join(guia, 'guia.json'), 'utf8')).titulo }), ...(una ? { una } : cada ? { cada: Math.round(cada) } : { hora: hora.padStart(5, '0'), dias: l }), hecha: new Date().toISOString(), activa: true };
   x.proxima = siguiente(x); if (!x.proxima) throw new Error(di`Esa hora ya ha pasado.`); await mkdir(join(DONDE(), x.id), { recursive: true, mode: 0o700 }); await guarda(x);
   return { x, dice: `${di`Hecho: lo haré ${diceCuando(x)}.`}${una ? '' : ` ${di`La primera vez, ${new Date(x.proxima).toLocaleString(LENGUA, { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })}.`}`}` };
+}
+
+/**
+ * Si lo que pone en la rutina dice una hora y está puesta a la de doce horas antes o después: hubo un tiempo en que «cada noche a las 9» se guardaba como las 9 de la mañana. Solo se sabe de las que llevan la hora escrita en lo que hay que hacer: al apuntarla, lo normal es quitarla de ahí.
+ * No se cambia sola: devuelve las dos, { puesta, dicha, dice }, para que lo diga la persona.
+ */
+export function dudaHora(x) {
+  if (!x.activa || x.horaVista || (!x.hora && !x.una)) return undefined; const y = cuandoDe(x.que ?? ''), dicha = y?.hora ?? (y?.una && horaEn(new Date(y.una))), puesta = x.hora ?? horaEn(new Date(x.una)), min = (h) => h.split(':').reduce((a, b) => a * 60 + Number(b), 0);
+  return dicha && Math.abs(min(dicha) - min(puesta)) === 720 ? { puesta, dicha, dicePuesta: aHora(puesta), diceDicha: aHora(dicha), dice: di`¿A qué hora la quieres? Está puesta a las ${aHora(puesta)}, pero en lo que pediste parece que es a las ${aHora(dicha)}.` } : undefined;
+}
+/** Lo que ha contestado la persona a esa duda: a qué hora la quiere. */
+export async function ponHora(id, hora) {
+  const x = rutinas().find((y) => y.id === id), d = x && dudaHora(x); if (!d || ![d.puesta, d.dicha].includes(hora)) throw new Error(di`Eso ya no está.`); x.horaVista = true;
+  if (hora !== d.puesta) { if (x.una) { const u = new Date(x.una); u.setHours(u.getHours() + (d.dicha > d.puesta || Number(d.dicha.slice(0, 2)) === 0 ? 12 : -12)); x.una = u.toISOString(); } else x.hora = hora; x.proxima = siguiente(x); if (!x.proxima) throw new Error(di`Esa hora ya ha pasado.`); }
+  await guarda(x); return di`Hecho: lo haré ${diceCuando(x)}.`;
 }
 
 const palabras = (t) => liso(t).match(/[\p{L}\d]+/gu) ?? [], cifras = (t) => (t.match(/\d+/g) ?? []).join(), parecidas = (a, b) => { const x = new Set(palabras(a)), y = new Set(palabras(b)), n = [...x].filter((w) => y.has(w)).length; return cifras(a) === cifras(b) && n >= 0.8 * Math.min(x.size, y.size); };
@@ -119,9 +138,10 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
   const args = process.argv.slice(2), dicho = args.filter((x) => !x.startsWith('--')).join(' '), op = (n) => args.find((y) => y.startsWith(`--${n}=`))?.slice(n.length + 3), l = rutinas(), cual = (n) => { const x = l[Number(n) - 1]; if (!x) throw new Error(di`No hay ninguna con ese número. Con «testarudo cada» salen todas.`); return x; };
   try {
     if (op('quita')) { const x = cual(op('quita')); await quitaRutina(x.id); console.log(di`Quitada: ${x.titulo ?? x.que}`); }
+    else if (op('hora')) { const [n, h = ''] = op('hora').split(','); console.log(await ponHora(cual(n).id, h.trim().padStart(5, '0'))); }
     else if (op('ya')) for (const r of await tanda({ cual: cual(op('ya')).id, avisale: async () => {}, avisa: (t) => console.log(`   ${t}`) })) console.log(`\n${r.dice}`);
     else if (dicho) { const x = cuandoDe(/^(cada|todos|todas|los|de|a|every|each|on|from|at)\s/i.test(dicho) ? dicho : `${di`cada`} ${dicho}`) ?? cuandoDe(dicho); if (!x) throw new Error(di`Dime cada cuánto y qué: testarudo cada "mañana a las 8 mira mi-periodico.com y hazme un resumen"`); console.log((await nuevaRutina(x)).dice); if (!(await puesto())) console.log(di`Se hace mientras Testarudo está abierto. Para que se haga siempre: testarudo avisa --siempre`); }
-    else console.log(l.length ? l.map((x, i) => `${String(i + 1).padStart(3)}. ${x.titulo ?? x.que}\n     ${x.activa ? di`${diceCuando(x)}. La próxima, ${new Date(x.proxima).toLocaleString(LENGUA, { weekday: 'long', hour: 'numeric', minute: '2-digit' })}` : di`Terminada`}${x.ultima ? `\n     ${corta(x.ultima.dice.replace(/\s+/g, ' '), 300)}` : ''}`).join('\n') : `${di`No hay ninguna rutina. Por ejemplo:`}\n  testarudo cada "${di`mañana a las 8 mira mi-periodico.com y hazme un resumen`}"`);
+    else console.log(l.length ? l.map((x, i) => `${String(i + 1).padStart(3)}. ${x.titulo ?? x.que}\n     ${x.activa ? di`${diceCuando(x)}. La próxima, ${new Date(x.proxima).toLocaleString(LENGUA, { weekday: 'long', hour: 'numeric', minute: '2-digit' })}` : di`Terminada`}${dudaHora(x) ? `\n     ${dudaHora(x).dice} testarudo cada --hora=${i + 1},${dudaHora(x).dicha}  |  --hora=${i + 1},${dudaHora(x).puesta}` : ''}${x.ultima ? `\n     ${corta(x.ultima.dice.replace(/\s+/g, ' '), 300)}` : ''}`).join('\n') : `${di`No hay ninguna rutina. Por ejemplo:`}\n  testarudo cada "${di`mañana a las 8 mira mi-periodico.com y hazme un resumen`}"`);
   } catch (e) { console.log(`\n${e.message}`); process.exitCode = 1; }
   process.exit();
 })();
