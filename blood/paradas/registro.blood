@@ -1,0 +1,29 @@
+/// Las funciones de paradas/ que se comparan con las de paradas.mjs.
+namespace testarudo.paradas
+
+pub fn llama(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
+    match f {
+        "paradas.pasosDe" => {
+            let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
+            .Some(de_camino(pasos_de(h, testarudo.ficha.Ficha.de(a.at_view(1) ?? .Null))))
+        },
+        "paradas.deElla" => .Some(testarudo.js.de_textos([x.clone() for x in DE_ELLA])),
+        _ => .None,
+    }
+}
+
+/// Como lo da paradas.mjs: `{ l, paran, entrar: { desde, hasta } }`. Allí, si no se entra, son -1.
+priv fn de_camino(c: Camino) -> std.json.Value {
+    let (desde, hasta): (i64, i64) = match c.entrar {
+        .Some(t) => (t.desde.to_i64(), t.hasta.to_i64()),
+        .None => (-1, -1),
+    }
+    let entrar = testarudo.ficha.Ficha {}
+    entrar.pon("desde", std.json.Value.from_i64(desde))
+    entrar.pon("hasta", std.json.Value.from_i64(hasta))
+    let r = testarudo.ficha.Ficha {}
+    r.pon("l", testarudo.js.de_lista([p.valor() for p in c.pasos]))
+    r.pon("paran", testarudo.js.de_lista([std.json.Value.from_u64(i) for i in c.paran]))
+    r.pon("entrar", entrar.valor())
+    r.valor()
+}

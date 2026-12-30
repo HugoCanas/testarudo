@@ -1,0 +1,153 @@
+/// Dónde hay que pararse al repetir una guía, para no comprar, enviar ni borrar nada sin que la persona diga
+/// que sí. Es paradas.mjs.
+namespace testarudo.paradas
+
+/// Esto lo escribe siempre la persona, en la propia web: ni se guarda ni se le pide a una IA.
+pub const DE_ELLA: [str; 3] = ["clave", "codigo", "tarjeta"]
+
+/// Los pasos de una guía, listos para darlos, y en cuáles hay que preguntar antes.
+pub struct Camino {
+    pub pasos: Vec<testarudo.ficha.Ficha>
+    /// Los números de los pasos en los que hay que preguntar, sin repetir.
+    pub paran: Vec<u64>
+    /// De qué paso a cuál va lo de entrar con la cuenta. Eso le toca a la persona.
+    pub entrar: Option<Tramo>
+}
+
+/// Unos pasos seguidos: el primero y el último, contando los dos.
+@derive(Copy)
+pub struct Tramo { pub desde: u64, pub hasta: u64 }
+
+/// El camino de una guía. Con la sesión recordada, lo de entrar no hace falta.
+pub fn pasos_de(h: testarudo.idioma.Habla, guia: testarudo.ficha.Ficha) -> Camino {
+    let pasos: Vec<testarudo.ficha.Ficha> = []
+    let n: u64 = 0
+    for e in testarudo.escenas.lista_de(guia, "escenas") {
+        for x in testarudo.escenas.lista_de(e, "pasos") {
+            let suyo = x.clone()
+            suyo.pon("url", e.tal_cual("url"))
+            pasos.append_move(en_dos(h, suyo, n))
+            n += 1
+        }
+    }
+    let entrar = tramo_de_entrar(pasos)
+    let paran = [i for i in donde_preguntar(pasos) if !dentro(entrar, i)]
+    if paran.is_empty() {
+        if ultimo_que_manda(pasos, entrar) is .Some(i) { paran.push(i) }
+    }
+    Camino { pasos, paran, entrar }
+}
+
+/// Lo que se escribe y se manda con Intro son dos pasos, para poder pararse en medio. Lo demás, uno.
+priv fn en_dos(h: testarudo.idioma.Habla, x: testarudo.ficha.Ficha, n: u64) -> Vec<testarudo.ficha.Ficha> {
+    let numero = std.json.Value.from_u64(n)
+    let r = x.clone()
+    r.pon("n", numero.clone())
+    if !se_manda_con_intro(x) { return [r] }
+    let paso = testarudo.escenas.paso_de(x)
+    paso.pon("intro", testarudo.js.indefinido())
+    r.pon("paso", paso.valor())
+    r.pon("envia", .Bool(false))
+    r.pon("para", .Bool(false))
+    [r, pulsar_intro(h, numero, x.tal_cual("url"))]
+}
+
+/// Si al pulsar Intro después de escribir se manda algo que no es una búsqueda ni la contraseña.
+priv fn se_manda_con_intro(x: testarudo.ficha.Ficha) -> bool {
+    let paso = testarudo.escenas.paso_de(x)
+    let en = paso.texto("en")
+    paso.texto("accion") == "escribe" && paso.cierto("intro") && x.cierto("envia") && !testarudo.escenas.busca(en)
+        && !en.starts_with("searchbox") && !testarudo.listas.esta(DE_ELLA, paso.texto("dato"))
+}
+
+priv fn pulsar_intro(
+    h: testarudo.idioma.Habla,
+    n: std.json.Value,
+    url: std.json.Value,
+) -> testarudo.ficha.Ficha {
+    let paso = testarudo.ficha.Ficha {}
+    paso.pon("accion", testarudo.js.de_texto("tecla"))
+    paso.pon("en", testarudo.js.de_texto(""))
+    paso.pon("texto", testarudo.js.de_texto("Enter"))
+    let r = testarudo.ficha.Ficha {}
+    r.pon("n", n.clone())
+    r.pon("url", url.clone())
+    r.pon("dicho", testarudo.js.de_texto(h.dice("Pulsa la tecla Intro")))
+    r.pon("paso", paso.valor())
+    r.pon("envia", .Bool(true))
+    r.pon("para", .Bool(true))
+    r
+}
+
+priv fn accion_de(x: testarudo.ficha.Ficha) -> str { testarudo.escenas.paso_de(x).texto("accion") }
+
+/// Los pasos de entrar con la cuenta: desde el usuario hasta el botón que hay detrás de la contraseña.
+priv fn tramo_de_entrar(l: Vec<testarudo.ficha.Ficha>) -> Option<Tramo> {
+    let hasta = ultima_clave(l)?
+    let desde = hasta
+    while desde > 0 && es_de_entrar(l, desde - 1) { desde -= 1 }
+    if boton_de_entrar(l, hasta) { hasta += 1 }
+    .Some(Tramo { desde, hasta })
+}
+
+/// El último paso en el que se escribe una contraseña o un código.
+priv fn ultima_clave(l: Vec<testarudo.ficha.Ficha>) -> Option<u64> {
+    let r: Option<u64> = .None
+    for i in 0..l.len() {
+        let dato = testarudo.escenas.paso_de(l[i]).texto("dato")
+        if dato == "clave" || dato == "codigo" { r = .Some(i) }
+    }
+    r
+}
+
+/// Si es escribir un dato suyo, o el botón de «Siguiente» de cuando el correo va en una página y la contraseña
+/// en otra.
+priv fn es_de_entrar(l: Vec<testarudo.ficha.Ficha>, i: u64) -> bool {
+    escribe_lo_suyo(l[i]) || (accion_de(l[i]) == "pulsa" && i > 0 && escribe_lo_suyo(l[i - 1]))
+}
+
+priv fn escribe_lo_suyo(x: testarudo.ficha.Ficha) -> bool {
+    accion_de(x) == "escribe" && testarudo.escenas.paso_de(x).cierto("dato")
+}
+
+/// Si lo que va detrás de la contraseña es el botón de entrar, y no una casilla como «Recuérdame».
+priv fn boton_de_entrar(l: Vec<testarudo.ficha.Ficha>, clave: u64) -> bool {
+    if testarudo.escenas.paso_de(l[clave]).cierto("intro") || clave + 1 >= l.len() { return false }
+    let x = l[clave + 1]
+    let en = testarudo.escenas.paso_de(x).texto("en")
+    let casilla = en.starts_with("checkbox ") || en.starts_with("radio ") || en.starts_with("switch ")
+    accion_de(x) == "pulsa" && testarudo.ficha.igual_en(x, l[clave], "url") && !casilla
+}
+
+/// En cuáles hay que preguntar: los que compran, envían o borran; los marcados en la guía; subir un archivo; y
+/// el último botón, si suena a enviar.
+priv fn donde_preguntar(l: Vec<testarudo.ficha.Ficha>) -> Vec<u64> {
+    let r = testarudo.escenas.pesan(l)
+    let boton = ultimo_boton(l)
+    for i in 0..l.len() {
+        let ultimo = boton is .Some(b) && b == i && testarudo.escenas.suena_a(testarudo.escenas.paso_de(l[i]).texto("en"))
+        if (l[i].cierto("para") || accion_de(l[i]) == "sube" || ultimo) && !r.contains(i) { r.push(i) }
+    }
+    r
+}
+
+priv fn ultimo_boton(l: Vec<testarudo.ficha.Ficha>) -> Option<u64> {
+    let r: Option<u64> = .None
+    for i in 0..l.len() {
+        let accion = accion_de(l[i])
+        if accion == "pulsa" || accion == "doble" { r = .Some(i) }
+    }
+    r
+}
+
+/// Ninguno tiene pinta de comprar ni de enviar, pero alguno manda algo: se pregunta en el último de esos.
+priv fn ultimo_que_manda(l: Vec<testarudo.ficha.Ficha>, entrar: Option<Tramo>) -> Option<u64> {
+    let r: Option<u64> = .None
+    for i in 0..l.len() {
+        if entrar is .Some(t) && i <= t.hasta { continue }
+        if l[i].cierto("envia") && !testarudo.escenas.busca(testarudo.escenas.paso_de(l[i]).texto("en")) { r = .Some(i) }
+    }
+    r
+}
+
+priv fn dentro(t: Option<Tramo>, i: u64) -> bool { t is .Some(x) && i >= x.desde && i <= x.hasta }

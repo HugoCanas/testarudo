@@ -1,0 +1,14 @@
+/// Lo básico de las paradas. Que sean las mismas que las de paradas.mjs lo mira iguales.mjs.
+namespace testarudo.paradas
+
+test "pregunta antes de pagar, y lo de entrar lo deja para la persona" {
+    let guia = """
+    {"escenas":[{"url":"u","pasos":[
+        {"paso":{"accion":"escribe","en":"textbox \\"Clave\\"","dato":"clave"}},
+        {"paso":{"accion":"pulsa","en":"button \\"Entrar\\""},"envia":true},
+        {"paso":{"accion":"pulsa","en":"button \\"Pagar\\""},"envia":true}]}]}
+    """
+    let c = pasos_de(testarudo.idioma.habla("es"), testarudo.ficha.Ficha.de(std.json.decode<std.json.Value>(guia)?))
+    assert c.paran == [2]
+    assert c.entrar is .Some(t) && t.desde == 0 && t.hasta == 1
+}
