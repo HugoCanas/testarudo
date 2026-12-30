@@ -1,0 +1,144 @@
+/// Las expresiones regulares de JavaScript: `regla(r"^\s*hola", "iu")` es `/^\s*hola/iu`.
+///
+/// Hacer una regla cuesta mucho más que usarla: hay que hacerla una vez y guardarla, no una por texto.
+/// En qué no son iguales a las de JavaScript está en el README, en «Lo que se sabe que es distinto».
+namespace testarudo.js
+
+/// Una expresión regular lista para usar.
+pub struct Regla {
+    priv motor: regex.PcreMatcher
+    /// Con la `i` y sin la `u`, JavaScript no junta algunas letras raras que Blood sí: se le esconden.
+    priv esconde: bool
+}
+
+/// Lo que se ha encontrado: de qué octeto a cuál, y lo mismo de cada grupo. El grupo 0 es todo.
+pub struct Hallazgo {
+    pub desde: u64
+    pub hasta: u64
+    priv grupos: Vec<Option<regex.Span>>
+}
+
+/// La regla de un patrón de JavaScript, sin las barras de los lados. Si está mal escrito, el programa se
+/// para: los patrones van en el código, y uno malo es un fallo de quien lo escribe.
+/// De las banderas, `g` no hace falta (se elige con `busca` o `todas`) y la `y` no está.
+pub fn regla(patron: str, banderas: str) -> Regla {
+    match try regla_de_fuera(patron, banderas) {
+        .Ok(r) => r,
+        .Err(_) => {
+            assert false
+            regla("", "")
+        },
+    }
+}
+
+/// Lo mismo para un patrón que no está en el código: si está mal, falla en vez de pararse.
+pub fn regla_de_fuera(patron: str, banderas: str) -> Regla fails { Fallo } {
+    let mayus = banderas.contains("i")
+    let traducido = traduce(patron, banderas.contains("m"), banderas.contains("s"))
+    let motor = try { regex.compile_pcre_with(traducido, regex.PcreOptions { case_insensitive: mayus })? } catch {
+        regex.Refused { why, .. } => fail Fallo { mensaje: "Expresión mal escrita: $why" },
+    }
+    Regla { motor, esconde: mayus && !banderas.contains("u") }
+}
+
+/// Las letras que en Unicode son la pareja de otra más corriente (`ſ` de `s`), y por cuál se cambian para que
+/// no la encuentren: una sin pareja que ocupa los mismos octetos, y así nada cambia de sitio.
+priv fn escondidas(s: str) -> str {
+    if std.text.is_ascii(s) { return s.clone() }
+    s.replace("ſ", "ƻ").replace("\u{212a}", "ℵ").replace("\u{212b}", "ℵ").replace("\u{2126}", "ℵ").replace("ẞ", "ℵ")
+}
+
+/// El primer sitio donde se cumple, empezando a mirar en el octeto `at`.
+pub fn Regla.busca_desde(r: Regla, s: str, at: u64) -> Option<Hallazgo> {
+    let visto = if r.esconde { escondidas(s) } else { s.clone() }
+    match try r.motor.try_captures_at(visto, at) {
+        .Ok(.Some(grupos)) => {
+            let todo = grupos[0] ?? regex.Span { lo: at, hi: at }
+            .Some(Hallazgo { desde: todo.lo, hasta: todo.hi, grupos: grupos.clone() })
+        },
+        .Ok(.None) => .None,
+        .Err(_) => {
+            // El motor se ha cansado de probar. Decir que no está sería mentir: mejor pararse
+            assert false
+            .None
+        },
+    }
+}
+
+/// `r.exec(s)`
+pub fn Regla.busca(r: Regla, s: str) -> Option<Hallazgo> { r.busca_desde(s, 0) }
+
+/// `r.test(s)`
+pub fn Regla.prueba(r: Regla, s: str) -> bool { r.busca(s) is .Some(_) }
+
+/// `[...s.matchAll(r)]`
+pub fn Regla.todas(r: Regla, s: str) -> Vec<Hallazgo> {
+    let l: Vec<Hallazgo> = []
+    let at: u64 = 0
+    while at <= s.len() && r.busca_desde(s, at) is .Some(h) {
+        at = if h.hasta > h.desde { h.hasta } else { siguiente(s, h.hasta) }
+        l.push(h)
+    }
+    l
+}
+
+/// Dónde empieza la letra que va detrás de la que empieza en `at`.
+priv fn siguiente(s: str, at: u64) -> u64 {
+    let sig = at + 1
+    while sig < s.len() && !s.is_char_boundary(sig) { sig += 1 }
+    sig
+}
+
+/// `h[i]`: el texto de un grupo, o `.None` si no ha entrado (`undefined`).
+pub fn Hallazgo.grupo(h: Hallazgo, s: str, i: u64) -> Option<str> {
+    if i >= h.grupos.len() { return .None }
+    match h.grupos[i] {
+        .Some(g) => .Some(s[g.lo..g.hi].clone()),
+        .None => .None,
+    }
+}
+
+/// `h.length`: cuántos grupos hay, contando el 0.
+pub fn Hallazgo.cuantos(h: Hallazgo) -> u64 { h.grupos.len() }
+
+/// `h[0]`
+pub fn Hallazgo.texto(h: Hallazgo, s: str) -> str { s[h.desde..h.hasta].clone() }
+
+/// `h.groups.nombre`
+pub fn Regla.con_nombre(r: Regla, h: Hallazgo, s: str, nombre: str) -> Option<str> {
+    match r.motor.capture_index(nombre) {
+        .Some(i) => h.grupo(s, i.to_u64()),
+        .None => .None,
+    }
+}
+
+/// `s.replace(r, (…) => …)` con la bandera `g`. La función recibe lo encontrado y da lo que se pone en su sitio.
+pub fn Regla.cambia(r: Regla, s: str, por: Hallazgo -> str) -> str {
+    let sale = ""
+    let at: u64 = 0
+    for h in r.todas(s) {
+        sale.push(s[at..h.desde])
+        sale.push(por(h))
+        at = h.hasta
+    }
+    sale.push(s[at..])
+    sale
+}
+
+/// `s.replace(r, texto)` con la bandera `g`. Aquí `$1` y `$&` no son especiales: es solo un texto.
+pub fn Regla.cambia_todo(r: Regla, s: str, por: str) -> str { r.cambia(s, { _ => por.clone() }) }
+
+/// `s.split(r)`, para reglas sin grupos.
+pub fn Regla.parte(r: Regla, s: str) -> Vec<str> {
+    if s.is_empty() { return if r.prueba(s) { [] } else { [""] } }
+    let l: Vec<str> = []
+    let desde: u64 = 0
+    for h in r.todas(s) {
+        // Un corte vacío no cuenta ni al principio, ni al final, ni pegado al corte de antes
+        if h.hasta == h.desde && (h.desde == desde || h.desde == s.len()) { continue }
+        l.push(s[desde..h.desde].clone())
+        desde = h.hasta
+    }
+    l.push(s[desde..].clone())
+    l
+}

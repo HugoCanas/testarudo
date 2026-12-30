@@ -1,0 +1,50 @@
+/// Mayúsculas y minúsculas como `toLowerCase` y `toUpperCase`. Blood las cambia de una en una; JavaScript
+/// además tiene letras que se vuelven dos o tres (`ß` da `SS`) y la sigma del final de una palabra.
+namespace testarudo.js
+
+/// `s.toLowerCase()`
+pub fn minusculas(s: str) -> str {
+    if std.text.is_ascii(s) { return std.text.ascii_lower_str(s) }
+    let letras: Vec<u32> = []
+    for c: u32 in s.chars() { letras.push(c) }
+    let r = ""
+    for i in 0..letras.len() {
+        let c = letras[i]
+        if c == 'İ' {
+            r.push("i\u{307}")
+        } else if c == 'Σ' && acaba_palabra(letras, i) {
+            r.push("ς")
+        } else {
+            pon_letra(mut r, si_la_conoce(c, std.text.lower_char(std.text.Char(c))))
+        }
+    }
+    r
+}
+
+/// Blood conoce alguna letra más nueva que Node, que todavía la deja como está.
+priv fn si_la_conoce(c: u32, cambiada: u32) -> u32 {
+    if c == cambiada || (tiene_caja(c) && tiene_caja(cambiada)) { cambiada } else { c }
+}
+
+/// Si la letra `i` es la última de una palabra y no la única: ahí la sigma se escribe `ς`.
+priv fn acaba_palabra(letras: Vec<u32>, i: u64) -> bool {
+    let antes = i
+    while antes > 0 && no_cuenta(letras[antes - 1]) { antes -= 1 }
+    if antes == 0 || !tiene_caja(letras[antes - 1]) { return false }
+    let luego = i + 1
+    while luego < letras.len() && no_cuenta(letras[luego]) { luego += 1 }
+    luego == letras.len() || !tiene_caja(letras[luego])
+}
+
+/// `s.toUpperCase()`
+pub fn mayusculas(s: str) -> str {
+    if std.text.is_ascii(s) { return std.text.ascii_upper_str(s) }
+    let r = ""
+    for c: u32 in s.chars() {
+        match en_varias(testarudo.js.tablas.LARGA, c) {
+            .None => pon_letra(mut r, si_la_conoce(c, std.text.upper_char(std.text.Char(c)))),
+            .Some((a, b)) => for i in a..b { pon_letra(mut r, testarudo.js.tablas.LARGA_PARTES[i]) },
+        }
+    }
+    r
+}

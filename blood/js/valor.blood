@@ -1,0 +1,86 @@
+/// Lo que entra y sale por la orden `--iguales`: valores de JSON, y cómo se dicen los que JSON no tiene.
+namespace testarudo.js
+
+/// Lo que en JavaScript es `throw new Error(mensaje)`.
+@derive(Eq, Show)
+pub struct Fallo { pub mensaje: str }
+
+/// Lo que se le pide mal a la orden `--iguales`: no es un fallo del módulo, sino de quien lo prueba.
+@derive(Eq, Show)
+pub struct MalPedido { pub que: str }
+
+/// Un texto.
+pub fn de_texto(s: str) -> std.json.Value { .Str(s.clone()) }
+
+/// Sí o no.
+pub fn de_logico(x: bool) -> std.json.Value { .Bool(x) }
+
+/// Un número con decimales. `NaN`, los infinitos y -0 se pierden en JSON: van con su marca.
+pub fn de_decimal(x: f64) -> std.json.Value {
+    if x == 0.0 && x.to_bits() != 0 { return marca("numero", .Str("-0")) }
+    if x.is_finite() { std.json.Value.from_f64(x) } else { marca("numero", .Str(de_numero(x))) }
+}
+
+/// `undefined`, que en JavaScript no es lo mismo que `null`.
+pub fn indefinido() -> std.json.Value { marca("indefinido", .Bool(true)) }
+
+/// Un valor que JSON no tiene: `{"$indefinido": true}`, `{"$numero": "NaN"}`.
+priv fn marca(cual: str, move valor: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    pon(mut o, "$$$cual", move valor)
+    o.finish()
+}
+
+/// Añade una pareja a un objeto hecho con `std.json.object()`. El `push` de Blood copia el valor; este no.
+pub fn pon(mut o: std.json.ObjectBuilder, clave: str, move valor: std.json.Value) {
+    o.keys.push(clave.clone())
+    o.values.push(move valor)
+}
+
+/// Una lista, a partir de lo que va dentro.
+pub fn de_lista(move l: Vec<std.json.Value>) -> std.json.Value { .List(l.items) }
+
+/// Una lista de textos.
+pub fn de_textos(l: Vec<str>) -> std.json.Value { de_lista([de_texto(s) for s in l]) }
+
+/// Si es la marca de `undefined`.
+pub fn es_indefinido(v: std.json.Value) -> bool { v.get_view("$$indefinido") is .Some(_) }
+
+/// El argumento `i`, si se ha dado y no es `undefined`.
+pub fn dado(a: std.json.Value, i: u64) -> Option<view std.json.Value> {
+    match a.at_view(i) {
+        .Some(v) => if es_indefinido(v) { .None } else { .Some(v) },
+        .None => .None,
+    }
+}
+
+/// El argumento `i`, que tiene que ser un texto. Media letra suelta llega como `\u{fffd}`.
+pub fn texto_en(a: std.json.Value, i: u64) -> str fails { MalPedido } {
+    if a.at_view(i) is .Some(v) && v.as_str_view() is .Some(s) { return s.to_owned() }
+    fail MalPedido { que: "el argumento $i no es un texto" }
+}
+
+/// El argumento `i`, que tiene que ser un número entero.
+pub fn entero_en(a: std.json.Value, i: u64) -> i64 fails { MalPedido } {
+    if a.at_view(i) is .Some(v) && v.as_i64() is .Some(n) { return n }
+    fail MalPedido { que: "el argumento $i no es un número entero" }
+}
+
+/// El argumento `i`, que tiene que ser un número. Entiende las marcas de `NaN` y los infinitos.
+pub fn decimal_en(a: std.json.Value, i: u64) -> f64 fails { MalPedido } {
+    if a.at_view(i) is .Some(v) {
+        if v.as_f64() is .Some(x) { return x }
+        if v.get_view("$$numero") is .Some(m) && m.as_str_view() is .Some(s) { return especial(s) }
+    }
+    fail MalPedido { que: "el argumento $i no es un número" }
+}
+
+/// Los números que JSON no sabe escribir.
+priv fn especial(s: str) -> f64 {
+    match s {
+        "Infinity" => std.f64.INFINITY,
+        "-Infinity" => -std.f64.INFINITY,
+        "-0" => -0.0,
+        _ => std.f64.NAN,
+    }
+}

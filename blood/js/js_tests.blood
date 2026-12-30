@@ -1,0 +1,64 @@
+/// Lo que más fácil es romper sin darse cuenta. Lo demás lo mira iguales.mjs contra el JavaScript de verdad.
+namespace testarudo.js
+
+test "los textos se cuentan en trozos de 16 bits" {
+    assert largo("a😀é") == 4
+    assert a_octeto("a😀é", 3) == 5
+    assert a_trozo("a😀é", 5) == 3
+    assert indice_de("a😀é", "é") == Option<u64>.Some(3)
+    assert indice_de("a", "b") is .None
+}
+
+test "cortar por mitad de un emoji deja la marca de media letra" {
+    assert corta("a😀é", 0, 2) == "a\u{fffd}"
+    assert corta("a😀é", 1, 3) == "😀"
+    assert corta("hola", -3, -1) == "ol"
+    assert corta("hola", 3, 1) == ""
+}
+
+test "los acentos se quitan" {
+    assert sin_marcas("Mañana, ¿qué?") == "Manana, ¿que?"
+    assert descompuesta("ộ") == "o\u{323}\u{302}"
+    assert sin_marcas("한") == "\u{1112}\u{1161}\u{11ab}"
+}
+
+test "las letras que en mayusculas son varias, y la sigma del final" {
+    assert mayusculas("straße") == "STRASSE"
+    assert minusculas("ΟΔΟΣ ΑΣ") == "οδος ας"
+}
+
+test "los espacios de JavaScript" {
+    assert recorta("\u{feff}\u{a0} hola\n") == "hola"
+    assert recorta("\u{85}") == "\u{85}"
+    assert cambia_espacios(" a \n b", " ") == " a b"
+}
+
+test "los numeros como los escribe JavaScript" {
+    assert de_numero(1e21) == "1e+21"
+    assert de_numero(1.5e-7) == "1.5e-7"
+    assert de_numero(0.000001) == "0.000001"
+    assert de_numero(-0.0) == "0"
+    assert redondea(2.5) == 3.0 && redondea(-2.5) == -2.0
+}
+
+test "las reglas encuentran, cambian y parten" {
+    let r = regla(r"(?<dia>\d+) de (\p{L}+)", "iu")
+    let s = "el 😀 3 DE Mañana"
+    let hay = r.busca(s)
+    assert hay is .Some(h) && r.con_nombre(h, s, "dia") == Option<str>.Some("3")
+    assert hay is .Some(h) && h.grupo(s, 2) == Option<str>.Some("Mañana")
+    assert regla(r"\s+", "").parte("a b\n c").len() == 3
+    assert regla("a", "").cambia_todo("banana", "$&") == "b$&n$&n$&"
+    assert !regla(r"^hola$", "").prueba("hola\n")
+}
+
+test "una expresion mal escrita de fuera falla, no para el programa" {
+    assert (try regla_de_fuera("(", "")).is_err()
+}
+
+test "sumar dias pasa de mes y de ano" {
+    let z = time.TimeZone.utc()
+    let p = Partes { ano: 2026, mes: 11, dia: 30 + 3 }
+    assert en_iso(momento_de(z, p)) == "2027-01-02T00:00:00.000Z"
+    assert partes_de(z, 0).semana == 4
+}

@@ -1,0 +1,182 @@
+/// Pasa una expresión regular de JavaScript a la forma que entiende el motor `regex.compile_pcre_with` de Blood.
+/// Casi todo se escribe igual, pero hay cosas que quieren decir otra: `\s`, `\w`, `\d`, `\b`, `$` y el punto.
+namespace testarudo.js
+
+// Lo que va dentro de unos corchetes para decir \s, \w, \d y sus contrarios, con las letras de JavaScript
+const DENTRO_S: str = r"\x{9}-\x{d}\x{20}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}"
+const DENTRO_NO_S: str = r"\x{0}-\x{8}\x{e}-\x{1f}\x{21}-\x{9f}\x{a1}-\x{167f}\x{1681}-\x{1fff}\x{200b}-\x{2027}\x{202a}-\x{202e}\x{2030}-\x{205e}\x{2060}-\x{2fff}\x{3001}-\x{fefe}\x{ff00}-\x{10ffff}"
+const DENTRO_W: str = "0-9A-Z_a-z"
+const DENTRO_NO_W: str = r"\x{0}-\x{2f}\x{3a}-\x{40}\x{5b}-\x{5e}\x{60}\x{7b}-\x{10ffff}"
+const DENTRO_D: str = "0-9"
+const DENTRO_NO_D: str = r"\x{0}-\x{2f}\x{3a}-\x{10ffff}"
+
+// El borde de una palabra: a un lado hay letra y al otro no
+const BORDE: str = "(?:(?<=[0-9A-Z_a-z])(?![0-9A-Z_a-z])|(?<![0-9A-Z_a-z])(?=[0-9A-Z_a-z]))"
+const NO_BORDE: str = "(?:(?<=[0-9A-Z_a-z])(?=[0-9A-Z_a-z])|(?<![0-9A-Z_a-z])(?![0-9A-Z_a-z]))"
+
+// Principio y final. Con la m, los de cada línea, y JavaScript toma por línea nueva cuatro letras
+const FIN_DE_LINEA: str = r"\x{a}\x{d}\x{2028}\x{2029}"
+
+/// El patrón por el que se va leyendo.
+priv struct Lector { priv letras: Vec<u32>, priv at: u64, priv lineas: bool, priv todo: bool }
+
+/// La letra que está `n` más allá, o 0 si ya no hay.
+priv fn mira(l: Lector, n: u64) -> u32 {
+    if l.at + n < l.letras.len() { l.letras[l.at + n] } else { 0 }
+}
+
+/// El patrón, escrito para el motor de Blood. `lineas` es la bandera `m` y `todo`, la `s`.
+priv fn traduce(patron: str, lineas: bool, todo: bool) -> str {
+    let letras: Vec<u32> = []
+    for c: u32 in patron.chars() { letras.push(c) }
+    let l = Lector { letras, at: 0, lineas, todo }
+    let r = ""
+    while l.at < l.letras.len() { trozo(mut l, mut r) }
+    r
+}
+
+/// Un trozo de fuera de los corchetes.
+priv fn trozo(mut l: Lector, mut r: str) {
+    let c = mira(l, 0)
+    if c == '\\' {
+        escapado(mut l, mut r, false)
+        return
+    }
+    if c == '[' {
+        corchetes(mut l, mut r)
+        return
+    }
+    l.at += 1
+    if c == '^' {
+        r.push(if l.lineas { "(?:\\A|(?<=[$FIN_DE_LINEA]))" } else { r"\A" })
+    } else if c == '$' {
+        r.push(if l.lineas { "(?:\\z|(?=[$FIN_DE_LINEA]))" } else { r"\z" })
+    } else if c == '.' {
+        r.push(if l.todo { "(?s:.)" } else { "[^$FIN_DE_LINEA]" })
+    } else if c == '{' && !es_cuantas(l) {
+        r.push(r"\{") // una llave suelta es una letra más
+    } else {
+        pon_letra(mut r, c)
+    }
+}
+
+/// Si detrás de una llave viene `3}`, `3,}` o `3,5}`.
+priv fn es_cuantas(l: Lector) -> bool {
+    let n: u64 = 0
+    while es_cifra(mira(l, n)) { n += 1 }
+    if n == 0 { return false }
+    if mira(l, n) == ',' {
+        n += 1
+        while es_cifra(mira(l, n)) { n += 1 }
+    }
+    mira(l, n) == '}'
+}
+
+/// Una clase `[…]`. En JavaScript `[^]` es cualquier letra y `[]`, ninguna.
+priv fn corchetes(mut l: Lector, mut r: str) {
+    l.at += 1
+    let negada = mira(l, 0) == '^'
+    if negada { l.at += 1 }
+    if mira(l, 0) == ']' {
+        l.at += 1
+        r.push(if negada { "(?s:.)" } else { "(?!)" })
+        return
+    }
+    r.push(if negada { "[^" } else { "[" })
+    while l.at < l.letras.len() && mira(l, 0) != ']' {
+        let c = mira(l, 0)
+        if c == '\\' {
+            escapado(mut l, mut r, true)
+        } else {
+            if c == '[' { r.push("\\") }
+            pon_letra(mut r, c)
+            l.at += 1
+        }
+    }
+    l.at += 1
+    r.push("]")
+}
+
+/// Lo que empieza por una barra. `dentro` dice si va dentro de unos corchetes.
+priv fn escapado(mut l: Lector, mut r: str, dentro: bool) {
+    let c = mira(l, 1)
+    l.at += 2
+    match c {
+        's' => r.push(si_dentro(DENTRO_S, dentro)),
+        'S' => r.push(si_dentro(DENTRO_NO_S, dentro)),
+        'w' => r.push(si_dentro(DENTRO_W, dentro)),
+        'W' => r.push(si_dentro(DENTRO_NO_W, dentro)),
+        'd' => r.push(si_dentro(DENTRO_D, dentro)),
+        'D' => r.push(si_dentro(DENTRO_NO_D, dentro)),
+        'b' => r.push(if dentro { r"\x{8}" } else { BORDE }),
+        'B' => r.push(NO_BORDE),
+        'v' => r.push(r"\x{b}"),
+        'u' | 'x' => por_numero(mut l, mut r, c),
+        'p' | 'P' => {
+            r.push("\\")
+            pon_letra(mut r, c)
+            while l.at < l.letras.len() && mira(l, 0) != '}' { copia(mut l, mut r) }
+            copia(mut l, mut r)
+        },
+        _ => {
+            // Las que quieren decir lo mismo en los dos sitios. Otra letra con una barra es esa letra
+            if c < 0x80 && std.text.is_ascii_alpha(c.to_u8()) && !"fnrtkc".contains(una(c)) {
+                pon_letra(mut r, c)
+            } else {
+                r.push("\\")
+                pon_letra(mut r, c)
+            }
+        },
+    }
+}
+
+/// Pasa la letra siguiente tal cual.
+priv fn copia(mut l: Lector, mut r: str) {
+    if l.at < l.letras.len() { pon_letra(mut r, mira(l, 0)) }
+    l.at += 1
+}
+
+/// Con sus corchetes, si no los lleva ya.
+priv fn si_dentro(clase: str, dentro: bool) -> str { if dentro { clase.clone() } else { "[$clase]" } }
+
+/// Una letra como texto.
+priv fn una(c: u32) -> str {
+    let r = ""
+    pon_letra(mut r, c)
+    r
+}
+
+/// `\x41`, `\u0041`, `\u{1f600}` y las dos mitades seguidas `\ud83d\ude00`.
+priv fn por_numero(mut l: Lector, mut r: str, c: u32) {
+    if c == 'u' && mira(l, 0) == '{' {
+        let n: u64 = 1
+        while mira(l, n) != '}' && mira(l, n) != 0 { n += 1 }
+        r.push(r"\x{")
+        for i in 1..n { pon_letra(mut r, mira(l, i)) }
+        r.push("}")
+        l.at += n + 1
+        return
+    }
+    let cifras: u64 = if c == 'x' { 2 } else { 4 }
+    let n = de_hexa(l, 0, cifras)
+    l.at += cifras
+    if n >= 0xd800 && n < 0xdc00 && mira(l, 0) == '\\' && mira(l, 1) == 'u' {
+        let baja = de_hexa(l, 2, 4)
+        l.at += 6
+        n = 0x10000 + ((n - 0xd800) << 10) + (baja - 0xdc00)
+    }
+    r.push(r"\x{")
+    r.push_hex_u64(n.to_u64(), 1)
+    r.push("}")
+}
+
+/// El número que hay escrito con `cifras` cifras en base 16 a partir de `desde`.
+priv fn de_hexa(l: Lector, desde: u64, cifras: u64) -> u32 {
+    let n: u32 = 0
+    for i in desde..desde + cifras {
+        let c = mira(l, i)
+        let v = if es_cifra(c) { c - '0' } else { (c | 32) - 'a' + 10 }
+        n = n * 16 + v
+    }
+    n
+}

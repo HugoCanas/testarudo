@@ -1,0 +1,126 @@
+/// Los textos como los trata JavaScript. Allí un texto se cuenta en trozos de 16 bits (UTF-16) y aquí en
+/// octetos (UTF-8): casi todo lo que hay en este archivo es para que las cuentas salgan iguales.
+namespace testarudo.js
+
+/// Lo que se pone donde JavaScript dejaría media letra: un `str` de Blood no puede guardarla.
+const MEDIA_LETRA: str = "\u{fffd}"
+
+/// Cuántos trozos de 16 bits ocupa una letra: los emoji y otras pocas ocupan dos.
+priv fn trozos_de(c: u32) -> u64 { if c > 0xffff { 2 } else { 1 } }
+
+/// Cuántos octetos ocupa una letra.
+priv fn octetos_de(c: u32) -> u64 {
+    if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }
+}
+
+/// `s.length`
+pub fn largo(s: str) -> u64 {
+    let n: u64 = 0
+    for c: u32 in s.chars() { n += trozos_de(c) }
+    n
+}
+
+/// En qué octeto empieza el trozo de 16 bits `k`. Si cae en mitad de un emoji, el del emoji.
+/// Pasado el final, el final.
+pub fn a_octeto(s: str, k: u64) -> u64 {
+    let van: u64 = 0
+    for (at, c) in s.char_indices() {
+        if van + trozos_de(c) > k { return at }
+        van += trozos_de(c)
+    }
+    s.len()
+}
+
+/// Lo contrario: el `index` que daría JavaScript para el octeto `at`.
+pub fn a_trozo(s: str, at: u64) -> u64 {
+    let van: u64 = 0
+    for (i, c) in s.char_indices() {
+        if i >= at { return van }
+        van += trozos_de(c)
+    }
+    van
+}
+
+/// Un sitio de `slice`: los negativos se cuentan desde el final, y nunca se sale del texto.
+priv fn sitio(k: i64, n: u64) -> u64 {
+    let fin = n.to_i64()
+    let dentro = if k < 0 { std.num.max(fin + k, 0) } else { std.num.min(k, fin) }
+    dentro.to_u64()
+}
+
+/// `s.slice(desde, hasta)`. Si el corte parte un emoji por la mitad, JavaScript deja media letra y aquí
+/// queda `\u{fffd}`, que es lo mismo que sale de JavaScript en cuanto se escribe en un archivo.
+pub fn corta(s: str, desde: i64, hasta: i64) -> str {
+    let n = largo(s)
+    let a = sitio(desde, n)
+    let b = sitio(hasta, n)
+    if a >= b { return "" }
+    let r = ""
+    let van: u64 = 0
+    for c: u32 in s.chars() {
+        let fin = van + trozos_de(c)
+        if van >= b { break }
+        if van >= a && fin <= b {
+            pon_letra(mut r, c)
+        } else if fin > a {
+            r.push(MEDIA_LETRA)
+        }
+        van = fin
+    }
+    r
+}
+
+/// `s.slice(desde)`
+pub fn corta_desde(s: str, desde: i64) -> str { corta(s, desde, std.i64.MAX) }
+
+/// Añade una letra a un texto, por su número.
+pub fn pon_letra(mut s: str, c: u32) { s.push_char(std.text.Char(c)) }
+
+/// Lo que JavaScript toma por espacio (`\s` y `trim`). Es la lista de Unicode sin `\u{85}` y con `\u{feff}`.
+pub fn es_espacio(c: u32) -> bool {
+    c == 0xfeff || (c != 0x85 && std.text.is_whitespace(std.text.Char(c)))
+}
+
+/// `s.trimStart()`
+pub fn recorta_inicio(s: str) -> str {
+    for (at, c) in s.char_indices() {
+        if !es_espacio(c) { return s[at..].clone() }
+    }
+    ""
+}
+
+/// `s.trimEnd()`
+pub fn recorta_fin(s: str) -> str {
+    let fin: u64 = 0
+    for (at, c) in s.char_indices() {
+        if !es_espacio(c) { fin = at + octetos_de(c) }
+    }
+    s[..fin].clone()
+}
+
+/// `s.trim()`. El `trim` de Blood solo mira los espacios de ASCII.
+pub fn recorta(s: str) -> str { recorta_fin(recorta_inicio(s)) }
+
+/// `s.replace(/\s+/g, por)`
+pub fn cambia_espacios(s: str, por: str) -> str {
+    let r = ""
+    let en_hueco = false
+    for c: u32 in s.chars() {
+        let hueco = es_espacio(c)
+        if !hueco {
+            pon_letra(mut r, c)
+        } else if !en_hueco {
+            r.push(por)
+        }
+        en_hueco = hueco
+    }
+    r
+}
+
+/// `s.indexOf(que)`, contado como en JavaScript. Si no está, `.None` en vez de -1.
+pub fn indice_de(s: str, que: str) -> Option<u64> {
+    match try s.find(que) {
+        .Ok(at) => .Some(a_trozo(s, at)),
+        .Err(_) => .None,
+    }
+}

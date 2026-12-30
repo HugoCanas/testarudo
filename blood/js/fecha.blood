@@ -1,0 +1,98 @@
+/// Las fechas como `new Date(…)`: un momento son los milisegundos desde 1970, y el año, el mes o la hora
+/// salen de mirarlo con el reloj de un sitio, con sus cambios de hora. Los meses van de 0 a 11.
+namespace testarudo.js
+
+const MS_DIA: i64 = 86_400_000
+
+/// Un momento visto en un reloj: lo que darían `getFullYear`, `getMonth`, `getDate`, `getHours`… y `getDay`
+/// (0 es domingo).
+@derive(Copy, Eq, Show)
+pub struct Partes {
+    pub ano: i64
+    pub mes: i64 = 0
+    pub dia: i64 = 1
+    pub hora: i64 = 0
+    pub minuto: i64 = 0
+    pub segundo: i64 = 0
+    pub ms: i64 = 0
+    pub semana: i64 = 0
+}
+
+/// El reloj de este ordenador, el que usa JavaScript: el que diga `TZ` o, si no, el del sistema. Si no se
+/// puede leer, el de Londres sin cambios de hora (UTC).
+pub fn zona_de_aqui() -> time.TimeZone needs { std.sys.Env, std.sys.Fs } {
+    let nombre = std.sys.Env.var_non_empty("TZ") ?? ""
+    if !nombre.is_empty() { return zona(nombre) }
+    try { time.TimeZone.parse(std.sys.Fs.read("/etc/localtime")?)? } catch {
+        std.sys.IoError { .. } | time.TzError { .. } => time.TimeZone.utc(),
+    }
+}
+
+/// El reloj de un sitio por su nombre, como `Europe/Madrid`. Si no se conoce, UTC.
+pub fn zona(nombre: str) -> time.TimeZone needs { std.sys.Fs } {
+    try { time.load_system(nombre)? } catch {
+        std.sys.IoError { .. } | time.TzError { .. } => time.TimeZone.utc(),
+    }
+}
+
+/// `new Date(momento)`, visto en el reloj `z`.
+pub fn partes_de(z: time.TimeZone, momento: i64) -> Partes {
+    let corre = z.offset_at(std.i64.div_floor(momento, 1000)).offset_secs.to_i64()
+    parte_ms(momento + corre * 1000)
+}
+
+/// Los milisegundos desde 1970 de un reloj, partidos en día y hora.
+priv fn parte_ms(total: i64) -> Partes {
+    let dias = std.i64.div_floor(total, MS_DIA)
+    let resto = total - dias * MS_DIA
+    let d = std.time.civil_from_days(dias)
+    Partes {
+        ano: d.year.to_i64(),
+        mes: d.month.to_i64() - 1,
+        dia: d.day.to_i64(),
+        hora: resto / 3_600_000,
+        minuto: resto / 60_000 % 60,
+        segundo: resto / 1000 % 60,
+        ms: resto % 1000,
+        semana: std.i64.rem_floor(dias + 4, 7), // el 1 de enero de 1970 fue jueves
+    }
+}
+
+/// `new Date(ano, mes, dia, hora, minuto, segundo, ms).getTime()`. Lo que se pasa sigue contando: el 32 de
+/// enero es el 1 de febrero y el día 0, el último del mes de antes. No mira `semana`. Para sumar tres días:
+/// `momento_de(z, Partes { dia: p.dia + 3, ..p })`, que es lo que hace `setDate(getDate() + 3)`.
+/// Una cosa no la hace: JavaScript toma los años del 0 al 99 por 1900 y pico.
+pub fn momento_de(z: time.TimeZone, p: Partes) -> i64 {
+    let local = ms_seguidos(p)
+    let segundos = std.i64.div_floor(local, 1000)
+    let corre = match z.resolve_local(segundos) {
+        .Unique(x) => x.offset_secs,
+        .Ambiguous { earlier, .. } => earlier.offset_secs, // la hora que se repite en otoño: la primera vez
+        .Gap { before, .. } => before.offset_secs, // la que no existe en primavera: como si no hubiera cambiado
+    }
+    local - corre.to_i64() * 1000
+}
+
+/// `Date.UTC(…)`: lo mismo, sin mirar ningún reloj.
+priv fn ms_seguidos(p: Partes) -> i64 {
+    let ano = p.ano + std.i64.div_floor(p.mes, 12)
+    let mes = std.i64.rem_floor(p.mes, 12) + 1
+    let primero = std.time.Date { year: ano.to_i32(), month: std.time.Month(mes.to_u8()), day: 1 }
+    let dias = std.time.days_from_civil(primero) + p.dia - 1
+    dias * MS_DIA + p.hora * 3_600_000 + p.minuto * 60_000 + p.segundo * 1000 + p.ms
+}
+
+/// `new Date(momento).toISOString()`, para los años del 0 al 9999.
+pub fn en_iso(momento: i64) -> str {
+    let p = parte_ms(momento)
+    let dia = "${con_ceros(p.ano, 4)}-${con_ceros(p.mes + 1, 2)}-${con_ceros(p.dia, 2)}"
+    let hora = "${con_ceros(p.hora, 2)}:${con_ceros(p.minuto, 2)}:${con_ceros(p.segundo, 2)}"
+    "${dia}T$hora.${con_ceros(p.ms, 3)}Z"
+}
+
+/// `String(n).padStart(ancho, std.text.Char('0'))`, para números que no son negativos.
+pub fn con_ceros(n: i64, ancho: u64) -> str {
+    let r = ""
+    r.push_u64_pad_start(n.to_u64(), ancho, std.text.Char('0'))
+    r
+}

@@ -1,0 +1,80 @@
+/// Quitar los acentos: `s.normalize('NFD').replace(/\p{M}/gu, '')`, que en Testarudo sale en casi todo.
+/// Blood 0.0.26 no lo trae hecho.
+namespace testarudo.js
+
+/// La primera sílaba coreana de Unicode y la última: van en orden, y por eso se parten con una cuenta.
+const SILABA_PRIMERA: u32 = 0xac00
+const SILABA_ULTIMA: u32 = 0xd7a3
+
+/// `s.normalize('NFD')`: cada letra con acento, partida en la letra y su acento.
+pub fn descompuesta(s: str) -> str {
+    if std.text.is_ascii(s) { return s.clone() }
+    let letras: Vec<u32> = []
+    for c: u32 in s.chars() { parte(c, mut letras) }
+    ordena_marcas(mut letras)
+    let r = ""
+    for c in letras { pon_letra(mut r, c) }
+    r
+}
+
+/// Añade `c` a la lista, o sus partes si se puede partir.
+priv fn parte(c: u32, mut letras: Vec<u32>) {
+    if c >= SILABA_PRIMERA && c <= SILABA_ULTIMA {
+        parte_silaba(c - SILABA_PRIMERA, mut letras)
+        return
+    }
+    match en_varias(testarudo.js.tablas.PARTIDA, c) {
+        .None => letras.push(c),
+        .Some((a, b)) => for i in a..b { letras.push(testarudo.js.tablas.PARTIDA_PARTES[i]) },
+    }
+}
+
+/// Una sílaba coreana son dos o tres letras: 19 primeras, 21 segundas y 27 terceras o ninguna.
+priv fn parte_silaba(n: u32, mut letras: Vec<u32>) {
+    letras.push(0x1100 + n / 588)
+    letras.push(0x1161 + n % 588 / 28)
+    if n % 28 > 0 { letras.push(0x11a7 + n % 28) }
+}
+
+/// En qué turno va una marca. Las letras y las marcas que no se mueven dan 0.
+priv fn turno(c: u32) -> u32 {
+    if c < 0x300 { return 0 }
+    let l: [u32] = testarudo.js.tablas.ORDEN
+    let a: u64 = 0
+    let b = l.len() / 3
+    while a < b {
+        let m = (a + b) / 2
+        if c < l[m * 3] {
+            b = m
+        } else if c > l[m * 3 + 1] {
+            a = m + 1
+        } else {
+            return l[m * 3 + 2]
+        }
+    }
+    0
+}
+
+/// Pone en orden las marcas que van seguidas, sin cambiar las que tienen el mismo turno.
+priv fn ordena_marcas(mut letras: Vec<u32>) {
+    for i in 1..letras.len() {
+        let c = letras[i]
+        let suyo = turno(c)
+        let j = i
+        while suyo > 0 && j > 0 && turno(letras[j - 1]) > suyo {
+            letras[j] = letras[j - 1]
+            j -= 1
+        }
+        letras[j] = c
+    }
+}
+
+/// `s.normalize('NFD').replace(/\p{M}/gu, '')`
+pub fn sin_marcas(s: str) -> str {
+    if std.text.is_ascii(s) { return s.clone() }
+    let r = ""
+    for c: u32 in descompuesta(s).chars() {
+        if !es_marca(c) { pon_letra(mut r, c) }
+    }
+    r
+}

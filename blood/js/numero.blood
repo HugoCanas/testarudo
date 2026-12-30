@@ -1,0 +1,76 @@
+/// Los números escritos como los escribe JavaScript, que solo tiene números con decimales (`f64`).
+namespace testarudo.js
+
+/// `String(x)`: las cifras justas para que al leerlas salga el mismo número.
+pub fn de_numero(x: f64) -> str {
+    if x.is_nan() { return "NaN" }
+    if x == 0.0 { return "0" }
+    if x < 0.0 { return "-${de_numero(-x)}" }
+    if !x.is_finite() { return "Infinity" }
+    let (cifras, punto) = cifras_de(x)
+    coloca(cifras, punto)
+}
+
+/// Las cifras de `x` sin ceros de más, y cuántas van delante del punto (puede ser menos de cero).
+priv fn cifras_de(x: f64) -> (str, i64) {
+    let escrito = ""
+    escrito.push_f64_shortest_compact(x)
+    let (numero, exponente) = separa_exponente(escrito)
+    let cifras = ""
+    let punto: i64 = 0
+    let tras_punto = false
+    for c: u32 in numero.chars() {
+        if c == '.' {
+            tras_punto = true
+        } else if c == '0' && cifras.is_empty() {
+            if tras_punto { punto -= 1 }
+        } else {
+            pon_letra(mut cifras, c)
+            if !tras_punto { punto += 1 }
+        }
+    }
+    while cifras.ends_with("0") { cifras = cifras[..cifras.len() - 1].clone() }
+    (cifras, punto + exponente)
+}
+
+/// Parte `1.5e-7` en `1.5` y -7. Sin `e`, el exponente es 0.
+priv fn separa_exponente(escrito: str) -> (str, i64) {
+    let e = escrito.find("e") ?? escrito.len()
+    if e == escrito.len() { return (escrito.clone(), 0) }
+    let detras: str = escrito[e + 1..].clone()
+    (escrito[..e].clone(), std.num.parse_i64(detras.replace("+", "")) ?? 0)
+}
+
+/// Pone el punto donde lo pone JavaScript: con `e` solo si es enorme (desde 1e21) o muy pequeño (hasta 1e-7).
+priv fn coloca(cifras: str, punto: i64) -> str {
+    let n = cifras.len().to_i64()
+    if punto > 21 || punto < -5 {
+        let resto = if n > 1 { ".${cifras[1..]}" } else { "" }
+        let signo = if punto > 0 { "+" } else { "" }
+        return "${cifras[..1]}${resto}e$signo${punto - 1}"
+    }
+    if punto <= 0 { return "0.${ceros(-punto)}$cifras" }
+    if n <= punto { return "$cifras${ceros(punto - n)}" }
+    "${cifras[..punto.to_u64()]}.${cifras[punto.to_u64()..]}"
+}
+
+/// `'0'.repeat(n)`
+priv fn ceros(n: i64) -> str {
+    let r = ""
+    for _ in 0..n { r.push("0") }
+    r
+}
+
+/// `Math.round(x)`: el medio va siempre hacia arriba, también en los negativos. De -0,5 a 0 da -0.
+pub fn redondea(x: f64) -> f64 {
+    let abajo = x.floor()
+    if x - abajo < 0.5 { abajo } else if abajo == -1.0 { -0.0 } else { abajo + 1.0 }
+}
+
+/// `/^\d+$/`: si son solo cifras del 0 al 9, y al menos una.
+pub fn son_cifras(s: str) -> bool {
+    for c: u32 in s.chars() {
+        if !es_cifra(c) { return false }
+    }
+    !s.is_empty()
+}

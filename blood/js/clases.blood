@@ -1,0 +1,68 @@
+/// Qué es cada letra, con las mismas clases que las expresiones regulares de JavaScript. Se lee de las
+/// tablas de tablas.mjs, que son las del Unicode de Node.
+namespace testarudo.js
+
+/// Busca `c` en unos tramos [primera, última] puestos en orden, partiendo la lista por la mitad cada vez.
+priv fn en_tramos(tramos: [u32], c: u32) -> bool {
+    let a: u64 = 0
+    let b = tramos.len() / 2
+    while a < b {
+        let m = (a + b) / 2
+        if c < tramos[m * 2] {
+            b = m
+        } else if c > tramos[m * 2 + 1] {
+            a = m + 1
+        } else {
+            return true
+        }
+    }
+    false
+}
+
+/// `\p{L}`
+pub fn es_letra(c: u32) -> bool {
+    if c < 0x80 { (c | 32) >= 'a' && (c | 32) <= 'z' } else { en_tramos(testarudo.js.tablas.LETRA, c) }
+}
+
+/// `\p{N}`
+pub fn es_numero(c: u32) -> bool {
+    if c < 0x80 { es_cifra(c) } else { en_tramos(testarudo.js.tablas.NUMERO, c) }
+}
+
+/// `\p{M}`: los acentos y demás marcas que van sueltos.
+pub fn es_marca(c: u32) -> bool { c >= 0x300 && en_tramos(testarudo.js.tablas.MARCA, c) }
+
+/// `\p{Lu}`
+pub fn es_mayuscula(c: u32) -> bool { en_tramos(testarudo.js.tablas.MAYUSCULA, c) }
+
+/// `\p{So}`: dibujos, casi todos los emoji.
+pub fn es_simbolo(c: u32) -> bool { c >= 0x80 && en_tramos(testarudo.js.tablas.SIMBOLO, c) }
+
+/// `\p{Co}`: las que cada letra usa para sus propios iconos.
+pub fn es_privada(c: u32) -> bool { c >= 0xe000 && en_tramos(testarudo.js.tablas.PRIVADA, c) }
+
+/// `\d`: solo del 0 al 9, también con la `u`.
+pub fn es_cifra(c: u32) -> bool { c >= '0' && c <= '9' }
+
+/// `\w`: solo letras sin acento, cifras y `_`, también con la `u`.
+pub fn es_de_palabra(c: u32) -> bool {
+    es_cifra(c) || c == '_' || ((c | 32) >= 'a' && (c | 32) <= 'z' && c < 0x80)
+}
+
+/// `\p{Cased}`: las que tienen mayúscula y minúscula.
+priv fn tiene_caja(c: u32) -> bool { en_tramos(testarudo.js.tablas.CON_CAJA, c) }
+
+/// `\p{Case_Ignorable}`: las que no cuentan para saber si una palabra sigue.
+priv fn no_cuenta(c: u32) -> bool { en_tramos(testarudo.js.tablas.SIN_CONTAR, c) }
+
+/// En las tablas de letras que se vuelven varias, desde dónde y hasta dónde están las de `c`.
+priv fn en_varias(tabla: [u32], c: u32) -> Option<(u64, u64)> {
+    let a: u64 = 0
+    let b = tabla.len() / 2 - 1
+    while a < b {
+        let m = (a + b) / 2
+        if tabla[m * 2] == c { return .Some((tabla[m * 2 + 1].to_u64(), tabla[m * 2 + 3].to_u64())) }
+        if tabla[m * 2] < c { a = m + 1 } else { b = m }
+    }
+    .None
+}

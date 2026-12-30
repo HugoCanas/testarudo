@@ -1,0 +1,4 @@
+# Lo que sale al compilar: se vuelve a hacer con blood build
+salida/
+.blood/
+.blood-test/
