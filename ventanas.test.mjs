@@ -88,7 +88,7 @@ test('en un Windows de verdad: se hace algo en un programa y sale la guía, con 
 
     // Lo mismo, entero: la ventana de Testarudo, que se aparta y vuelve, y el botón de Terminar de su ventanita
     g.cierra(); g = undefined; const cual = async (titulo) => (await manos.pide('ventanas')).find((x) => x.titulo.startsWith(titulo)), pantalla = async (n) => { if (process.env.TESTARUDO_FOTOS) await manos.pide('pantalla', { a: join(process.env.TESTARUDO_FOTOS, `${n}.png`) }); };
-    const r = await ensena({ titulo: 'Guardar un contacto', programa: true, carpetas: join(d, 'guias'), avisa: (x) => t.diagnostic(x), async alGrabar() {
+    const r = await ensena({ titulo: 'Guardar un contacto', programa: true, senal: t.signal, carpetas: join(d, 'guias'), avisa: (x) => t.diagnostic(x), async alGrabar() {
       await pausa(3000); await manos.pide('delante', { ventana: w.ventana }); await toca('textbox', 'Contacto:'); await escribe('Fontanero', true); await toca('button', 'Guardar'); await pausa(800);
       const mando = await cual('Grabando'); assert.ok(mando, 'se ve la ventanita'); assert.ok(!(await cual('Guardar un contacto')), 'la ventana de Testarudo se ha apartado'); await pantalla('grabando'); await toca('button', 'Terminar', mando.ventana);
     }, async alEditar(m) { await pausa(1500); assert.ok(await cual('Guardar un contacto'), 'y al acabar vuelve'); await pantalla('retocar'); await m.close(); } });

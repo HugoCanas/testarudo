@@ -87,5 +87,7 @@ it('en un Windows: se instala con doble clic, se abre desde su icono, se pone al
       const r = await porCmd((await apuntado()).QuietUninstallString); t.diagnostic(r.sale); assert.equal(r.codigo, 0, r.sale); assert.ok(r.sale.includes(hecho) && r.sale.includes(datos), 'dice dónde queda'); assert.deepEqual(await suyos(), []); for (const x of [base, menu, icono]) assert.ok(!existsSync(x), `${x}: ${existsSync(x) && readdirSync(x)}`); assert.equal(await apuntado(), undefined); assert.equal(await tarea(), '');
       assert.equal(readFileSync(join(datos, 'datos'), 'utf8'), 'lo mío'); assert.ok(existsSync(join(hecho, 'guias', 'mía', 'guia.json'))); assert.equal(readFileSync(join(hecho, 'sesiones', 'clase', 'a.txt'), 'utf8'), 'deberes', 'lo de clase, que estaba al lado del programa, se aparta');
     });
-  } finally { web?.close(); web?.closeAllConnections(); if (existsSync(join(programa, 'windows', 'instala.ps1'))) { t.diagnostic(registro()); await corre('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(AQUI, 'windows', 'instala.ps1'), '-Quita', '-Si'], { env }); } }
+  } finally { web?.close(); web?.closeAllConnections(); if (existsSync(join(programa, 'windows', 'instala.ps1'))) { t.diagnostic(registro()); await corre('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(AQUI, 'windows', 'instala.ps1'), '-Quita', '-Si'], { env }); }
+    await corre('taskkill.exe', ['/F', '/T', '/IM', 'msedge.exe'], { env }); // la página se ha abierto en el Edge de GitHub (esto no se pasa en otro sitio): si se queda ahí, sus cuadros se comen los clics de las pruebas de después
+  }
 });
