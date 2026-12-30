@@ -61,9 +61,15 @@ export function datoDe(nombre, valor = '', id = '') {
   return DE_CAMPO.find(([, r]) => r.test(nombre) || r.test(id))?.[0] ?? DE_VALOR.find(([, r, vale = () => true]) => (valor.match(r) ?? []).some((x) => vale(x) && x.length > valor.trim().length * 0.6))?.[0];
 }
 
+const FAMILIA = { a: 'aáàâä', e: 'eéèêë', i: 'iíìîï', o: 'oóòôö', u: 'uúùûü', n: 'nñ', c: 'cç' };
+/** Cómo encontrar algo de la persona aunque salga en mayúsculas, sin acentos o, si es un número, partido con espacios. */
+export function comoSeLee(v) {
+  const fijo = (s) => [...s.normalize('NFC')].map((x) => { const f = FAMILIA[x.normalize('NFD')[0].toLowerCase()]; return f ? `[${f}]` : /\s/.test(x) ? '\\s+' : x.replace(/[.*+?^${}()|[\]\\]/, '\\$&'); }).join(''), cifras = v.replace(/[\s.-]/g, ''), n = /^\+?\d{4,}$/.test(cifras) && cifras.replace(/^\+\d\d(?=\d{9}$)/, '');
+  return n ? new RegExp(`(?<!\\d)(?:\\+\\d{2}[ .-]?)?${[...n].map(fijo).join('[ .-]?')}(?!\\d)`, 'gu') : v.length > 5 ? new RegExp(fijo(v), 'giu') : new RegExp(`(?<![\\p{L}\\d])${fijo(v)}(?![\\p{L}\\d])`, 'giu');
+}
 /** De los renglones leídos en una foto, los trozos que enseñan algo de alguien: los que tienen pinta de correo, teléfono, DNI o tarjeta, y lo que haya escrito esta persona en esas casillas. En tanto por ciento de la foto. */
 export function deAlguien(renglones, [ancho, alto], mios = []) {
-  const propios = mios.filter(([v]) => v.length > 2).map(([v, d]) => [d, new RegExp(`(?<![\\p{L}\\d])${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\d])`, 'giu')]), sale = [];
+  const propios = mios.filter(([v]) => v.trim().length > 2).map(([v, d]) => [d, comoSeLee(v.trim())]), sale = [];
   for (const r of renglones) {
     let t = ''; const sitios = r.map((p) => { const de = t ? t.length + 1 : 0; t += (t ? ' ' : '') + p.t; return [de, t.length, p.c]; });
     for (const [dato, regla, vale = () => true] of [...DE_VALOR, ...propios]) for (const m of t.matchAll(regla)) {

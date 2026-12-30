@@ -11,7 +11,7 @@ import { di, LENGUA } from './idioma.mjs';
 import { dicho } from './manos-web.mjs';
 import { alEscribir, alPulsar, alTeclear, esCaja, esDocumento, EXPLORADOR, liso, noSeAbre, PRESTADA, renglon, suenaAClave, tecla, vetado } from './cautela.mjs';
 import { cambios, corta, firma, llamado, localiza, resumen } from './pantalla.mjs';
-import { deAlguien, instalados, lee, ventanas } from './ventanas.mjs';
+import { comoSeLee, deAlguien, instalados, lee, ventanas } from './ventanas.mjs';
 
 export { pesa, tecla, vetado } from './cautela.mjs';
 export const PUEDE_AQUI = ['pulsa', 'doble', 'escribe', 'elige', 'tecla', 'rueda', 'espera'];
@@ -21,13 +21,13 @@ const datoDe = (texto) => { const [, pedido] = /^\s*\[(.+)\]\s*$/.exec(texto ?? 
 /** Lo que hay en la ventana, como una pantalla de pantalla.mjs. Los cuadros y menús que se le han abierto encima van detrás, cada uno en su sitio. Lo que está fuera de la vista no se cuenta. */
 export function deArbol(sueltos, principal) {
   // Windows los da por orden de cuál está más arriba: la principal tiene que ir primero, o un «¿Eliminar?» pasaría por la ventana de siempre
-  const l = [], suya = sueltos.findIndex((x) => x.ventana === principal), trozos = suya < 0 ? sueltos : [sueltos[suya], ...sueltos.toSpliced(suya, 1)], titulos = trozos.map((x) => x.titulo); let fuera = 0;
+  const l = [], suya = sueltos.findIndex((x) => x.ventana === principal), trozos = suya < 0 ? sueltos : [sueltos[suya], ...sueltos.toSpliced(suya, 1)], titulos = trozos.map((x) => x.titulo), cual = (n) => `${n.rol}|${n.nombre}|${n.caja}`, deMenu = new Set(trozos.slice(1).filter((x) => !x.titulo).flatMap((x) => x.nodos.filter((n) => n.nivel && n.nombre && n.caja).map(cual))); let fuera = 0; // un menú desplegado sale dos veces: suelto y dentro de la ventana
   for (const [i, { ventana, titulo = '', nodos }] of trozos.entries()) {
     const k = principal === undefined ? i : ventana !== principal; let salta = Infinity; // un cuadro sale también dentro de la ventana de la que cuelga: con una vez basta
     const menu = !titulo, lugar = k ? (menu ? 'menu' : `dialog "${corta(titulo, 60)}"`) : ''; if (k) l.push({ nivel: 0, rol: menu ? 'menu' : 'dialog', nombre: titulo, estado: [], valor: '', lugar: '', pista: '', ventana }); const dentro = [];
     for (const [j, n] of nodos.entries()) {
       dentro.length = n.nivel ?? 0; const yo = `${i}:${j}`, padres = dentro.filter(Boolean); dentro.push(yo);
-      if (n.nivel > salta) continue; salta = Infinity; if (n.nivel && n.rol === 'dialog' && n.nombre && titulos.some((t, j) => j !== i && t === n.nombre)) { salta = n.nivel; continue; }
+      if (n.nivel > salta) continue; salta = Infinity; if (n.nivel && n.rol === 'dialog' && n.nombre && titulos.some((t, j) => j !== i && t === n.nombre)) { salta = n.nivel; continue; } if (!k && deMenu.has(cual(n))) { salta = n.nivel; continue; }
       if (!n.nivel) continue; const es = n.es ?? [], rol = n.rol || (n.nombre && !n.nombre.endsWith(titulo || '\0') && 'group'); if (!rol) continue; if (es.includes('fuera') && !es.includes('focused')) { fuera++; continue; }
       l.push({ nivel: n.nivel - (k ? 0 : 1), rol, nombre: n.nombre ?? '', estado: es.filter((x) => !['fuera', 'clave', 'plegado'].includes(x)), valor: n.valor && n.valor !== n.nombre ? n.valor : '', lugar, pista: n.pista && n.pista !== n.nombre ? n.pista : '', id: n.id, i: n.i, caja: n.caja, ventana, clave: es.includes('clave'), abre: es.includes('plegado') || es.includes('expanded'), delante: !k, yo, dentro: padres });
     }
@@ -71,7 +71,7 @@ const abreInstalado = ({ id }) => new Promise((ok, no) => { const p = spawn(join
  * El ratón y el teclado son los de verdad: si la persona mueve el ratón a medias, para.
  */
 export function programas({ conQue = ventanas, leeFotos = lee, hay = instalados, lanza = abreInstalado, veta = vetado, avisa = () => {}, cabe = 6000, destinos = guardaEn('encargos'), quieto = 600000, tope = 20000, calma = 250 } = {}) {
-  let m, w, reloj, vez = 0, dados = [], mios = {}, nuestro = false, raton, copiado, previas = new Set(), menu, todo, unClic = false; // `vez` cambia al cerrar: lo que estaba a medias lo ve y para
+  let m, w, reloj, vez = 0, dados = [], mios = {}, nuestro = false, raton, tecleado, copiado, previas = new Set(), menu, todo, unClic = false; // `vez` cambia al cerrar: lo que estaba a medias lo ve y para
   const cual1 = (x) => (/^(javaw?|electron|pythonw?)$/i.test(x.exe) ? `${x.exe}|${x.pid}` : x.exe), dejados = new Set(), permitidos = new Set(), claves = new Set(), escrito = new Map(), tiene = () => ({ ...misDatos(), ...mios }), tapa = (t) => tapaDatos(t, tiene()), destapa = (t) => Object.entries(tiene()).reduce((s, [k, v]) => s.replaceAll(`[${TUYO[k]}]`, () => v), t);
   const parado = () => Object.assign(new Error(di`Parado.`), { parado: true }), una = (f) => { let ya; return async (x) => { if (ya) throw new Error(di`Eso ya está contestado.`); ya = true; return f(x); }; };
   const cierra = async () => { clearTimeout(reloj); const x = m; vez++; m = w = todo = undefined; dados = []; for (const y of [dejados, permitidos, claves, escrito, previas]) y.clear(); await x?.cierra(); }, descansa = () => { clearTimeout(reloj); reloj = setTimeout(cierra, quieto); reloj.unref?.(); };
@@ -146,7 +146,7 @@ export function programas({ conQue = ventanas, leeFotos = lee, hay = instalados,
     /** Hace esos pasos, uno detrás de otro. Si uno no se puede dar, para ahí y dice por qué. `vale` son las marcas de lo que la persona ha dicho que sí: cada una es de una cosa concreta, y se gasta. */
     async da(pasos, { desde = 0, vale, contado = [], conFoto } = {}) {
       if (!w) throw new Error(SIN_ABRIR()); const mia = vez, sigo = () => { if (vez !== mia) throw parado(); }, haz = async (que, x) => { sigo(); const r = await pide(que, x); sigo(); return r; };
-      await manos(); previas = new Set((await lista()).map((x) => x.ventana)); let l = await mira(), cerrada = !l; sigo(); if (cerrada) { w = undefined; throw CERRADA(); } const titulo0 = w.titulo, ventana0 = w.ventana, dichas = [...(vale ?? [])]; raton = (await haz('puntero')).punto;
+      await manos(); previas = new Set((await lista()).map((x) => x.ventana)); let l = await mira(), cerrada = !l; sigo(); if (cerrada) { w = undefined; throw CERRADA(); } const titulo0 = w.titulo, ventana0 = w.ventana, dichas = [...(vale ?? [])]; { const x = await haz('puntero'); raton = x.punto; tecleado = x.teclas; }
       for (const [i, crudo] of pasos.entries()) {
         if (i < desde) continue; if (i > desde) dichas.length = 0; const paso = { ...crudo }; if (typeof paso.texto === 'string') paso.texto = paso.texto.replace(/\r\n?/g, '\n'); if (!PUEDE_AQUI.includes(paso.accion)) throw new Error(di`No sé hacer «${paso.accion}». Lo que sé: ${PUEDE_AQUI.join(', ')}`); if (paso.en) paso.en = destapa(paso.en);
         const dato = paso.accion === 'escribe' ? datoDe(paso.texto) : undefined, digo = () => dicho({ ...paso, ...(dato && { texto: `[${TUYO[dato]}]` }) }, di), sigue = (marca) => una(async (x = {}) => { Object.assign(mios, x.datos); return yo.da(pasos, { desde: i, vale: x.datos ? undefined : [...(i === desde ? vale ?? [] : []), marca], contado, conFoto }); });
@@ -159,14 +159,14 @@ export function programas({ conQue = ventanas, leeFotos = lee, hay = instalados,
             if (e.estado.includes('disabled')) throw new Error(di`no se puede: está desactivado`); if (!e.caja && !e.punto) throw new Error(di`no se puede: no se ve en la pantalla`); if (e.nombre) paso.en = `${e.rol} "${e.nombre}"${/#\d+\s*$/.exec(paso.en)?.[0] ?? ''}`;
           }
           if (paso.accion === 'elige' && !paso.texto?.trim() && ['menuitem', 'option', 'tab', 'radio', 'button', 'treeitem', 'checkbox'].includes(e.rol)) paso.accion = 'pulsa'; // «elige Guardar como», en un menú, es pulsarlo
-          const ctx = () => ({ l, exe: w.exe, nuestro, todo: todo === v.ventana, lleva: (x) => (x === undefined ? escrito.has(v.ventana) : !!escrito.get(v.ventana)?.has(x)) }), anota = (x) => escrito.set(v.ventana, (escrito.get(v.ventana) ?? new Set()).add(x?.ventana ?? v.ventana)), PORQUE = { nose: paso.accion === 'tecla' ? di`no sé dónde está el cursor` : di`no sé qué hace, porque no tiene nombre`, abre: di`puede poner en marcha un programa`, mueve: di`cambia tus archivos de sitio o de nombre` };
+          const ctx = () => ({ l, exe: w.exe, titulo: w.titulo, nuestro, todo: todo === v.ventana, lleva: (x) => (x === undefined ? escrito.has(v.ventana) : !!escrito.get(v.ventana)?.has(x)) }), anota = (x) => escrito.set(v.ventana, (escrito.get(v.ventana) ?? new Set()).add(x?.ventana ?? v.ventana)), PORQUE = { nose: paso.accion === 'tecla' ? di`no sé dónde está el cursor` : di`no sé qué hace, porque no tiene nombre`, abre: di`puede poner en marcha un programa`, mueve: di`cambia tus archivos de sitio o de nombre` };
           /** Se para si lo que se va a hacer pesa y la persona no ha dicho que sí a esto mismo: la misma cosa, en la misma ventana, con lo mismo escrito y la misma pregunta. */
           const permiso = async ({ que, no, pega, cuadro = '', archivos, boton }, x, dice) => {
             if (no) throw new Error(no === 'clave' ? di`eso enseñaría una contraseña, y no lo pulso` : di`ahí no guardo: Windows lo abriría como un programa. Que lo guarde la persona`); if (pega && (copiado === undefined || (await haz('puntero')).portapapeles !== copiado)) throw COPIADO(); if (!que) return;
             const iguales = x ? l.filter((y) => y.rol === x.rol && y.nombre === x.nombre && y.lugar === x.lugar) : [], marca = JSON.stringify([w.ventana, w.exe, w.titulo, paso.accion, que, k, x && [x.rol, x.nombre, x.id, x.pista, x.lugar, iguales.indexOf(x), iguales.length], cuadro, archivos, boton, paso.texto, l.filter((y) => esCaja(y) && !y.oculta).map((y) => [y.nombre, y.valor])]), n = dichas.indexOf(marca); if (n >= 0) { dichas.splice(n, 1); return; }
             const porque = que.split('+').map((q) => PORQUE[q]).find(Boolean), frase = archivos?.nombre ? (archivos.carpeta ? di`Me he parado antes de guardar «${archivos.nombre}» en «${archivos.carpeta}»` : di`Me he parado antes de guardar «${archivos.nombre}»`) : `${dice}${que === 'cuadro' && liso(cuadro) ? `: «${corta(cuadro.replace(/\s+/g, ' ').trim(), 160)}»` : ''}`; throw { para: `${dichas.length ? `${di`Lo que había ha cambiado, así que lo pregunto otra vez`}. ` : ''}${frase}${porque ? `: ${porque}` : ''}`, x: x?.caja ? x : undefined, marca };
           };
-          const quieta = async () => { const [x, y] = (await haz('puntero')).punto; if (Math.hypot(x - raton[0], y - raton[1]) > 40) throw new Error(di`la persona ha movido el ratón, así que he parado. Pregúntale si sigues`); };
+          const quieta = async () => { const { punto: [x, y], teclas } = await haz('puntero'); if (teclas !== tecleado) throw new Error('la persona está escribiendo'); if (Math.hypot(x - raton[0], y - raton[1]) > 40) throw new Error(di`la persona ha movido el ratón, así que he parado. Pregúntale si sigues`); };
           const listo = async () => { if (!lista0) avisa(tapa(digo())); await haz('delante', { ...v, sin: !!lista0 || i > desde }); lista0 = true; await quieta(); }; // solo se pone delante al empezar: si la persona cambia de programa a medias, no se le quita
           const clic = async (x, veces = 1) => { await quieta(); raton = await haz('clic', { ...v, ...(x.punto ? { punto: x.punto } : { i: x.i, nombre: x.nombre }), veces }); await pausa(calma); }, conCopia = async (copia, f) => { const p0 = copia && (await haz('puntero')).portapapeles; await f(); if (!copia) return; await pausa(calma); const p1 = (await haz('puntero')).portapapeles; if (p1 !== p0) copiado = p1; };
           const eligeTodo = (x) => { if (/^(seleccionar|select) (todo|all)(?!\p{L})/u.test(liso(x.nombre))) todo = v.ventana; else if (esCaja(x)) todo = undefined; }; // sigue elegido aunque entremedias se haga otra cosa
@@ -216,9 +216,9 @@ export function programas({ conQue = ventanas, leeFotos = lee, hay = instalados,
 }
 /** El texto sin nada de la persona: ni lo que ha escrito Testarudo ni lo que ya ponía en la ventana. Un teléfono se reconoce aunque lleve espacios. */
 function tapaDatos(t = '', datos = {}) {
-  const l = Object.entries(datos).map(([k, v]) => [k, String(v).trim()]).filter(([k, v]) => v.length > 2 && TUYO[k]).sort((a, b) => b[1].length - a[1].length), FAMILIA = { a: 'aáàâä', e: 'eéèêë', i: 'iíìîï', o: 'oóòôö', u: 'uúùûü', n: 'nñ', c: 'cç' }, letra = (x) => FAMILIA[liso(x)], fijo = (s) => [...s.normalize('NFC')].map((x) => (letra(x) ? `[${letra(x)}]` : /\s/.test(x) ? '\\s+' : x.replace(/[.*+?^${}()|[\]\\]/, '\\$&'))).join('');
+  const l = Object.entries(datos).map(([k, v]) => [k, String(v).trim()]).filter(([k, v]) => v.length > 2 && TUYO[k]).sort((a, b) => b[1].length - a[1].length);
   const alto = (s) => s.toUpperCase();
-  for (const [k, v] of l) { const cifras = v.replace(/[\s.-]/g, ''), n = /^\+?\d{4,}$/.test(cifras) && cifras.replace(/^\+\d\d(?=\d{9}$)/, ''); t = t.replace(n ? new RegExp(`(?<!\\d)(?:\\+\\d{2}[ .-]?)?${[...n].map(fijo).join('[ .-]?')}(?!\\d)`, 'gu') : v.length > 5 ? new RegExp(fijo(v), 'giu') : new RegExp(`(?<![\\p{L}\\d])(?:${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}|${alto(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?![\\p{L}\\d])`, 'gu'), `[${TUYO[k]}]`); }
+  for (const [k, v] of l) { t = t.replace(v.length > 5 || /^[\d.\s-]{4,}$/.test(v) ? comoSeLee(v) : new RegExp(`(?<![\\p{L}\\d])(?:${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}|${alto(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?![\\p{L}\\d])`, 'gu'), `[${TUYO[k]}]`); }
   return tapador([])(t);
 }
 /** Lo que se queja windows/ventanas.cs, en el idioma de la persona. */

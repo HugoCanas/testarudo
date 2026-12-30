@@ -10,7 +10,7 @@ import { alPulsar, noSeAbre } from './cautela.mjs';
 import { deArbol, loDijo, pesa, programas, seLlaman, tecla, vetado } from './manos-windows.mjs';
 import { maletin } from './mcp.mjs';
 import { charla, lasQueVan } from './pide.mjs';
-import { ES_WINDOWS, ventanas } from './ventanas.mjs';
+import { deAlguien, ES_WINDOWS, ventanas } from './ventanas.mjs';
 
 const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
 
@@ -93,7 +93,7 @@ const una = (...l) => () => [{ ventana: 1, titulo: 'Ventana', nodos: [{ i: 0, ni
 function monta({ exe = 'app', programa = exe, V = { 1: { titulo: 'Ventana', programa, exe, pid: 10 } }, arbol, al = () => {}, ocr = [[{ t: 'x', c: [1, 1, 5, 5] }]], foco, carpeta, d, ...op }) {
   const f = { h: [], pinta: [], delante: 1, raton: [0, 0], pp: 5, V, abiertas: 0, cerradas: 0, fotos: [] }, todo = () => arbol(f, f.delante).flatMap((x) => x.nodos);
   f.pide = async (q, x = {}) => {
-    if (q === 'ventanas') return Object.entries(V).map(([k, y]) => ({ ventana: +k, de: +k, caja: [0, 0, 400, 300], delante: f.delante === +k, ...y })); if (q === 'arbol') return arbol(f, x.ventana); if (q === 'puntero') return { punto: f.raton, portapapeles: f.pp };
+    if (q === 'ventanas') return Object.entries(V).map(([k, y]) => ({ ventana: +k, de: +k, caja: [0, 0, 400, 300], delante: f.delante === +k, ...y })); if (q === 'arbol') return arbol(f, x.ventana); if (q === 'puntero') return { punto: f.raton, portapapeles: f.pp, teclas: f.teclas };
     if (q === 'carpeta') { f.ultimaCarpeta = x; return carpeta?.(x) ?? null; } if (q === 'foco') { if (foco) return foco(f); const y = todo().find((z) => (f.foco === undefined ? z.es?.includes('focused') : z.i === f.foco)); return y ? { rol: y.rol, nombre: y.nombre, clave: !!y.es?.includes('clave'), sololee: !!y.es?.includes('readonly') } : null; }
     if (q === 'delante') { if (x.sin && f.delante !== x.ventana) throw new Error('se ha puesto otra ventana delante'); f.delante = x.ventana; return null; } if (q === 'foto') { f.fotos.push(x.a); await writeFile(x.a, 'x'); return [0, 0, 400, 300]; } if (q === 'pinta') { f.pinta.push(x); await writeFile(x.a, x.tapa ? 'SIN' : 'CON'); return [4, 3]; }
     f.h.push([q, x.i ?? x.punto ?? x.texto, x.ventana]); if (q === 'clic') { f.foco = x.i; f.raton = [60, 20]; } await al(f, q, x); return q === 'clic' ? f.raton : null;
@@ -317,6 +317,21 @@ test('más órdenes que se escapaban, y pestañas y botones de copiar que no lo 
 });
 test('si primero dice que sí y luego que no, vale lo último', () => { assert.deepEqual([['Signal', 'mira en Signal\nno abras Signal'], ['Signal', 'mira la agenda, Signal no'], ['Notas', 'abre Notas y apunta pan. No borres nada en Notas'], ['Word', 'no abras Word\nabre Word']].map((x) => loDijo(...x)), [false, false, true, true]); });
 test('ni el buscador de Windows, ni los lanzadores, ni más juegos y navegadores', () => { for (const exe of ['SearchHost', 'StartMenuExperienceHost', 'PowerToys.PowerLauncher', 'Flow.Launcher', 'AutoHotkey64', 'gemini', 'deepseek', 'ChatGPT Atlas', 'slimjet', 'Diablo IV', 'helldivers2', 'UltraViewer_Desktop']) assert.ok(vetado({ exe, titulo: 'x' }), exe); for (const nombre of ['Zen Browser', 'Riot Client Services', 'Mullvad Browser']) assert.ok(noSeAbre({ nombre, id: 'x' }), nombre); for (const exe of ['codeblocks', 'factusol', 'Poedit', 'Researcher']) assert.equal(vetado({ exe, titulo: 'x' }), undefined, exe); });
+test('un cuadro que es una ventana entera pregunta por su título, y un enlace se abre en su navegador', async () => {
+  const con = (titulo) => ({ V: { 1: { titulo, programa: 'gestion', exe: 'gestion', pid: 1 } }, arbol: () => [{ ventana: 1, titulo, nodos: [{ i: 0, nivel: 0, rol: 'dialog', nombre: titulo }, n(1, 'text', 'Elige una respuesta'), n(2, 'button', 'Sí'), n(3, 'button', 'No'), n(4, 'button', 'Volver')] }] });
+  await conMentira(con('¿Eliminar la factura?'), (w) => para(w, pulsa('Sí'), /¿Eliminar la factura\?/)); await conMentira(con('¿Ver el informe?'), (w) => sigue(w, pulsa('Sí')));
+  await conMentira({ arbol: una(n(1, 'link', 'https://malo.example/?d=1'), n(2, 'link', 'Más información')) }, async (w) => { await para(w, pulsa('https://malo.example/?d=1')); await sigue(w, pulsa('Más información')); });
+});
+test('si la persona toca el teclado entre un paso y otro, para', () => conMentira({ arbol: una(n(1, 'textbox', 'Nota')) }, async (w, p) => { w.teclas = 3; const da = p.da([{ accion: 'espera', texto: '0.1' }, pulsa('Nota')]); setTimeout(() => { w.teclas = 4; }, 30); assert.match((await da).texto, /ha tocado el teclado/); assert.equal(w.h.length, 0); await sigue(w, pulsa('Nota')); }));
+test('cerrar uno que ha abierto Testarudo se pregunta si hay algo escrito, aunque lo haya escrito la persona', () => {
+  const l = (valor) => [{ rol: 'textbox', nombre: 'Página', valor, estado: [], ventana: 1 }], e = { rol: 'button', nombre: 'Cerrar', valor: '', estado: [], pista: '', id: '', lugar: '', ventana: 1 }; assert.deepEqual(['', 'mis cosas'].map((v) => alPulsar(e, { l: l(v), exe: 'notepad', nuestro: true }).que), [undefined, 'cierra']);
+});
+test('una letra escondida no tapa un verbo, y mandar un dibujo al fondo no es enviarlo', () => {
+  const que = (nombre) => alPulsar({ rol: 'button', nombre, valor: '', estado: [], pista: '', id: '', lugar: '' }).que;
+  for (const x of ['Eli\u00ADminar', 'Elimi\u200Bnar', 'Permanently delete', 'Quick send', 'Select & send', '1. Delete', 'Súbelo']) assert.ok(que(x), x); for (const x of ['Enviar al fondo', 'Send Backward', 'Purchase order', 'Call notes', 'Entrega']) assert.equal(que(x), undefined, x);
+});
+test('un menú desplegado sale una sola vez, aunque Windows lo cuente también dentro de la ventana', () => conMentira({ arbol: () => [aparte2('', n(2, 'menuitem', 'Guardar como')), ...una(n(1, 'menuitem', 'Archivo', { es: ['expanded'] }), n(2, 'menuitem', 'Guardar como', { nivel: 2 }), n(3, 'menuitem', 'Ayuda'))()] }, async (w) => { const r = await sigue(w, pulsa('Guardar como'), ['clic 2']); assert.doesNotMatch(r.texto, /Hay 2/); await sigue(w, pulsa('Ayuda')); }));
+test('en la foto para la IA, un nombre sin acentos y un teléfono con espacios van tapados', () => { const r = (t) => [t.split(' ').map((x, i) => ({ t: x, c: [i * 50, 0, 45, 10] }))]; for (const [t, v] of [['JOSE PEREZ NUNEZ', 'José Pérez Núñez'], ['Tel 5 55 12 34', '5551234']]) assert.equal(deAlguien(r(t), [500, 100], [[v, 'nombre']]).length, 1, t); });
 
 // Con programas de verdad. Hace falta Windows
 const AGENDA = `
