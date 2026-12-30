@@ -26,3 +26,8 @@ test "suena a enviar aunque este escrito de otra manera" {
     assert suena_a("REGÍSTRATE")
     assert !suena_a("button \"Entrar\"")
 }
+
+test "importar y devolver se preguntan, y un importe no es importar" {
+    for si in ["button \"Importar\"", "button \"Import\"", "button \"Merge\"", "button \"DEVUÉLVELO\""] { assert compra(si) }
+    for no in ["textbox \"Importe\"", "link \"Important\"", "button \"Emerge\""] { assert !compra(no) }
+}

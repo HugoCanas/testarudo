@@ -14,3 +14,18 @@ test "si no dice de qué parte del día es la hora, vale la de cada cuánto" {
     assert hora_de("a las 9 de la mañana", "cada noche") == .Some("09:00")
     assert hora_de("a las 8 DE LA TARDE", "a diario") == .Some("20:00")
 }
+
+test "si pide la noche y está puesta a la mañana, lo pregunta, y no se cambia sola" {
+    provide { std.sys.Host } {
+        let z = testarudo.js.zona("Europe/Madrid")
+        let x = std.json.decode<std.json.Value>("{\"que\":\"Cada noche a las 9 mira eso\",\"hora\":\"09:00\",\"dias\":[1],\"activa\":true}")?
+        assert duda_hora(x, z, 0) == .Some(Duda { puesta: "09:00", dicha: "21:00" })
+        assert duda_hora(testarudo.datos.con_campo(x, "horaVista", testarudo.js.de_logico(true)), z, 0) is .None
+        assert duda_hora(testarudo.datos.con_campo(x, "hora", testarudo.js.de_texto("21:00")), z, 0) is .None
+    }
+}
+
+test "una hora no se puede confundir" {
+    let l: Vec<str> = ["00:00", "05:59", "09:00", "12:30", "21:00"]
+    assert [a_hora(h) for h in l] == ["0:00 (medianoche)", "5:59 de la madrugada", "9:00 de la mañana", "12:30 del mediodía", "21:00"]
+}
