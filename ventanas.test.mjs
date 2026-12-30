@@ -69,7 +69,7 @@ $b = New-Object Windows.Forms.Button -Property @{ Text = '&Guardar'; Location = 
 $b.Add_Click({ [void]$lista.Items.Add("$($quien.Text) · $($correo.Text)"); $quien.Text = ''; $correo.Text = ''; $clave.Text = '' }); $limpia.Add_Click({ $lista.Items.Clear() })
 [void]$f.ShowDialog()
 `;
-test('en un Windows de verdad: se hace algo en un programa y sale la guía, con sus fotos', { skip: !ES_WINDOWS && 'hace falta Windows', timeout: 240000 }, async (t) => {
+test('en un Windows de verdad: se hace algo en un programa y sale la guía, con sus fotos', { skip: !ES_WINDOWS && 'hace falta Windows', timeout: 100000 }, async (t) => {
   const d = aparte('ventanas'), fotos = join(d, 'fotos'); await mkdir(fotos, { recursive: true }); await writeFile(join(d, 'agenda.ps1'), `\ufeff${AGENDA}`);
   const app = spawn('powershell.exe', ['-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', join(d, 'agenda.ps1')], { stdio: 'ignore' }); let manos, g;
   try {
@@ -89,8 +89,8 @@ test('en un Windows de verdad: se hace algo en un programa y sale la guía, con 
     // Lo mismo, entero: la ventana de Testarudo, que se aparta y vuelve, y el botón de Terminar de su ventanita
     g.cierra(); g = undefined; const cual = async (titulo) => (await manos.pide('ventanas')).find((x) => x.titulo.startsWith(titulo)), pantalla = async (n) => { if (process.env.TESTARUDO_FOTOS) await manos.pide('pantalla', { a: join(process.env.TESTARUDO_FOTOS, `${n}.png`) }); };
     const r = await ensena({ titulo: 'Guardar un contacto', programa: true, carpetas: join(d, 'guias'), avisa: (x) => t.diagnostic(x), async alGrabar() {
-      await pausa(3000); await manos.pide('delante', { ventana: w.ventana }); await toca('textbox', 'Contacto:'); await escribe('Fontanero', true); await toca('button', 'Guardar'); await pausa(800);
-      const mando = await cual('Grabando'); assert.ok(mando, 'se ve la ventanita'); assert.ok(!(await cual('Guardar un contacto')), 'la ventana de Testarudo se ha apartado'); await pantalla('grabando'); await toca('button', 'Terminar', mando.ventana);
+      const di2 = (x) => console.log(`#${((Date.now() - t0) / 1000).toFixed(1)} ${x}`); setTimeout(() => manos?.pide('pantalla', { a: join(process.env.RUNNER_TEMP, `colgado-${Date.now()}.png`) }).then(() => di2('foto'), (e) => di2(e.message)), 60000).unref(); di2('graba'); await pausa(3000); await manos.pide('delante', { ventana: w.ventana }); di2('delante'); await toca('textbox', 'Contacto:'); di2('toca'); await escribe('Fontanero', true); di2('escribe'); await toca('button', 'Guardar'); await pausa(800);
+      const mando = await cual('Grabando'); assert.ok(mando, 'se ve la ventanita'); assert.ok(!(await cual('Guardar un contacto')), 'la ventana de Testarudo se ha apartado'); await pantalla('grabando'); di2('va a terminar'); await toca('button', 'Terminar', mando.ventana); di2('terminar pulsado');
     }, async alEditar(m) { await pausa(1500); assert.ok(await cual('Guardar un contacto'), 'y al acabar vuelve'); await pantalla('retocar'); await m.close(); } });
     const guia = JSON.parse(await readFile(join(r.destino, 'guia.json'), 'utf8')); assert.deepEqual(guia.escenas.flatMap((e) => e.pasos.map((p) => p.dicho)), ['En «Contacto» escribe «Fontanero»', 'Pulsa «Guardar»']); assert.equal(guia.programas.length, 1);
   } finally { g?.cierra(); manos?.cierra(); app.kill(); await pausa(300); await tira(d); }
