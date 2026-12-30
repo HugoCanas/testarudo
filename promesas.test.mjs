@@ -17,14 +17,14 @@ async function abre(cuerpo, guion = []) {
   const r = await guiada({ url: 'http://127.0.0.1:1/v1', nombre: 'de mentira', modelo: 'mentira:4b', casa: true, memoria: 16384 }, c, { trae, usa: async ({ name, arguments: a }) => c[name](a).catch((e) => ({ texto: `Error: ${e.message}` })) });
   assert.equal(r.corte, ''); return { ...r, c, preguntas, fallos: c.fallos.map((f) => f.titulo), si: r.comprobado.filter((x) => x.cumple).map((x) => x.promesa), no: r.comprobado.filter((x) => x.cumple === false).map((x) => x.promesa) };
 }
-/** Una lista de libros. Bien hecha si no se le dice nada; con cada letra, un fallo distinto. */
+/** Una lista de libros. Bien hecha si no se le dice nada; con cada letra, un fallo distinto: «t» ordena las copias como si fueran palabras y «z» vacía la pantalla, pero no lo guardado. */
 const libros = (mal = '') => `<h1>Libros</h1><p>Apunta los libros que tienes en casa. Se guardan en este navegador. Busca por el título, en mayúsculas o en minúsculas.</p>
 <form id="f"><label>Título <input id="q" required></label><label>Copias <input id="n" type="number" value="1" min="1"></label><button>Añadir</button></form>
 <label>Buscar <input id="b" type="search"></label><button id="o">Ordenar por título</button><button id="w">Ordenar por copias</button><p id="c"></p><ul id="l"></ul><button id="z">Vaciar la lista</button>
 <script>let l0 = JSON.parse(localStorage.l || '[]'), van = l0.length; const mal = '${mal}';
 const pinta = () => { if (!mal.includes('v') || van >= l0.length) localStorage.l = JSON.stringify(mal.includes('v') ? [...JSON.parse(localStorage.l || '[]'), ...l0].filter((x, i, l) => l.findIndex((y) => y.q === x.q) === i) : l0); const s = (t) => (mal.includes('b') ? t : t.toLowerCase());
  c.textContent = 'Copias en total: ' + l0.reduce((t, x) => t + x.n, 0) + '. Títulos: ' + (mal.includes('c') ? van : l0.length); l.replaceChildren(...l0.filter((x) => s(x.q).includes(s(b.value))).map((x) => { const li = document.createElement('li'), k = document.createElement('button'); li.append(x.q + ', ' + x.n + ' ', k); k.textContent = 'Quitar'; k.onclick = () => { l0 = l0.filter((y) => y !== x); pinta(); }; return li; })); };
-f.onsubmit = (e) => { e.preventDefault(); l0.push({ q: q.value, n: +n.value }); van++; f.reset(); pinta(); }; b.oninput = pinta; o.onclick = () => { l0.sort((x, y) => (mal.includes('o') ? 0 : x.q.localeCompare(y.q))); pinta(); }; w.onclick = () => { l0.sort((x, y) => y.n - x.n); pinta(); }; z.onclick = () => { l0 = []; van = 0; pinta(); }; pinta();</script>`;
+f.onsubmit = (e) => { e.preventDefault(); l0.push({ q: q.value, n: +n.value }); van++; f.reset(); pinta(); }; b.oninput = pinta; o.onclick = () => { l0.sort((x, y) => (mal.includes('o') ? 0 : x.q.localeCompare(y.q))); pinta(); }; w.onclick = () => { l0.sort((x, y) => (mal.includes('t') ? String(x.n).localeCompare(String(y.n)) : y.n - x.n)); pinta(); }; z.onclick = () => { l0 = []; van = 0; const antes = localStorage.l; pinta(); if (mal.includes('z')) localStorage.l = antes; }; pinta();</script>`;
 
 it('hace las cuentas él, y entiende los números como se escriben aquí', () => {
   for (const [t, v] of [['2*9 + 3*10', 48], ['(4 + 6) * 3', 30], ['20 × 3 × 0,9', 54], ['50 + 50 * 10%', 55], ['90 € ÷ 3', 30], ['-2 + 5 = 3', 3], ['1,5 - 0,5', 1]]) assert.ok(Math.abs(calcula(t) - v) < 1e-9, t); for (const t of ['no lo sé', '', undefined, '2 * (3', 'alert(1)']) assert.ok(Number.isNaN(calcula(t)), String(t));
@@ -44,6 +44,11 @@ it('con una web bien hecha no apunta nada, y dice qué promesas cumple', { timeo
 it('encuentra lo que está mal en una lista aunque la IA no diga nada', { timeout: 240000 }, async () => {
   const r = await abre(libros('bco')); assert.deepEqual(r.fallos.length, 3, r.fallos.join('\n')); for (const x of [/Si se busca «(ARROZ|arroz)» no sale «Arroz»/, /Al quitar «Arroz» pone .*Títulos: 3.* y tendría que poner .*Títulos: 2/, /Ordenar por título.* no las deja en orden/]) assert.ok(r.fallos.some((y) => x.test(y)), `${x}\n${r.fallos.join('\n')}`);
   assert.ok(r.c.fallos.every((f) => f.esperado && f.obtenido && f.hechos.length)); assert.ok(r.si.some((x) => /Se guardan/.test(x)), 'lo que sí va, también se dice');
+});
+
+it('ordena con números de una y de dos cifras, y recarga después de vaciar', { timeout: 240000 }, async () => {
+  const r = await abre(libros('tz')); assert.equal(r.fallos.length, 2, r.fallos.join('\n')); assert.ok(r.fallos.some((x) => /Ordenar por copias» no las deja en orden/.test(x))); assert.ok(r.fallos.some((x) => /Vaciar la lista» vuelve al recargar/.test(x)));
+  assert.match(r.c.fallos.find((x) => /orden/.test(x.titulo)).esperado, /\(3\), .* \(9\), .* \(12\)/);
 });
 
 /** Una lista de tareas. Con «r», al recargar se olvida de cuáles estaban hechas; con «q», «Quitar las hechas» las quita todas; con «c», no descuenta las hechas. */

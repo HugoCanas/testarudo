@@ -157,7 +157,10 @@ export async function guiada(ia, c, { promesas = '', nota = '', raros = [], regi
     r = juegos[0].r; const base = juegos[0].mete.length > 1 ? tres.pasos : usarla(f, 0).pasos;
     for (const e of r.l.filter((x) => x.rol === 'button' && VACIA.test(x.nombre) && !PARTE.test(x.nombre) && !NOMBRES.some((y) => x.nombre.includes(y))).slice(0, 2)) {
       const v = await prueba([...base, { accion: 'pulsa', en: señala(r.l, e) }]); if (v.mal || v.l.some((x) => /^(alert)?dialog$/.test(x.rol))) continue; const estaban = nuevos(fuera(inicio), fuera(r.l)).map(frase), quedan = fuera(v.l).filter((x) => !TOCABLES.has(x.rol) && palabras(x) && estaban.includes(frase(x))), que = `«${e.nombre}» lo deja como al principio`; citas.filter((x) => x.toLowerCase().includes(e.nombre.toLowerCase()) || VACIA.test(x)).forEach((x) => gastadas.add(x));
-      if (!quedan.length) { cumple(que, true, v); continue; } const d = await duda(`${web(inicio)}\n\nDespués de usarla, se ha pulsado «${e.nombre}». Al principio no salía nada de esto, y después de pulsarlo sigue ahí:\n${quedan.slice(0, 5).map((x) => `- ${palabras(x)}`).join('\n')}\n\nSegún lo que promete ese botón, ¿tendría que haberse quitado? Si tendría que haberse quitado, es un fallo.`);
+      if (!quedan.length) {
+        const g = f.lista ? await prueba([...base, { accion: 'pulsa', en: señala(r.l, e) }, { accion: 'recarga' }]) : undefined, vuelven = g && !g.mal ? NOMBRES.filter((x) => hay(g.l, x)) : [];
+        if (vuelven.length) await falla(que, { titulo: `Lo que se borra con «${e.nombre}» vuelve al recargar la página`, cita: e.nombre, esperado: 'Que siga vacío', obtenido: `Vuelven: «${vuelven.join('», «')}»` }, g); else cumple(que, true, v); continue;
+      } const d = await duda(`${web(inicio)}\n\nDespués de usarla, se ha pulsado «${e.nombre}». Al principio no salía nada de esto, y después de pulsarlo sigue ahí:\n${quedan.slice(0, 5).map((x) => `- ${palabras(x)}`).join('\n')}\n\nSegún lo que promete ese botón, ¿tendría que haberse quitado? Si tendría que haberse quitado, es un fallo.`);
       if (d.es_fallo === true) await falla(que, { titulo: `«${e.nombre}» no quita lo que había: sigue «${corta(palabras(quedan[0]), 60)}»`, cita: citas.find((x) => x.toLowerCase().includes(e.nombre.toLowerCase())) ?? e.nombre, esperado: 'Que se quite todo lo que había salido', obtenido: `Sigue ahí: ${quedan.slice(0, 4).map((x) => `«${palabras(x)}»`).join(', ')}` }, v); else cumple(que, undefined, v);
     }
     if (queda()) await cuentas(juegos.toReversed(), inicio, fuera, f.lista);
@@ -188,10 +191,15 @@ export async function guiada(ia, c, { promesas = '', nota = '', raros = [], regi
   }
   async function ordenarla(f, r3, tres, nombres, cita, gastadas) {
     for (const e of r3.l.filter((x) => x.rol === 'button' && /orden|\bsort/i.test(x.nombre)).slice(0, 3)) {
-      const que = `«${e.nombre}» pone cada cosa en su sitio`, r = await prueba([...tres.pasos, { accion: 'pulsa', en: señala(r3.l, e) }]), sitio = (x) => f.fuera(r.l).findIndex((y) => palabras(y).includes(x)), sale = nombres.toSorted((a, b) => sitio(a) - sitio(b)); if (r.mal || nombres.some((x) => sitio(x) < 0)) { cumple(que, undefined, r); continue; }
-      const por = tres.mete[0].findIndex(([n]) => n.length > 2 && e.nombre.toLowerCase().includes(n.toLowerCase().slice(0, 5))), num = (t) => (/^[\d,.]+$/.test(t) ? Number(t.replace(',', '.')) : t), vale = por >= 0 ? (x) => num(tres.mete[nombres.indexOf(x)][por][1]) : /\ba\b.*\bz\b|alfab|nombre|name/i.test(e.nombre) ? (x) => x : undefined; if (!vale) { cumple(que, undefined, r); continue; }
-      const bien = nombres.toSorted((a, b) => (typeof vale(a) === 'number' ? vale(a) - vale(b) : vale(a).localeCompare(vale(b), 'es'))), deja = cita(/orden|sort/i); if (deja) gastadas.add(deja); if ([bien, bien.toReversed()].some((x) => x.join() === sale.join())) { cumple(que, true, r); continue; }
-      await falla(que, { titulo: `«${e.nombre}» no las deja en orden`, cita: e.nombre, esperado: bien.join(', '), obtenido: sale.join(', ') }, r);
+      const que = `«${e.nombre}» pone cada cosa en su sitio`, boton = { accion: 'pulsa', en: señala(r3.l, e) }, num = (t) => (/^[\d,.]+$/.test(t) ? Number(t.replace(',', '.')) : t); let { mete } = tres, r;
+      const sitio = (x) => f.fuera(r.l).findIndex((y) => palabras(y).includes(x)), estan = () => !r.mal && nombres.every((x) => sitio(x) >= 0), por = mete[0].findIndex(([n]) => n.length > 2 && e.nombre.toLowerCase().includes(n.toLowerCase().slice(0, 5)));
+      if (por >= 0 && typeof num(mete[0][por][1]) === 'number') { // con 9, 12 y 3 se ve si ordena los números como si fueran palabras, y no están ya en orden
+        const caja = f.cajas.find((x) => x.nombre === mete[0][por][0]), van = caja && ['9', '12', '3'].map((v, i) => usarla({ ...f, van: i > 0 }, i, { [señala(f.l, caja)]: v })); if (van) { r = await prueba([...van.flatMap((x) => x.pasos), boton]); if (estan()) mete = van.map((x) => x.mete); else r = undefined; }
+      }
+      r ??= await prueba([...tres.pasos, boton]); if (!estan()) { cumple(que, undefined, r); continue; } const sale = nombres.toSorted((a, b) => sitio(a) - sitio(b));
+      const vale = por >= 0 ? (x) => num(mete[nombres.indexOf(x)][por][1]) : /\ba\b.*\bz\b|alfab|nombre|name/i.test(e.nombre) ? (x) => x : undefined; if (!vale) { cumple(que, undefined, r); continue; }
+      const con = (x) => (typeof vale(x) === 'number' ? `${x} (${String(vale(x)).replace('.', ',')})` : x), bien = nombres.toSorted((a, b) => (typeof vale(a) === 'number' ? vale(a) - vale(b) : vale(a).localeCompare(vale(b), 'es'))), deja = cita(/orden|sort/i); if (deja) gastadas.add(deja); if ([bien, bien.toReversed()].some((x) => x.join() === sale.join())) { cumple(que, true, r); continue; }
+      await falla(que, { titulo: `«${e.nombre}» no las deja en orden`, cita: e.nombre, esperado: bien.map(con).join(', '), obtenido: sale.map(con).join(', ') }, r);
     }
   }
   /** Cada número que sale: la IA dice qué cuenta es cada uno, sin ver el resultado y todos a la vez, para que no los confunda, y las cuentas las hace el programa. Solo es un fallo si dos veces dice lo mismo, ninguna vez sale lo que pone, y no es lo que iba en otro renglón. */
