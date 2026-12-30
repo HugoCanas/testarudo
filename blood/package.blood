@@ -4,6 +4,6 @@ Package {
     version: "0.1.0"
     toolchain: "0.0.26"
     entry: "testarudo.main"
-    caps: [.Clock, .Env, .Fs, .Stdio]
+    caps: [.Clock, .Env, .Fs, .Process, .Stdio]
     deps: [Dep { name: "regex", source: .Blood }, Dep { name: "time", source: .Blood, caps: [.Fs] }]
 }
