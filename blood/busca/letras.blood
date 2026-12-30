@@ -114,3 +114,9 @@ priv fn a_la_vista(t: [u8]) -> str {
 priv fn es_invisible(c: u32) -> bool {
     c == 0xad || (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x206f) || c == 0xfeff || (c >= 0xe000 && c <= 0xf8ff) || (c >= 0xfff0 && c <= 0xfffb) || c >= 0xe0000
 }
+
+/// Lo de antes y lo de después de ese signo, la primera vez que sale.
+priv fn dos_lados(t: str, signo: str) -> Option<(str, str)> {
+    let at = t.find(signo) ?? return .None
+    .Some((t[..at].clone(), t[at + signo.len()..].clone()))
+}

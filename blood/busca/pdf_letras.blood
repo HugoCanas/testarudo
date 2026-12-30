@@ -1,0 +1,201 @@
+/// Qué letra es cada número de un PDF.
+///
+/// Un PDF no guarda letras, guarda dibujos numerados, y cada tipo de letra lleva los suyos. Los programas buenos añaden
+/// una lista que dice qué letra es cada dibujo (`ToUnicode`). Si no está, y tampoco se conoce la numeración, no se
+/// adivina: esa página se da por no leída.
+namespace testarudo.busca
+
+priv struct Fuente {
+    /// Los números van de dos octetos en dos, o de uno en uno.
+    doble: bool,
+    /// Lo que dice `ToUnicode`, por orden de número.
+    lista: Vec<Tramo>,
+    /// Para los números de un octeto, la letra de su numeración. Vacía si no se sabe.
+    letras: Vec<str>,
+    /// El ancho de cada dibujo, en milésimas del tamaño de la letra.
+    anchos: Vec<(u32, u32, f64)>,
+    ancho: f64,
+}
+
+/// Los números de `desde` a `hasta` son las letras que van detrás de `letra`.
+priv struct Tramo { desde: u32, hasta: u32, letra: Vec<u32> }
+
+const TOPE_TRAMOS: u64 = 200_000
+const DEL_MAC: str = "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø¿¡¬√ƒ≈∆«»… ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄€‹›ﬁﬂ‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔ?ÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ"
+/// Los anchos de Helvetica, del espacio a la virgulilla. Valen para las que no dicen el suyo.
+const ANCHOS: [u16; 95] = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584]
+/// Nombres de dibujos que no se sacan de otra manera.
+const NOMBRES: str = """
+space 20 exclam 21 quotedbl 22 numbersign 23 dollar 24 percent 25 ampersand 26 quotesingle 27 parenleft 28 parenright 29 asterisk 2a plus 2b
+comma 2c hyphen 2d minus 2d period 2e slash 2f zero 30 one 31 two 32 three 33 four 34 five 35 six 36 seven 37 eight 38 nine 39 colon 3a semicolon 3b
+less 3c equal 3d greater 3e question 3f at 40 bracketleft 5b backslash 5c bracketright 5d asciicircum 5e underscore 5f grave 60 braceleft 7b bar 7c
+braceright 7d asciitilde 7e exclamdown a1 cent a2 sterling a3 currency a4 yen a5 section a7 copyright a9 ordfeminine aa guillemotleft ab registered ae
+degree b0 plusminus b1 acute b4 mu b5 paragraph b6 periodcentered b7 middot b7 ordmasculine ba guillemotright bb onequarter bc onehalf bd
+threequarters be questiondown bf multiply d7 divide f7 germandbls df dotlessi 131 endash 2013 emdash 2014 quoteleft 2018 quoteright 2019 quotesinglbase 201a
+quotedblleft 201c quotedblright 201d quotedblbase 201e dagger 2020 bullet 2022 ellipsis 2026 perthousand 2030 guilsinglleft 2039 guilsinglright 203a
+Euro 20ac trademark 2122 ff fb00 fi fb01 fl fb02 ffi fb03 ffl fb04 nbspace a0 sfthyphen 2d ae e6 AE c6 oslash f8 Oslash d8
+"""
+
+priv fn fuente_nueva() -> Fuente { Fuente { doble: false, lista: [], letras: [], anchos: [], ancho: 500.0 } }
+
+/// Escribe la letra de ese número. Si no se sabe cuál es, no escribe nada y dice que no.
+priv fn escribe_en(f: Fuente, n: u32, mut en: std.bytes.Bytes) -> bool {
+    let i = f.lista.view_of().partition_point { t => t.hasta < n }
+    if i < f.lista.len() && f.lista[i].desde <= n && !f.lista[i].letra.is_empty() {
+        let t = f.lista[i].letra
+        for k in 0..t.len() {
+            let c = if k + 1 == t.len() { t[k] + (n - f.lista[i].desde) } else { t[k] }
+            if c == 0 || c == 0xfffd || (c >= 0xe000 && c <= 0xf8ff) { return false }
+            escribe_letra(c, mut en)
+        }
+        return true
+    }
+    if n < f.letras.len().to_u32() && !f.letras[n.to_u64()].is_empty() {
+        for c: u32 in f.letras[n.to_u64()].chars() { escribe_letra(c, mut en) }
+        return true
+    }
+    false
+}
+
+/// «fi» y «fl» suelen ir en un solo dibujo.
+priv fn escribe_letra(c: u32, mut en: std.bytes.Bytes) {
+    match c {
+        0xfb00 => en.push_str("ff"),
+        0xfb01 => en.push_str("fi"),
+        0xfb02 => en.push_str("fl"),
+        0xfb03 => en.push_str("ffi"),
+        0xfb04 => en.push_str("ffl"),
+        _ => { let _ = en.push_scalar(c) },
+    }
+}
+
+priv fn ancho_de(f: Fuente, n: u32) -> f64 {
+    let i = f.anchos.view_of().partition_point { a => a.1 < n }
+    if i < f.anchos.len() && f.anchos[i].0 <= n { f.anchos[i].2 } else { f.ancho }
+}
+
+/// Los anchos corrientes, para las que no los dicen.
+priv fn anchos_corrientes() -> Vec<(u32, u32, f64)> {
+    let r: Vec<(u32, u32, f64)> = []
+    for i in 0..95u64 { r.push((i.to_u32() + 32, i.to_u32() + 32, ANCHOS[i].to_f64())) }
+    r
+}
+
+/// Una numeración conocida: la de Windows, la del Mac o la de siempre de Adobe, que es casi la inglesa.
+priv fn numeracion(cual: str) -> Vec<str> {
+    let r: Vec<str> = []
+    if cual == "MacRomanEncoding" {
+        for i in 0..128u32 { r.push(if i < 32 { "" } else { std.text.from_scalar(i) }) }
+        for c: u32 in DEL_MAC.chars() { r.push(std.text.from_scalar(c)) }
+        return r
+    }
+    for i in 0..256u32 {
+        let vale = i >= 32 && (i < 127 || (cual == "WinAnsiEncoding" && i > 127))
+        r.push(if vale { std.text.from_windows_1252([i.to_u8()]) } else { "" })
+    }
+    if cual != "WinAnsiEncoding" {
+        for (n, l) in [(0x27u64, "’"), (0x60, "‘"), (0xa1, "¡"), (0xaa, "“"), (0xba, "”"), (0xae, "fi"), (0xaf, "fl"), (0xb1, "–"), (0xb7, "•"), (0xbc, "…"), (0xbf, "¿"), (0xd0, "—"), (0xe3, "ª"), (0xeb, "º")] { r[n] = l.clone() }
+    }
+    r
+}
+
+/// La letra de un dibujo por su nombre: `eacute`, `ntilde`, `uni00F1`… Vacío si no se conoce.
+priv fn por_su_nombre(nombre: str) -> str {
+    let corto_ = match dos_lados(nombre, ".") { .Some((a, _)) => a, .None => nombre.clone() }
+    if corto_.len() == 1 { return corto_.clone() }
+    // Van por parejas: el nombre y, detrás, su número
+    let es_este = false
+    for x in NOMBRES.split_whitespace() {
+        if es_este { return una_letra(x) }
+        es_este = x == corto_
+    }
+    if corto_.starts_with("uni") && corto_.len() == 7 { return una_letra(corto_[3..]) }
+    if corto_.starts_with("u") && corto_.len() >= 5 && una_letra(corto_[1..]) != "" { return una_letra(corto_[1..]) }
+    // El resto son letras con tilde, y se llaman casi igual en las webs
+    let web = corto_.replace("dieresis", "uml").replace("circumflex", "circ").replace("cedilla", "cedil")
+    let r = html.decode_entities("&$web;")
+    if r.starts_with("&") || r.char_count() != 1 { "" } else { r }
+}
+
+priv fn una_letra(hexa: str) -> str {
+    if hexa.is_empty() || hexa.len() > 6 { return "" }
+    let n: u32 = 0
+    let v: [u8] = hexa
+    for b in v {
+        let x = std.enc.HEX_VALUES[b.to_u64()]
+        if x > 15 { return "" }
+        n = n * 16 + x.to_u32()
+    }
+    if n < 32 || n > 0x10ffff || (n >= 0xd800 && n < 0xe000) { return "" }
+    std.text.from_scalar(n)
+}
+
+/// Lee la lista `ToUnicode`: parejas de número y letra, y tramos de números seguidos.
+priv fn lee_lista(d: [u8], mut f: Fuente) {
+    let v = Vista { at: 0 }
+    let pila: Vec<Pieza> = []
+    let textos = std.bytes.Bytes.new()
+    let r: Vec<Tramo> = []
+    while otra_pieza_pdf(d, mut v, mut textos) is .Some(p) {
+        if r.len() > TOPE_TRAMOS { break }
+        let .Orden(a, b) = p else {
+            if pila.len() < 100_000 { pila.push(p) }
+            continue
+        }
+        let orden = d[a..b]
+        if orden.eq("endbfchar") {
+            for i in 0..pila.len() / 2 {
+                let n = numero_de(pila[i * 2], textos)
+                r.push(Tramo { desde: n, hasta: n, letra: letras_de(pila[i * 2 + 1], textos) })
+            }
+        } else if orden.eq("endbfrange") {
+            tramos(pila, textos, mut r)
+        }
+        if orden.eq("endcodespacerange") && !pila.is_empty() {
+            if pila[pila.len() - 1] is .Texto(x, y) && y - x == 1 { f.doble = false }
+        }
+        pila.clear()
+        textos.clear()
+    }
+    r.sort_by { a, b => a.hasta.cmp(b.hasta) }
+    f.lista = r
+}
+
+/// Un tramo es `<desde> <hasta> <letra>` o `<desde> <hasta> [<letra> <letra> …]`.
+priv fn tramos(pila: Vec<Pieza>, textos: std.bytes.Bytes, mut r: Vec<Tramo>) {
+    let i: u64 = 0
+    while i + 2 < pila.len() {
+        let desde = numero_de(pila[i], textos)
+        let hasta = numero_de(pila[i + 1], textos)
+        i += 2
+        if pila[i] is .AbreLista {
+            i += 1
+            let n = desde
+            while i < pila.len() && !(pila[i] is .CierraLista) {
+                r.push(Tramo { desde: n, hasta: n, letra: letras_de(pila[i], textos) })
+                if n < 0xffff_ffff { n += 1 }
+                i += 1
+            }
+            i += 1
+        } else {
+            if hasta >= desde && hasta - desde < 0x1_0000 { r.push(Tramo { desde, hasta, letra: letras_de(pila[i], textos) }) }
+            i += 1
+        }
+    }
+}
+
+priv fn numero_de(p: Pieza, textos: std.bytes.Bytes) -> u32 {
+    let .Texto(a, b) = p else { return 0 }
+    let n: u32 = 0
+    for x in textos.view_range(a, std.num.min(b, a + 4)) { n = (n << 8) | x.to_u32() }
+    n
+}
+
+/// Las letras van en UTF-16.
+priv fn letras_de(p: Pieza, textos: std.bytes.Bytes) -> Vec<u32> {
+    let .Texto(a, b) = p else { return [] }
+    if b - a == 1 { return [textos.byte(a).to_u32()] }
+    let r: Vec<u32> = []
+    for c: u32 in std.text.from_utf8_lossy(de_utf16(textos.view_range(a, std.num.min(b, a + 32)), true).view_of()).chars() { r.push(c) }
+    r
+}

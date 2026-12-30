@@ -1,0 +1,67 @@
+/// Qué se hace con cada archivo según cómo acaba su nombre.
+namespace testarudo.busca
+
+/// Lo que se sabe leer.
+@derive(Copy, Eq, Show)
+pub enum Formato { Texto, Marcas, Tabla, Web, Word, Libre, Excel, Correo, Pdf, NoSeLeer }
+
+/// Un archivo de texto más largo que esto se lee hasta aquí, y se dice.
+const TOPE_DE_TEXTO: u64 = 20_000_000
+
+/// El formato de ese archivo. `.None` si no es un documento: una foto, un programa…
+priv fn formato_de(archivo: str) -> Option<Formato> {
+    let cola = archivo.rsplit_once(".") ?? return .None
+    match std.text.ascii_lower_str(cola.after) {
+        "txt" | "text" | "log" => .Some(.Texto),
+        "md" | "markdown" => .Some(.Marcas),
+        "csv" | "tsv" => .Some(.Tabla),
+        "html" | "htm" | "xhtml" => .Some(.Web),
+        "docx" | "docm" | "dotx" => .Some(.Word),
+        "odt" | "ods" | "ott" | "fodt" => if archivo.ends_with(".fodt") { .Some(.NoSeLeer) } else { .Some(.Libre) },
+        "xlsx" | "xlsm" => .Some(.Excel),
+        "eml" => .Some(.Correo),
+        "pdf" => .Some(.Pdf),
+        "doc" | "xls" | "xlsb" | "ppt" | "pptx" | "pps" | "ppsx" | "odp" | "rtf" | "pages" | "numbers" | "key" | "epub" | "mobi" | "msg" | "pst" | "mbox" | "wps" | "gdoc" | "gsheet" => .Some(.NoSeLeer),
+        _ => .None,
+    }
+}
+
+/// Lo que dice un archivo. Nunca falla: si no se puede leer, lo dice `falta`.
+priv fn lee_formato(f: Formato, move d: std.bytes.Bytes) -> Leido {
+    let sin_nada = leido_nuevo()
+    let r = try { match f {
+        .NoSeLeer => {
+            falta(mut sin_nada, .NoSeLeerlo)
+            return sin_nada
+        },
+        .Word => lee_docx(d.view_of())?,
+        .Libre => lee_odt(d.view_of())?,
+        .Excel => lee_xlsx(d.view_of())?,
+        .Pdf => lee_pdf(d.view_of())?,
+        .Correo => lee_correo(d.view_of()),
+        .Texto | .Marcas | .Tabla | .Web => {
+            let cortado = d.len() > TOPE_DE_TEXTO
+            if cortado { d.truncate(TOPE_DE_TEXTO) }
+            let t = a_utf8(move d)
+            if !parece_texto(t.view_of()) {
+                falta(mut sin_nada, .Roto)
+                return sin_nada
+            }
+            let l = match f {
+                .Marcas => lee_texto(t.view_of(), true),
+                .Tabla => lee_csv(t.view_of()),
+                .Web => lee_html(t.view_of()),
+                _ => lee_texto(t.view_of(), false),
+            }
+            if cortado { falta(mut l, .Grande) }
+            l
+        },
+    } } catch {
+        NoSeAbre { porque } => {
+            falta(mut sin_nada, porque)
+            return sin_nada
+        },
+    }
+    if r.trozos.is_empty() { falta(mut r, .SinTexto) }
+    r
+}
