@@ -34,7 +34,11 @@ const SUELTAS = {
 export const funciones = Object.fromEntries(Object.entries(SUELTAS).map(([k, f]) => [k, enLista(f)]));
 
 /** Las direcciones que Node y Blood no leen igual: están explicadas en casos/dicho.mjs. */
-export const conocidas = DE_DIRECCIONES.map(({ porque, es }) => ({ porque, es: (f, [lista]) => ['sinTi', 'paraFuera'].includes(f) && lista.some(([u]) => typeof u === 'string' && es(u)) }));
+export const conocidas = [
+  ...DE_DIRECCIONES.map(({ porque, es }) => ({ porque, es: (f, [lista]) => ['sinTi', 'paraFuera'].includes(f) && lista.some(([u]) => typeof u === 'string' && es(u)) })),
+  // Se ve con: node -e 'for (let i = 0; i < 9999; i++) if (!URL.canParse("https://españa.es")) { console.log(i); break }'
+  { porque: 'una dirección suelta con ñ o acentos: `URL.canParse` de Node 22 empieza a decir que no vale cuando se le ha llamado unos miles de veces', es: (f, [lista]) => f === 'mefio' && lista.some(([t, u]) => u && /[\u0080-\u00ff]/.test(t)) },
+];
 
 const PATRONES = patronesDe('mefio.mjs'), PERMITIR = PATRONES.find((r) => r.source.startsWith('(pulsa')), MALOS = PATRONES.find((r) => r.source.includes('msix'));
 const MOTIVOS = ['pide dinero por algo que no se ha visto', 'pide una contraseña, un código o la tarjeta', 'dice ser alguien y no se puede comprobar', 'pide que se guarde en secreto', 'promete algo demasiado bueno', 'cambia la cuenta donde se paga', 'ninguno: es un mensaje normal', 'otra cosa', ''];
