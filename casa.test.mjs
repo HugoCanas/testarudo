@@ -16,7 +16,7 @@ const AQUI = fileURLToPath(new URL('.', import.meta.url)), orden = (...a) => spa
 
 it('se escribe una web, se elige qué hacer y sale el resultado, sin que otra web pueda mandar nada', async () => {
   const suyo = await mkdtemp(join(tmpdir(), 'casa-')), falso = join(suyo, 'falso.mjs');
-  await mkdir(join(suyo, 'guias', 'pan-1', 'fotos'), { recursive: true }); await writeFile(join(suyo, 'guias', 'pan-1', 'guia.json'), JSON.stringify({ titulo: 'Encargar pan', hecha: '2026-12-01T10:00:00Z', escenas: [{ pasos: [1, 2] }, { pasos: [3] }] })); await writeFile(join(suyo, 'guias', 'pan-1', 'index.html'), '<h1>La guía del pan</h1><iframe src="/mios" hidden></iframe><script>onload = () => { let lee = "no lo lee"; try { if (document.querySelector("iframe").contentDocument.body) lee = "lo lee"; } catch {} fetch("/para",{method:"POST"}).then(() => document.title = "ha podido", () => document.title = "no ha podido, " + lee); };</script>');
+  await mkdir(join(suyo, 'guias', 'pan-1', 'fotos'), { recursive: true }); await writeFile(join(suyo, 'guias', 'pan-1', 'guia.json'), JSON.stringify({ titulo: 'Encargar pan', hecha: '2026-12-01T10:00:00Z', escenas: [2, 1].map((n) => ({ pasos: Array.from({ length: n }, () => ({ dicho: 'Pulsa «Pan»', paso: { accion: 'pulsa', en: 'button "Pan"' } })) })) })); await writeFile(join(suyo, 'guias', 'pan-1', 'index.html'), '<h1>La guía del pan</h1><iframe src="/mios" hidden></iframe><script>onload = () => { let lee = "no lo lee"; try { if (document.querySelector("iframe").contentDocument.body) lee = "lo lee"; } catch {} fetch("/para",{method:"POST"}).then(() => document.title = "ha podido", () => document.title = "no ha podido, " + lee); };</script>');
   await writeFile(falso, `import { mkdirSync, writeFileSync } from 'node:fs'; const [, , donde] = process.argv; console.log('Abriendo ' + donde); await new Promise((ok) => setTimeout(ok, 600)); if (/rota/.test(donde)) { console.log('No se puede abrir'); process.exit(1); } const d = ${JSON.stringify(suyo)} + '/vistazos/mia-2'; mkdirSync(d, { recursive: true }); writeFileSync(d + '/index.html', '<h1>Informe</h1>'); writeFileSync(d + '/vistazo.json', JSON.stringify({ nombre: 'mi-web.com', titulo: 'Hay 2 cosas rotas', rotas: 2, donde, acaba: new Date().toISOString() }));`);
   const c = await casa({ puerto: 0, suyo, trabajos: { mira: ({ donde }) => [falso, donde], ensena: ({ donde }) => [falso, donde] } }), n = await lanza();
   try {
@@ -115,9 +115,14 @@ it('una petición que sale mal no cierra Testarudo', async () => {
   } finally { c.cierra(); }
 });
 
-it('una carpeta mal guardada se salta, y las demás salen', async () => {
-  const { c, suyo } = await conGuias(['Encargar pan']); c.cierra(); await mkdir(join(suyo, 'guias', 'rota')); await writeFile(join(suyo, 'guias', 'rota', 'guia.json'), '{"titulo":"a medias"}');
-  assert.deepEqual((await hechos(suyo)).map((x) => x.nombre), ['Encargar pan']);
+it('una guía estropeada se dice cuál es y qué hacer con ella, y las demás siguen', async () => {
+  const { c: antes, suyo } = await conGuias(['Encargar pan']); antes.cierra(); for (const [d, t] of [['rota', '{"titulo":"A medias"}'], ['pedir-cita-2026-12-01-10-00', '{"titulo":"Pedir ci']]) { await mkdir(join(suyo, 'guias', d)); await writeFile(join(suyo, 'guias', d, 'guia.json'), t); }
+  const l = await hechos(suyo); assert.deepEqual(l.map((x) => [x.nombre, !!x.estropeada]).sort(), [['A medias', true], ['Encargar pan', false], ['pedir cita', true]]);
+  const c = await casa({ puerto: 0, suyo }), n = await lanza();
+  try {
+    const p = await n.newPage(); await p.goto(c.url); const fila = p.locator('#hechos li', { hasText: 'A medias' }); assert.match(await fila.innerText(), /Esta guía está estropeada y no la puedo usar\. Enséñamela otra vez, y quita esta de la lista\./); assert.equal(await fila.getByRole('button', { name: 'Hacerlo' }).count(), 0);
+    await p.locator('#hechos li', { hasText: 'Encargar pan' }).getByRole('button', { name: 'Hacerlo', exact: true }).waitFor(); await fila.getByRole('button', { name: 'Quitar de la lista' }).click(); await fila.waitFor({ state: 'detached' }); assert.ok(existsSync(join(suyo, 'papelera', 'guias-rota')));
+  } finally { await n.close(); c.cierra(); }
 });
 
 it('con la IA del navegador, dos preguntas a la vez se contestan las dos, y la que espera se puede parar', async () => {

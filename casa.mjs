@@ -2,7 +2,7 @@
 // node casa.mjs [--sin-abrir]     con --sin-ventana, que es como lo abre su icono en Windows, si no puede abrirse lo cuenta en un archivo de texto
 // node casa.mjs --cierra          cierra el que esté abierto
 import { spawn } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
@@ -13,7 +13,7 @@ import { notifica, olvidalo, pasada, pendientes } from './avisame.mjs';
 import { DATOS, guardaDatos, misDatos, olvida, recordadas, traeLoViejo } from './cuentas.mjs';
 import { deCasa, direccionDe } from './direcciones.mjs';
 import { lee as leeAviso } from './fallo.mjs';
-import { conTexto, haz, parametros, pasosDe, queHaria } from './haz.mjs';
+import { conTexto, estropeada, haz, parametros, pasosDe, queHaria } from './haz.mjs';
 import { buscaIA, elegida, elige, lasQueHay, prefiere, turno } from './ia.mjs';
 import { di, FRASES, IDIOMA, LENGUA, SU_IDIOMA, traductor } from './idioma.mjs';
 import { arma, maletin } from './mcp.mjs';
@@ -35,7 +35,7 @@ export const TRABAJOS = { mira: ({ donde }) => ['vistazo.mjs', donde], ensena: (
 
 /** Lo que ya se ha hecho, lo último primero: sale de lo que ha dejado guardado cada herramienta. */
 export async function hechos(suyo = SUYO) {
-  const lee = async (clase, archivo, saca) => (await Promise.all((await readdir(join(suyo, clase)).catch(() => [])).map(async (d) => { const carpeta = join(suyo, clase, d), j = await json(join(carpeta, archivo)); try { return j && { clase, id: `${clase}/${d}`, carpeta, ...saca(j, carpeta) }; } catch { console.log(di`Me salto ${carpeta}: está mal guardada.`); return undefined; } }))).filter(Boolean);
+  const lee = async (clase, archivo, saca) => (await Promise.all((await readdir(join(suyo, clase)).catch(() => [])).map(async (d) => { const carpeta = join(suyo, clase, d), j = await json(join(carpeta, archivo)), rota = clase === 'guias' && existsSync(join(carpeta, archivo)) && estropeada(carpeta); if (rota) return { clase, id: `${clase}/${d}`, carpeta, nombre: rota, dice: di`Esta guía está estropeada y no la puedo usar. Enséñamela otra vez, y quita esta de la lista.`, cuando: statSync(join(carpeta, archivo)).mtime.toISOString(), rotas: 1, estropeada: true }; try { return j && { clase, id: `${clase}/${d}`, carpeta, ...saca(j, carpeta) }; } catch { console.log(di`Me salto ${carpeta}: está mal guardada.`); return undefined; } }))).filter(Boolean);
   const todo = await Promise.all([
     lee('vistazos', 'vistazo.json', (j, d) => ({ nombre: j.nombre, dice: j.titulo, donde: j.donde ?? j.carpeta, cuando: j.acaba, foto: existsSync(join(d, 'pc.jpg')) && 'pc.jpg', rotas: j.rotas, paginas: j.paginas?.length })),
     lee('guias', 'guia.json', (j, d) => ({ nombre: j.titulo, dice: di`Guía de ${j.escenas.flatMap((e) => e.pasos).length} pasos`, donde: j.donde, cuando: j.hecha, foto: existsSync(join(d, 'fotos', '1.jpg')) && 'fotos/1.jpg', guia: true, programa: !!j.programas, vigilada: j.vigilada, haz: !j.programas && !!(j.donde || (j.carpeta && existsSync(j.carpeta))) })),
