@@ -11,54 +11,16 @@ const MONTHS: [str; 12] = [
     "December",
 ]
 
-/// «30 de diciembre de 2026». `hecha` es la hora como la escribe `toISOString`; si está escrita de otra manera,
-/// sale lo que diría JavaScript de una que no entiende.
+/// «30 de diciembre de 2026». `hecha` es la hora como la escribe `toISOString`; si no se entiende, sale
+/// lo que diría JavaScript de una que no entiende.
 pub fn dia_largo(h: testarudo.idioma.Habla, z: time.TimeZone, hecha: str) -> str {
-    let .Some(momento) = momento_iso(hecha) else { return "Invalid Date" }
+    let .Some(momento) = testarudo.js.lee_fecha(z, hecha) else { return "Invalid Date" }
     let p = testarudo.js.partes_de(z, momento)
     if h.idioma == "en" {
         "${p.dia} ${MONTHS[p.mes.to_u64()]} ${p.ano}"
     } else {
         "${p.dia} de ${MESES[p.mes.to_u64()]} de ${p.ano}"
     }
-}
-
-/// `Date.parse(s)`, solo para lo que da `toISOString`: `2026-12-30T08:00:00.000Z`.
-pub fn momento_iso(s: str) -> Option<i64> {
-    if !tiene_forma(s) { return .None }
-    let p = testarudo.js.Partes {
-        ano: cifras(s, 0, 4),
-        mes: cifras(s, 5, 7) - 1,
-        dia: cifras(s, 8, 10),
-        hora: cifras(s, 11, 13),
-        minuto: cifras(s, 14, 16),
-        segundo: cifras(s, 17, 19),
-        ms: cifras(s, 20, 23),
-    }
-    let bien = p.mes >= 0 && p.mes < 12 && p.dia >= 1 && p.dia <= 31 && p.hora < 24 && p.minuto < 60 && p.segundo < 60
-    if bien { .Some(testarudo.js.momento_de(time.TimeZone.utc(), p)) } else { .None }
-}
-
-/// Si tiene una cifra donde la forma tiene un 0, y lo mismo que ella en lo demás.
-priv fn tiene_forma(s: str) -> bool {
-    let forma = "0000-00-00T00:00:00.000Z"
-    if s.len() != forma.len() { return false }
-    for i in 0..forma.len() {
-        let c = s.byte(i)
-        if forma.byte(i) == '0' {
-            if !std.text.is_ascii_digit(c) { return false }
-        } else if c != forma.byte(i) {
-            return false
-        }
-    }
-    true
-}
-
-/// El número que hay entre dos sitios de un texto. Ahí solo hay cifras.
-priv fn cifras(s: str, desde: u64, hasta: u64) -> i64 {
-    let n: i64 = 0
-    for i in desde..hasta { n = n * 10 + (s.byte(i) - '0').to_i64() }
-    n
 }
 
 /// «Word, Excel y PowerPoint». En español, delante de una palabra que suena como «i» se dice «e».

@@ -38,7 +38,7 @@ pub fn es_tocable(e: Entrada) -> bool { testarudo.listas.esta(TOCABLES, e.rol) }
 
 /// Cómo está: si está marcado, qué pone dentro…
 pub fn como(e: Entrada) -> str {
-    let valor = testarudo.frases.corta(e.valor, 200)
+    let valor = testarudo.dicho.acorta(e.valor, 200)
     if e.estado.is_empty() { return valor }
     let estado = "[${std.text.join(e.estado, ", ")}]"
     if valor.is_empty() { estado } else { "$estado $valor" }
@@ -46,7 +46,7 @@ pub fn como(e: Entrada) -> str {
 
 /// Qué es y cómo se llama: `button "Guardar"`.
 pub fn quien(e: Entrada) -> str {
-    if e.nombre.is_empty() { e.rol.clone() } else { "${e.rol} \"${testarudo.frases.corta(e.nombre, 90)}\"" }
+    if e.nombre.is_empty() { e.rol.clone() } else { "${e.rol} \"${testarudo.dicho.acorta(e.nombre, 90)}\"" }
 }
 
 /// Todo lo que se sabe de ella, en una línea.
@@ -63,7 +63,7 @@ pub fn frase(e: Entrada) -> str {
 pub fn resumen(entradas: Vec<Entrada>) -> str {
     let salida: Vec<str> = []
     pinta(entradas, 0, entradas.len(), mut salida)
-    testarudo.frases.corta(std.text.join(salida, "\n"), 7000)
+    testarudo.dicho.acorta(std.text.join(salida, "\n"), 7000)
 }
 
 /// Dónde acaba lo que hay dentro de la entrada `i`, sin pasar de `hasta`.

@@ -51,6 +51,10 @@ pub fn de_enganos(f: str, a: std.json.Value) -> Option<std.json.Value>
                 de_quiza(testarudo.enganos.duda_de(d, m, s, testarudo.js.texto_en(x, 0)?)) for x in l
             ]))
         },
+        "enganos.esDuda" => {
+            let d = testarudo.enganos.Dudas.new()
+            .Some(testarudo.js.de_lista([testarudo.js.de_logico(d.es_duda(testarudo.js.texto_en(x, 0)?)) for x in l]))
+        },
         "enganos.juicio" => .Some(testarudo.js.de_lista([un_juicio(x, i) for x in l])),
         "enganos.deUnMensaje" => {
             let m = testarudo.enganos.Mensajes.new()

@@ -20,6 +20,7 @@ const SUELTAS = {
   enlacesDe: (_, t) => E.enlacesDe(t),
   miraMensaje: (di, t) => E.miraMensaje(t, di),
   dudaDe: (_, t) => E.dudaDe(t),
+  esDuda: (_, t) => E.esDuda(t),
   loQuePide: (_, p) => E.loQuePide(p),
   sePresenta: (_, p) => E.sePresenta(p)?.nombre,
   letraPequena: (di, p) => E.letraPequena(p, di),
@@ -102,6 +103,7 @@ const NUMEROS = [undefined, 0, 1, 2, 3, 3.5, 9, 14, 15, 20, 59, 60, 600, 899, 90
 function* sueltos(azar, cuantos) {
   for (const t of [...MENSAJES, ...PREGUNTAS, ...TEXTOS, ...RELLENOS]) for (const f of DE_MENSAJES) yield [f, t];
   for (const t of MENSAJES) for (const q of PREGUNTAS) { yield ['dudaDe', `${q} ${t}`]; yield ['dudaDe', `${t}\n${q}`]; }
+  for (const q of [...PREGUNTAS, ...MENSAJES, ...TEXTOS, 'is this message a scam?', 'Is it legit', 'is that\nphishing', 'is this 😀 fraud', '¿es verdad?', '¿Es verdad esto?', '¿es verdad que llueve?', 'es seguro 2']) yield ['esDuda', q];
   const { elige, entero, texto } = azar;
   for (const u of [...HONRADAS, ...TRAMPAS, ...DIRECCIONES, ...E.MARCAS.flatMap((m) => m.dominios.map((d) => `https://${d}/`))]) { yield ['miraDireccion', u]; for (const f of DE_HOST) yield [f, suHost(u)]; }
   for (const h of [...CASAS, ...CIFRADAS, ...TEXTOS]) for (const f of ['miraDireccion', ...DE_HOST]) yield [f, h];
@@ -113,6 +115,7 @@ function* sueltos(azar, cuantos) {
     yield [elige(DE_MENSAJES), t]; yield ['miraMensaje', t];
     yield ['dudaDe', azar.varias(entero(1, 3), () => elige([elige(PREGUNTAS), elige(RELLENOS), elige(MENSAJES), queCumpla(elige(PATRONES), azar)])).join(elige([' ', '\n']))];
     yield ['miraMensaje', `${azar.varias(entero(1, 4), () => elige(['no', 'nunca', 'never', 'no me', 'dudé', 'a', 'don’t', 'Jamás ', 'el', 'uno', 'te', 'le', 'yo', '.', 'not', '\n'])).join(' ')} ${queCumpla(CONTESTA, azar)}`];
+    yield ['esDuda', azar.varias(entero(1, 3), () => elige([elige(PREGUNTAS), elige(PREGUNTAS), 'este mensaje', '😀', 'is this', 'a scam', '¿¡', '7', texto(3)])).join(' ')];
     yield ['juicio', azar.varias(entero(0, 4), () => ({ id: elige(IDS), peso: elige(['no', 'ojo', 'ojo', 'dato', 'dato', 'bien', undefined]), ...(azar.uno() < 0.2 && { cuento: true }), ...(azar.uno() < 0.3 && { marca: elige(['Correos', '', 'El {0}']) }) })), elige([undefined, true, false]), elige([undefined, true, false])];
     const p = unaPagina(azar), host = elige([u, u, 'https://www.bbva.es/', 'https://a.top/x', 'http://otra.github.io/', 'https://correos.es', 'https://xn--pypal-4ve.com/']);
     yield ['miraPagina', p, host]; yield [elige(['loQuePide', 'sePresenta', 'letraPequena']), p]; yield ['letraPequena', { letras: [...p.letras, ...unaPagina(azar).letras] }];

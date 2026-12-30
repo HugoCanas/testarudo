@@ -31,7 +31,7 @@ pub fn junta(l: Vec<str>, y: str) -> str {
 /// Si el texto lleva dentro esa palabra entera. Los dos tienen que venir de `llano`.
 pub fn lleva(texto: str, palabra: str) -> bool { " $texto ".contains(" $palabra ") }
 
-/// El texto, y si pasa de `n` letras, solo las primeras y unos puntos suspensivos.
+/// El texto, y si pasa de `n` letras, solo las primeras y unos puntos suspensivos. Es `corta` de pantalla.mjs.
 pub fn acorta(s: str, n: u64) -> str {
     if testarudo.js.largo(s) > n { "${testarudo.js.corta(s, 0, n.to_i64())}…" } else { s.clone() }
 }

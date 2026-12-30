@@ -8,6 +8,8 @@ pub struct Mal {
     /// En qué cosa de la página
     pub quien: Option<str> = .None
     pub dice: Option<str> = .None
+    /// La regla de axe-core, cuando no es de una de nuestras clases
+    pub regla: Option<str> = .None
     pub html: Option<str> = .None
     pub sel: Option<str> = .None
     /// La dirección de la foto
@@ -58,7 +60,8 @@ pub fn de_axe(x: DeAxe, quien: str, html: Option<str>, i: testarudo.dicho.Idioma
         dice = .Some(x.ayuda.clone())
     }
     let es_toda = x.sel.starts_with("html") || quien.is_empty()
-    .Some(Mal { tipo, quien: if es_toda { .None } else { .Some(quien.clone()) }, dice, html: html.clone(), sel: .Some(x.sel.clone()) })
+    let regla: Option<str> = if tipo == "accesible" { .Some(x.regla.clone()) } else { .None }
+    .Some(Mal { tipo, quien: if es_toda { .None } else { .Some(quien.clone()) }, dice, regla, html: html.clone(), sel: .Some(x.sel.clone()) })
 }
 
 /// Un número como se escribe en ese idioma: 4,5 o 4.5.
@@ -177,12 +180,6 @@ priv fn otra_lengua(x: Ficha) -> Option<str> {
     let hay = if x.es > x.en * 4.0 && x.es > 25.0 { "es" } else if x.en > x.es * 4.0 && x.en > 25.0 { "en" } else { return .None }
     let dice = testarudo.js.minusculas(testarudo.js.corta(x.lengua, 0, 2))
     if (dice == "es" || dice == "en") && dice != hay { .Some(hay) } else { .None }
-}
-
-/// Si esa dirección es de este mismo ordenador. Falla si no es una dirección.
-pub fn de_casa(u: str) -> bool fails { testarudo.js.Fallo } {
-    let host = testarudo.dicho.direccion(u)?.host
-    host == "localhost" || host == "127.0.0.1" || host == "[::1]"
 }
 
 /// Direcciones que ni se abren ni se pulsan, por si hacen algo.

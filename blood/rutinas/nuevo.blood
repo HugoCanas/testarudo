@@ -43,7 +43,7 @@ priv fn frases_de(t: str) -> Vec<str> {
         let x = testarudo.js.corta(testarudo.js.recorta(suyo ?? ""), 0, 300)
         if palabras(x).len() > 2 { l.push(x) }
     }
-    let sin = testarudo.datos.sin_repetir(l)
+    let sin = testarudo.listas.sin_repetir(l)
     sin.truncate(FRASES)
     sin
 }
@@ -58,8 +58,8 @@ priv fn cifras(t: str) -> Vec<str> { [h.texto(t) for h in testarudo.js.regla(r"\
 /// Con los mismos números y casi las mismas palabras, son la misma frase.
 priv fn parecidas(a: str, b: str) -> bool {
     if cifras(a) != cifras(b) { return false }
-    let x = testarudo.datos.sin_repetir(palabras(a))
-    let y = testarudo.datos.sin_repetir(palabras(b))
+    let x = testarudo.listas.sin_repetir(palabras(a))
+    let y = testarudo.listas.sin_repetir(palabras(b))
     let iguales = x.count { w => y.contains(w) }
     iguales.to_f64() >= 0.8 * std.num.min(x.len(), y.len()).to_f64()
 }

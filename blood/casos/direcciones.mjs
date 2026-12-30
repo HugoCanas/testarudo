@@ -2,6 +2,7 @@
 import * as d from '../../direcciones.mjs';
 import { TEXTOS } from '../azar.mjs';
 import { enIdioma } from '../otro_idioma.mjs';
+import { DE_DIRECCIONES } from './dicho.mjs';
 
 // Node 22 tiene un fallo: a partir de unas 6000 llamadas seguidas, URL.canParse dice que no a las direcciones con eñes o acentos («https://ñandú.es»). Aquí se hacen muchas más, así que se pregunta con new URL, que contesta siempre lo mismo.
 URL.canParse = (u) => { try { return Boolean(new URL(u)); } catch { return false; } };
@@ -14,14 +15,8 @@ export const funciones = {
   noAbre: (t) => Object.values(d.NO_ABRE).map((r) => r.test(t)), porQueNoAbre: (idioma, t) => (idioma === 'es' ? suyas.porQueNoAbre(t) : enIngles('porQueNoAbre', t)),
 };
 
-/** Letras que en el nombre de una web Node no acepta y Blood sí: las invisibles que juntan letras, las que se leen de derecha a izquierda mezcladas con otras, y unas pocas muy raras. */
-const noVale = (c) => c > '\u007f' && !URL.canParse(`https://a${c}b.es`);
-export const sitioRaro = { porque: 'una web con letras en su nombre que Node no acepta y Blood sí: las invisibles que juntan otras y las de derecha a izquierda mezcladas con las de izquierda a derecha', es: (x) => [...x].some(noVale) };
-const lleva = (x) => { const u = d.esDireccion(x) ? x : `https://${x}`; return URL.canParse(u) && new URL(u).pathname.includes('^'); };
-export const conocidas = [
-  { porque: sitioRaro.porque, es: (f, [x]) => ['deCasa', 'direccionDe', 'claveDe'].includes(f) && sitioRaro.es(x) },
-  { porque: 'un ^ en la ruta: la norma nueva lo escribe %5E, y Blood la sigue; Node 22 todavía lo deja', es: (f, [x]) => ['direccionDe', 'claveDe'].includes(f) && lleva(x) },
-];
+/** Las direcciones que Node y Blood no leen igual: están explicadas en casos/dicho.mjs. */
+export const conocidas = DE_DIRECCIONES.map(({ porque, es }) => ({ porque, es: (f, [x]) => ['deCasa', 'direccionDe', 'claveDe'].includes(f) && (es(x) || es(`https://${x}`)) }));
 
 const ESCRITAS = ['mi-web.com', 'MI-WEB.COM/Hola', 'localhost', 'LOCALHOST:5173', 'localhost:', 'localhost.es', 'localhosts', 'localhost:99999', '1.2.3.4', '1.2.3.4:80/x', '1.2.3.4.5', '1.2.3', '999.1.1.1', '01.02.03.04', '1.com', '1.2.3.4.com', 'a.b_c.es/x', '_a.es', '-a.es', 'a-.es', 'a..es', '.es', 'es.', 'a.e', 'a.es.', 'a.e1', 'xn--a.com', 'xn--and-6ma2c.es', 'ñandú.es', 'a.eſ', 'a.\u212ait', 'a.es/con espacio', 'a.es/😀', 'a.es?x', 'a.es#', 'a.es\\b', 'a.es:80:90', 'a.es:80a', 'a.es/\u00a0', 'a.es/\u0085', 'a.es/\ufeff', 'a.es\n', '\na.es', ' a.es', 'a.txt', 'src/a.es', './web', '../web', '/a/b', 'C:\\web', 'usuario@a.es', 'a.es/%zz', 'mailto:a@b.es',
   'http://a.es', 'HTTPS://A.es:443/B?c#d', 'https://', 'http://a b.es', 'http:/a.es', 'https://www.a.es/b/c-d_e/', 'https://www.www.a.es', 'https://a.es:8080/', 'https://ñandú.es/año', 'https://a.es/---', 'https://www.---.es/', 'http://1/', 'http://0x7f000001/', 'http://127.1/', 'http://[::1]:3000/', 'http://[0:0:0:0:0:0:0:1]/', 'http://[::ffff:127.0.0.1]/', 'http://localhost.', 'http://LOCALHOST/x', 'http://127.0.0.1.es', 'http://usuario:clave@localhost/', 'https://a.es/../b/./c', 'https://a.es/\u0001', 'https://a.es:0/', 'https://a.es:65536', `https://a.es/${'largo-'.repeat(12)}`, `https://a.es/${'a'.repeat(54)}`, `https://a.es/${'a'.repeat(56)}`, 'file:///a', 'data:,x', 'https://xn--/', 'https://xn--a/', 'https://xn--a-/', 'https://xn----.es', 'https://a.es/^?^#^', 'https://אב.es', 'https://aא.es', 'https://a\u200db.es', 'https://a.es/𝒜'];

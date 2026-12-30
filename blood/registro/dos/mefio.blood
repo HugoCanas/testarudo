@@ -59,7 +59,7 @@ priv fn para_fuera(paso: str) -> std.json.Value {
     match try testarudo.mefio.para_fuera(paso) {
         .Ok(r) => {
             let o = std.json.object()
-            testarudo.js.pon(mut o, "args", testarudo.js.de_textos([r.ordenes]))
+            testarudo.js.pon(mut o, "args", testarudo.js.de_textos(r.ordenes))
             if r.servidor is .Some(s) {
                 let p = std.json.object()
                 testarudo.js.pon(mut p, "server", testarudo.js.de_texto(s))

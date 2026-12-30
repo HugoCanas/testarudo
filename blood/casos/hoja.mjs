@@ -2,7 +2,7 @@
 import * as hoja from '../../hoja.mjs';
 import { habla } from '../../idioma.mjs';
 import { TEXTOS } from '../azar.mjs';
-import { sitioRaro } from './direcciones.mjs';
+import { DE_DIRECCIONES } from './dicho.mjs';
 
 export const funciones = {
   sitio: hoja.sitio, colorDe: (puntos) => hoja.colorDe(Buffer.from(puntos, 'base64')),
@@ -11,7 +11,7 @@ export const funciones = {
   paginaGuia: (idioma, g, marca) => hoja.paginaGuia(g, { ...habla(idioma), marca, foto: (e) => `fotos/${e.foto}` }),
 };
 export const conocidas = [
-  { porque: sitioRaro.porque, es: (f, [u]) => f === 'sitio' && sitioRaro.es(u) },
+  ...DE_DIRECCIONES.map(({ porque, es }) => ({ porque, es: (f, [u]) => f === 'sitio' && es(u) })),
   { porque: 'una guía que empieza en una dirección con $$, $&, $` o $ y comillas: allí el replace los toma por otra cosa y el enlace sale mal escrito (es un fallo de hoja.mjs)', es: (f, [, g]) => f === 'paginaGuia' && /\$[$&`'"<>]/.test(g.donde) },
 ];
 

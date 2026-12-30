@@ -48,7 +48,7 @@ priv fn clave_de(e: Entrada) -> str { "${e.lugar}|${frase(e)}" }
 
 /// Dónde está algo, contando lo que hay fuera: `region "Notas" › form "Nueva"`.
 priv fn ruta_de(e: Entrada) -> str {
-    let suya = "${e.rol} \"${testarudo.frases.corta(e.nombre, 60)}\""
+    let suya = "${e.rol} \"${testarudo.dicho.acorta(e.nombre, 60)}\""
     if e.lugar.is_empty() { suya } else { "${e.lugar} › $suya" }
 }
 
@@ -91,7 +91,7 @@ pub fn huella(pasada: testarudo.ficha.Ficha) -> str {
     for clave in ["error", "cambios", "sucesos", "leido"] {
         l.push(if hechos.is_empty() { .Null } else { valor_o_nulo(hechos[hechos.len() - 1], clave) })
     }
-    sin_inventados(sin_horas(testarudo.ficha.en_json(testarudo.js.de_lista(move l))))
+    sin_inventados(sin_horas(testarudo.datos.en_json(testarudo.js.de_lista(move l))))
 }
 
 priv fn valor_o_nulo(o: testarudo.ficha.Ficha, clave: str) -> std.json.Value {

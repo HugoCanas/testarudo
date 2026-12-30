@@ -107,7 +107,7 @@ pub fn Proyecto.busca(p: Proyecto, texto: str) -> str needs { std.sys.Fs } fails
         for i in 0..l.len() {
             if !testarudo.js.minusculas(l[i]).contains(buscado) { continue }
             cuantos += 1
-            if cuantos <= 40 { salen.push("$a:${i + 1}: ${testarudo.frases.corta(testarudo.js.recorta(l[i]), 200)}") }
+            if cuantos <= 40 { salen.push("$a:${i + 1}: ${testarudo.dicho.acorta(testarudo.js.recorta(l[i]), 200)}") }
         }
     }
     if cuantos == 0 { return "«$texto» no está en el código" }

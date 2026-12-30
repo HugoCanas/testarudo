@@ -2,12 +2,6 @@
 /// pantalla/. Cada función hace lo mismo que la expresión regular que lleva escrita encima.
 namespace testarudo.frases
 
-/// Las `n` primeras letras y `…`, si es más largo. Es `corta` de pantalla.mjs.
-pub fn corta(s: str, n: u64) -> str {
-    if testarudo.js.largo(s) <= n { return s.clone() }
-    "${testarudo.js.corta(s, 0, n.to_i64())}…"
-}
-
 /// `en.split(' › ').at(-1)`: lo último de una ruta.
 pub fn ultimo_de(en: str) -> str {
     match try en.rfind(" › ") {

@@ -2,19 +2,18 @@
 /// direcciones.mjs.
 namespace testarudo.direcciones
 
-/// Si esa dirección es de este mismo ordenador. Es la función del mismo nombre de juzga.mjs.
+/// Si esa dirección es de este mismo ordenador. Es la función del mismo nombre de juzga.mjs. El navegador trae aquí
+/// todo lo que acaba en `localhost`, y `0.0.0.0` es lo que ponen muchos programas al arrancar.
 pub fn de_casa(u: str) -> bool fails { testarudo.js.Fallo } {
-    let sitio = entera(u)?.host
-    sitio == "localhost" || sitio == "127.0.0.1" || sitio == "[::1]"
+    let host = testarudo.dicho.direccion(u)?.host
+    let nombre: str = if host.ends_with(".") { host[..host.len() - 1].clone() } else { host.clone() }
+    if nombre == "localhost" || (nombre.ends_with(".localhost") && nombre.len() > ".localhost".len()) { return true }
+    if host.starts_with("127.") { return son_cuatro_numeros(host) }
+    testarudo.listas.esta(["0.0.0.0", "[::1]", "[::]", "[::ffff:0:0]"], host) || es_127_en_ipv6(host)
 }
 
-/// `new URL(u)`
-priv fn entera(u: str) -> std.url.Url fails { testarudo.js.Fallo } {
-    match testarudo.datos.direccion(u) {
-        .Some(x) => x,
-        .None => fail testarudo.js.Fallo { mensaje: "Invalid URL" },
-    }
-}
+/// `[::ffff:7f00:1]`: el 127.0.0.1 de siempre, escrito a la manera nueva. El `7f` es el 127, y lleva detrás dos cifras más.
+priv fn es_127_en_ipv6(host: str) -> bool { host.starts_with("[::ffff:7f") && host.byte(12) == ':' }
 
 /// `/^https?:\/\//i`
 pub fn es_direccion(x: str) -> bool {
@@ -32,16 +31,18 @@ priv fn empieza_por(x: str, como: str) -> bool {
 
 /// «mi-web.com» o «localhost:5173» como dirección entera; si no lo parece, nada.
 pub fn direccion_de(x: str) -> Option<str> {
-    if es_direccion(x) { return .Some(testarudo.datos.direccion(x)?.href()) }
-    if !parece_un_sitio(x) || testarudo.datos.direccion("https://$x") is .None { return .None }
+    if es_direccion(x) { return .Some((try testarudo.dicho.direccion(x)).ok()?.toda) }
+    if !parece_un_sitio(x) || (try testarudo.dicho.direccion("https://$x")) is .Err(_) { return .None }
     let empieza = if es_de_cerca(x) { "http" } else { "https" }
-    .Some(testarudo.datos.direccion("$empieza://$x")?.href())
+    .Some((try testarudo.dicho.direccion("$empieza://$x")).ok()?.toda)
 }
 
-/// `/^(localhost|\d+\.)/i`: esas casi nunca tienen https.
+/// Lo de este ordenador y lo que empieza por un número con su punto casi nunca tiene https. `x` ya se sabe que parece
+/// un sitio.
 priv fn es_de_cerca(x: str) -> bool {
-    let fin = salta(x, 0, std.text.is_ascii_digit)
-    empieza_por(x, "localhost") || (fin > 0 && fin < x.len() && x.byte(fin) == '.')
+    let sitio = std.text.ascii_lower_str(x[..salta(x, 0, vale_en_un_sitio)].clone())
+    let cifras = salta(x, 0, std.text.is_ascii_digit)
+    sitio == "localhost" || sitio.ends_with(".localhost") || (cifras > 0 && cifras < x.len() && x.byte(cifras) == '.')
 }
 
 /// Si es un sitio con su puerto y su ruta, sin `https://`. Es la expresión larga de direcciones.mjs: `localhost`,
@@ -97,8 +98,8 @@ pub fn clave_de(x: str) -> str needs { std.sys.Fs } fails { testarudo.js.Fallo }
     if !es_direccion(x) {
         return testarudo.codigo.nombre_de(testarudo.datos.resuelve(testarudo.codigo.donde_estoy(), [x.clone()]))
     }
-    let u = entera(x)?
-    let t = con_guiones("${testarudo.datos.sitio_con_puerto(u)}${u.path}")
+    let u = testarudo.dicho.direccion(x)?
+    let t = con_guiones("${u.sitio()}${u.camino}")
     let sin_www: str = if t.starts_with("www.") { t[4..].clone() } else { t }
     let fin = sin_www.len()
     while fin > 0 && sin_www.byte(fin - 1) == '-' { fin -= 1 }

@@ -1,0 +1,67 @@
+/// Los nombres de web con letras que no son las nuestras. En la dirección van en clave (`xn--…`), y no vale cualquiera:
+/// JavaScript rechaza los que se usan para engañar, y `std.url` no lo mira.
+namespace testarudo.datos
+
+/// Si todos los trozos en clave de ese nombre dicen algo que se pueda usar en uno.
+priv fn es_buen_nombre(host: str) -> bool {
+    !host.contains("xn--") || host.split(".").all({ t => !t.starts_with("xn--") || es_un_nombre(t) })
+}
+
+/// El que acaba en guion, como `xn--a-`, no lleva letras raras, y a JavaScript le vale tal cual.
+priv fn es_un_nombre(t: str) -> bool {
+    if t.len() > 5 && t.ends_with("-") { return true }
+    let sin_pegas = std.url.IdnaOptions { verify_dns_length: false, use_std3_ascii_rules: false, check_hyphens: false }
+    match try std.url.domain_to_unicode_with(t, sin_pegas) {
+        .Ok(se_lee) => junta_bien(se_lee) && va_a_un_lado(se_lee),
+        .Err(_) => false,
+    }
+}
+
+/// Las dos letras invisibles que juntan o separan otras (`U+200C` y `U+200D`) solo valen donde hacen falta para
+/// escribir: detrás de algunos signos de la India o entre letras árabes. En otro sitio son una trampa.
+priv fn junta_bien(s: str) -> bool {
+    let antes: u32 = 0
+    for c: u32 in s.chars() {
+        if (c == 0x200c || c == 0x200d) && !es_virama(antes) && !(c == 0x200c && es_arabe(antes)) { return false }
+        antes = c
+    }
+    true
+}
+
+/// El signo que en las escrituras de la India quita la vocal.
+priv fn es_virama(c: u32) -> bool {
+    match c {
+        0x94d | 0x9cd | 0xa4d | 0xacd | 0xb4d | 0xbcd | 0xc4d | 0xccd | 0xd4d | 0xdca => true,
+        _ => false,
+    }
+}
+
+priv fn es_arabe(c: u32) -> bool { c >= 0x620 && c <= 0x6ff }
+
+/// Un trozo no puede mezclar letras que se leen a un lado y al otro: en pantalla saldría en otro orden, y es una forma
+/// de engañar.
+priv fn va_a_un_lado(trozo: str) -> bool {
+    let lados = sin_marcas_al_final([lado_de(c) for c: u32 in trozo.chars()])
+    if !hay_al_reves(lados) { return true }
+    if lados[0] == .Derecha { es_seguido(lados) } else { es_seguido_al_reves(lados) }
+}
+
+/// Los acentos del final no cuentan: van con la última letra.
+priv fn sin_marcas_al_final(l: Vec<Lado>) -> Vec<Lado> {
+    let hasta = l.len()
+    while hasta > 0 && l[hasta - 1] == .Marca { hasta -= 1 }
+    [l[k] for k in 0..hasta]
+}
+
+priv fn hay_al_reves(l: Vec<Lado>) -> bool { l.contains(.Izquierda) || l.contains(.CifraArabe) }
+
+/// Si empieza por una letra de izquierda a derecha, las otras no valen. A Node se le escapa la última, y aquí igual.
+priv fn es_seguido(l: Vec<Lado>) -> bool {
+    for k in 0..l.len() - 1 { if l[k] == .Izquierda || l[k] == .CifraArabe { return false } }
+    true
+}
+
+/// Si no, no valen las de izquierda a derecha ni mezclar cifras, y tiene que acabar en letra o en número.
+priv fn es_seguido_al_reves(l: Vec<Lado>) -> bool {
+    !l.contains(.Derecha) && !(l.contains(.Cifra) && l.contains(.CifraArabe)) && l[l.len() - 1] != .Signo
+}

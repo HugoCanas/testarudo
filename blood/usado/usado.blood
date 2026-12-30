@@ -221,7 +221,7 @@ priv fn sin_cargar(s: Sitios, v: Visto) -> Vec<Falta> needs { std.sys.Fs } fails
         let suyos = las_fuentes(s, mapa)?
         if v.cargados.contains(mapa[..mapa.len() - 4]) { vistos.append_cloned(suyos) } else { otros.append_cloned(suyos) }
     }
-    let faltan = [a.clone() for a in testarudo.datos.sin_repetir(otros) if !vistos.contains(a)]
+    let faltan = [a.clone() for a in testarudo.listas.sin_repetir(otros) if !vistos.contains(a)]
     [Falta { archivo: a.clone(), linea: 1, codigo: "", entero: true } for a in faltan]
 }
 

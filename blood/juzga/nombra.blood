@@ -34,7 +34,7 @@ pub fn frases_sueltas() -> Vec<str> {
         l.push(c.importa.clone())
         l.push(c.arreglo.clone())
     }
-    for s in secretas() { l.push(s.de.clone()) }
+    for de in testarudo.codigo.DE_QUE { l.push(de.clone()) }
     for x in NOMBRES { l.push("$x «{0}»") }
     for x in SIN_NOMBRE { l.push(x.clone()) }
     l

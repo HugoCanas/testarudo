@@ -2,19 +2,6 @@
 /// está en idioma/.
 namespace testarudo.frases
 
-/// El texto, listo para ponerlo dentro de una página sin que se confunda con ella.
-pub fn seguro(t: str) -> str {
-    let r = ""
-    for c: u32 in t.chars() {
-        if c == '&' || c == '<' || c == '>' || c == '"' || c == '\'' {
-            r.push("&#$c;")
-        } else {
-            testarudo.js.pon_letra(mut r, c)
-        }
-    }
-    r
-}
-
 /// Un paso de los que se dan en una pantalla. Lo que no se dice de él queda vacío.
 pub struct Paso {
     /// Qué se hace: `pulsa`, `escribe`, `elige`…
@@ -171,7 +158,7 @@ priv fn lo_que_se_hace(h: testarudo.idioma.Habla, p: Paso) -> str {
         "tecla" => h.di("Pulsa la tecla {0}", [tecla(h, p.texto)]),
         "sube" => segun(h, donde, "", "Pulsa {0} y elige tu archivo", "Pulsa aquí y elige tu archivo"),
         "arrastra" => {
-            let destino = corta(sin_iconos(llamado(h, p.a)), 90)
+            let destino = testarudo.dicho.acorta(sin_iconos(llamado(h, p.a)), 90)
             h.di("Arrastra {0} hasta {1}", [donde.dicho, destino])
         },
         "ve" => h.di("Entra en {0}", [sin_https(p.texto)]),
@@ -186,7 +173,7 @@ priv struct Control { dicho: str, con_nombre: bool }
 
 priv fn control_de(h: testarudo.idioma.Habla, p: Paso) -> Control {
     let solo = sin_iconos(if p.letrero.is_empty() { llamado(h, p.en) } else { "«${p.letrero}»" })
-    Control { dicho: corta(solo, 90), con_nombre: tiene_nombre(solo) }
+    Control { dicho: testarudo.dicho.acorta(solo, 90), con_nombre: tiene_nombre(solo) }
 }
 
 /// De casi todas las frases hay dos: con el nombre del control (`{0}`) y lo que se pone (`{1}`), o, si no
@@ -198,7 +185,7 @@ priv fn segun(h: testarudo.idioma.Habla, donde: Control, que: str, con: str, sin
 /// Lo que se escribe, entre comillas; o «tu correo», si es de cada uno.
 priv fn lo_que_se_pone(h: testarudo.idioma.Habla, p: Paso) -> str {
     if !p.dato.is_empty() { return tuyo(h, p.dato) }
-    h.di("«{0}»", [corta(testarudo.js.recorta(testarudo.js.cambia_espacios(p.texto, " ")), 120)])
+    h.di("«{0}»", [testarudo.dicho.acorta(testarudo.js.recorta(testarudo.js.cambia_espacios(p.texto, " ")), 120)])
 }
 
 priv fn pulsa(h: testarudo.idioma.Habla, p: Paso, donde: Control) -> str {

@@ -1,5 +1,5 @@
 // Hace lados.blood: hacia dónde se lee cada letra de Unicode. Node no lo dice, pero se le puede sacar: según lo que se le ponga al lado, admite o no el nombre de una web.
-//   node blood/dicho/lados.mjs
+//   node blood/datos/lados.mjs
 import { writeFileSync } from 'node:fs';
 import { domainToASCII, domainToUnicode } from 'node:url';
 
@@ -17,11 +17,11 @@ function ladoDe(c) {
 const l = []; for (let c = 0; c < 0x110000; c++) { const x = ladoDe(c); if (x && x !== l.at(-1)?.[1]) l.push([c, x]); }
 const trozos = l.map(([c, x]) => `(0x${c.toString(16)}, .${x})`), filas = []; for (let i = 0; i < trozos.length; i += 5) filas.push(`    ${trozos.slice(i, i + 5).join(', ')},`);
 writeFileSync(new URL('lados.blood', import.meta.url), `/// Hecho por lados.mjs con Node ${process.version}: no se toca a mano.
-namespace testarudo.dicho
+namespace testarudo.datos
 
 /// Hacia dónde se lee una letra.
 @derive(Copy, Eq)
-pub enum Lado {
+priv enum Lado {
     /// Hacia la derecha, como las nuestras
     Derecha
     /// Hacia la izquierda, como las hebreas y las árabes
@@ -40,7 +40,7 @@ const LADOS: [(u32, Lado); ${l.length}] = [
 ${filas.join('\n')}
 ]
 
-pub fn lado_de(c: u32) -> Lado {
+priv fn lado_de(c: u32) -> Lado {
     let a: u64 = 0
     let b = LADOS.len()
     while b - a > 1 {

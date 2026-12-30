@@ -20,5 +20,5 @@ test "lo que opina la IA no cuenta si la frase no está en el mensaje" {
 test "si se sale a Internet por un sitio de casa, se le llama por otro nombre" {
     let r = para_fuera("http://ana:x@127.0.0.1:8080/")?
     assert r.servidor == .Some("http://ana:x@paso.invalid:8080")
-    assert r.ordenes.contains("MAP paso.invalid 127.0.0.1,")
+    assert r.ordenes[2].contains("MAP paso.invalid 127.0.0.1,")
 }

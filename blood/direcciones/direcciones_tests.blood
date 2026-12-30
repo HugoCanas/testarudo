@@ -13,3 +13,10 @@ test "dice por que no se abre" {
     assert por_que_no_abre(h, "net::ERR_INTERNET_DISCONNECTED at https://a.es") == "no hay Internet"
     assert por_que_no_abre(h, "net::ERR_ERR_RARO at") == "ERR_ERR_RARO"
 }
+
+test "que es de este ordenador" {
+    for u in ["http://localhost:80/", "http://mi.localhost./", "http://127.8.9.1", "http://0.0.0.0", "http://[::ffff:127.0.0.1]/"] {
+        assert de_casa(u)?
+    }
+    for u in ["http://localhost.es", "http://127.uno.es", "http://[::ffff:7f0:1]", "http://192.168.1.1"] { assert !de_casa(u)? }
+}

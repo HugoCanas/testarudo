@@ -68,6 +68,8 @@ priv fn modelos_de(url: str, llave: str, tope: u64) -> Option<std.json.Value> ne
         testarudo.js.pon(mut o, "encendido", testarudo.js.de_logico(!no_hay(p)))
         testarudo.js.pon(mut o, "ojos", testarudo.datos.copia_de(testarudo.datos.copia_de(p, "modalities"), "vision"))
         testarudo.js.pon(mut o, "cabe", testarudo.datos.copia_de(testarudo.datos.copia_de(p, "default_generation_settings"), "n_ctx"))
+        let pesa = testarudo.datos.copia_de(testarudo.datos.copia_de(m, "meta"), "size")
+        if testarudo.datos.es_cierto(pesa) { testarudo.js.pon(mut o, "pesa", pesa) }
         r.push(o.finish())
     }
     .Some(con_un_campo("modelos", testarudo.js.de_lista(move r)))

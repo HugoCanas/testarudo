@@ -28,7 +28,6 @@ export const funciones = {
 
 export const conocidas = [
   { porque: 'un archivo que solo dice «null» o «false»: en Blood es como si no hubiera', es: (f, a) => f === 'vida' && (a[0] === 'null' || a[0] === 'false') },
-  { porque: 'un sitio con letras hebreas o árabes mezcladas con latinas: JavaScript no lo da por bueno, y std.url de Blood sí', es: (f, a) => f === 'vida' && a[1].some((p) => /[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(p[2]?.servidor ?? '')) },
 ];
 
 const SERVIDORES = ['https://ntfy.sh', 'http://127.0.0.1:8080', 'https://avisos.uno.es/', 'avisos.uno.es', ' https://uno.es// ', 'http://uno.es:80', 'https://UNO.es:443/ruta', 'http://uno.es:0', 'https://ñu.es', 'http://', 'http://a b', 'ftp://uno.es', '', '/', 'http://[::1]:90', 'https://uno.es:99999', 'HTTPS://uno.es', 'http://user:clave@uno.es', 'http://1.2', 'uno.es:8080'];

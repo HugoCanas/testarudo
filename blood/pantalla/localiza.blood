@@ -208,5 +208,5 @@ priv fn ejemplo(accion: str, en: str, texto: str) -> str {
     testarudo.js.pon(mut o, "accion", testarudo.js.de_texto(accion))
     testarudo.js.pon(mut o, "en", testarudo.js.de_texto(en))
     testarudo.js.pon(mut o, "texto", testarudo.js.de_texto(texto))
-    testarudo.ficha.en_json(o.finish())
+    testarudo.datos.en_json(o.finish())
 }

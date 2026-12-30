@@ -3,7 +3,7 @@ namespace testarudo.frases
 
 pub fn llama(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
     match f {
-        "frases.seguro" => .Some(testarudo.js.de_texto(seguro(testarudo.js.texto_en(a, 0)?))),
+        "frases.seguro" => .Some(testarudo.js.de_texto(testarudo.datos.seguro(testarudo.js.texto_en(a, 0)?))),
         "frases.tuyo" => {
             let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
             .Some(testarudo.js.de_textos([tuyo(h, k) for k in DE_CADA_UNO]))

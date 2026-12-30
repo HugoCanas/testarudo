@@ -57,7 +57,7 @@ priv fn se_ve_todo(s: Escenario, m: testarudo.ficha.Ficha) -> bool {
 /// Con qué clave está su caja en `cajas`.
 priv fn clave_de(p: Visto) -> str {
     match p.quien {
-        .Some(v) => v.as_str() ?? testarudo.ficha.en_json(v),
+        .Some(v) => v.as_str() ?? testarudo.datos.en_json(v),
         .None => "undefined",
     }
 }

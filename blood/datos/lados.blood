@@ -1,9 +1,9 @@
 /// Hecho por lados.mjs con Node v22.24.0: no se toca a mano.
-namespace testarudo.dicho
+namespace testarudo.datos
 
 /// Hacia dónde se lee una letra.
 @derive(Copy, Eq)
-pub enum Lado {
+priv enum Lado {
     /// Hacia la derecha, como las nuestras
     Derecha
     /// Hacia la izquierda, como las hebreas y las árabes
@@ -176,7 +176,7 @@ const LADOS: [(u32, Lado); 772] = [
     (0x1fb00, .Signo), (0x20000, .Derecha),
 ]
 
-pub fn lado_de(c: u32) -> Lado {
+priv fn lado_de(c: u32) -> Lado {
     let a: u64 = 0
     let b = LADOS.len()
     while b - a > 1 {

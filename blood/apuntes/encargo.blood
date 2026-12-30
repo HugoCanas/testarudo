@@ -31,7 +31,7 @@ pub fn Apuntes.encargo(a: Apuntes, texto: str, campos: Vec<Campo>, hechos: Vec<P
     let huecos: Vec<Hueco> = []
     for p in a.clases.preguntas(campos) {
         if p.clase == .Nunca || ya_esta(p, hechos) { continue }
-        let hay = sin_repetir(valores(a.cosas.las_de(p.clase, texto)))
+        let hay = testarudo.listas.sin_repetir(valores(a.cosas.las_de(p.clase, texto)))
         // Un teléfono o un correo que no han visto las reglas es que no está: ni se pregunta. Si hay varios, que elija entre esos
         if p.clase.es_segura() && hay.is_empty() { continue }
         if huecos.len() < 30 { huecos.push(Hueco { valen: que_valen(p, hay), pista: pista_de(p, hay), p: p.clone() }) }
@@ -43,12 +43,6 @@ pub fn Apuntes.encargo(a: Apuntes, texto: str, campos: Vec<Campo>, hechos: Vec<P
 priv fn ya_esta(p: Pregunta, hechos: Vec<Puesto>) -> bool {
     for x in hechos { if if p.cuales.is_empty() { x.i == p.i } else { p.cuales.contains(x.i) } { return true } }
     false
-}
-
-priv fn sin_repetir(l: Vec<str>) -> Vec<str> {
-    let r: Vec<str> = []
-    for x in l { if !r.contains(x) { r.push(x.clone()) } }
-    r
 }
 
 /// Las respuestas que valen, cuando no vale cualquiera. La vacía siempre vale: es «no lo dice».

@@ -126,7 +126,7 @@ priv fn cuanto_pesa(p: testarudo.enganos.Peso) -> u64 {
 }
 
 /// Cómo se abre el navegador para lo de fuera: con qué órdenes y, si a Internet se sale por otro sitio, por cuál.
-pub struct ParaFuera { pub ordenes: str, pub servidor: Option<str> }
+pub struct ParaFuera { pub ordenes: Vec<str>, pub servidor: Option<str> }
 
 /// Lo de casa no se le pide a ese otro sitio: va directo, y ahí no se encuentra.
 pub const SALTA: str = "<-loopback>,localhost,localhost.,*.localhost,*.localhost.,*.local,*.local.,*.lan,*.lan.,*.home,*.home.,*.internal,*.internal.,0.0.0.0/8,10.0.0.0/8,127.0.0.0/8,169.254.0.0/16,172.16.0.0/12,192.168.0.0/16,::/127,::ffff:0:0/96,fe80::/10,fc00::/7"
@@ -135,16 +135,25 @@ pub const SALTA: str = "<-loopback>,localhost,localhost.,*.localhost,*.localhost
 /// con el suyo tampoco se encontraría.
 pub fn para_fuera(paso: str) -> ParaFuera fails { testarudo.js.Fallo } {
     let sin_casa = testarudo.enganos.sin_casa()
-    if paso.is_empty() { return ParaFuera { ordenes: "--host-resolver-rules=$sin_casa", servidor: .None } }
+    if paso.is_empty() { return ParaFuera { ordenes: con_sus_ordenes(sin_casa), servidor: .None } }
     let u = testarudo.dicho.direccion(paso)?
     let toda = u.toda.clone()
-    let ordenes = "--host-resolver-rules=$sin_casa"
+    let nombres = sin_casa.clone()
     if testarudo.enganos.Casa.new().es_dentro(u.host) {
-        ordenes = "--host-resolver-rules=MAP paso.invalid ${u.host}, $sin_casa"
+        nombres = "MAP paso.invalid ${u.host}, $sin_casa"
         toda = con_otro_nombre(toda, u.host)
     }
     if toda.ends_with("/") { toda = toda[..toda.len() - 1].clone() }
-    ParaFuera { ordenes, servidor: .Some(toda) }
+    ParaFuera { ordenes: con_sus_ordenes(nombres), servidor: .Some(toda) }
+}
+
+/// Las dos primeras son para que una videollamada no cuente la dirección de la persona. La última, qué nombres no se
+/// encuentran.
+priv fn con_sus_ordenes(nombres: str) -> Vec<str> {
+    [
+        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+        "--host-resolver-rules=$nombres",
+    ]
 }
 
 /// La dirección, con `paso.invalid` donde ponía el nombre de la web.

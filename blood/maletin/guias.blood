@@ -17,7 +17,7 @@ pub fn mis_guias(d: Donde) -> Vec<str> needs { std.sys.Fs } {
         for x in testarudo.datos.textos_de(v) { l.push(x.clone()) }
     }
     let con: Vec<(i64, str)> = []
-    for x in testarudo.datos.sin_repetir(l) {
+    for x in testarudo.listas.sin_repetir(l) {
         if es_guia(x) { con.push((cuando_se_hizo(x), testarudo.datos.resuelve("/", [x.clone()]))) }
     }
     con.sort_by { a, b => compara_momentos(b.0, a.0) }

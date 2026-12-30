@@ -7,6 +7,8 @@ pub struct Dudas {
     priv segura: testarudo.js.Regla
     /// «¿es verdad?», que se dice de muchas más cosas
     priv floja: testarudo.js.Regla
+    /// «is this message a scam?»
+    priv en_ingles: testarudo.js.Regla
     /// Lo que queda suelto al quitar la pregunta: «de este mensaje:»
     priv de_paso: testarudo.js.Regla
     /// Lo que se pide a un ayudante, y no es una duda
@@ -19,6 +21,7 @@ pub fn Dudas.new() -> Dudas {
     Dudas {
         segura: testarudo.js.regla(r"¿?\s*(?:(?:crees|mira|m[ií]rame|dime|comprueba|sabes|quiero saber|do you think|check|tell me)\s+(?:que\s+|si\s+|if\s+)?)?(?:(?:me|te|nos)\s+(?:puedo\s+|podemos\s+)?f[ií](?:o|ar|amos)(?!\p{L})|(?:puedo|podemos)\s+fiar(?:me|nos)(?!\p{L})|(?:(?:esto|este|esta)\s+(?:mensaje|correo|sms|enlace|web|p[aá]gina|oferta|tienda|anuncio)?\s*)?(?:es|ser[aá]|parece)\s+(?:una?\s+)?(?:estafa|timo|fraude|enga[ñn]o|phishing|trampa|de\s+fiar|fiable|leg[ií]tim[oa])(?!\p{L})|huele\s+a\s+(?:estafa|timo)|(?:is\s+(?:this|it|that)\s+)(?:an?\s+)?(?:\p{L}+\s+)?(?:scam|legit|legitimate|phishing|fraud|trustworthy)(?!\p{L})|can\s+i\s+trust|scam\s+or\s+not)", "iu"),
         floja: testarudo.js.regla(r"¿?\s*(?:(?:esto|este mensaje|este correo|esta web)\s+)?(?:es|ser[aá])\s+(?:verdad|segur[oa]|real|fals[oa]|de verdad)\s*\??|is\s+(?:this|it)\s+(?:real|safe|true|fake)", "iu"),
+        en_ingles: testarudo.js.regla(r"\bis (this|that|it)\b.{0,25}\b(scam|legit|phishing|fraud|trustworthy)", "i"),
         de_paso: testarudo.js.regla(r#"^(?:[\s¿?:;,.\-–—"«»]|(?:de|en|este|esta|esto|ese|esa|el|la|los|las|un|una|mensaje|correo|sms|enlace|web|p[aá]gina|oferta|tienda|anuncio|que me (?:han|ha) (?:mandado|llegado|enviado|entrado)|me ha llegado|this|that|message|email|website|site|link|the)(?![\p{L}.\d-]))+"#, "iu"),
         mandato: testarudo.js.regla(r"^\W*(?:por favor\W+)?(?:av[ií]s|busca|b[uú]sc|mira|m[ií]ra|revisa|haz|h[aá]z|quiero|necesito|pon|entra|abre|ve a|descarga|desc[aá]rga|compra|reserva|pide|p[ií]de|cada|resum|res[uú]m|traduce|dime|dame|ense[ñn]|c[oó]mo|qu[eé]|cu[aá]|d[oó]nde|por qu[eé]|find|look|check|get|buy|book|open|go to|every|how|what|where|when|why|tell|show|make|summar)", "iu"),
         cola: testarudo.js.regla(r"[\s¿:]+$", ""),
@@ -37,6 +40,18 @@ pub fn duda_de(d: Dudas, m: Mensajes, s: Sitios, texto: str) -> Option<str> {
         if corto_y_con_enlace || es_raro(m, s, x) { return .Some(sin_interrogacion(x)) }
     }
     if !d.mandato.prueba(t) && cuantas_palabras(d, t) > 4 && es_raro(m, s, t) { .Some(t) } else { .None }
+}
+
+/// Si se pregunta por algo que va aparte, como una foto: «¿me fío?», «¿esto es una estafa?». «¿Es verdad?» se dice de
+/// muchas cosas, y solo vale si no hay nada más escrito.
+pub fn Dudas.es_duda(d: Dudas, t: str) -> bool {
+    if d.segura.prueba(t) || d.en_ingles.prueba(t) { return true }
+    let h = d.floja.busca(t) ?? return false
+    let queda = d.de_paso.cambia_todo("${t[..h.desde]}${t[h.hasta..]}", "")
+    for c: u32 in queda.chars() {
+        if testarudo.js.es_letra(c) || (c >= '0' && c <= '9') { return false }
+    }
+    true
 }
 
 /// Lo que hay antes y después de la pregunta. Nada, si no la hay o si no queda nada más.

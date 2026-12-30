@@ -29,13 +29,8 @@ priv fn es_mejor(a: std.json.Value, b: std.json.Value, tope: f64) -> bool {
     if cabe_a { pesa_a > pesa_b } else { pesa_a < pesa_b }
 }
 
-/// Si esa dirección es de este mismo ordenador.
-pub fn de_casa(u: str) -> bool {
-    match testarudo.datos.direccion(u) {
-        .Some(x) => x.host == "localhost" || x.host == "127.0.0.1" || x.host == "[::1]",
-        .None => false,
-    }
-}
+/// Si esa IA está en este mismo ordenador. Si no se entiende su dirección, no.
+priv fn de_casa(u: str) -> bool { testarudo.direcciones.de_casa(u) ?? false }
 
 const MUCHA: f64 = 30_064_771_072.0
 

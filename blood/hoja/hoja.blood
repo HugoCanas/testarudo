@@ -40,7 +40,7 @@ pub fn pagina_guia(
 
 /// Todo lo que va antes de `main`.
 priv fn cabeza(h: testarudo.idioma.Habla, g: testarudo.ficha.Ficha, marca: str, cabecera: str) -> str {
-    let titulo = testarudo.frases.seguro(como_texto(g, "titulo"))
+    let titulo = testarudo.datos.seguro(como_texto(g, "titulo"))
     let estilo = std.text.join([x.clone() for x in testarudo.hoja.piezas.ESTILO], "\n")
     let r = "<!DOCTYPE html>\n"
     r.push("<html lang=\"${h.idioma}\"><head><meta charset=\"utf-8\">")
@@ -60,7 +60,7 @@ priv fn cabecera(
     hay_fotos: bool,
 ) -> str {
     let suyo = testarudo.js.recorta(g.texto("que"))
-    let que = testarudo.frases.seguro(if suyo.is_empty() { h.di("Son {0} pasos.", ["$total"]) } else { suyo })
+    let que = testarudo.datos.seguro(if suyo.is_empty() { h.di("Son {0} pasos.", ["$total"]) } else { suyo })
     let fecha = h.di(if g.cierto("fallo") { "Visto el {0}." } else { "Hecha el {0}." }, [cuando.clone()])
     let r = "<p>${donde_empieza(h, g)}$que $fecha</p>"
     if hay_fotos { r.push("<button type=\"button\" class=\"boton empieza\">${h.dice("Verla paso a paso")}</button>") }
@@ -71,17 +71,17 @@ priv fn cabecera(
 priv fn donde_empieza(h: testarudo.idioma.Habla, g: testarudo.ficha.Ficha) -> str {
     let donde = testarudo.datos.sitio_de(g.texto("donde"), "")
     if !donde.is_empty() {
-        let va = testarudo.frases.seguro(g.texto("donde"))
-        return "${h.di("Empieza en {0}.", ["<a href=\"$va\">${testarudo.frases.seguro(donde)}</a>"])} "
+        let va = testarudo.datos.seguro(g.texto("donde"))
+        return "${h.di("Empieza en {0}.", ["<a href=\"$va\">${testarudo.datos.seguro(donde)}</a>"])} "
     }
     let programas = textos(g, "programas")
     if programas.is_empty() { return "" }
-    "${testarudo.frases.seguro(h.di("Se hace con {0}.", [enumera(h, programas)]))} "
+    "${testarudo.datos.seguro(h.di("Se hace con {0}.", [enumera(h, programas)]))} "
 }
 
 /// Una escena: sus pasos y su foto.
 priv fn escena(h: testarudo.idioma.Habla, e: testarudo.ficha.Ficha, van: Vec<Numerado>, foto: str) -> str {
-    let l = ["<li value=\"${p.n}\"><span>${testarudo.frases.seguro(p.dicho)}</span></li>" for p in van]
+    let l = ["<li value=\"${p.n}\"><span>${testarudo.datos.seguro(p.dicho)}</span></li>" for p in van]
     let cuales = std.text.join(["${p.n}" for p in van], ", ")
     let alt = h.di(if van.len() > 1 { "La pantalla en los pasos {0}" } else { "La pantalla en el paso {0}" }, [cuales])
     "<section class=\"escena\"><ol>${std.text.join(l, "")}</ol>${figura(h, e, van, foto, alt)}</section>"
@@ -89,7 +89,7 @@ priv fn escena(h: testarudo.idioma.Habla, e: testarudo.ficha.Ficha, van: Vec<Num
 
 /// Cómo acaba.
 priv fn ultima(h: testarudo.idioma.Habla, final: testarudo.ficha.Ficha, foto: str) -> str {
-    let dicho = testarudo.frases.seguro(como_texto(final, "dicho"))
+    let dicho = testarudo.datos.seguro(como_texto(final, "dicho"))
     let suya = figura(h, final, [], foto, h.dice("La pantalla al acabar"))
     "<section class=\"escena\"><p class=\"fin\">$dicho</p>$suya</section>"
 }
@@ -107,9 +107,9 @@ priv fn figura(
     let mide = numeros(e, "mide")
     let r = "<figure>"
     if !sitio.is_empty() {
-        r.push("<div class=\"sitio\">${testarudo.hoja.piezas.MUNDO}<span>${testarudo.frases.seguro(sitio)}</span></div>")
+        r.push("<div class=\"sitio\">${testarudo.hoja.piezas.MUNDO}<span>${testarudo.datos.seguro(sitio)}</span></div>")
     }
-    let dice = testarudo.frases.seguro("$alt. ${h.dice("Verla en grande")}")
+    let dice = testarudo.datos.seguro("$alt. ${h.dice("Verla en grande")}")
     r.push("<button type=\"button\" class=\"foto\" aria-label=\"$dice\"><img src=\"$foto\" alt=\"\" ")
     r.push("width=\"${testarudo.js.de_numero(mide[0])}\" height=\"${testarudo.js.de_numero(mide[1])}\">")
     for p in van { r.push(marca_de(p)) }
@@ -137,7 +137,7 @@ priv fn que_pasa(h: testarudo.idioma.Habla, g: testarudo.ficha.Ficha) -> str {
 priv fn dato(que: str, texto: str) -> str {
     let t = testarudo.js.recorta(texto)
     if t.is_empty() { return "" }
-    "<div class=\"dato\"><h2>$que</h2><p>${testarudo.frases.seguro(t)}</p></div>"
+    "<div class=\"dato\"><h2>$que</h2><p>${testarudo.datos.seguro(t)}</p></div>"
 }
 
 /// De un aviso, lo que ha dado error por dentro y con qué se ha visto.
@@ -147,11 +147,11 @@ priv fn por_dentro(h: testarudo.idioma.Habla, g: testarudo.ficha.Ficha) -> str {
     let malos = textos(f, "malos")
     let r = r#"<section class="dentro">"#
     if !malos.is_empty() {
-        let l = std.text.join(["<li>${testarudo.frases.seguro(x)}</li>" for x in malos], "")
+        let l = std.text.join(["<li>${testarudo.datos.seguro(x)}</li>" for x in malos], "")
         r.push("<h2>${h.dice("Lo que ha dado error por dentro")}</h2><ul>$l</ul>")
     }
     r.push("<h2>${h.dice("Con qué se ha visto")}</h2>")
-    r.push("<p>${testarudo.frases.seguro(como_texto(f, "equipo"))}</p></section>")
+    r.push("<p>${testarudo.datos.seguro(como_texto(f, "equipo"))}</p></section>")
     r
 }
 
@@ -192,11 +192,11 @@ priv fn programas(h: testarudo.idioma.Habla, g: testarudo.ficha.Ficha) -> str {
     let r = ""
     let f = dentro(g, "fallo")
     if f.cierto("repite") {
-        let datos = testarudo.ficha.en_json(f.tal_cual("repite")).replace("<", "\\u003c")
+        let datos = testarudo.datos.en_json(f.tal_cual("repite")).replace("<", "\\u003c")
         r.push("<script type=\"application/json\" id=\"testarudo\">$datos</script>")
     }
     let vida = std.text.join([x.clone() for x in testarudo.hoja.piezas.VIDA], "\n")
-    r.push("<script>($vida)(${testarudo.ficha.en_json(textos_de(h).valor())})</script>")
+    r.push("<script>($vida)(${testarudo.datos.en_json(textos_de(h).valor())})</script>")
     r
 }
 
@@ -207,7 +207,7 @@ priv fn dentro(o: testarudo.ficha.Ficha, clave: str) -> testarudo.ficha.Ficha {
 /// `String(o[clave])`, para un texto. Si no está, JavaScript escribe `undefined`.
 priv fn como_texto(o: testarudo.ficha.Ficha, clave: str) -> str {
     match o.mira(clave) {
-        .Some(v) => v.as_str() ?? testarudo.ficha.en_json(v),
+        .Some(v) => v.as_str() ?? testarudo.datos.en_json(v),
         .None => "undefined",
     }
 }

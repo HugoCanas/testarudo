@@ -26,7 +26,7 @@ pub fn llama(f: str, a: std.json.Value) -> Option<std.json.Value>
 /// Las que reciben entradas y dan un texto.
 priv fn de_textos(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
     let r = match f {
-        "pantalla.corta" => testarudo.frases.corta(
+        "pantalla.corta" => testarudo.dicho.acorta(
             testarudo.js.texto_en(a, 0)?,
             testarudo.js.entero_en(a, 1)?.to_u64(),
         ),

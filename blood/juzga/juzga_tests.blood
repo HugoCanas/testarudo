@@ -1,20 +1,6 @@
 /// Lo que más fácil es romper. La prueba de verdad es la comparación (casos/juzga.mjs).
 namespace testarudo.juzga
 
-test "robots.txt: gana la norma más larga, y si le nombran vale solo lo suyo" {
-    let t = "User-agent: Otro\nDisallow: /\n\nUser-agent: *\nDisallow: /privado/\nAllow: /privado/foto\nDisallow: /*.pdf$$ # los papeles"
-    let todos = Vetos.de(t, "*")?
-    assert todos.veta("/privado/a") && !todos.veta("/privado/foto")
-    assert todos.veta("/a.pdf") && !todos.veta("/a.pdf.html")
-    assert Vetos.de(t, "otro")?.veta("/")
-}
-
-test "una clase de CSS que se llama sk-algo no es una clave" {
-    assert secretos("sk-loading-spinner-animation-2").is_empty()
-    let l = secretos("😀 AKIAABCDEFGHIJKLMNOP")
-    assert l.len() == 1 && l[0].de == "de Amazon" && l[0].sitio == 3
-}
-
 test "el nombre que trae la herramienta no dice nada" {
     assert sin_titulo("Vite + React") && sin_titulo("") && !sin_titulo("Mi tienda")
 }

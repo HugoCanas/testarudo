@@ -29,7 +29,7 @@ pub fn como_js(v: std.json.Value) -> std.json.Value {
 priv fn en_orden(nombres: Vec<str>) -> Vec<str> {
     let numeros: Vec<u64> = []
     let demas: Vec<str> = []
-    for k in sin_repetir(nombres) {
+    for k in testarudo.listas.sin_repetir(nombres) {
         match es_indice(k) {
             .Some(n) => numeros.push(n),
             .None => demas.push(k.clone()),
@@ -39,19 +39,6 @@ priv fn en_orden(nombres: Vec<str>) -> Vec<str> {
     let l: Vec<str> = ["$n" for n in numeros]
     for k in demas { l.push(k.clone()) }
     l
-}
-
-/// `[...new Set(l)]`: cada texto una vez, donde sale la primera. Se apuntan en un `BTreeMap` y no en un `Map`,
-/// que con textos elegidos con mala idea se vuelve lentísimo.
-pub fn sin_repetir(l: Vec<str>) -> Vec<str> {
-    let vistos: std.BTreeMap<str, bool> = std.BTreeMap.new()
-    let r: Vec<str> = []
-    for t in l {
-        if vistos.contains(t) { continue }
-        vistos.insert(t.clone(), true)
-        r.push(t.clone())
-    }
-    r
 }
 
 /// Si es un número de los que JavaScript pone delante: sin ceros de más y menor que 2³² - 1.

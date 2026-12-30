@@ -137,7 +137,7 @@ pub fn todas(h: testarudo.idioma.Habla) -> Vec<Orden> {
             archivo: "testarudo.mjs",
             como: "${h.dice("prueba")} ${h.dice("WEB")}",
             dice: h.dice(
-                "La IA de tu ordenador (Ollama, LM Studio…) usa la web como una persona hasta encontrar lo que falla, con un vídeo de cada fallo",
+                "La IA de tu ordenador (Ollama, LM Studio…) usa la web como una persona hasta encontrar lo que falla, con un vídeo de cada fallo. Si la IA es pequeña, la guía paso a paso y dice también lo que va bien; con --libre va por su cuenta, y con --guiada se guía a cualquiera",
             ),
             ia: true,
         },

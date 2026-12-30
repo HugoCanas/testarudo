@@ -1,4 +1,5 @@
-/// Las funciones de juzga.mjs. Lo que en JavaScript son dos funciones que se le pasan (`corto` y `pesa`), aquí llega ya
+/// Las funciones de juzga.mjs. Tres están en otra carpeta: `secretos` en codigo/, `vetos` en paraia/ y `deCasa` en
+/// direcciones/. Lo que en JavaScript son dos funciones que se le pasan (`corto` y `pesa`), aquí llega ya
 /// contestado para cada foto.
 namespace testarudo.registro.dos
 
@@ -12,14 +13,15 @@ pub fn de_juzga(f: str, a: std.json.Value) -> Option<std.json.Value>
         "juzga.deLoLeido" => .Some(de_lo_leido(a, idioma_en(a, 1))),
         "juzga.sinTitulo" => .Some(testarudo.js.de_logico(testarudo.juzga.sin_titulo(testarudo.js.texto_en(a, 0)?))),
         "juzga.deSiMisma" => .Some(de_si_misma(a, testarudo.js.partes_de(testarudo.js.zona_de_aqui(), momento_en(a, 2)?), idioma_en(a, 3))),
-        "juzga.secretos" => .Some(testarudo.js.de_lista([de_secreto(s) for s in testarudo.juzga.secretos(testarudo.js.texto_en(a, 0)?)])),
+        "juzga.secretos" => .Some(testarudo.js.de_lista([de_secreto(s) for s in testarudo.codigo.secretos(testarudo.js.texto_en(a, 0)?)])),
         "juzga.nombra" => .Some(testarudo.js.de_texto(testarudo.juzga.nombra(testarudo.js.texto_en(a, 0)?, idioma_en(a, 1)))),
-        "juzga.deCasa" => .Some(testarudo.js.de_logico(testarudo.juzga.de_casa(testarudo.js.texto_en(a, 0)?)?)),
+        "juzga.deCasa" => .Some(testarudo.js.de_logico(testarudo.direcciones.de_casa(testarudo.js.texto_en(a, 0)?)?)),
         "juzga.NO_TOCAR" => .Some(testarudo.js.de_logico(testarudo.juzga.no_tocar().prueba(testarudo.js.texto_en(a, 0)?))),
         "juzga.vetos" => {
-            let v = testarudo.juzga.Vetos.de(testarudo.js.texto_en(a, 0)?, testarudo.js.texto_en(a, 1)?)?
+            let robots = testarudo.paraia.Robots.lee(testarudo.js.texto_en(a, 0)?)
+            let quien = testarudo.js.texto_en(a, 1)?
             let rutas = if a.at_view(2) is .Some(l) { textos_de(l) } else { [] }
-            .Some(testarudo.js.de_lista([testarudo.js.de_logico(v.veta(r)) for r in rutas]))
+            .Some(testarudo.js.de_lista([testarudo.js.de_logico(robots.veta(quien, r)) for r in rutas]))
         },
         _ => .None,
     }
@@ -50,7 +52,7 @@ priv fn de_axe(a: std.json.Value, i: testarudo.dicho.Idioma) -> std.json.Value {
     let llama = if quien is .Some(q) { texto(q, "quien") } else { "" }
     let html: Option<str> = if quien is .Some(q) { texto_o_nada(q, "html") } else { .None }
     match testarudo.juzga.de_axe(x, llama, html, i) {
-        .Some(m) => de_mal(m, ["quien", "dice", "html", "sel"]),
+        .Some(m) => de_mal(m, ["quien", "dice", "regla", "html", "sel"]),
         .None => testarudo.js.indefinido(),
     }
 }
@@ -98,6 +100,7 @@ priv fn de_mal(m: testarudo.juzga.Mal, claves: Vec<str>) -> std.json.Value {
         testarudo.js.pon(mut o, c, match c {
             "quien" => de_quiza(m.quien),
             "dice" => de_quiza(m.dice),
+            "regla" => de_quiza(m.regla),
             "html" => de_quiza(m.html),
             "sel" => de_quiza(m.sel),
             "src" => de_quiza(m.src),
@@ -116,7 +119,7 @@ priv fn de_numero_o_nada(x: Option<f64>) -> std.json.Value {
     }
 }
 
-priv fn de_secreto(s: testarudo.juzga.Secreto) -> std.json.Value {
+priv fn de_secreto(s: testarudo.codigo.Secreto) -> std.json.Value {
     let o = std.json.object()
     testarudo.js.pon(mut o, "de", testarudo.js.de_texto(s.de))
     testarudo.js.pon(mut o, "clave", testarudo.js.de_texto(s.clave))
