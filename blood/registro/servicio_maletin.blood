@@ -2,7 +2,14 @@
 /// hablando con él: ../servicio-mcp.mjs
 namespace testarudo.registro
 
-priv fn de_maletin(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
+priv fn de_maletin(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Fs } fails { testarudo.js.MalPedido } {
+    if f == "maletin.estropeada" {
+        return .Some(testarudo.datos.o_nada(testarudo.maletin.estropeada(testarudo.js.texto_en(a, 0)?)))
+    }
+    if f == "maletin.diceEstropeadas" {
+        return .Some(testarudo.js.de_texto(testarudo.maletin.dice_estropeadas(testarudo.datos.textos_de(dato_en(a, 0)))))
+    }
     if f != "maletin.cual" { return .None }
     let l = testarudo.datos.textos_de(dato_en(a, 0))
     match testarudo.maletin.parecida(l, testarudo.js.texto_en(a, 1)?, testarudo.datos.es_cierto(dato_en(a, 2))) {

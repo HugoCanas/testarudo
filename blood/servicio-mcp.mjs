@@ -22,7 +22,7 @@ function prepara(quien) {
   ['{"titulo":"A med', 'null', '[]', { titulo: 'Sin escenas' }, { titulo: 'Sin pasos', escenas: [{}] }, { titulo: 'Paso vacío', escenas: [{ pasos: [null] }] }, { titulo: 'Escena vacía', escenas: [null] }].forEach((x, i) => { const f = join(suyo, 'guias', `mala-${i}`, 'guia.json'); pon(f, x); utimesSync(f, 1.65e9 + i, 1.65e9 + i); });
   // Ninguno toca mirarlo hasta dentro de muchos años
   [{ titulo: 'La nota de Redes', cuando: 'salga la nota', activa: true, vio: 'nada' }, { titulo: 'Zapatillas', cuando: 'baje de 50 €', activa: true, vio: '60 €', mal: 'no se abre' }, { titulo: 'Cita médico', activa: false, avisado: true, vio: 'hay cita' }, { titulo: 'Rota', activa: false, mal: 'no contesta' }].forEach((a, i) => pon(join(mio, 'pendientes', `a${i}`, 'aviso.json'), { id: `a${i}`, hecho: new Date(1.7e12 + i * 1e6).toISOString(), hecha: new Date(1.7e12 + i * 1e6).toISOString(), proxima: 4e12, ...a }));
-  [{ que: 'mira el periódico', hora: '08:00', dias: [1, 2, 3, 4, 5] }, { titulo: 'Pedir cita', guia: join(suyo, 'guias', 'pedir-cita'), cada: 60, ultima: { estado: 'hecho', dice: 'largo '.repeat(80) } }, { que: 'una vez', una: '2050-01-05T10:00', ultima: { estado: 'mal', dice: 'ñ' } }, { que: 'ya pasó', una: '2020-01-05T10:00', activa: false }].forEach((r, i) => pon(join(mio, 'rutinas', `r${i}`, 'rutina.json'), { id: `r${i}`, activa: true, hecha: new Date(1.7e12 + i * 1e6).toISOString(), proxima: 4e12, ...r }));
+  [{ que: 'mira el periódico', hora: '08:00', dias: [1, 2, 3, 4, 5] }, { titulo: 'Pedir cita', guia: join(suyo, 'guias', 'pedir-cita'), cada: 60, ultima: { estado: 'hecho', dice: 'largo '.repeat(80) } }, { que: 'una vez', una: '2050-01-05T10:00', ultima: { estado: 'mal', dice: 'ñ' } }, { que: 'ya pasó', una: '2020-01-05T10:00', activa: false }, { que: 'Cada noche a las 9 mira la radio', hora: '09:00', dias: [1, 3] }].forEach((r, i) => pon(join(mio, 'rutinas', `r${i}`, 'rutina.json'), { id: `r${i}`, activa: true, hecha: new Date(1.7e12 + i * 1e6).toISOString(), proxima: 4e12, ...r }));
   return { suyo, mio };
 }
 
@@ -39,16 +39,16 @@ function abre(quien, que, args) {
 }
 
 // Lo que el paquete de Blood contesta a su manera, y no cambia nada para la IA
-const SABIDAS = { 'quién es: el de siempre da también su título, su dibujo y otra versión': 0, 'cuánto vale cada respuesta (ttlMs): el de siempre lo dice en todas las versiones del protocolo, y el de Blood solo en la nueva y siempre 0': 0, 'qué más hay: el de siempre tiene ejemplos (prompts) y avisa si hay herramientas nuevas': 0, 'los consejos: el de Blood dice que es de prueba y qué le falta': 0, 'las herramientas: solo avisa y rutina': 0, 'las palabras de un error del protocolo (el número es el mismo)': 0 }, S = Object.keys(SABIDAS);
+const SABIDAS = { 'quién es: el de siempre da también su título, su dibujo y otra versión': 0, 'cuánto vale cada respuesta (ttlMs): el de siempre lo dice en todas las versiones del protocolo, y el de Blood solo en la nueva y siempre 0': 0, 'qué más hay: el de siempre tiene ejemplos (prompts) y avisa si hay herramientas nuevas': 0, 'los consejos: el de Blood dice que es de prueba y qué le falta. Lo de las guías estropeadas sí se compara': 0, 'las herramientas: solo avisa y rutina': 0, 'las palabras de un error del protocolo (el número es el mismo)': 0 }, S = Object.keys(SABIDAS);
 /** Se quita de cada respuesta solo lo de arriba, y se cuenta. */
 function limpia(x, metodo) {
-  const y = structuredClone(x), r = y.result, quita = (o, k, i) => { if (o && k in o) { delete o[k]; SABIDAS[S[i]]++; } };
+  const y = structuredClone(x), r = y.result, malas = r?.instructions?.split('Díselo a la persona:')[1] ?? 'ninguna guía estropeada', quita = (o, k, i) => { if (o && k in o) { delete o[k]; SABIDAS[S[i]]++; } };
   if (r) {
-    if (metodo === 'initialize') { r.serverInfo = r.serverInfo.name; SABIDAS[S[0]]++; quita(r, 'instructions', 3); r.capabilities = Object.keys(r.capabilities).filter((k) => k !== 'prompts').sort(); SABIDAS[S[2]]++; }
+    if (metodo === 'initialize') { r.serverInfo = r.serverInfo.name; SABIDAS[S[0]]++; quita(r, 'instructions', 3); r.malas = malas; r.capabilities = Object.keys(r.capabilities).filter((k) => k !== 'prompts').sort(); SABIDAS[S[2]]++; }
     if (r._meta) { const m = r._meta['io.modelcontextprotocol/serverInfo']; if (m) r._meta['io.modelcontextprotocol/serverInfo'] = m.name; }
     quita(r, 'ttlMs', 1); quita(r, 'cacheScope', 1);
     if (metodo === 'tools/list') { r.tools = r.tools.filter((t) => ['avisa', 'rutina'].includes(t.name)); SABIDAS[S[4]]++; }
-    if (metodo === 'server/discover') { quita(r, 'instructions', 3); r.capabilities = Object.keys(r.capabilities).filter((k) => k !== 'prompts').sort(); }
+    if (metodo === 'server/discover') { quita(r, 'instructions', 3); r.malas = malas; r.capabilities = Object.keys(r.capabilities).filter((k) => k !== 'prompts').sort(); }
   }
   if (y.error && !String(y.error.message).startsWith('Eso ya')) { y.error = y.error.code; SABIDAS[S[5]]++; }
   return y;

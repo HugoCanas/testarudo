@@ -104,9 +104,13 @@ priv fn su_nombre(x: std.json.Value) -> str {
     testarudo.datos.escrito_de(x, k)
 }
 
-priv fn cuando_toca(x: std.json.Value) -> str needs { std.sys.Env, std.sys.Fs } {
+priv fn cuando_toca(x: std.json.Value) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
     let cuando = "terminada"
     let z = testarudo.js.zona_de_aqui()
+    let duda = match testarudo.rutinas.duda_hora(x, z, std.sys.Clock.wall().ns / 1_000_000) {
+        .Some(d) => ". ${d.dice()} Que lo elija la persona en la página de Testarudo.",
+        .None => "",
+    }
     if testarudo.datos.cierto(x, "activa") {
         cuando = match testarudo.rutinas.vez_de(x, z) {
             .Some(v) => testarudo.rutinas.dice_cuando(v, z),
@@ -116,7 +120,7 @@ priv fn cuando_toca(x: std.json.Value) -> str needs { std.sys.Env, std.sys.Fs } 
     let ultima = testarudo.datos.copia_de(x, "ultima")
     let dice = testarudo.datos.texto_de(ultima, "dice") ?? ""
     let cola = if testarudo.datos.cierto(x, "ultima") { ". Lo último: ${testarudo.js.corta(dice, 0, 300)}" } else { "" }
-    "- ${su_nombre(x)}: $cuando$cola"
+    "- ${su_nombre(x)}: $cuando$duda$cola"
 }
 
 /// Si el sistema ya mira lo pendiente con Testarudo cerrado. En Windows hay que preguntárselo a otro programa, y

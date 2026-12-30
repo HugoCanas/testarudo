@@ -35,10 +35,16 @@ priv fn atiende() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio 
     fails { testarudo.js.Fallo, mcp.Error, mcp.stdio.Error } {
     let d = donde()?
     let ofrece = mcp.Catalog.new(tools: [una_herramienta(h)? for h in las_herramientas()], resources: .Dynamic)?
-    let yo = mcp.Session.Config { instructions: .Some(CONSEJO.clone()), ..mcp.Session.Config.new("testarudo", "0.1.0-blood") }
+    let yo = mcp.Session.Config { instructions: .Some(consejo(d)), ..mcp.Session.Config.new("testarudo", "0.1.0-blood") }
     let s = mcp.Session.new(move yo, move ofrece)?
     let habla = mcp.stdio.Runner.new()
     while habla.next(mut s)? is .Some(pasa) { contesta(mut s, d, pasa) }
+}
+
+/// Lo que se le cuenta a la IA al empezar. Si hay guías estropeadas, también.
+priv fn consejo(d: Donde) -> str needs { std.sys.Fs } {
+    let malas = dice_estropeadas(mis_guias(d))
+    if malas.is_empty() { CONSEJO.clone() } else { "$CONSEJO\n\nDíselo a la persona: $malas" }
 }
 
 priv fn una_herramienta(h: std.json.Value) -> mcp.Tool fails { mcp.Error } {

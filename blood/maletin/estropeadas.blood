@@ -1,0 +1,91 @@
+/// Las guías que no se pueden usar porque el archivo está a medias o cambiado a mano. No salen entre lo que sabe
+/// hacer la IA, y si no se dice, la persona no sabe por qué. Es lo que dice `diceEstropeadas` en haz.mjs.
+namespace testarudo.maletin
+
+/// Cuáles lo están y qué hacer con ellas, una por línea. Si están todas bien, un texto vacío.
+pub fn dice_estropeadas(l: Vec<str>) -> str needs { std.sys.Fs } {
+    let r: Vec<str> = []
+    for d in l {
+        if estropeada(d) is .Some(n) {
+            r.push("La guía «$n» está estropeada y no la puedo usar. Enséñamela otra vez, y quita esta: está en $d.")
+        }
+    }
+    std.text.join(r, "\n")
+}
+
+/// El nombre de esa guía si está estropeada; si está bien, nada.
+pub fn estropeada(d: str) -> Option<str> needs { std.sys.Fs } {
+    let g = la_leida(d)
+    let titulo = testarudo.datos.texto_de(g, "titulo")
+    if titulo is .Some(_) && se_puede_usar(g) { return .None }
+    let limpio = testarudo.js.recorta(titulo ?? "")
+    .Some(if limpio.is_empty() { nombre_de_carpeta(d) } else { acortado(limpio) })
+}
+
+const CABEN: i64 = 80
+
+priv fn acortado(t: str) -> str {
+    if testarudo.js.largo(t).to_i64() <= CABEN { return t.clone() }
+    "${testarudo.js.recorta_fin(testarudo.js.corta(t, 0, CABEN))}…"
+}
+
+/// `pedir-cita-2026-12-30-10-15`, sin la fecha del final y con espacios.
+priv fn nombre_de_carpeta(d: str) -> str {
+    testarudo.js.regla(r"(-\d+){3,6}$", "").cambia_todo(testarudo.datos.nombre_de(d), "").replace("-", " ")
+}
+
+/// Si tiene todo lo que hace falta para repetirla, y de la clase que toca. En JavaScript se ve porque al preparar
+/// la herramienta salta un error.
+priv fn se_puede_usar(g: std.json.Value) -> bool {
+    todos_los_pasos_valen(g) && se_sabe_donde(g) && o_no_esta(g, "que") && se_dice_donde_para(g)
+}
+
+priv fn todos_los_pasos_valen(g: std.json.Value) -> bool {
+    let .Some(escenas) = lista_entera(g, "escenas") else { return false }
+    for e in escenas {
+        let .Some(pasos) = lista_entera(e, "pasos") else { return false }
+        for x in pasos {
+            let .Some(paso) = testarudo.datos.campo(x, "paso") else { return false }
+            if !texto_o_falta(paso, "en") { return false }
+        }
+    }
+    true
+}
+
+/// Si ahí hay un texto o no hay nada. Un `null` no vale.
+priv fn texto_o_falta(v: std.json.Value, clave: str) -> bool {
+    let x = testarudo.datos.copia_de(v, clave)
+    testarudo.js.es_indefinido(x) || x.as_str_view() is .Some(_)
+}
+
+/// Lo mismo, pero un `null` es como si no estuviera.
+priv fn o_no_esta(v: std.json.Value, clave: str) -> bool {
+    testarudo.datos.copia_de(v, clave).is_null() || texto_o_falta(v, clave)
+}
+
+/// La web o la carpeta donde se hace. Una web tiene que ser una dirección de verdad.
+priv fn se_sabe_donde(g: std.json.Value) -> bool {
+    if !testarudo.datos.cierto(g, "donde") { return o_no_esta(g, "carpeta") }
+    let .Some(donde) = testarudo.datos.texto_de(g, "donde") else { return false }
+    testarudo.datos.cierto(g, "carpeta") || (try testarudo.direcciones.de_casa(donde)) is .Ok(_)
+}
+
+/// Lo que se le dice a la IA del primer paso en el que hay que preguntar: si es pulsar un botón con nombre, lo que
+/// se escribe en él, si lo hay, tiene que ser un texto.
+priv fn se_dice_donde_para(g: std.json.Value) -> bool {
+    let c = testarudo.paradas.pasos_de(testarudo.idioma.habla("es"), testarudo.ficha.Ficha.de(g))
+    let primero: Option<u64> = .None
+    for i in c.paran { if primero is .None || primero is .Some(p) && i < p { primero = .Some(i) } }
+    let .Some(i) = primero else { return true }
+    let paso = testarudo.datos.copia_de(c.pasos[i].valor(), "paso")
+    let pulsa = testarudo.datos.texto_de(paso, "accion") == .Some("pulsa")
+    let con_nombre = !el_nombre(testarudo.datos.texto_de(paso, "en") ?? "").is_empty()
+    !pulsa || !con_nombre || testarudo.datos.cierto(paso, "dato") || texto_o_falta(paso, "texto")
+}
+
+/// `button "Pagar"` es Pagar.
+priv fn el_nombre(en: str) -> str {
+    let ultimo = testarudo.frases.ultimo_de(en)
+    let .Some(h) = testarudo.js.regla(r#"^(?:[a-z]+ )?"(.*)"(?: #\d+)?$"#, "s").busca(ultimo) else { return "" }
+    testarudo.js.recorta(testarudo.js.regla(r"\s*[:*]+\s*$", "").cambia_todo(h.grupo(ultimo, 1) ?? "", ""))
+}
