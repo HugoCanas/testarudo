@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { it } from 'node:test';
 
 process.env.TESTARUDO_CARPETA ??= await mkdtemp(join(tmpdir(), 'casa-suyo-')); // los datos guardados de prueba, aparte de los de verdad
-const [{ lanza, MIO, pide }, { casa, hechos, TRABAJOS }, { guiasApuntadas, misDatos, olvida, sesionDe }, { haz }] = await Promise.all([import('./ajustes.mjs'), import('./casa.mjs'), import('./cuentas.mjs'), import('./haz.mjs')]);
+const [{ lanza, MIO, pide }, { casa, hechos, TRABAJOS }, { guiasApuntadas, misDatos, olvida, sesionDe }, { haz }, { fotosFuera }] = await Promise.all([import('./ajustes.mjs'), import('./casa.mjs'), import('./cuentas.mjs'), import('./haz.mjs'), import('./ia.mjs')]);
 
 const AQUI = fileURLToPath(new URL('.', import.meta.url)), orden = (...a) => spawnSync(process.execPath, [join(AQUI, 'entra.mjs'), ...a], { encoding: 'utf8' });
 
@@ -261,7 +261,7 @@ it('antes de que una foto salga del ordenador se pregunta en la página, una vez
   try {
     const p = await n.newPage(); p.setDefaultTimeout(15000); p.on('pageerror', (e) => fallos.push(e.message)); let sabe; await p.route('**/ias', (r) => r.fulfill({ json: { modelos: [], fuera: new URL(url).host, ...(sabe !== undefined && { fotos: sabe }) } })); await p.goto(c.url); await p.locator('.quien').waitFor();
     const buffer = Buffer.from(await p.evaluate(() => { const x = document.createElement('canvas'); x.width = x.height = 40; return x.toDataURL('image/png').split(',')[1]; }), 'base64'), puesta = p.locator('.puesta'), caja = p.getByLabel('Lo que necesitas'), pon = async (t) => { await p.locator('.la-foto').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer }); await puesta.waitFor(); await caja.fill(t); await p.keyboard.press('Enter'); };
-    await pon('¿Qué pone?'); const si = p.getByRole('button', { name: 'Sí, mándasela' }), no = p.getByRole('button', { name: 'No se la mandes' }); await si.waitFor(); await p.getByText('La IA de ia-1.example no está en este ordenador, y para seguir').waitFor(); assert.equal(oye.length, 0, 'mientras pregunta no sale nada');
+    await pon('¿Qué pone?'); const si = p.getByRole('button', { name: 'Sí, mándaselas' }), no = p.getByRole('button', { name: 'No se las mandes' }); await si.waitFor(); await p.getByText('La IA de ia-1.example no está en este ordenador, y para seguir').waitFor(); assert.equal(oye.length, 0, 'mientras pregunta no sale nada');
     await si.focus(); await p.keyboard.press('Enter'); await p.getByText('Pone HOLA 1.').waitFor(); assert.deepEqual(oye, [true]); await p.getByText('Le has dejado ver tus fotos a la IA de ia-1.example.').waitFor(); assert.equal(await si.count(), 0); assert.equal(await p.evaluate(() => document.activeElement.name), 'donde', 'el teclado no se queda en el aire');
     await pon('¿Y ahora?'); await p.getByText('Pone HOLA 2.').waitFor(); assert.equal(await si.count(), 0, 'ya no pregunta');
     // Otra dirección es otra pregunta. Decir que no, y cambiar de idea
@@ -271,14 +271,33 @@ it('antes de que una foto salga del ordenador se pregunta en la página, una vez
     sabe = true; await p.reload(); await p.locator('.quien').waitFor(); await p.locator('.la-foto').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer }); await puesta.getByText('se le manda, como me dijiste').waitFor(); await puesta.getByRole('button', { name: 'No mandarle más fotos' }).waitFor(); assert.deepEqual(fallos, []);
   } finally { await n.close(); c.cierra(); }
 });
+it('no se pone al día con una rutina a medias, y mientras se pone no empieza nada', async () => {
+  const { nuevaRutina, quitaRutina } = await import('./rutinas.mjs'), { x } = await nuevaRutina({ que: 'cuéntame algo', hora: '8:00' }), sha = 'a'.repeat(40); let sueltaIa, sueltaNueva, puestas = 0; const espera2 = async (f) => { for (let i = 0; i < 100 && !(await f()); i++) await new Promise((ok) => { setTimeout(ok, 50); }); };
+  const { c } = await conGuias([], { buscaIa: () => new Promise((ok) => { sueltaIa = ok; }), alDia: { hayOtra: async () => ({ estado: 'nueva', sha, dice: '' }), actualiza: () => { puestas++; return new Promise((ok) => { sueltaNueva = () => ok({ dice: 'Hecho.' }); }); } } });
+  try {
+    await manda(c, 'version', {}); await manda(c, 'rutina', { id: x.id }); await espera2(() => sueltaIa); assert.match((await manda(c, 'actualiza', { sha })).fallo, /Estoy haciendo algo/); assert.equal(puestas, 0); sueltaIa(undefined);
+    let pone; await espera2(async () => { pone = manda(c, 'actualiza', { sha }); await Promise.race([pone, espera2(() => puestas)]); return puestas; }); assert.equal(puestas, 1); assert.match((await manda(c, 'pide', { texto: 'hola' })).fallo, /Me estoy poniendo al día/); assert.match((await manda(c, 'actualiza', { sha })).fallo, /Ya está en ello/); sueltaNueva(); assert.equal((await pone).dice, 'Hecho.');
+  } finally { await quitaRutina(x.id); c.cierra(); }
+});
+it('«Que la use una IA» también pregunta por las fotos, ahí mismo y una sola vez, y dice cuáles piensan en Internet', async () => {
+  const nube = { id: 'kimi-k2:cloud', nube: 'ollama.com', manos: true, ojos: true }, casera = { id: 'casera:4b', manos: true, ojos: true, encendido: true }, van = []; let modelos = [casera, nube];
+  const { c } = await conGuias([], { ias: async () => [{ nombre: 'Ollama', url: 'http://127.0.0.1:11434/v1', modelos }], trabajos: { prueba: (x) => { van.push([x.modelo, fotosFuera({ url: 'http://127.0.0.1:11434/v1', modelo: 'kimi-k2:cloud' })]); return ['-e', '0']; } } }), n = await lanza();
+  try {
+    const p = await n.newPage(); p.setDefaultTimeout(15000); await p.goto(c.url); await p.getByText('Lo hace la IA de tu ordenador (casera:4b, con Ollama), sin mandar nada fuera.').waitFor(); const d = p.getByRole('dialog'), ver = d.getByRole('checkbox'), abre = async () => { await p.getByRole('button', { name: 'Que la use una IA' }).click(); await d.waitFor(); await d.getByLabel('Qué web').fill('mi-web.com'); }, cual = d.getByLabel('Con qué IA');
+    await abre(); assert.deepEqual(await cual.locator('option').allTextContents(), ['casera:4b (Ollama)', 'kimi-k2:cloud (Ollama, en Internet)']); assert.equal(await ver.isVisible(), false, 'la de casa no saca nada fuera'); await cual.selectOption('kimi-k2:cloud'); await d.getByText('Mandarle también fotos de la pantalla. La IA de ollama.com no está en este ordenador').waitFor(); assert.equal(await ver.isChecked(), false);
+    await d.getByRole('button', { name: 'Empezar' }).click(); await d.waitFor({ state: 'hidden' }); assert.deepEqual(van.splice(0), [['kimi-k2:cloud', undefined]], 'sin marcar, va sin fotos'); await p.waitForTimeout(500);
+    await abre(); await cual.selectOption('kimi-k2:cloud'); await ver.check(); await d.getByLabel('Qué web').fill('otra-web.com'); await d.getByRole('button', { name: 'Empezar' }).click(); await d.waitFor({ state: 'hidden' }); assert.deepEqual(van.splice(0), [['kimi-k2:cloud', true]]); await abre(); await cual.selectOption('kimi-k2:cloud'); assert.equal(await ver.isVisible(), false, 'ya se sabe'); await d.getByRole('button', { name: 'Cancelar' }).click();
+    modelos = [nube]; await p.reload(); await p.getByText('Lo hace la IA de ollama.com: lo que se vea en las webs se le manda.').waitFor();
+  } finally { await n.close(); c.cierra(); }
+});
 it('desde la página se busca una versión nueva: dice de dónde viene, no hace nada sin el sí y, si falla, lo cuenta', async () => {
   const sha = 'a'.repeat(40), pide = []; let hay = { estado: 'nueva', sha, pagina: 'https://github.com/x/y/tree/z', dice: 'Hay una versión del 3 de enero.\nLa saco de github.com/x/y.' }, falla = true;
   const { c } = await conGuias([], { alDia: { hayOtra: async () => { pide.push('mira'); return hay; }, actualiza: async (x) => { pide.push(x); if (falla) throw new Error('No ha podido ser, y no he cambiado nada'); return { dice: 'Hecho. Cierra Testarudo y vuelve a abrirlo.' }; } } }), n = await lanza();
   try {
-    const p = await n.newPage(); p.setDefaultTimeout(15000); await p.goto(c.url); await p.locator('.quien').waitFor(); assert.deepEqual(pide, [], 'no mira nada hasta que se lo piden'); const b = p.getByRole('button', { name: 'Buscar una versión nueva' }), d = p.getByRole('dialog'), si = d.getByRole('button', { name: 'Ponerla' });
+    const p = await n.newPage(); p.setDefaultTimeout(15000); await p.goto(c.url); await p.locator('.quien').waitFor(); assert.deepEqual(pide, [], 'no mira nada hasta que se lo piden'); const b = p.getByRole('button', { name: 'Buscar una versión nueva' }), [y1, y2] = await Promise.all([b, p.getByRole('button', { name: 'Cerrar Testarudo' })].map((x) => x.boundingBox())); assert.ok(y1.y >= y2.y + y2.height + 8, 'no va pegado al de cerrar'); const d = p.getByRole('dialog'), si = d.getByRole('button', { name: 'Ponerla' });
     await b.click(); await d.getByText('La saco de github.com/x/y.').waitFor(); await d.getByRole('button', { name: 'Cerrar' }).click(); await d.waitFor({ state: 'hidden' }); assert.deepEqual(pide.splice(0), ['mira']);
     await b.click(); await si.click(); await d.getByRole('alert').getByText('no he cambiado nada').waitFor(); assert.deepEqual(pide.splice(0), ['mira', { sha }]); falla = false; await si.click(); await d.getByText('Hecho. Cierra Testarudo').waitFor(); assert.equal(await si.isVisible(), false); await d.getByRole('button', { name: 'Cerrar' }).click();
-    hay = { estado: 'privado', pagina: hay.pagina, dice: 'No puedo mirar si hay otra versión' }; await b.click(); await d.getByText('No puedo mirar').waitFor(); assert.equal(await si.isVisible(), false); assert.equal(await d.getByRole('link').getAttribute('href'), hay.pagina); pide.length = 0; assert.ok((await manda(c, 'actualiza', { sha: 'main; rm' })).fallo); assert.deepEqual(pide, []);
+    hay = { estado: 'privado', pagina: hay.pagina, dice: 'No puedo mirar si hay otra versión' }; await b.click(); await d.getByText('No puedo mirar').waitFor(); assert.equal(await si.isVisible(), false); assert.equal(await d.getByRole('link').getAttribute('href'), hay.pagina); pide.length = 0; for (const x of ['main; rm', 'f'.repeat(40), sha]) assert.ok((await manda(c, 'actualiza', { sha: x })).fallo, `${x}: no es la que se acaba de enseñar`); assert.deepEqual(pide, []);
   } finally { await n.close(); c.cierra(); }
 });
 it('se pone una foto eligiéndola, pegándola o arrastrándola: se dice quién la va a mirar, y si no puede, antes de pedirlo', async () => {

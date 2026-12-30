@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { direccionDe, esDireccion } from './direcciones.mjs';
 import { dudaDe, enlacesDe, esDuda } from './enganos.mjs';
 import { aFecha, parametros } from './haz.mjs';
-import { buscaIA, CAMBIA_FOTO, conPalabras, dejaFoto, encoge, NO_HAY, SIN_FOTO, turno, veFotos } from './ia.mjs';
+import { buscaIA, CAMBIA_FOTO, conPalabras, dejaFoto, encoge, fotosFuera, fueraDe, NO_HAY, SIN_FOTO, turno, veFotos } from './ia.mjs';
 import { di, IDIOMA, LENGUA } from './idioma.mjs';
 import { maletin } from './mcp.mjs';
 import { cuandoDe } from './rutinas.mjs';
@@ -119,10 +119,10 @@ export function lasQueVan(tools, texto, memoria = 16000, enUso = new Set()) {
  * `pregunta` es cómo se le pregunta a la persona donde no hay pantallas, y `preguntaFoto(de, senal)`, si se le puede mandar una foto a una IA que no está en este ordenador. `pide` y `contesta` acaban cuando no queda nada por hacer o le toca a ella.
  */
 export function charla({ m, mas = [], buscaIa = buscaIA, sale = () => {}, pregunta, preguntaFoto = conPalabras(pregunta), trae, vueltas = 16 }) {
-  let pasado = [], mensajes, dichas = '', recien = [], leido = '', ia, espera, conIa = false, hizo = [], puesta, deAhora = false, callada = false; const enUso = new Set(); // «ahora guárdalo» no dice en qué programa: es el de antes
+  let pasado = [], mensajes, dichas = '', recien = [], leido = '', ia, espera, conIa = false, hizo = [], puesta, deAhora = false, callada = false, sinVer; const enUso = new Set(); // «ahora guárdalo» no dice en qué programa: es el de antes
   const todas = () => [...m.tools, ...mas], corte = (senal) => { if (senal?.aborted) throw Object.assign(new Error(di`Parado.`), { parado: true }); };
   /** Si se le puede mandar una foto a esa IA. Si no contesta nadie, en este turno no se vuelve a preguntar. */
-  const deja = async (senal) => { const v = await dejaFoto(ia, callada ? undefined : (de) => preguntaFoto?.(de, senal)); corte(senal); callada = !v; return v; };
+  const deja = async (senal) => { const v = await dejaFoto(ia, callada ? undefined : (de) => preguntaFoto?.(de, senal)); corte(senal); callada = !v; if (!v && fotosFuera(ia) === undefined) sinVer = fueraDe(ia); return v; };
   const casaDe = (u) => new URL(u).host.replace(/^www\./, ''), nombrada = (u) => dichas.includes(casaDe(u)) || leido.includes(u.replace(/\/$/, ''));
   /** Una dirección que ni ha dicho la persona ni sale en lo leído se queda en la portada de ese sitio: en lo de detrás podría ir lo que se ha hablado. */
   const recorta = (u) => { const h = casaDe(u); if (!leido || nombrada(u)) return u; if (h.length > 40 || h.split('.').length > 3) throw new Error(di`A esa dirección no voy: ni la ha pedido la persona ni sale en la página.`); return `${new URL(u).origin}/${/^(duckduckgo|google|bing)\./.test(h) ? new URL(u).search && `?q=${encodeURIComponent(new URL(u).searchParams.get('q') ?? '')}` : ''}`; };
@@ -175,17 +175,17 @@ export function charla({ m, mas = [], buscaIa = buscaIA, sale = () => {}, pregun
     const dice = di`Me he quedado atascado y lo dejo aquí. Dímelo de otra manera, o en pasos más pequeños.`; sale({ dice }); return dice;
   }
   const yo = {
-    get espera() { return espera; }, get ia() { return ia; }, get pasado() { return pasado; },
+    get espera() { return espera; }, get ia() { return ia; }, /** El sitio de la IA a la que no se le han mandado fotos porque nadie ha contestado, si ha pasado. */ get sinVer() { return sinVer; }, get pasado() { return pasado; },
     /** Empieza de cero, sin acordarse de nada. */
     nueva() { pasado = []; mensajes = undefined; enUso.clear(); dichas = ''; recien = []; leido = ''; espera = undefined; hizo = []; puesta = undefined; },
     /** `directo` es una herramienta ya elegida, con sus datos: no hay nada que entender. `suyo` es lo que de verdad ha dicho la persona, si en el texto hay algo que ha escrito otro: una rutina que redactó la IA, o lo que se leyó la última vez. `foto` es una que ha puesto ella, y se sigue teniendo a mano mientras se hable de lo mismo. */
     async pide(texto, senal, directo, suyo = texto, foto = undefined) {
       const t = texto.trim(); if (!t) return;
       if (espera && (SI.test(t) || NO.test(t))) { sale({ yo: t }); await yo.contesta({ id: espera, si: SI.test(t) }, senal, true); return; } // contesta escribiendo
-      dichas += `\n${suyo}`; recien = [...recien, suyo].slice(-2); if (suyo !== texto) leido += `\n${t}\n${sitiosDe(t).webs.join('\n')}`; hizo = []; pasado.push({ yo: t, hizo: [], dice: '' }); conIa = false; deAhora = !!foto; callada = false;
+      dichas += `\n${suyo}`; recien = [...recien, suyo].slice(-2); if (suyo !== texto) leido += `\n${t}\n${sitiosDe(t).webs.join('\n')}`; hizo = []; pasado.push({ yo: t, hizo: [], dice: '' }); conIa = false; deAhora = !!foto; callada = false; sinVer = undefined;
       if (foto) { // si no hay quien la mire, se dice antes de empezar
         puesta = undefined; ia = await buscaIa(); corte(senal); if (!veFotos(ia)) { sale(ia ? { mal: CIEGA(ia) } : { falta: true, duda: { foto: true } }); cierra(''); return; }
-        if (!(await deja(senal))) { sale({ mal: SIN_FOTO(casaDe(ia.url)), fotos: true }); cierra(''); return; }
+        if (!(await deja(senal))) { sale({ mal: SIN_FOTO(fueraDe(ia)), fotos: true }); cierra(''); return; }
         puesta = foto; leido += '\n…'; // lo que pone en la foto lo ha escrito otro: desde ahora, a una dirección que no haya dicho la persona no se le lleva nada
       }
       const x = directo ?? (foto ? esDuda(t) && { name: 'mefio', args: { foto, ...(dudaDe(t) && { texto: dudaDe(t) }) } } : entiende(t, todas()));

@@ -164,3 +164,8 @@ it('un dato de la persona que esta versión no conoce se pide por el nombre de s
   assert.deepEqual(parametros(g).map((x) => [x.clave, x.dice, x.vale, x.dato]), [['talla', 'Lo que se escribe en «Talla»', undefined, undefined]]); assert.doesNotMatch(JSON.stringify(herramientaDe(g)), /undefined/); assert.ok(sabe([d]).length);
   for (const v of [{}, { talla: ' ' }]) { const r = await deVerdad(d, v); assert.deepEqual(paso(r), ['falta', 'Falta «Talla»']); }
 });
+it('una guía de un programa, o una que no se ha podido leer en ese momento, no se da por estropeada', async () => {
+  const { estropeada } = await import('./haz.mjs'), d = await mkdtemp(join(tmpdir(), 'haz-sana-')), pon = async (n, g) => { await mkdir(join(d, n), { recursive: true }); await writeFile(join(d, n, 'guia.json'), typeof g === 'string' ? g : JSON.stringify(g)); return join(d, n); };
+  assert.equal(estropeada(await pon('notas', { titulo: 'Apuntar la compra', programas: ['Bloc de notas'], escenas: [{ programa: 'Bloc de notas', pasos: [{ dicho: 'Escribe «pan»', paso: { accion: 'escribe', en: 'document "Editor de texto"', texto: 'pan' } }] }], final: { dicho: 'Ya está.' } })), undefined);
+  assert.equal(estropeada(await pon('rota', '{"titulo":')), 'rota'); await mkdir(join(d, 'cogida', 'guia.json'), { recursive: true }); assert.equal(estropeada(join(d, 'cogida')), undefined, 'leerla da error, como cuando la tiene cogida el antivirus');
+});

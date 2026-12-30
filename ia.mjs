@@ -7,6 +7,7 @@ import { createWriteStream, existsSync, mkdirSync, readFileSync, realpathSync, w
 import { request } from 'node:http';
 import { homedir, totalmem } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { MIO } from './ajustes.mjs';
 import { deCasa, esDireccion } from './direcciones.mjs';
@@ -22,7 +23,7 @@ const NO_HABLA = /embed|\bbge\b|nomic|rerank|whisper|\btts\b|speech|diffusion|fl
 /** Pide algo a la IA. En un ordenador sin tarjeta gráfica una respuesta puede tardar muchos minutos, y fetch se rinde a los cinco: por eso, con las de casa, no se usa. */
 function pide(url, cuerpo, { llave, tope = 20 * 60000, senal } = {}) {
   const cabeceras = { 'content-type': 'application/json', ...(llave && { authorization: `Bearer ${llave}` }) }, texto = cuerpo && JSON.stringify(cuerpo);
-  if (!url.startsWith('http:')) return fetch(url, { method: cuerpo ? 'POST' : 'GET', headers: cabeceras, body: texto, signal: AbortSignal.any([AbortSignal.timeout(Math.min(tope, 280000)), ...(senal ? [senal] : [])]) }).then(async (r) => ({ estado: r.status, texto: await r.text() }));
+  if (!url.startsWith('http:')) return fetch(url, { method: cuerpo ? 'POST' : 'GET', redirect: cuerpo ? 'manual' : 'follow', headers: cabeceras, body: texto, signal: AbortSignal.any([AbortSignal.timeout(Math.min(tope, 280000)), ...(senal ? [senal] : [])]) }).then(async (r) => ({ estado: r.status, texto: r.status >= 300 && r.status < 400 ? di`esa dirección lleva a otra, ${r.headers.get('location') ?? '?'}, y ahí no mando nada. Si es la buena, pon esa.` : await r.text() })); // lo que se le ha dejado mandar a una dirección no se va a otra
   return new Promise((ok, mal) => {
     const q = request(url, { method: cuerpo ? 'POST' : 'GET', headers: { ...cabeceras, ...(texto && { 'content-length': Buffer.byteLength(texto) }) }, agent: false, signal: senal }, async (r) => { try { let t = ''; r.setEncoding('utf8'); for await (const x of r) t += x; ok({ estado: r.statusCode, texto: t }); } catch (e) { mal(e); } finally { clearTimeout(fin); } });
     const fin = setTimeout(() => q.destroy(new Error(di`La IA lleva ${Math.round(tope / 60000)} minutos sin contestar`)), tope);
@@ -31,6 +32,11 @@ function pide(url, cuerpo, { llave, tope = 20 * 60000, senal } = {}) {
 }
 const enJSON = (r) => { try { return r.estado < 300 ? JSON.parse(r.texto) : undefined; } catch { return undefined; } };
 
+/** Los modelos de Ollama que en realidad piensan en Internet: el programa está aquí, pero le pasa todo a otro. Él lo dice en remote_host y, si no, se nota en el nombre: gpt-oss:120b-cloud, kimi-k2:cloud. */
+const nubeDe = ({ remote_host: h, remote_model: m, name = '' } = {}) => { if (h || m) try { return new URL(h).host; } catch { return 'ollama.com'; } return /[:-]cloud$/i.test(name) ? 'ollama.com' : undefined; };
+/** Dónde está de verdad la que va a leer lo que se le mande: el sitio, si no es este ordenador, o nada si lo es. Un nombre como «algo.localhost» lo puede llevar a otro sitio quien lleve la red, así que no cuenta como de aquí. */
+export const fueraDe = (ia) => ia.nube ?? nubeDe({ name: ia.modelo ?? '' }) ?? (deCasa(ia.url) && !/.\.localhost\.?$/i.test(new URL(ia.url).hostname) ? undefined : new URL(ia.url).host);
+
 /** Los modelos que tiene esa IA, con lo que se sabe de cada uno. Nada si ahí no hay ninguna. */
 async function modelosDe(ia, tope = 1500) {
   const raiz = new URL(ia.url).origin, da = (ruta, cuerpo) => pide(raiz + ruta, cuerpo, { llave: ia.llave, tope }).then(enJSON, () => undefined);
@@ -38,7 +44,7 @@ async function modelosDe(ia, tope = 1500) {
     const suyos = await da('/api/tags');
     if (Array.isArray(suyos?.models)) { // Ollama
       const van = new Set((await da('/api/ps'))?.models?.map((m) => m.name));
-      return { ollama: true, modelos: await Promise.all(suyos.models.filter((m) => !NO_HABLA.test(m.name)).map(async (m) => { const s = await da('/api/show', { model: m.name }); return { id: m.name, pesa: m.size, encendido: van.has(m.name), manos: s?.capabilities?.includes('tools'), ojos: s?.capabilities?.includes('vision'), memoria: Object.entries(s?.model_info ?? {}).find(([k]) => k.endsWith('.context_length'))?.[1] }; })) };
+      return { ollama: true, modelos: await Promise.all(suyos.models.filter((m) => !NO_HABLA.test(m.name)).map(async (m) => { const s = await da('/api/show', { model: m.name }); return { id: m.name, pesa: m.size, nube: nubeDe(m) ?? nubeDe(s), encendido: van.has(m.name), manos: s?.capabilities?.includes('tools'), ojos: s?.capabilities?.includes('vision'), memoria: Object.entries(s?.model_info ?? {}).find(([k]) => k.endsWith('.context_length'))?.[1] }; })) };
     }
     const lm = await da('/api/v0/models');
     if (Array.isArray(lm?.data)) return { nombre: 'LM Studio', modelos: lm.data.filter((m) => m.type !== 'embeddings' && !NO_HABLA.test(m.id)).map((m) => ({ id: m.id, encendido: m.state === 'loaded', manos: m.capabilities ? m.capabilities.includes('tool_use') : undefined, ojos: m.type === 'vlm', cabe: m.loaded_context_length, memoria: m.max_context_length })) };
@@ -49,8 +55,8 @@ async function modelosDe(ia, tope = 1500) {
   const p = /^http:/.test(ia.url) ? await da('/props') : undefined; // llama.cpp dice cuánto le cabe y si ve fotos
   return { modelos: l.data.filter((m) => !NO_HABLA.test(m.id)).map((m) => ({ id: m.id, encendido: !!p, ojos: p?.modalities?.vision, cabe: p?.default_generation_settings?.n_ctx, ...(m.meta?.size && { pesa: m.meta.size }) })) };
 }
-/** El mejor para esto de los que haya: el que ya está encendido, el que sabe usar herramientas, el que ve fotos y, a igualdad, el más grande de los que caben con holgura. Si no cabe ninguno, el más pequeño. */
-export const elige = (l, tope = totalmem() * 0.6) => { const cabe = (m) => (m.pesa ?? 0) <= tope; return l.toSorted((a, b) => (b.manos !== false) - (a.manos !== false) || cabe(b) - cabe(a) || !!b.encendido - !!a.encendido || !!b.ojos - !!a.ojos || ((b.pesa ?? 0) - (a.pesa ?? 0)) * (cabe(a) ? 1 : -1))[0]; };
+/** El mejor para esto de los que haya: el que está en este ordenador, el que ya está encendido, el que sabe usar herramientas, el que ve fotos y, a igualdad, el más grande de los que caben con holgura. Si no cabe ninguno, el más pequeño. */
+export const elige = (l, tope = totalmem() * 0.6) => { const cabe = (m) => (m.pesa ?? 0) <= tope; return l.toSorted((a, b) => !!a.nube - !!b.nube || (b.manos !== false) - (a.manos !== false) || cabe(b) - cabe(a) || !!b.encendido - !!a.encendido || !!b.ojos - !!a.ojos || ((b.pesa ?? 0) - (a.pesa ?? 0)) * (cabe(a) ? 1 : -1))[0]; };
 
 /** Si es de las pequeñas, que con «encuentra lo que falla» se pierden y hay que llevarlas de la mano: hasta 10.000 millones de parámetros, que es lo que quiere decir el 4b de su nombre, o unos 7 GB. Si no se sabe, no. */
 export const pequena = ({ modelo = '', pesa, casa }) => { const n = Math.max(0, ...[...modelo.matchAll(/(?<![\w.])e?(\d+(?:[.,]\d+)?)b(?![a-z\d])/gi)].map(([, x]) => Number(x.replace(',', '.')))); return !!casa && (n ? n <= 10 : pesa ? pesa < 7e9 : false); };
@@ -59,7 +65,7 @@ const SUYA = join(homedir(), '.testarudo.json'), leeSuya = (f = SUYA) => { try {
 /** La que eligió la persona con «testarudo ia MODELO». */
 export const elegida = () => leeSuya();
 /** Deja dicho cuál se usa a partir de ahora. */
-export const prefiere = (modelo, url, f = SUYA) => { if (modelo && url) writeFileSync(f, JSON.stringify({ ...leeSuya(f), url, modelo }, null, 1)); };
+export const prefiere = (modelo, url, f = SUYA, nube = undefined) => { if (modelo && url) writeFileSync(f, JSON.stringify({ ...leeSuya(f), url, modelo, nube }, null, 1)); };
 const bandera = (n) => process.argv.find((x) => x.startsWith(`--${n}=`))?.slice(n.length + 3);
 /** Todas las que hay en marcha en este ordenador, con sus modelos. */
 export const lasQueHay = async (conocidas = CONOCIDAS) => (await Promise.all(conocidas.map(async (x) => { const m = await modelosDe(x); return m?.modelos.length ? { ...x, ...m } : undefined; }))).filter(Boolean);
@@ -73,6 +79,7 @@ export async function buscaIA({ pedida = bandera('ia') ?? process.env.TESTARUDO_
     l = m ? [{ ...x, ...m }] : [];
   }
   l = l?.length ? l : await lasQueHay(conocidas).then((v) => v.map(una));
+  if (modelo && de && !pedida && !l.some((x) => x.modelos.some((m) => m.id === modelo))) l = [...l, ...(await lasQueHay(conocidas)).filter((x) => !l.some((y) => y.url === x.url)).map(una)]; // la que se elige para una vez puede ser de otro programa
   const quiere = modelo ?? (pedida ? undefined : suya.modelo), todos = l.flatMap((x) => x.modelos.map((m) => ({ ...m, ia: x })));
   const m = (quiere && (todos.find((x) => x.id === quiere) ?? todos.find((x) => x.id.toLowerCase().includes(quiere.toLowerCase())))) || (modelo ? undefined : elige(todos));
   if (!m) { if (modelo && todos.length) throw new Error(di`No tienes «${modelo}». Hay: ${todos.map((x) => x.id).join(', ')}`); return undefined; }
@@ -80,7 +87,7 @@ export async function buscaIA({ pedida = bandera('ia') ?? process.env.TESTARUDO_
   return prepara({ url: x.url, nombre: x.nombre, llave: x.llave, ollama: x.ollama, modelo: id, piensa: suya.piensa || process.argv.includes('--piensa'), ...mas });
 }
 /** Cuánta conversación se le deja recordar. Ollama solo guarda 4.096 trozos de palabra si no se le dice otra cosa, y lo que no cabe lo olvida sin avisar: el encargo, lo primero. */
-export const prepara = (ia, tiene = totalmem()) => { const casa = deCasa(ia.url); return { ...ia, casa, memoria: ia.ollama ? Math.min(ia.memoria ?? 32768, tiene > 28 * 2 ** 30 ? 32768 : 16384) : ia.cabe ?? (casa ? 8192 : 100000) }; };
+export const prepara = (ia, tiene = totalmem()) => { const casa = !fueraDe(ia); return { ...ia, casa, memoria: ia.ollama ? Math.min(ia.memoria ?? 32768, tiene > 28 * 2 ** 30 ? 32768 : 16384) : ia.cabe ?? (casa ? 8192 : 100000) }; };
 export const NO_HAY = () => di`No encuentro ninguna IA en marcha en este ordenador. La forma más fácil de tener una, gratis y sin cuenta:
 
   1. Instala Ollama desde https://ollama.com y ábrelo.
@@ -151,9 +158,10 @@ export function endereza(args, forma) {
 const tipoDe = (b64) => (b64.startsWith('/9j/') ? 'jpeg' : 'png');
 /** Para las que no saben pedir herramientas, se les explica por escrito. */
 const aMano = (herramientas) => `\n\n${di`Para usar una herramienta, contesta solo con esto, y espera al resultado:`}\n<tool_call>\n{"name": "NOMBRE", "arguments": {…}}\n</tool_call>\n\n${di`Las que hay:`}\n${herramientas.map((h) => `- ${h.name}: ${h.description}\n  ${JSON.stringify(h.inputSchema)}`).join('\n')}`;
-/** Un turno: se le manda la conversación y devuelve lo que dice, lo que quiere hacer y lo que ha tardado. Con `forma`, la respuesta es un JSON con ese esquema. */
-export async function turno(ia, mensajes, { herramientas = [], forma, tope = 3000, trae = ia.trae ?? pide, suelta = 0.2, senal } = {}) {
-  const conManos = herramientas.length && !ia.sinManos, van = mensajes.map((m, i) => ({ ...m, ...(ia.sinOjos && { fotos: undefined }), ...(i === 0 && herramientas.length && ia.sinManos && { content: m.content + aMano(herramientas) }) })).map((m) => (ia.sinManos ? (m.role === 'tool' ? { ...m, role: 'user', content: `${di`Resultado de ${m.name}:`}\n${m.content}`, name: undefined } : { ...m, tool_calls: undefined }) : m));
+/** Un turno: se le manda la conversación y devuelve lo que dice, lo que quiere hacer y lo que ha tardado. Con `forma`, la respuesta es un JSON con ese esquema. `inventada` es que la foto la ha dibujado Testarudo y no enseña nada de la persona. */
+export async function turno(ia, mensajes, { herramientas = [], forma, tope = 3000, trae = ia.trae ?? pide, suelta = 0.2, senal, inventada = false } = {}) {
+  const tapa = !!fueraDe(ia) && !inventada && mensajes.some((m) => m.fotos?.length) && fotosFuera(ia) !== true; // por aquí pasa todo lo que se manda: si a quien la pide se le ha olvidado preguntar, la foto no sale
+  const conManos = herramientas.length && !ia.sinManos, van = mensajes.map((m, i) => ({ ...m, ...((ia.sinOjos || tapa) && { fotos: undefined }), ...(i === 0 && herramientas.length && ia.sinManos && { content: m.content + aMano(herramientas) }) })).map((m) => (ia.sinManos ? (m.role === 'tool' ? { ...m, role: 'user', content: `${di`Resultado de ${m.name}:`}\n${m.content}`, name: undefined } : { ...m, tool_calls: undefined }) : m));
   const tools = conManos ? herramientas.map((h) => ({ type: 'function', function: { name: h.name, description: h.description, parameters: h.inputSchema } })) : undefined;
   const [ruta, cuerpo] = ia.ollama
     ? [`${new URL(ia.url).origin}/api/chat`, { model: ia.modelo, stream: false, think: !!ia.piensa, keep_alive: '30m', ...(forma && { format: forma }), tools, options: { num_ctx: ia.memoria, num_predict: tope, temperature: suelta }, messages: van.map(({ role, content, fotos, tool_calls: pide, name }) => ({ role, content, ...(fotos?.length && { images: fotos }), ...(pide && { tool_calls: pide.map((x) => ({ function: { name: x.name, arguments: x.arguments } })) }), ...(role === 'tool' && { tool_name: name }) })) }]
@@ -161,7 +169,7 @@ export async function turno(ia, mensajes, { herramientas = [], forma, tope = 300
   for (const k of ia.quita ?? []) delete cuerpo[k];
   const r = await trae(ruta, cuerpo, { llave: ia.llave, senal });
   if (r.estado >= 300) { // cada servidor se queja de una cosa: se le quita lo que no entiende y se repite
-    const t = r.texto, otra = () => turno(ia, mensajes, { herramientas, forma, tope, trae, suelta, senal });
+    const t = r.texto, otra = () => turno(ia, mensajes, { herramientas, forma, tope, trae, suelta, senal, inventada });
     if (!ia.sinManos && tools && /tool|function/i.test(t) && /support|unknown|enable|require|jinja/i.test(t)) { ia.sinManos = true; return otra(); }
     if (!ia.sinOjos && van.some((m) => m.fotos?.length) && /image|vision|multimodal|mmproj/i.test(t)) { ia.sinOjos = true; return otra(); }
     const k = ['chat_template_kwargs', 'temperature', 'max_tokens', 'tool_choice', 'think', 'response_format'].find((x) => cuerpo[x] !== undefined && t.includes(x.split('_kwargs')[0])); if (k) { (ia.quita ??= []).push(k); return otra(); }
@@ -218,7 +226,7 @@ export async function encarga(ia, texto, turnos, { registro, herramientas, usa, 
         const clave = JSON.stringify([x.name, x.arguments]), van = (hechas.get(clave) ?? 0) + 1, desde = Date.now(); hechas.set(clave, van);
         const h = await usa({ name: x.name, arguments: x.arguments, quedan: turnos - i - 1 }); usando += Date.now() - desde; usadas++; if (van > 2) atascos++;
         const suyo = `${h.texto}${van > 1 ? `\n\n${di`Esto ya lo habías hecho igual y ha salido lo mismo. Prueba otra cosa, o responde FIN.`}` : ''}`; anota({ type: 'usa', name: x.name, texto: suyo });
-        mensajes.push({ role: 'tool', id: x.id, name: x.name, content: suyo }); if (h.foto && !ia.sinOjos && ia.ojos !== false) mensajes.push({ role: 'user', content: di`Esta es la foto.`, fotos: [Buffer.from(h.foto).toString('base64')] });
+        mensajes.push({ role: 'tool', id: x.id, name: x.name, content: suyo }); if (h.foto && veFotos(ia) && (!fueraDe(ia) || fotosFuera(ia) === true)) mensajes.push({ role: 'user', content: di`Esta es la foto.`, fotos: [Buffer.from(h.foto).toString('base64')] });
       }
       if (atascos > 3) { medias = di`La vuelta se cortó porque repetía siempre lo mismo.`; break; }
     }
@@ -229,15 +237,19 @@ export async function encarga(ia, texto, turnos, { registro, herramientas, usa, 
 
 /** Si a esta IA se le puede dar una foto. La que no se sabe, se prueba. */
 export const veFotos = (ia) => !!ia && !ia.sinOjos && ia.ojos !== false;
-const SUS_FOTOS = join(MIO, 'fotos-fuera.json'), leeFotos = () => { try { return JSON.parse(readFileSync(SUS_FOTOS, 'utf8')) ?? {}; } catch { return {}; } }, sitioIa = (url) => { const u = new URL(url); return `${u.origin}${u.pathname.replace(/\/+$/, '')}`; };
+const SUS_FOTOS = join(MIO, 'fotos-fuera.json'), leeFotos = () => { try { return JSON.parse(readFileSync(SUS_FOTOS, 'utf8')) ?? {}; } catch { return {}; } }, sitioIa = (ia) => { if (new URL(ia.url).host !== fueraDe(ia)) return `por ${fueraDe(ia)}`; const u = new URL(ia.url); return `${u.origin}${u.pathname.replace(/\/+$/, '')}`; };
 /** Lo que dijo la persona de mandar fotos a esa IA: sí, no o nada todavía. A la de este ordenador, siempre: de aquí no salen. Vale para esa dirección y para ninguna otra. */
-export const fotosFuera = (url) => (deCasa(url) ? true : { si: true, no: false }[leeFotos()[sitioIa(url)]]);
-export const apuntaFotos = (url, si) => { mkdirSync(MIO, { recursive: true }); writeFileSync(SUS_FOTOS, JSON.stringify({ ...leeFotos(), [sitioIa(url)]: si ? 'si' : 'no' }, null, 1)); };
-export const PREGUNTA_FOTO = (de) => di`La IA de ${de} no está en este ordenador, y para seguir tengo que mandarle una foto. Puede ser la que has puesto o la de lo que se ve en la pantalla. ¿Se la mando? Me acuerdo de lo que digas, pero solo para esa dirección.`;
+export const fotosFuera = (ia) => (!fueraDe(ia) ? true : { si: true, no: false }[leeFotos()[sitioIa(ia)]]);
+export const apuntaFotos = (ia, si) => { mkdirSync(MIO, { recursive: true }); writeFileSync(SUS_FOTOS, JSON.stringify({ ...leeFotos(), [sitioIa(ia)]: si ? 'si' : 'no' }, null, 1)); };
+export const PREGUNTA_FOTO = (de) => di`La IA de ${de} no está en este ordenador, y para seguir tengo que mandarle fotos. Pueden ser las que pongas tú o las de lo que se ve en la pantalla. ¿Se las mando? Me acuerdo de lo que digas, pero solo para esa dirección.`;
 export const SIN_FOTO = (de) => di`No le he mandado la foto a la IA de ${de}, porque no me has dicho que sí. Escribe tú lo que pone y te ayudo igual.`;
+/** Lo mismo, cuando no hay nadie delante: se sigue con lo que pone en la página, y se dice. */
+export const SIN_VER = (de) => `${di`La IA de ${de} no está en este ordenador, así que no le he mandado fotos de la pantalla: lo ha hecho solo con el texto. Si quieres que las vea, dímelo una vez con:`} testarudo ia --fotos=si`;
 export const CAMBIA_FOTO = () => di`Si cambias de idea: testarudo ia --fotos=si`;
 /** Si se le puede mandar una foto a esa IA. La primera vez se pregunta: `pregunta(de)` da sí, no o nada, si no hay quien conteste. Sin respuesta no se manda, ni se apunta. */
-export async function dejaFoto(ia, pregunta) { const ya = fotosFuera(ia.url); if (ya !== undefined) return ya; const v = await pregunta?.(new URL(ia.url).host); if (typeof v === 'boolean') apuntaFotos(ia.url, v); return v === true; }
+export async function dejaFoto(ia, pregunta) { const ya = fotosFuera(ia); if (ya !== undefined) return ya; const v = await pregunta?.(fueraDe(ia)); if (typeof v === 'boolean') apuntaFotos(ia, v); return v === true; }
+/** Esa pregunta en la terminal, si hay alguien delante. */
+export const enTerminal = () => (process.stdin.isTTY && process.stdout.isTTY ? async (de) => { const c = createInterface({ input: process.stdin, output: process.stdout }), v = (await c.question(`\n${PREGUNTA_FOTO(de)} ${di`[s/N]`} `)).trim(); c.close(); return v ? /^[sy]/i.test(v) : undefined; } : undefined);
 /** Esa pregunta, donde se pregunta con palabras: en la terminal, o en el programa de la IA. */
 export const conPalabras = (pregunta) => pregunta && (async (de) => ({ accept: true, decline: false }[(await pregunta({ message: PREGUNTA_FOTO(de), requestedSchema: { type: 'object', properties: {} } }))?.action]));
 /** Un examen corto: si sabe pedir una herramienta bien y si ve lo que hay en una foto. */
@@ -245,25 +257,25 @@ export async function examina(ia, { trae, foto } = {}) {
   const herramientas = [{ name: 'usar', description: di`Hace esos pasos en la web, en orden.`, inputSchema: { type: 'object', required: ['pasos'], properties: { pasos: { type: 'array', items: { type: 'object', required: ['accion'], properties: { accion: { type: 'string', enum: ['pulsa', 'escribe'] }, en: { type: 'string' }, texto: { type: 'string' } } } } } } }], desde = Date.now();
   const r = await turno(ia, [{ role: 'system', content: SISTEMA() }, { role: 'user', content: di`En la pantalla hay una caja que se llama Correo y un botón que se llama Enviar. Con una sola llamada a la herramienta: escribe ana@example.com en Correo y pulsa Enviar.` }], { herramientas, tope: 1500, trae }), pasos = r.llama[0]?.arguments.pasos ?? [];
   const manos = pasos.length === 2 && pasos[0].accion === 'escribe' && /correo/i.test(pasos[0].en) && pasos[0].texto === 'ana@example.com' && pasos[1].accion === 'pulsa' && /enviar/i.test(pasos[1].en), tarda = Date.now() - desde;
-  let ojos; if (foto && ia.ojos !== false) { const v = await turno(ia, [{ role: 'user', content: di`¿Qué número se lee en la imagen? Contesta solo el número.`, fotos: [foto.toString('base64')] }], { tope: 300, trae }).catch(() => ({ dice: '' })); ojos = !ia.sinOjos && /\b472\b/.test(v.dice); }
+  let ojos; if (foto && ia.ojos !== false) { const v = await turno(ia, [{ role: 'user', content: di`¿Qué número se lee en la imagen? Contesta solo el número.`, fotos: [foto.toString('base64')] }], { tope: 300, trae, inventada: true }).catch(() => ({ dice: '' })); ojos = !ia.sinOjos && /\b472\b/.test(v.dice); }
   return { manos, ojos, tarda, escrito: ia.sinManos };
 }
 
 if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [quiere] = process.argv.slice(2).filter((x) => !x.startsWith('--'));
   try {
-    const hay = await lasQueHay(); for (const x of hay) console.log(`${x.nombre} (${x.url})\n${x.modelos.map((m) => `  ${m.id}${m.pesa ? `, ${(m.pesa / 1e9).toLocaleString(IDIOMA, { maximumFractionDigits: 1 })} GB` : ''}${m.encendido ? di`, encendido` : ''}${m.manos === false ? di`, no sabe usar herramientas` : ''}${m.ojos ? di`, ve fotos` : ''}`).join('\n')}\n`);
+    const hay = await lasQueHay(); for (const x of hay) console.log(`${x.nombre} (${x.url})\n${x.modelos.map((m) => `  ${m.id}${m.pesa ? `, ${(m.pesa / 1e9).toLocaleString(IDIOMA, { maximumFractionDigits: 1 })} GB` : ''}${m.encendido ? di`, encendido` : ''}${m.manos === false ? di`, no sabe usar herramientas` : ''}${m.ojos ? di`, ve fotos` : ''}${m.nube ? di`, está en Internet (${m.nube})` : ''}`).join('\n')}\n`);
     if (/^hermes$/i.test(quiere)) { writeFileSync(SUYA, '{}'); console.log(di`A partir de ahora se usa Hermes, si está en este ordenador.`); process.exit(); }
     const fotos = bandera('fotos'); if (fotos) {
-      const { url } = elegida(); if (!/^(s[ií]|yes|no)$/i.test(fotos)) throw new Error(di`Pon --fotos=si o --fotos=no.`); if (!url || deCasa(url)) { console.log(di`Tu IA está en este ordenador: las fotos no salen de aquí.`); process.exit(); }
-      apuntaFotos(url, !/^no$/i.test(fotos)); console.log(fotosFuera(url) ? di`Hecho: a la IA de ${new URL(url).host} le puedo mandar fotos.` : di`Hecho: a la IA de ${new URL(url).host} no le mando fotos.`); process.exit();
+      if (!/^(s[ií]|yes|no)$/i.test(fotos)) throw new Error(di`Pon --fotos=si o --fotos=no.`); const suya = elegida().url ? elegida() : await buscaIA(), de = suya && fueraDe(suya); if (!de) { console.log(di`Tu IA está en este ordenador: las fotos no salen de aquí.`); process.exit(); }
+      apuntaFotos(suya, !/^no$/i.test(fotos)); console.log(fotosFuera(suya) ? di`Hecho: a la IA de ${de} le puedo mandar fotos.` : di`Hecho: a la IA de ${de} no le mando fotos.`); process.exit();
     }
     const ia = await buscaIA({ ...(quiere && { modelo: quiere }) }); if (!ia) { console.log(NO_HAY()); process.exit(1); }
-    if (quiere) { prefiere(ia.modelo, ia.url); console.log(di`A partir de ahora se usa ${ia.modelo}.`); }
+    if (quiere) { prefiere(ia.modelo, ia.url, undefined, ia.nube); console.log(di`A partir de ahora se usa ${ia.modelo}.`); }
     console.log(di`Probando ${ia.modelo} (${ia.nombre})…`);
     const { lanza } = await import('./ajustes.mjs'), n = await lanza(); let foto; try { const p = await n.newPage({ viewport: { width: 640, height: 360 } }); await p.setContent('<body style="margin:0;display:grid;place-items:center;height:360px;font:700 60px sans-serif">472</body>'); foto = await p.screenshot(); } finally { await n.close(); }
     const e = await examina(ia, { foto });
-    console.log([e.manos ? di`✔ Sabe usar las herramientas${e.escrito ? di`, aunque a su manera` : ''}.` : di`✘ No usa bien las herramientas: prueba con otro modelo.`, e.ojos ? di`✔ Ve las fotos.` : di`· No ve las fotos: probará por lo que ponga en la pantalla.`, di`· Ha tardado ${(e.tarda / 1000).toLocaleString(IDIOMA, { maximumFractionDigits: 1 })} segundos en contestar${e.tarda > 60000 ? di`: una prueba entera puede llevar horas` : ''}.`, ia.memoria < 12000 && di`· Recuerda poca conversación (${ia.memoria}). Si puedes, súbesela a 16000 en ${ia.nombre}.`, !ia.casa && di`· Ojo: no está en tu ordenador. Lo que se vea en la web que pruebes se le manda a ${new URL(ia.url).host}.`].filter(Boolean).join('\n'));
+    console.log([e.manos ? di`✔ Sabe usar las herramientas${e.escrito ? di`, aunque a su manera` : ''}.` : di`✘ No usa bien las herramientas: prueba con otro modelo.`, e.ojos ? di`✔ Ve las fotos.` : di`· No ve las fotos: probará por lo que ponga en la pantalla.`, di`· Ha tardado ${(e.tarda / 1000).toLocaleString(IDIOMA, { maximumFractionDigits: 1 })} segundos en contestar${e.tarda > 60000 ? di`: una prueba entera puede llevar horas` : ''}.`, ia.memoria < 12000 && di`· Recuerda poca conversación (${ia.memoria}). Si puedes, súbesela a 16000 en ${ia.nombre}.`, !ia.casa && di`· Ojo: no está en tu ordenador. Lo que se vea en la web que pruebes se le manda a ${fueraDe(ia)}.`].filter(Boolean).join('\n'));
     process.exit(e.manos ? 0 : 1);
   } catch (e) { console.log(e.message); process.exit(1); }
 }

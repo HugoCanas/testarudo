@@ -272,7 +272,7 @@ const leeGuia = (d) => JSON.parse(readFileSync(join(d, 'guia.json'), 'utf8')), w
 export function sabe(carpetas = misGuias()) { const vistas = new Set(); return carpetas.flatMap((carpeta) => { try { const g = leeGuia(carpeta), k = `${liso(g.titulo)}|${web(g)}`; if (g.programas || vistas.has(k) || !(g.donde || (g.carpeta && existsSync(g.carpeta)))) return []; herramientaDe(g); vistas.add(k); return [{ carpeta, g }]; } catch { return []; } }); }
 /** El nombre de esa guía si está estropeada y no se puede usar; si está bien, nada. */
 export function estropeada(carpeta) {
-  let g; try { g = leeGuia(carpeta); herramientaDe(g); if (typeof g.titulo === 'string') return undefined; } catch { /* ya se ve que está mal */ }
+  let g; try { g = leeGuia(carpeta); herramientaDe(g); if (typeof g.titulo === 'string') return undefined; } catch (e) { if (/^E[A-Z]+$/.test(e.code)) return undefined; /* no se ha podido leer ahora, que no es estar mal: en Windows la puede tener cogida el antivirus */ }
   return typeof g?.titulo === 'string' && g.titulo.trim() ? corta(g.titulo.trim()) : basename(carpeta).replace(/(-\d+){3,6}$/, '').replace(/-/g, ' ');
 }
 /** Cuáles están estropeadas y qué hacer con ellas, dicho para la persona. Si están todas bien, un texto vacío. */
