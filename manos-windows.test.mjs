@@ -248,3 +248,42 @@ test('en un Windows de verdad: abre el Bloc de notas, escribe y no guarda sin pe
     r = await p.da([{ accion: 'escribe', en: caja, texto: 'Lista de la compra:\n- pan\n- leche' }, { accion: 'escribe', en: caja, texto: '- café' }, { accion: 'tecla', texto: 'Control+S' }]); t.diagnostic(r.texto); assert.match(r.dice, /antes de pulsar la tecla Control\+S/, r.texto); await guarda(r, 'notas'); assert.match((await p.pantalla()).texto.replace(/\s+/g, ' '), /- pan - leche - café/); assert.equal((await r.deja()).estado, 'dejado');
   } finally { await p.cierra(); manos.cierra(); if (pid) process.kill(pid); }
 }));
+/** Una carta que, al pasar de veinte letras, hace algo según cómo empiece: se le pone delante otra carta del mismo programa, mueve el ratón o se lleva el cursor a la contraseña. */
+const CARTAS = `
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$f = New-Object Windows.Forms.Form -Property @{ Text = 'Carta de prueba'; ClientSize = '460,340'; StartPosition = 'Manual'; Location = '80,60' }; $o = New-Object Windows.Forms.Form -Property @{ Text = 'Otra carta de prueba'; ClientSize = '460,340'; StartPosition = 'Manual'; Location = '560,60' }
+$a = New-Object Windows.Forms.TextBox -Property @{ AccessibleName = 'Texto'; Multiline = $true; Location = '16,16'; Size = '420,150' }; $c = New-Object Windows.Forms.TextBox -Property @{ AccessibleName = 'Secreta'; UseSystemPasswordChar = $true; Location = '16,180'; Width = 200 }; $l = New-Object Windows.Forms.TextBox -Property @{ AccessibleName = 'Fija'; ReadOnly = $true; Text = 'no me toques'; Location = '16,215'; Width = 200 }; $n = New-Object Windows.Forms.Label -Property @{ Text = 'secreta 0'; AutoSize = $true; Location = '16,250' }; $f.Controls.AddRange(@($a, $c, $l, $n))
+$b = New-Object Windows.Forms.TextBox -Property @{ AccessibleName = 'Confidencial'; Multiline = $true; Dock = 'Fill' }; $o.Controls.Add($b); $script:ya = ''
+$c.Add_TextChanged({ $n.Text = "secreta $($c.Text.Length)" }); $o.Add_FormClosing({ $_.Cancel = $true; $o.Hide() })
+$a.Add_TextChanged({ if ($a.Text.Length -lt 20) { $script:ya = ''; return }; if ($script:ya) { return }; $script:ya = 'si'; if ($a.Text.StartsWith('otra')) { $o.Show(); $o.Activate(); [void]$b.Focus() } elseif ($a.Text.StartsWith('raton')) { [Windows.Forms.Cursor]::Position = New-Object Drawing.Point 700, 500 } elseif ($a.Text.StartsWith('clave')) { [void]$c.Focus() } })
+[void]$f.ShowDialog()
+`;
+test('en un Windows de verdad: deja de escribir si cambia la ventana, el ratón o el cursor, y si la persona para', { skip: !ES_WINDOWS && 'hace falta Windows', timeout: 240000 }, (x) => conCarpeta(async (d) => {
+  await writeFile(join(d, 'cartas.ps1'), `\ufeff${CARTAS}`); const app = spawn('powershell.exe', ['-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', join(d, 'cartas.ps1')], { stdio: 'ignore' }), manos = await ventanas(), LARGO = 'abc '.repeat(150); let w;
+  const nodos = async (ventana) => (await manos.pide('arbol', { ventana })).flatMap((y) => y.nodos), busca = async (nombre, ventana = w.ventana) => (await nodos(ventana)).find((y) => y.nombre === nombre), va = { get ventana() { return w.ventana; } }, pon = async (nombre) => { await manos.pide('delante', { ventana: va.ventana }); await manos.pide('clic', { ventana: va.ventana, i: (await busca(nombre)).i, nombre }); await pausa(200); };
+  const escribeAlli = async (t2, dice) => { await pon('Texto'); await manos.pide('teclas', { ventana: va.ventana, texto: 'Control+A' }); await manos.pide('teclas', { ventana: va.ventana, texto: 'Delete' }); await assert.rejects(manos.pide('letras', { ventana: va.ventana, texto: `${t2} ${LARGO}`, cada: 5, casilla: true }), dice, t2); await pausa(300); };
+  try {
+    for (let i = 0; !w && i < 60; i++) { w = (await manos.pide('ventanas')).find((y) => y.titulo === 'Carta de prueba'); if (!w) await pausa(500); } assert.ok(w, 'se abre');
+    await pon('Fija'); assert.deepEqual(await manos.pide('foco'), { rol: 'textbox', nombre: 'Fija', clave: false, sololee: true }); assert.ok((await busca('Fija')).es.includes('readonly')); await assert.rejects(manos.pide('clic', { ventana: w.ventana, i: (await busca('Fija')).i, nombre: 'Otra cosa' }), /eso ha cambiado/); // 2 y 5
+    await escribeAlli('raton', /se ha movido el ratón/); assert.ok((await busca('Texto')).valor.length < 60);
+    await escribeAlli('clave', /contraseña|cursor se ha ido/); const n2 = /secreta (\d+)/.exec((await nodos(w.ventana)).map((y) => y.nombre).join('\n'))[1]; x.diagnostic(`letras que han llegado a la contraseña: ${n2}`); assert.ok(n2 <= 14, n2);
+    await escribeAlli('otra', /otra ventana delante/); const otra = (await manos.pide('ventanas')).find((y) => y.titulo === 'Otra carta de prueba'); assert.ok(otra); const cuantas = (await busca('Confidencial', otra.ventana)).valor.length; x.diagnostic(`letras que han llegado a la otra carta: ${cuantas}`); assert.ok(cuantas <= 3, String(cuantas)); // 8 y 9: es del mismo proceso
+    for (const q of ['teclas', 'letras']) await assert.rejects(manos.pide(q, { ventana: w.ventana, texto: 'Escape' }), /otra ventana delante/); await manos.pide('delante', { ventana: otra.ventana }); await manos.pide('cierra', { ventana: otra.ventana }); await pausa(300);
+    await pon('Texto'); const larga = manos.pide('letras', { ventana: w.ventana, texto: `para ${LARGO}`, cada: 5, casilla: true }), dejada = assert.rejects(larga, /parado/); await pausa(300); const t0 = Date.now(); manos.manda('para'); await dejada; x.diagnostic(`para en ${Date.now() - t0} ms`); assert.ok(Date.now() - t0 < 1500);
+  } finally { manos.cierra(); app.kill(); await pausa(300); }
+}));
+test('en un Windows de verdad: en el Explorador entra en una carpeta sin preguntar, y un archivo ni lo abre ni lo borra', { skip: !ES_WINDOWS && 'hace falta Windows', timeout: 240000 }, (x) => conCarpeta(async (d) => {
+  const raiz = join(d, 'papeles-de-prueba'), p = programas({ destinos: d }); await mkdir(join(raiz, 'Fotos'), { recursive: true }); await mkdir(join(raiz, 'factura')); await writeFile(join(raiz, 'nota.txt'), 'hola'); await writeFile(join(raiz, 'factura.txt'), 'x'); spawn('explorer.exe', [raiz], { stdio: 'ignore' });
+  try {
+    let r, mal; for (let i = 0; !r && i < 40; i++) r = await p.abre('papeles-de-prueba', { suyo: true }).catch(async (e) => { mal = e; await pausa(500); }); assert.ok(r, mal?.message); x.diagnostic(r.texto);
+    const nota = /option "(nota(?:\.txt)?)"/.exec(r.texto)?.[1]; assert.ok(nota, r.texto); r = await p.da([{ accion: 'pulsa', en: `option "${nota}"` }]); assert.equal(r.estado, 'va', r.dice); r = await p.da([{ accion: 'doble', en: `option "${nota}"` }]); assert.match(r.dice ?? '', /poner en marcha/, r.texto); await r.deja(); r = await p.da([{ accion: 'tecla', texto: 'Enter' }]); assert.equal(r.estado, 'pregunta'); await r.deja();
+    for (const en of ['textbox "Nombre"', 'textbox "Name"', 'textbox "Nombre" #1', 'textbox "Name" #1']) x.diagnostic((await p.da([{ accion: 'escribe', en, texto: '' }])).texto.split('\n')[0]); r = await p.da([{ accion: 'tecla', texto: 'Suprimir' }]); assert.equal(r.estado, 'pregunta'); await r.deja(); assert.ok(existsSync(join(raiz, 'nota.txt')) && existsSync(join(raiz, 'Fotos')), 'no se ha borrado nada'); // 2
+    r = await p.da([{ accion: 'doble', en: 'option "Fotos"' }]); x.diagnostic(r.texto); assert.equal(r.estado, 'va', r.dice); assert.match(r.texto, /Fotos/); // 23
+  } finally { const m = await ventanas(); for (const y of await m.pide('ventanas')) if (/papeles-de-prueba|^Fotos/.test(y.titulo) && y.exe === 'explorer') await m.pide('cierra', { ventana: y.ventana }); m.cierra(); await p.cierra(); await pausa(500); }
+}));
+test('en un Windows de verdad: una aplicación de la Tienda se conoce por su programa, y no por su título', { skip: !ES_WINDOWS && 'hace falta Windows', timeout: 120000 }, async (x) => {
+  const m = await ventanas(); spawn('explorer.exe', ['ms-settings:about'], { stdio: 'ignore' }); let w; try {
+    for (let i = 0; !w && i < 40; i++) { await pausa(500); w = (await m.pide('ventanas')).find((y) => y.clase === 'ApplicationFrameWindow' && !/^ApplicationFrameHost$/i.test(y.exe)); } if (!w) { x.skip('aquí no se abre ninguna'); return; }
+    x.diagnostic(JSON.stringify(w)); assert.ok(w.programa && w.programa !== w.titulo); assert.ok(vetado(w)); // 16 y 22
+  } finally { if (w) await m.pide('cierra', { ventana: w.ventana }); m.cierra(); }
+});
