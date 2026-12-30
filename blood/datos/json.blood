@@ -1,0 +1,126 @@
+/// El JSON como lo lee y lo escribe JavaScript.
+namespace testarudo.datos
+
+/// `JSON.parse(texto)`: los datos ya en el orden de JavaScript. Si no es JSON, `.None`.
+pub fn lee_json(texto: str) -> Option<std.json.Value> {
+    match try std.json.Value.parse(texto) {
+        .Ok(v) => .Some(como_js(v)),
+        .Err(_) => .None,
+    }
+}
+
+/// Los objetos como los guarda JavaScript: cada nombre una vez (vale el último valor, en el sitio del
+/// primero), y delante, de menor a mayor, los que son números.
+pub fn como_js(v: std.json.Value) -> std.json.Value {
+    match v {
+        .List { items } => testarudo.js.de_lista([como_js(x) for x in Vec { items: items.clone() }]),
+        .Object { keys, .. } => {
+            let o = std.json.object()
+            for k in en_orden(Vec { items: keys.clone() }) {
+                if v.get_view(k) is .Some(x) { testarudo.js.pon(mut o, k, como_js(x)) }
+            }
+            o.finish()
+        },
+        _ => v.clone(),
+    }
+}
+
+/// Los nombres sin repetir y en el orden en que los da `Object.keys`.
+priv fn en_orden(nombres: Vec<str>) -> Vec<str> {
+    let numeros: Vec<u64> = []
+    let demas: Vec<str> = []
+    for k in sin_repetir(nombres) {
+        match es_indice(k) {
+            .Some(n) => numeros.push(n),
+            .None => demas.push(k.clone()),
+        }
+    }
+    numeros.sort()
+    let l: Vec<str> = ["$n" for n in numeros]
+    for k in demas { l.push(k.clone()) }
+    l
+}
+
+/// `[...new Set(l)]`: cada texto una vez, donde sale la primera. Se apuntan en un `BTreeMap` y no en un `Map`,
+/// que con textos elegidos con mala idea se vuelve lentísimo.
+pub fn sin_repetir(l: Vec<str>) -> Vec<str> {
+    let vistos: std.BTreeMap<str, bool> = std.BTreeMap.new()
+    let r: Vec<str> = []
+    for t in l {
+        if vistos.contains(t) { continue }
+        vistos.insert(t.clone(), true)
+        r.push(t.clone())
+    }
+    r
+}
+
+/// Si es un número de los que JavaScript pone delante: sin ceros de más y menor que 2³² - 1.
+priv fn es_indice(k: str) -> Option<u64> {
+    if k.len() > 10 || !testarudo.js.son_cifras(k) || (k.len() > 1 && k.starts_with("0")) { return .None }
+    let n = std.num.parse_u64(k) ?? std.u64.MAX
+    if n < 4_294_967_295 { .Some(n) } else { .None }
+}
+
+/// `JSON.stringify(v)`
+pub fn en_json(v: std.json.Value) -> str {
+    let s = ""
+    escribe(mut s, v, "", "")
+    s
+}
+
+/// `JSON.stringify(v, null, 1)`: una cosa en cada línea, con un espacio más por cada nivel.
+pub fn en_json_bonito(v: std.json.Value) -> str {
+    let s = ""
+    escribe(mut s, v, "\n", " ")
+    s
+}
+
+/// Escribe `v` detrás de lo que ya hay en `s`. `salto` es lo que separa una línea de otra en este nivel.
+priv fn escribe(mut s: str, v: std.json.Value, salto: str, paso: str) {
+    let dentro = "$salto$paso"
+    match v {
+        .Null => s.push("null"),
+        .Bool { value } => s.push(if value { "true" } else { "false" }),
+        .Number { .. } => s.push(numero_escrito(v)),
+        .Str { value } => s.push(texto_escrito(value)),
+        .List { items } => {
+            s.push("[")
+            for i in 0..items.len() {
+                if i > 0 { s.push(",") }
+                s.push(dentro)
+                escribe(mut s, items.get(i), dentro, paso)
+            }
+            if items.len() > 0 { s.push(salto) }
+            s.push("]")
+        },
+        .Object { keys, values } => escribe_objeto(mut s, keys, values, salto, paso),
+    }
+}
+
+/// Un objeto. Lo que es `undefined` no se escribe.
+priv fn escribe_objeto(mut s: str, keys: buf<str>, values: buf<std.json.Value>, salto: str, paso: str) {
+    let dentro = "$salto$paso"
+    let van: u64 = 0
+    s.push("{")
+    for i in 0..keys.len() {
+        if testarudo.js.es_indefinido(values.get(i)) { continue }
+        if van > 0 { s.push(",") }
+        s.push(dentro)
+        s.push(texto_escrito(keys.get(i)))
+        s.push(if salto.is_empty() { ":" } else { ": " })
+        escribe(mut s, values.get(i), dentro, paso)
+        van += 1
+    }
+    if van > 0 { s.push(salto) }
+    s.push("}")
+}
+
+priv fn numero_escrito(v: std.json.Value) -> str {
+    match v.as_f64() {
+        .Some(x) => testarudo.js.de_numero(x),
+        .None => "null", // no cabe en un número de JavaScript: allí es Infinity, y se escribe así
+    }
+}
+
+/// `JSON.stringify(texto)`
+pub fn texto_escrito(t: str) -> str { std.json.encode<str>(t) }

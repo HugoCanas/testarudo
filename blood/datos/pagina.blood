@@ -1,0 +1,15 @@
+/// Poner un texto dentro de una página.
+namespace testarudo.datos
+
+/// El texto, listo para ponerlo dentro de una página sin que se confunda con ella. Es `seguro` de frases.mjs.
+pub fn seguro(t: str) -> str {
+    let r = ""
+    for c: u32 in t.chars() {
+        if c == '&' || c == '<' || c == '>' || c == '"' || c == '\'' {
+            r.push("&#$c;")
+        } else {
+            testarudo.js.pon_letra(mut r, c)
+        }
+    }
+    r
+}
