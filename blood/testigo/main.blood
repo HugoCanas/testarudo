@@ -80,6 +80,10 @@ priv fn la_carpeta(i: Idioma) -> str needs { std.sys.Env, std.sys.Fs } fails { s
         std.path.join(casa, ".testigo")
     }
     testarudo.datos.carpeta_privada(c)?
+    // Si ya estaba y cualquiera puede escribir en ella, otro usuario podría cambiar el cuaderno o poner una regla suya.
+    // Windows no lo cuenta así: allí se queda como la carpeta que la tiene dentro
+    let permisos = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(c))?.mode
+    if !std.os.windows() && permisos & 0o002 != 0 { fail testarudo.js.Fallo { mensaje: di(i, "en la carpeta del cuaderno puede escribir cualquier usuario de este ordenador: elige otra en TESTIGO_CARPETA", "any user of this computer can write in the folder of the record: choose another one in TESTIGO_CARPETA") } }
     std.sys.Fs.resolve(c)?
 }
 
