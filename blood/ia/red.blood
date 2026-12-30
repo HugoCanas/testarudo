@@ -1,0 +1,28 @@
+/// La red de verdad. Solo http, que es como hablan las IA de este ordenador: el cifrado de Blood no lo ha
+/// revisado nadie todavía, y por ahí iría la llave de la persona.
+namespace testarudo.ia
+
+/// Lo que puede ocupar una respuesta: más de esto no es una conversación.
+const TOPE_RESPUESTA: u64 = 67108864
+
+pub layer RedDeCasa: Red needs { http.Client } {
+    fn pide(url: str, cuerpo: std.json.Value, llave: str, tope_ms: u64) -> Respuesta fails { testarudo.js.Fallo } {
+        if !url.starts_with("http:") {
+            fail testarudo.js.Fallo { mensaje: "Con las que van cifradas (https) todavía solo habla el Testarudo de siempre" }
+        }
+        let espera = http.ClientTimeout { connect_ms: 0, headers_ms: 0, idle_ms: 0, total_ms: tope_ms }
+        let suya = la_peticion(url, cuerpo, llave) catch {
+            _ => fail testarudo.js.Fallo { mensaje: "Esa llave tiene letras que no pueden ir en una llave" }
+        }
+        let r = http.Client.execute(suya.with_timeout(espera).with_max_response_bytes(TOPE_RESPUESTA)) catch {
+            e => fail testarudo.js.Fallo { mensaje: e.describe() }
+        }
+        Respuesta { estado: r.status, texto: r.body.clone().into_str_lossy() }
+    }
+}
+
+priv fn la_peticion(url: str, cuerpo: std.json.Value, llave: str) -> http.ClientRequest fails { http.InvalidHeader } {
+    let q = http.ClientRequest.get(url).with_header("content-type", "application/json")?
+    if !testarudo.js.es_indefinido(cuerpo) { q = http.ClientRequest.post(url).with_json_body(testarudo.datos.en_json(cuerpo)) }
+    if llave.is_empty() { q } else { q.with_bearer(llave)? }
+}

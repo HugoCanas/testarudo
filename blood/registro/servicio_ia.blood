@@ -6,7 +6,7 @@ namespace testarudo.registro
 layer RedDePrueba(quedan: Vec<std.json.Value>): testarudo.ia.Red {
     let vez: std.sync.Shared<std.sync.Mutex<u64>> = std.sync.Shared.new_mutex<u64>(0)
 
-    fn pide(_url: str, _cuerpo: std.json.Value) -> testarudo.ia.Respuesta fails { testarudo.js.Fallo } {
+    fn pide(_url: str, _cuerpo: std.json.Value, _llave: str, _tope_ms: u64) -> testarudo.ia.Respuesta fails { testarudo.js.Fallo } {
         let i = std.sync.Shared.with_mutex(vez, { mut n =>
             n += 1
             n - 1

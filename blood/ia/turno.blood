@@ -6,8 +6,12 @@ pub struct Respuesta { pub estado: u16, pub texto: str }
 
 /// Cómo se le pide algo. De verdad va por http a este ordenador; en las pruebas, contesta lo que se le diga.
 pub service Red {
-    fn pide(url: str, cuerpo: std.json.Value) -> Respuesta fails { testarudo.js.Fallo }
+    /// Sin `cuerpo` (indefinido) es un GET. La llave, vacía si no hay. `tope_ms` es lo que se espera como mucho.
+    fn pide(url: str, cuerpo: std.json.Value, llave: str, tope_ms: u64) -> Respuesta fails { testarudo.js.Fallo }
 }
+
+/// En un ordenador sin tarjeta gráfica, una respuesta puede tardar muchos minutos.
+const VEINTE_MINUTOS: u64 = 1200000
 
 /// La IA con la que se habla: sus datos, como los da `prepara`, y lo que se ha visto que no sabe hacer.
 pub struct Ia { pub datos: std.json.Value, pub sin_manos: bool, pub sin_ojos: bool, pub quita: Vec<str> }
@@ -43,7 +47,7 @@ pub struct Dicho {
 pub fn turno(mut ia: Ia, p: Peticion) -> Dicho needs { Red } fails { testarudo.js.Fallo } {
     loop {
         let (url, cuerpo) = lo_que_se_manda(ia, p)
-        let r = Red.pide(url, cuerpo)?
+        let r = Red.pide(url, cuerpo, ia.dato("llave"), VEINTE_MINUTOS)?
         if r.estado < 300 { return lo_que_ha_dicho(ia, p, r.texto)? }
         if !aprende(mut ia, p, cuerpo, r.texto) { fail testarudo.js.Fallo { mensaje: la_queja(ia, r) } }
     }
