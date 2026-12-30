@@ -1,0 +1,71 @@
+/// «¿Me fío de esto?», dicho con palabras: si lo que se escribe es una duda de estas, por qué mensaje o qué web pregunta.
+namespace testarudo.enganos
+
+/// Lo que hace falta para entender la pregunta.
+pub struct Dudas {
+    /// «¿es una estafa?», «¿me puedo fiar?»
+    priv segura: testarudo.js.Regla
+    /// «¿es verdad?», que se dice de muchas más cosas
+    priv floja: testarudo.js.Regla
+    /// Lo que queda suelto al quitar la pregunta: «de este mensaje:»
+    priv de_paso: testarudo.js.Regla
+    /// Lo que se pide a un ayudante, y no es una duda
+    priv mandato: testarudo.js.Regla
+    priv cola: testarudo.js.Regla
+    priv espacios: testarudo.js.Regla
+}
+
+pub fn Dudas.new() -> Dudas {
+    Dudas {
+        segura: testarudo.js.regla(r"¿?\s*(?:(?:crees|mira|m[ií]rame|dime|comprueba|sabes|quiero saber|do you think|check|tell me)\s+(?:que\s+|si\s+|if\s+)?)?(?:(?:me|te|nos)\s+(?:puedo\s+|podemos\s+)?f[ií](?:o|ar|amos)(?!\p{L})|(?:puedo|podemos)\s+fiar(?:me|nos)(?!\p{L})|(?:(?:esto|este|esta)\s+(?:mensaje|correo|sms|enlace|web|p[aá]gina|oferta|tienda|anuncio)?\s*)?(?:es|ser[aá]|parece)\s+(?:una?\s+)?(?:estafa|timo|fraude|enga[ñn]o|phishing|trampa|de\s+fiar|fiable|leg[ií]tim[oa])(?!\p{L})|huele\s+a\s+(?:estafa|timo)|(?:is\s+(?:this|it|that)\s+)(?:an?\s+)?(?:\p{L}+\s+)?(?:scam|legit|legitimate|phishing|fraud|trustworthy)(?!\p{L})|can\s+i\s+trust|scam\s+or\s+not)", "iu"),
+        floja: testarudo.js.regla(r"¿?\s*(?:(?:esto|este mensaje|este correo|esta web)\s+)?(?:es|ser[aá])\s+(?:verdad|segur[oa]|real|fals[oa]|de verdad)\s*\??|is\s+(?:this|it)\s+(?:real|safe|true|fake)", "iu"),
+        de_paso: testarudo.js.regla(r#"^(?:[\s¿?:;,.\-–—"«»]|(?:de|en|este|esta|esto|ese|esa|el|la|los|las|un|una|mensaje|correo|sms|enlace|web|p[aá]gina|oferta|tienda|anuncio|que me (?:han|ha) (?:mandado|llegado|enviado|entrado)|me ha llegado|this|that|message|email|website|site|link|the)(?![\p{L}.\d-]))+"#, "iu"),
+        mandato: testarudo.js.regla(r"^\W*(?:por favor\W+)?(?:av[ií]s|busca|b[uú]sc|mira|m[ií]ra|revisa|haz|h[aá]z|quiero|necesito|pon|entra|abre|ve a|descarga|desc[aá]rga|compra|reserva|pide|p[ií]de|cada|resum|res[uú]m|traduce|dime|dame|ense[ñn]|c[oó]mo|qu[eé]|cu[aá]|d[oó]nde|por qu[eé]|find|look|check|get|buy|book|open|go to|every|how|what|where|when|why|tell|show|make|summar)", "iu"),
+        cola: testarudo.js.regla(r"[\s¿:]+$", ""),
+        espacios: testarudo.js.regla(r"\s+", ""),
+    }
+}
+
+/// El mensaje o la web por la que se pregunta. También vale pegar sin más un mensaje que huele mal.
+pub fn duda_de(d: Dudas, m: Mensajes, s: Sitios, texto: str) -> Option<str> {
+    let t = testarudo.js.recorta(texto)
+    if sin_la_pregunta(d, d.segura, t) is .Some(x) && (!enlaces_de(m, x).is_empty() || cuantas_palabras(d, x) > 3) {
+        return .Some(sin_interrogacion(x))
+    }
+    if sin_la_pregunta(d, d.floja, t) is .Some(x) {
+        let corto_y_con_enlace = testarudo.js.largo(x) < 300 && !enlaces_de(m, x).is_empty()
+        if corto_y_con_enlace || es_raro(m, s, x) { return .Some(sin_interrogacion(x)) }
+    }
+    if !d.mandato.prueba(t) && cuantas_palabras(d, t) > 4 && es_raro(m, s, t) { .Some(t) } else { .None }
+}
+
+/// Lo que hay antes y después de la pregunta. Nada, si no la hay o si no queda nada más.
+priv fn sin_la_pregunta(d: Dudas, pregunta: testarudo.js.Regla, t: str) -> Option<str> {
+    let h = pregunta.busca(t) ?? return .None
+    let quedan: Vec<str> = []
+    for x in [t[..h.desde].clone(), t[h.hasta..].clone()] {
+        let y = testarudo.js.recorta(d.cola.cambia_todo(d.de_paso.cambia_todo(x, ""), ""))
+        if !y.is_empty() { quedan.push(y) }
+    }
+    if quedan.is_empty() { .None } else { .Some(std.text.join(quedan, "\n")) }
+}
+
+priv fn cuantas_palabras(d: Dudas, t: str) -> u64 { d.espacios.parte(t).len() }
+
+/// `t.replace(/\?+$/, '')`
+priv fn sin_interrogacion(t: str) -> str {
+    let n = t.len()
+    while n > 0 && t.byte(n - 1) == '?' { n -= 1 }
+    t[..n].clone()
+}
+
+/// Si parece una estafa conocida o lleva una dirección que da mala espina.
+priv fn es_raro(m: Mensajes, s: Sitios, t: str) -> bool {
+    let i = testarudo.dicho.Idioma.tal_cual()
+    if hay_cuento(mira_mensaje(m, t, i)) { return true }
+    for u in enlaces_de(m, t) {
+        let l = mira_direccion(s, u, i)
+        if hay_peso(l, .No) || hay_peso(l, .Ojo) { return true }
+    }
+    false
+}

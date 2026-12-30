@@ -1,0 +1,77 @@
+/// Los nombres cifrados: «xn--pypal-4ve» es «pаypal», con una a que no es una a (RFC 3492). Los que están mal
+/// escritos se dejan como están, igual que en enganos.mjs.
+namespace testarudo.enganos
+
+/// Más que esto no lo ocupa ninguna letra.
+const ULTIMA_LETRA: i64 = 0x10ffff
+
+/// La dirección como se lee.
+pub fn descifra(host: str) -> str {
+    std.text.join([if t.starts_with("xn--") { descifra_trozo(t[4..].clone()) ?? t.clone() } else { t.clone() } for t in parte(host, ".")], ".")
+}
+
+/// Cada número cifrado dice cuánto se avanza: qué letra toca y en qué sitio va.
+priv fn descifra_trozo(t: str) -> Option<str> {
+    let cifradas: Vec<u32> = [c for c: u32 in t.chars()]
+    let k = tras_el_ultimo_guion(cifradas)
+    let letras: Vec<u32> = if k > 0 { [c for c in cifradas.slice(0, k - 1)] } else { [] }
+    let letra: i64 = 128
+    let sitio: i64 = 0
+    let sesgo: i64 = 72
+    while k < cifradas.len() {
+        let antes = sitio
+        sitio += lee_numero(cifradas, mut k, sesgo) ?? return .None
+        let cuantas = letras.len().to_i64() + 1
+        sesgo = nuevo_sesgo(sitio - antes, cuantas, antes == 0)
+        letra += sitio / cuantas
+        sitio = sitio % cuantas
+        if letra > ULTIMA_LETRA { return .None }
+        match try letras.insert(sitio.to_u64(), letra.to_u32()) {
+            .Ok(_) => {},
+            .Err(_) => return .None,
+        }
+        sitio += 1
+    }
+    let r = ""
+    for c in letras { if c >= 0xd800 && c < 0xe000 { r.push("\u{fffd}") } else { testarudo.js.pon_letra(mut r, c) } }
+    .Some(r)
+}
+
+/// Dónde empieza lo cifrado. Delante, separadas por el último guion, van las letras normales.
+priv fn tras_el_ultimo_guion(l: Vec<u32>) -> u64 {
+    let k = l.len()
+    while k > 0 && l[k - 1] != '-' { k -= 1 }
+    if k > 1 { k } else { 0 }
+}
+
+/// Un número escrito con letras y cifras. Cada una vale más cuanto más lejos está.
+priv fn lee_numero(l: Vec<u32>, mut k: u64, sesgo: i64) -> Option<i64> {
+    let suma: i64 = 0
+    let vale: i64 = 1
+    let b: i64 = 36
+    loop {
+        if k >= l.len() { return .None }
+        let c = l[k].to_i64()
+        k += 1
+        let d = if c < 58 { c - 22 } else { c - 97 }
+        // Un número tan grande no puede ser ninguna letra, y seguir sumando no cabría
+        if d < 0 || d >= 36 || vale > 1_000_000_000_000 { return .None }
+        suma += d * vale
+        let u: i64 = if b <= sesgo { 1 } else if b >= sesgo + 26 { 26 } else { b - sesgo }
+        if d < u { return .Some(suma) }
+        vale *= 36 - u
+        b += 36
+    }
+}
+
+/// Lo que cambia después de cada letra para que los números salgan cortos.
+priv fn nuevo_sesgo(avance: i64, cuantas: i64, primera: bool) -> i64 {
+    let d = if primera { avance / 700 } else { avance / 2 }
+    d += d / cuantas
+    let q: i64 = 0
+    while d > 455 {
+        d = d / 35
+        q += 36
+    }
+    q + 36 * d / (d + 38)
+}

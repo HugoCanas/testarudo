@@ -1,0 +1,18 @@
+/// Lo que JavaScript acepta y lo que no. La prueba de verdad es la comparación (casos/patron.mjs).
+namespace testarudo.patron
+
+test "un patrón corriente vale" { assert es_valido("[0-9]{5}", true) }
+
+test "un guion suelto vale con la u y no con la v" {
+    assert es_valido("[a-z.-]", false)
+    assert !es_valido("[a-z.-]", true)
+}
+
+test "restar una clase de otra" {
+    assert !(de_casilla("[[a-z]--[aeiou]]+", true) is .None)
+    let .Some(r) = de_casilla("[[a-z]--[aeiou]]+", true) else { return }
+    assert r.prueba("xyz")
+    assert !r.prueba("casa")
+}
+
+test "lo mal escrito no se usa" { assert de_casilla("(a", true) is .None }

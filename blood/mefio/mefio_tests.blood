@@ -1,0 +1,24 @@
+/// Lo que más fácil es romper. La prueba de verdad es la comparación (casos/mefio.mjs).
+namespace testarudo.mefio
+
+test "un enlace no lleva el correo de la persona, ni en clave" {
+    let a = sin_ti("https://x.top/login?e=ana.ruiz%40gmail.com#ana@gmail.com")?
+    assert a.cambiado && a.url == "https://x.top/login?e=persona%40example.com#persona@example.com"
+    let b = sin_ti("https://x.top/#YW5hLnJ1aXpAZ21haWwuY29t")?
+    assert b.cambiado && !b.url.contains("YW5h")
+    assert !sin_ti("https://tienda.es/producto?id=123456789012")?.cambiado
+}
+
+test "lo que opina la IA no cuenta si la frase no está en el mensaje" {
+    let i = testarudo.dicho.Idioma.tal_cual()
+    let t = "Soy el casero. Ingresa 600 € y te mando las llaves."
+    let motivo = "pide dinero por algo que no se ha visto"
+    assert opinion_de(Dicho { es: "engaño", motivo: motivo.clone(), cita: "ingresa 600 €" }, t, i) is .Some(x) && x.cita == "ingresa 600 €"
+    assert opinion_de(Dicho { es: "engaño", motivo, cita: "Dame tu tarjeta" }, t, i) is .Some(y) && y.cita.is_empty()
+}
+
+test "si se sale a Internet por un sitio de casa, se le llama por otro nombre" {
+    let r = para_fuera("http://ana:x@127.0.0.1:8080/")?
+    assert r.servidor == .Some("http://ana:x@paso.invalid:8080")
+    assert r.ordenes.contains("MAP paso.invalid 127.0.0.1,")
+}

@@ -1,0 +1,91 @@
+/// Los números que vienen escritos en un texto, leídos como `Number(texto)`.
+namespace testarudo.dicho
+
+/// `Number(s)`. Vacío es 0, y lo que no es un número, `NaN`.
+pub fn numero_de(s: str) -> f64 {
+    let t = testarudo.js.recorta(s)
+    if t.is_empty() { return 0.0 }
+    if t.len() > 2 && t.byte(0) == '0' && base_de(t.byte(1)) is .Some(base) { return en_base(t[2..], base) }
+    let menos = t.starts_with("-")
+    let resto: str = if menos || t.starts_with("+") { t[1..].clone() } else { t.clone() }
+    let x = if resto == "Infinity" { std.f64.INFINITY } else { con_decimales(resto) }
+    if menos { -x } else { x }
+}
+
+/// La base de `0x1f`, `0o17` y `0b11`.
+priv fn base_de(c: u8) -> Option<u64> {
+    match c {
+        'x' | 'X' => .Some(16),
+        'o' | 'O' => .Some(8),
+        'b' | 'B' => .Some(2),
+        _ => .None,
+    }
+}
+
+/// Un número escrito en otra base. Con 53 bits o menos sale exacto, y más grande no hace falta aquí.
+priv fn en_base(cifras: str, base: u64) -> f64 {
+    let x = 0.0
+    for c: u32 in cifras.chars() {
+        let v = cifra_en_base(c)
+        if v >= base { return std.f64.NAN }
+        x = x * base.to_f64() + v.to_f64()
+    }
+    x
+}
+
+/// Cuánto vale una cifra, contando las letras de la base 16. Si no lo es, 99.
+priv fn cifra_en_base(c: u32) -> u64 {
+    if testarudo.js.es_cifra(c) { return (c - '0').to_u64() }
+    let m = c | 32
+    if m >= 'a' && m <= 'f' && c < 0x80 { (m - 'a').to_u64() + 10 } else { 99 }
+}
+
+/// `12`, `.5`, `3.` o `1e-3`, sin signo. JavaScript no admite nada más, y aquí tampoco.
+priv fn con_decimales(s: str) -> f64 {
+    let e = s.find("e") ?? (s.find("E") ?? s.len())
+    let numero: str = s[..e].clone()
+    let punto = numero.find(".") ?? numero.len()
+    let antes: str = numero[..punto].clone()
+    let despues: str = if punto < numero.len() { numero[punto + 1..].clone() } else { "" }
+    let bien = son_cifras_o_nada(antes) && son_cifras_o_nada(despues) && antes.len() + despues.len() > 0
+    if !bien || !vale_exponente(s, e) { return std.f64.NAN }
+    let exponente: str = if e < s.len() { s[e + 1..].clone() } else { "0" }
+    std.num.parse_f64("0${antes}.${despues}0e${exponente.replace("+", "")}") ?? std.f64.NAN
+}
+
+priv fn son_cifras_o_nada(s: str) -> bool { s.is_empty() || testarudo.js.son_cifras(s) }
+
+/// Si lo que va detrás de la `e` es un número, con signo o sin él. Sin `e` también vale.
+priv fn vale_exponente(s: str, e: u64) -> bool {
+    if e == s.len() { return true }
+    let x: str = s[e + 1..].clone()
+    let sin_signo: str = if x.starts_with("+") || x.starts_with("-") { x[1..].clone() } else { x.clone() }
+    testarudo.js.son_cifras(sin_signo)
+}
+
+/// `Number.parseFloat(s)`: el número con el que empieza el texto, aunque detrás haya otra cosa. `4.5:1` es 4.5.
+pub fn numero_del_principio(s: str) -> f64 {
+    let t = testarudo.js.recorta_inicio(s)
+    let signo: u64 = if t.starts_with("-") || t.starts_with("+") { 1 } else { 0 }
+    let sin_signo: str = t[signo..].clone()
+    if sin_signo.starts_with("Infinity") { return if t.starts_with("-") { -std.f64.INFINITY } else { std.f64.INFINITY } }
+    let enteras = pasa_cifras(t, signo)
+    let fin = enteras
+    if fin < t.len() && t.byte(fin) == '.' { fin = pasa_cifras(t, fin + 1) }
+    if fin - signo < 1 || (enteras == signo && fin == signo + 1) { return std.f64.NAN }
+    if fin < t.len() && (t.byte(fin) | 32) == 'e' {
+        let tras_e = fin + 1
+        if tras_e < t.len() && (t.byte(tras_e) == '-' || t.byte(tras_e) == '+') { tras_e += 1 }
+        let fin_e = pasa_cifras(t, tras_e)
+        if fin_e > tras_e { fin = fin_e }
+    }
+    let numero: str = t[..fin].clone()
+    numero_de(numero)
+}
+
+/// Dónde acaban las cifras que hay desde `at`.
+priv fn pasa_cifras(s: str, at: u64) -> u64 {
+    let i = at
+    while i < s.len() && s.byte(i) >= '0' && s.byte(i) <= '9' { i += 1 }
+    i
+}

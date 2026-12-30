@@ -1,0 +1,178 @@
+/// Lo que delata a una página: a quién dice que pertenece, qué pide y qué firma quien acepta.
+namespace testarudo.enganos
+
+/// Lo que hace falta para mirar páginas. Prepararlo cuesta más que usarlo: se hace una vez.
+pub struct Paginas {
+    priv pide: Vec<Peticion>
+    priv firma: Vec<Condicion>
+    /// Una contraseña que es la de firmar pagos
+    priv de_firma: testarudo.js.Regla
+    /// Por dónde se parte un título: «Correos | Seguimiento»
+    priv corte: testarudo.js.Regla
+    /// Las palabras que acompañan al nombre en un título y no dicen quién es
+    priv relleno: testarudo.js.Regla
+    priv frases: testarudo.js.Regla
+    /// Un susto con un virus y un teléfono
+    priv soporte: testarudo.js.Regla
+    priv de_ordenador: testarudo.js.Regla
+    /// Una orden de las que instalan algo
+    pub orden: testarudo.js.Regla
+    /// Que se pegue y se ejecute
+    priv pegala: testarudo.js.Regla
+    /// Que se demuestre que se es una persona
+    priv humano: testarudo.js.Regla
+    /// Las casillas que vienen marcadas y no pasa nada
+    priv marcada_normal: testarudo.js.Regla
+    /// Decir que no a las cookies
+    priv rechazar: testarudo.js.Regla
+}
+
+pub fn Paginas.new() -> Paginas {
+    Paginas {
+        pide: peticiones(),
+        firma: condiciones(),
+        de_firma: testarudo.js.regla(r"\bpin\b|firma", "i"),
+        corte: testarudo.js.regla(r"\s+[|·–—:»-]\s+|\s*[|·:»]\s*", ""),
+        relleno: testarudo.js.regla(r"\b(espana|spain|oficial|official|web|sede|electronica|banco|bank|online|on line|iniciar|inicia|inicio|sesion|login|log|sign|signin|acceso|accede|acceder|area|clientes?|cliente|soporte|support|ayuda|help|bienvenid[oa]s?|welcome|home|portal|a|al|to|in|de|del|la|el|los|tu|your|cuenta|account|secure|seguro|es|com|verificacion|verificar|verify|pago|pagos|envio|envios|seguimiento|tracking|logo|logotipo)\b", ""),
+        frases: testarudo.js.regla(r"(?<=[.!?])\s+", ""),
+        soporte: testarudo.js.regla(r"(virus|infectad|troyano|spyware|malware|hackead|bloquead|infected|hacked|locked|blocked)[^]{0,400}?(llam[ae]|contact|call|soporte|support|asistencia)[^]{0,160}?((?:\+|00)?\d[\d ().-]{7,16}\d)", "i"),
+        de_ordenador: testarudo.js.regla(r"windows|microsoft|apple|mac\b|ordenador|equipo|computer|\bpc\b|m[oó]vil|device", "i"),
+        orden: testarudo.js.regla(r"powershell|mshta|\bcmd(\.exe)? ?/[ck]|\biex\b|invoke-(webrequest|expression)|\biwr\b|osascript|curl [^\n]{0,200}\| ?(ba|z)?sh|base64 (-d|--decode)|rundll32|regsvr32|msiexec", "i"),
+        pegala: testarudo.js.regla(r"(win(dows)?|⊞|❖)\s*(key|tecla)?\s*\+\s*[rx]\b|tecla windows[^.]{0,40}\br\b|(abre|open)[^.]{0,30}(terminal|powershell|s[ií]mbolo del sistema|ejecutar|run dialog)|(ctrl|control|⌘|cmd)\s*\+\s*v[^.]{0,60}(enter|intro)", "i"),
+        humano: testarudo.js.regla(r"captcha|robot|humano|\bhuman\b|verif(y|ic)|cloudflare", "i"),
+        marcada_normal: testarudo.js.regla(r"record|remember|mantener|sesi[oó]n|necesari|t[eé]cnicas|esencial|necessary|essential|keep me", "i"),
+        rechazar: testarudo.js.regla(r"rechaz|deneg|(solo|s[oó]lo|[uú]nicamente) .*(necesari|esencial|t[eé]cnic|obligator)|reject|decline|deny|refuse|necessary only|only (necessary|essential)|continuar sin", "i"),
+    }
+}
+
+/// Lo que se sabe de la página antes de decir nada.
+priv struct Visto {
+    /// La dirección que se ha pedido, y de quién es
+    priv host: str
+    priv d: str
+    priv graves: Vec<Peticion>
+    priv pide: Vec<str>
+    /// La marca que dice ser, y si la dirección no es suya
+    priv marca: Option<Marca>
+    priv ajena: bool
+}
+
+/// Todo lo que se ve en ella. `url` es la dirección en la que está; si no es una dirección, falla.
+pub fn mira_pagina(ps: Paginas, s: Sitios, p: Pagina, url: str, i: testarudo.dicho.Idioma) -> Vec<Hecho>
+    fails { testarudo.js.Fallo } {
+    let host = testarudo.dicho.direccion(url)?.host
+    let pide = lo_que_pide(ps, p.campos)
+    let marca = se_presenta(ps, s.marcas, p.titulo, p.sitio, p.arriba)
+    let ajena = if marca is .Some(m) { !es_de(m, host) } else { false }
+    let v = Visto { d: dominio_de(descifra(host)), graves: lo_grave(ps, pide), host, pide, marca, ajena }
+    let l: Vec<Hecho> = []
+    mira_ordenes(ps, p, i, mut l)
+    mira_susto(ps, p, i, mut l)
+    if v.pide.contains("semilla") {
+        l.push(Hecho { id: "semilla", peso: .No, dice: i.di("Pide las palabras secretas de tu monedero de criptomonedas"), porque: i.di("Quien las tiene se lo lleva todo. Nadie de verdad las pide nunca.") })
+    }
+    mira_quien_es(v, i, mut l)
+    if !v.graves.is_empty() { mira_lo_grave(s, p, v, i, mut l) }
+    if la_que_manda_fuera(p, v) is .Some(fuera) {
+        l.push(Hecho { id: "manda", peso: .Ojo, dice: i.con_uno("Lo que escribas no va a esta web, sino a {0}", fuera), porque: i.di("Puede ser su empresa de cobros. Si no te suena, no sigas.") })
+    }
+    if !v.graves.is_empty() && !p.legal && !p.contacto && (v.marca is .None || v.ajena) {
+        l.push(Hecho { id: "nadie", peso: .Ojo, dice: i.di("No dice quién está detrás"), porque: i.di("Pide datos importantes y no hay aviso legal, ni condiciones, ni una forma de contacto. En Europa es obligatorio.") })
+    }
+    mira_casillas(ps, p, i, mut l)
+    mira_cookies(ps, p, i, mut l)
+    for h in letra_pequena(ps, p.letras, i) { l.push(h.clone()) }
+    l
+}
+
+/// Lo que se lee, primero lo que se ve y después lo escondido: las instrucciones suelen salir al pulsar.
+priv fn con_lo_escondido(p: Pagina, todo: str) -> str { "${p.texto}\n$todo" }
+
+/// Si pide pegar una orden. Una noticia que lo cuenta es larga; la trampa, no.
+priv fn mira_ordenes(ps: Paginas, p: Pagina, i: testarudo.dicho.Idioma, mut l: Vec<Hecho>) {
+    let entero = con_lo_escondido(p, p.todo)
+    let h = ps.pegala.busca(entero) ?? return
+    let orden = ps.orden.prueba(p.codigo) || ps.orden.prueba(p.todo)
+    let humano = ps.humano.prueba(con_lo_escondido(p, testarudo.js.corta(p.todo, 0, 20000)))
+    let mide = testarudo.js.largo(p.texto)
+    let cita = Option.Some(corta(testarudo.dicho.limpio(h.texto(entero)), 80))
+    if humano && (orden || p.copia) && mide < 1800 {
+        l.push(Hecho { id: "pega", peso: .No, dice: i.di("Te pide pegar una orden en tu ordenador. Eso instala un virus"), porque: i.di("Ninguna página comprueba que eres una persona haciéndote pulsar Windows + R o abrir el Terminal. Es un engaño muy extendido."), cita })
+    } else if orden && !humano && mide < 6000 {
+        l.push(Hecho { id: "orden", peso: .Ojo, dice: i.di("Te pide ejecutar una orden en tu ordenador"), porque: i.di("Hazlo solo si has venido a instalar ese programa y estás seguro de que la web es la suya."), cita })
+    }
+}
+
+/// Si asusta con un virus para que se llame a un teléfono.
+priv fn mira_susto(ps: Paginas, p: Pagina, i: testarudo.dicho.Idioma, mut l: Vec<Hecho>) {
+    let entero = "${p.dialogos}\n${p.texto}"
+    let h = ps.soporte.busca(entero) ?? return
+    let es_breve = !p.dialogos.is_empty() || testarudo.js.largo(p.texto) < 4000
+    if !es_breve || !ps.de_ordenador.prueba("${p.texto}${p.dialogos}") { return }
+    let telefono = h.grupo(entero, 3) ?? ""
+    l.push(Hecho {
+        id: "soporte", peso: .No, dice: i.di("Te asusta con un virus para que llames a un teléfono"), porque: i.di("Una página no puede saber si tu ordenador tiene un virus, y nadie pone ahí su teléfono para ayudarte. Cierra la ventana y ya está."),
+        cita: .Some(corta(testarudo.dicho.limpio(telefono), 40)),
+    })
+}
+
+/// Si se presenta como una marca y la dirección no es suya.
+priv fn mira_quien_es(v: Visto, i: testarudo.dicho.Idioma, mut l: Vec<Hecho>) {
+    if !v.ajena { return }
+    let m = v.marca ?? return
+    l.push(Hecho {
+        id: "pasa", marca: .Some(m.nombre.clone()), peso: if !v.graves.is_empty() || v.pide.contains("telefono") { .No } else { .Ojo },
+        dice: i.con("Se presenta como {0}, pero la dirección es {1}", [m.nombre.clone(), v.d.clone()]),
+        porque: i.con("La de {0} es {1}. Entra escribiéndola tú, no desde el mensaje.", [m.nombre.clone(), m.dominios[0].clone()]),
+    })
+}
+
+/// Lo que pide y hace daño, y si lo pide una página que puede haber hecho cualquiera.
+priv fn mira_lo_grave(s: Sitios, p: Pagina, v: Visto, i: testarudo.dicho.Idioma, mut l: Vec<Hecho>) {
+    let cosas = testarudo.dicho.junta([i.di(x.dice) for x in v.graves], i.di("y"))
+    let pide_pin = v.pide.contains("pin")
+    l.push(Hecho {
+        id: "pide", peso: if v.ajena { .No } else { .Dato }, dice: i.con_uno("Pide {0}", cosas),
+        porque: if pide_pin { i.di("El código que te llega al móvil es la llave de tu cuenta: no se lo des a nadie, ni aunque te llamen.") } else { "" },
+    })
+    if !v.ajena && (s.de_cualquiera.prueba(v.host) || sitio_gratis(v.host) is .Some(_)) {
+        l.push(Hecho { id: "cualquiera", peso: .Ojo, dice: i.di("Eso lo pide una página que puede haber hecho cualquiera"), porque: i.con_uno("{0} deja montar páginas y formularios gratis a todo el mundo.", v.host) })
+    }
+}
+
+/// A qué otra web va lo que se escribe, si es algo importante.
+priv fn la_que_manda_fuera(p: Pagina, v: Visto) -> Option<str> {
+    let suyo = dominio_de(v.host)
+    for f in p.formularios {
+        let va = dominio_de(f.va)
+        if !f.va.is_empty() && va != suyo && (f.clave || !v.graves.is_empty()) { return .Some(va) }
+    }
+    .None
+}
+
+/// Las casillas que ya vienen marcadas.
+priv fn mira_casillas(ps: Paginas, p: Pagina, i: testarudo.dicho.Idioma, mut l: Vec<Hecho>) {
+    let son: Vec<u64> = []
+    for k in 0..p.campos.len() {
+        let c = p.campos[k]
+        if c.marcada && !c.rotulo.is_empty() && !ps.marcada_normal.prueba(c.rotulo) { son.push(k) }
+    }
+    if son.is_empty() { return }
+    let dice = if son.len() == 1 { i.di("Hay una casilla que ya viene marcada") } else { i.con_uno("Hay {0} casillas que ya vienen marcadas", "${son.len()}") }
+    let citas = ["«${corta(p.campos[k].rotulo, 120)}»" for k in son.slice(0, std.num.min(son.len(), 4))]
+    l.push(Hecho {
+        id: "marcadas", peso: .Ojo, dice, porque: i.di("Si no la quitas, estás diciendo que sí sin haberlo elegido."), cita: .Some(std.text.join(citas, " · ")),
+        sel: p.campos[son[0]].sel.clone(),
+    })
+}
+
+/// Si aceptar las cookies es fácil y rechazarlas no.
+priv fn mira_cookies(ps: Paginas, p: Pagina, i: testarudo.dicho.Idioma, mut l: Vec<Hecho>) {
+    if p.cookies.is_empty() { return }
+    for t in p.cookies { if ps.rechazar.prueba(t) { return } }
+    let citas = ["«${corta(t, 40)}»" for t in p.cookies.slice(0, std.num.min(p.cookies.len(), 5))]
+    l.push(Hecho {
+        id: "cookies", peso: .Dato, dice: i.di("Para aceptar las cookies hay un botón; para decir que no, hay que buscarlo"), porque: i.di("Rechazar tendría que ser igual de fácil."),
+        cita: .Some(std.text.join(citas, " · ")),
+    })
+}

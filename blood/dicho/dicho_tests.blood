@@ -1,0 +1,12 @@
+/// Los ayudantes de textos. La prueba de verdad es la comparación (casos/dicho.mjs).
+namespace testarudo.dicho
+
+test "sin idioma, la frase tal cual y con sus huecos rellenos" {
+    assert Idioma.tal_cual().con("Hola, {0}", ["Ana"]) == "Hola, Ana"
+}
+
+test "los números se leen como en JavaScript" {
+    assert numero_de(" 7 ") == 7.0
+    assert numero_de("") == 0.0
+    assert numero_de("7 kg").is_nan()
+}

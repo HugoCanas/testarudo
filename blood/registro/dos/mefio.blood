@@ -1,0 +1,161 @@
+/// Las funciones de mefio.mjs que no abren nada. Van en tandas, porque preparar las expresiones cuesta más que usarlas.
+namespace testarudo.registro.dos
+
+pub fn de_mefio(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Env, std.sys.Fs }
+    fails { testarudo.js.MalPedido } {
+    let l = tanda(a)
+    let i = testarudo.dicho.Idioma.tal_cual()
+    match f {
+        "mefio.sinTi" => .Some(testarudo.js.de_lista([sin_ti(testarudo.js.texto_en(x, 0)?) for x in l])),
+        "mefio.paraFuera" => {
+            .Some(testarudo.js.de_lista([para_fuera(if testarudo.js.dado(x, 0) is .Some(p) { p.as_str() ?? "" } else { "" }) for x in l]))
+        },
+        "mefio.deEdad" => {
+            let z = testarudo.js.zona_de_aqui()
+            .Some(testarudo.js.de_lista([
+                de_hechos(testarudo.mefio.de_edad(fecha_o_nada(x), testarudo.js.texto_en(x, 1)?, ahora_en(x), z, i)) for x in l
+            ]))
+        },
+        "mefio.deLoVisto" => {
+            let m = testarudo.mefio.Miradas.new()
+            .Some(testarudo.js.de_lista([lo_visto(m, x, i) for x in l]))
+        },
+        "mefio.enTexto" => {
+            .Some(testarudo.js.de_lista([
+                testarudo.js.de_texto(testarudo.mefio.en_texto(resultado_en(x.at_view(0) ?? continue), i)) for x in l
+            ]))
+        },
+        "mefio.opina" => .Some(testarudo.js.de_lista([una_opinion(x, i) for x in l])),
+        "mefio.mefio" => {
+            let m = testarudo.enganos.Mensajes.new()
+            let s = testarudo.enganos.Sitios.new()
+            .Some(testarudo.js.de_lista([sin_abrir(m, s, x, i) for x in l]))
+        },
+        _ => .None,
+    }
+}
+
+/// Si un caso falla, los demás de la tanda siguen.
+priv fn de_fallo(e: testarudo.js.Fallo) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "fallo", testarudo.js.de_texto(e.mensaje))
+    o.finish()
+}
+
+priv fn sin_ti(url: str) -> std.json.Value {
+    match try testarudo.mefio.sin_ti(url) {
+        .Ok(r) => {
+            let o = std.json.object()
+            testarudo.js.pon(mut o, "url", testarudo.js.de_texto(r.url))
+            testarudo.js.pon(mut o, "cambiado", testarudo.js.de_logico(r.cambiado))
+            o.finish()
+        },
+        .Err(e) => de_fallo(e),
+    }
+}
+
+priv fn para_fuera(paso: str) -> std.json.Value {
+    match try testarudo.mefio.para_fuera(paso) {
+        .Ok(r) => {
+            let o = std.json.object()
+            testarudo.js.pon(mut o, "args", testarudo.js.de_textos([r.ordenes]))
+            if r.servidor is .Some(s) {
+                let p = std.json.object()
+                testarudo.js.pon(mut p, "server", testarudo.js.de_texto(s))
+                testarudo.js.pon(mut p, "bypass", testarudo.js.de_texto(testarudo.mefio.SALTA))
+                testarudo.js.pon(mut o, "proxy", p.finish())
+            }
+            o.finish()
+        },
+        .Err(e) => de_fallo(e),
+    }
+}
+
+/// El primer argumento, si es una fecha que vale.
+priv fn fecha_o_nada(x: std.json.Value) -> Option<i64> {
+    match try momento_en(x, 0) {
+        .Ok(m) => .Some(m),
+        .Err(_) => .None,
+    }
+}
+
+/// El tercer argumento: el momento desde el que se cuenta.
+priv fn ahora_en(x: std.json.Value) -> i64 {
+    match testarudo.js.dado(x, 2) {
+        .Some(n) => n.as_i64() ?? 0,
+        .None => 0,
+    }
+}
+
+priv fn lo_visto(m: testarudo.mefio.Miradas, x: std.json.Value, i: testarudo.dicho.Idioma) -> std.json.Value {
+    let a = entrada_en(x, 1) ?? testarudo.mefio.Entrada {}
+    match try m.de_lo_visto(testarudo.js.texto_en(x, 0) ?? "", a, entrada_en(x, 2), i) {
+        .Ok(r) => testarudo.js.de_lista([de_hechos(r.hechos), testarudo.js.de_logico(r.para)]),
+        .Err(e) => de_fallo(e),
+    }
+}
+
+/// Lo que devuelve `entra`.
+priv fn entrada_en(x: std.json.Value, k: u64) -> Option<testarudo.mefio.Entrada> {
+    let v = testarudo.js.dado(x, k) ?? return .None
+    let datos: Option<testarudo.enganos.Pagina> = if campo(v, "datos") is .Some(p) { .Some(pagina_de(p)) } else { .None }
+    .Some(testarudo.mefio.Entrada {
+        datos,
+        acaba: texto_o_nada(v, "final"),
+        saltos: textos_o_nada(v, "saltos") ?? [],
+        descargas: textos_o_nada(v, "descargas") ?? [],
+        hosts: textos_o_nada(v, "hosts") ?? [],
+        dentro: textos_o_nada(v, "dentro") ?? [],
+        quiere: textos_o_nada(v, "quiere") ?? [],
+        copia: textos_o_nada(v, "copia") ?? [],
+        estado: numero_o_nada(v, "estado"),
+        para: es_cierto(v, "para"),
+        porque: texto(v, "porque"),
+    })
+}
+
+priv fn resultado_en(r: std.json.Value) -> testarudo.mefio.Resultado {
+    testarudo.mefio.Resultado {
+        titulo: texto(r, "titulo"),
+        hechos: [hecho_de(h) for h in lista_de(r, "hechos")],
+        abiertas: [testarudo.mefio.Abierta { para: es_cierto(x, "para"), cae: texto(x, "cae") } for x in lista_de(r, "abiertas")],
+        sin_abrir: texto(r, "sinAbrir"),
+        consejos: textos_o_nada(r, "consejos") ?? [],
+    }
+}
+
+/// Lo que dice la IA, del argumento `k`.
+priv fn dicho_en(x: std.json.Value, k: u64) -> Option<testarudo.mefio.Dicho> {
+    let d = testarudo.js.dado(x, k) ?? return .None
+    .Some(testarudo.mefio.Dicho { es: texto(d, "es"), motivo: texto(d, "motivo"), cita: texto(d, "cita") })
+}
+
+priv fn una_opinion(x: std.json.Value, i: testarudo.dicho.Idioma) -> std.json.Value {
+    let d = dicho_en(x, 1) ?? return testarudo.js.indefinido()
+    let r = testarudo.mefio.opinion_de(d, testarudo.js.texto_en(x, 0) ?? "", i) ?? return testarudo.js.indefinido()
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "es", testarudo.js.de_texto(r.es))
+    testarudo.js.pon(mut o, "porque", testarudo.js.de_texto(r.porque))
+    testarudo.js.pon(mut o, "motivo", testarudo.js.de_texto(r.motivo))
+    testarudo.js.pon(mut o, "cita", testarudo.js.de_texto(r.cita))
+    o.finish()
+}
+
+/// Los argumentos: el mensaje, su dirección si es solo eso, y lo que dice la IA.
+priv fn sin_abrir(
+    m: testarudo.enganos.Mensajes, s: testarudo.enganos.Sitios, x: std.json.Value, i: testarudo.dicho.Idioma,
+) -> std.json.Value {
+    let suelta: Option<str> = if testarudo.js.dado(x, 1) is .Some(u) { u.as_str() } else { .None }
+    let r = testarudo.mefio.sin_abrir(m, s, testarudo.js.recorta(testarudo.js.texto_en(x, 0) ?? ""), suelta, dicho_en(x, 2), i)
+    testarudo.js.de_lista([
+        testarudo.js.de_textos(r.enlaces),
+        testarudo.js.de_texto(match r.que {
+            .No => "no",
+            .Ojo => "ojo",
+            .Nada => "nada",
+        }),
+        de_hechos(r.resultado.hechos),
+        testarudo.js.de_texto(testarudo.mefio.en_texto(r.resultado, i)),
+    ])
+}

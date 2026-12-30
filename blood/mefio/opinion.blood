@@ -1,0 +1,85 @@
+/// Lo que se dice de un mensaje sin abrir sus enlaces, contando lo que opina una IA si se le ha preguntado.
+namespace testarudo.mefio
+
+/// Lo que ha contestado la IA, con las claves que se le piden. Vacío, si no lo ha puesto.
+pub struct Dicho { pub es: str, pub motivo: str, pub cita: str }
+
+/// Lo que vale de esa opinión.
+pub struct Opinion { pub es: str, pub porque: str, pub motivo: str, pub cita: str }
+
+/// Por qué puede ser un engaño: la IA elige uno, y lo que se le cuenta a la persona está escrito aquí. Una IA pequeña
+/// acierta con el motivo, pero al explicarlo se inventa cosas. El último es que no hay ninguno.
+pub fn motivos(i: testarudo.dicho.Idioma) -> Vec<(str, str)> {
+    [
+        (i.di("pide dinero por algo que no se ha visto"), i.di("Pide dinero por algo que no has visto ni puedes comprobar. Primero se ve, y luego se paga.")),
+        (i.di("pide una contraseña, un código o la tarjeta"), i.di("Pide algo que no se da nunca por un mensaje: una contraseña, un código o los datos de la tarjeta.")),
+        (i.di("dice ser alguien y no se puede comprobar"), i.di("Dice ser alguien, y por aquí no lo puedes comprobar. Llámale tú, a un número que ya tuvieras.")),
+        (i.di("pide que se guarde en secreto"), i.di("Pide que no se lo cuentes a nadie. Quien va de buenas no pide eso: cuéntaselo a alguien antes de hacer nada.")),
+        (i.di("promete algo demasiado bueno"), i.di("Promete algo demasiado bueno. Cuando es tan fácil, el que gana es el otro.")),
+        (i.di("cambia la cuenta donde se paga"), i.di("Cambia la cuenta donde se paga. Antes de pagar, llama al número de siempre y pregunta si es verdad.")),
+        (i.di("ninguno: es un mensaje normal"), ""),
+    ]
+}
+
+/// La opinión, ya mirada: tiene que señalar una frase del mensaje, y si no encuentra motivo, no acusa.
+pub fn opinion_de(d: Dicho, mensaje: str, i: testarudo.dicho.Idioma) -> Option<Opinion> {
+    if d.es != "normal" && d.es != "raro" && d.es != "engaño" { return .None }
+    let l = motivos(i)
+    let porque = ""
+    for (motivo, dice) in l { if motivo == d.motivo { porque = dice.clone() } }
+    let sin_motivo = d.motivo == l[l.len() - 1].0
+    let cita = testarudo.js.recorta(d.cita)
+    let esta = solo_letras(corta(mensaje, 3000)).contains(solo_letras(cita))
+    .Some(Opinion {
+        es: if sin_motivo { "normal" } else { d.es.clone() },
+        porque,
+        motivo: d.motivo.clone(),
+        cita: if esta { cita } else { "" },
+    })
+}
+
+/// En minúsculas y sin signos, para comparar frases.
+priv fn solo_letras(s: str) -> str {
+    let r = ""
+    let falta_hueco = false
+    for c: u32 in testarudo.js.minusculas(s).chars() {
+        if testarudo.js.es_letra(c) || testarudo.js.es_numero(c) {
+            if falta_hueco && !r.is_empty() { r.push(" ") }
+            falta_hueco = false
+            testarudo.js.pon_letra(mut r, c)
+        } else { falta_hueco = true }
+    }
+    r
+}
+
+/// Lo que se sabe de un mensaje, y el juicio.
+pub struct SinAbrir { pub enlaces: Vec<str>, pub que: testarudo.enganos.Juicio, pub resultado: Resultado }
+
+/// `texto`: el mensaje, sin huecos alrededor. `suelta`: si es solo una dirección, la dirección entera.
+/// A la IA se le hace caso solo si las reglas no lo tienen ya claro.
+pub fn sin_abrir(
+    m: testarudo.enganos.Mensajes, s: testarudo.enganos.Sitios, texto: str, suelta: Option<str>, dicho: Option<Dicho>, i: testarudo.dicho.Idioma,
+) -> SinAbrir {
+    let hechos: Vec<testarudo.enganos.Hecho> = if suelta is .Some(_) { [] } else { testarudo.enganos.mira_mensaje(m, texto, i) }
+    let enlaces: Vec<str> = if suelta is .Some(u) { [u.clone()] } else { testarudo.enganos.enlaces_de(m, texto) }
+    for u in enlaces { for h in testarudo.enganos.mira_direccion(s, u, i) { hechos.push(h.clone()) } }
+    if suelta is .None && testarudo.enganos.juicio(hechos) != .No && dicho is .Some(d) {
+        if lo_que_teme(opinion_de(d, texto, i), i) is .Some(h) { hechos.push(h) }
+    }
+    let l = en_orden(hechos)
+    let que = testarudo.enganos.juicio(l)
+    let consejos = testarudo.enganos.consejos(l, que, testarudo.enganos.Desde { enlace: !enlaces.is_empty() }, i)
+    let resultado = Resultado { titulo: testarudo.enganos.titulo(que, i), hechos: l, abiertas: [], sin_abrir: "", consejos }
+    SinAbrir { enlaces, que, resultado }
+}
+
+/// Solo puede hacer desconfiar más, nunca menos.
+priv fn lo_que_teme(o: Option<Opinion>, i: testarudo.dicho.Idioma) -> Option<testarudo.enganos.Hecho> {
+    let x = o ?? return .None
+    if x.cita.is_empty() || x.es == "normal" { return .None }
+    let engano = x.es == "engaño"
+    .Some(testarudo.enganos.Hecho {
+        id: "ia", peso: if engano { .Ojo } else { .Dato }, porque: x.porque.clone(), cita: .Some(x.cita.clone()),
+        dice: i.di(if engano { "A la IA le parece un engaño" } else { "A la IA le parece raro" }),
+    })
+}

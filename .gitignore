@@ -26,3 +26,5 @@ papelera/
 encargos/
 mio/
 mio-de-antes-*/
+# Aquí «mefio» no son informes, es el código de ¿Me fío? en Blood
+!blood/mefio/

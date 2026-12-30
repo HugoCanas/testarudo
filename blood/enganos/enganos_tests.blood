@@ -1,0 +1,71 @@
+/// Unas pocas trampas y unas pocas webs honradas. La prueba de verdad es la comparación (casos/enganos.mjs).
+namespace testarudo.enganos
+
+/// Si entre lo que se dice de esa dirección está eso.
+priv fn sale(url: str, id: str) -> bool {
+    for h in mira_direccion(Sitios.new(), url, testarudo.dicho.Idioma.tal_cual()) { if h.id == id { return true } }
+    false
+}
+
+test "reconoce las direcciones que imitan a otra" {
+    assert sale("https://correos.es.paquete-id.top/pago", "delante")
+    assert sale("https://www.paypa1.com/", "imita")
+    assert sale("https://www.bbva.es@evil.com/login", "arroba")
+}
+
+test "deja en paz a las honradas" {
+    assert sale("https://www.bbva.es/personas", "suya")
+    assert !sale("https://www.telegraph.co.uk/", "imita")
+}
+
+test "lo cifrado se lee, y lo de casa se reconoce entero" {
+    assert descifra("xn--maana-pta.es") == "mañana.es"
+    assert Casa.new().es_dentro("192.168.1.1")
+    assert !Casa.new().es_dentro("10.pagos.top")
+}
+
+/// Si el mensaje se parece a esa estafa.
+priv fn huele(t: str, id: str) -> bool {
+    for h in mira_mensaje(Mensajes.new(), t, testarudo.dicho.Idioma.tal_cual()) { if h.id == id { return true } }
+    false
+}
+
+test "reconoce las estafas de siempre, y no el aviso honrado de un banco" {
+    assert huele("Hola mamá, se me ha roto el móvil. Este es mi número nuevo", "hijo")
+    assert huele("Seguridad del banco: envíe su PIN de la tarjeta", "contesta")
+    assert !huele("Nunca envíe su PIN de la tarjeta", "contesta")
+}
+
+test "saca los enlaces aunque vengan troceados" {
+    assert enlaces_de(Mensajes.new(), "entra en hxxps://otra[.]xyz.") == ["https://otra.xyz/"]
+}
+
+test "entiende por qué se pregunta" {
+    let d = duda_de(Dudas.new(), Mensajes.new(), Sitios.new(), "¿Me puedo fiar de esta web? https://a.top")
+    assert d == .Some("https://a.top")
+}
+
+/// La página de una tienda, o de quien se hace pasar por ella, que pide la tarjeta.
+priv fn que_pide_tarjeta(titulo: str) -> Pagina {
+    Pagina {
+        titulo: titulo.clone(), campos: [CasillaVista { tipo: "text", auto: "cc-number", nombre: "Número de tarjeta" }],
+        letras: [Letra { dice: "Gratis los 7 primeros días y después 40 € al mes.", px: 9.0, contraste: .None, sel: .None }],
+    }
+}
+
+/// El juicio de una página que está en esa dirección.
+priv fn juicio_de(p: Pagina, url: str) -> Juicio fails { testarudo.js.Fallo } {
+    juicio(mira_pagina(Paginas.new(), Sitios.new(), p, url, testarudo.dicho.Idioma.tal_cual())?)
+}
+
+test "quien se presenta como otro y pide la tarjeta no es de fiar" {
+    assert juicio_de(que_pide_tarjeta("Correos | Pago"), "https://a.top/pago")? == .No
+    assert juicio_de(que_pide_tarjeta("Correos | Pago"), "https://www.correos.es/pago")? == .Ojo
+    assert juicio_de(Pagina { titulo: "Mi blog" }, "https://mi-blog.es/")? == .Nada
+}
+
+test "una cuenta atrás que empieza de nuevo con cada persona es mentira" {
+    let c = Cuenta { antes: 900.0, ahora: 899.0, pasan: 20.0, dice: "Acaba en 15:00" }
+    let l = trucos(.Some(c), [], testarudo.dicho.Idioma.tal_cual())
+    assert l.len() == 1 && l[0].id == "cuenta"
+}

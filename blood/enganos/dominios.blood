@@ -1,0 +1,97 @@
+/// De quién es una dirección. Lo que manda es el final: «correos.es.pago-x.top» es de pago-x.top.
+namespace testarudo.enganos
+
+/// `/^[\d.]+$/`: una dirección hecha solo de números.
+priv fn es_de_numeros(h: str) -> bool {
+    for c: u32 in h.chars() { if !testarudo.js.es_cifra(c) && c != '.' { return false } }
+    !h.is_empty()
+}
+
+/// El sitio gratis en el que está hecha esa página, si lo está.
+priv fn sitio_gratis(host: str) -> Option<str> {
+    for x in GRATIS { if host.ends_with(".$x") { return .Some(x.clone()) } }
+    .None
+}
+
+/// Los últimos `n` trozos de una dirección, o todos si tiene menos.
+priv fn ultimos(trozos: Vec<str>, n: u64) -> str {
+    let desde = if trozos.len() > n { trozos.len() - n } else { 0 }
+    std.text.join(trozos.slice(desde, trozos.len()), ".")
+}
+
+/// El trozo de la dirección que se compra, que es el que dice de quién es.
+pub fn dominio_de(host: str) -> str {
+    let bajo = testarudo.js.minusculas(host)
+    let h: str = if bajo.ends_with(".") { bajo[..bajo.len() - 1].clone() } else { bajo.clone() }
+    if es_de_numeros(h) || h.contains(":") { return h }
+    let trozos = parte(h, ".")
+    if sitio_gratis(h) is .Some(g) { return ultimos(trozos, parte(g, ".").len() + 1) }
+    let n = trozos.len()
+    let de_pais = n > 2 && testarudo.js.largo(trozos[n - 1]) == 2 && es_doble(trozos[n - 2])
+    ultimos(trozos, if de_pais { 3 } else { 2 })
+}
+
+/// Las terminaciones de dos trozos, como `.com.es` o `.co.uk`.
+priv fn es_doble(t: str) -> bool {
+    match t {
+        "com" | "org" | "net" | "edu" | "gob" | "gov" | "mil" | "nom" | "co" | "ac" | "or" | "ne" | "go" => true,
+        "gub" | "gouv" | "ltd" | "plc" | "info" | "web" => true,
+        _ => false,
+    }
+}
+
+/// Si esa dirección es de la marca.
+pub fn es_de(m: Marca, host: str) -> bool {
+    let d = dominio_de(host)
+    for x in m.dominios {
+        if d == x || host == x || host.ends_with(".$x") || (m.paises && es_de_otro_pais(x, d)) { return true }
+    }
+    false
+}
+
+/// Si es la misma dirección con otra terminación: `amazon.com.mx` de `amazon.com`.
+priv fn es_de_otro_pais(suya: str, d: str) -> bool {
+    let nombre = "${parte(suya, ".")[0]}."
+    if !d.starts_with(nombre) { return false }
+    let fin: str = d[nombre.len()..].clone()
+    for p in ["co.", "com."] { if fin.starts_with(p) && es_pais(fin[p.len()..].clone()) { return true } }
+    fin == "com" || es_pais(fin)
+}
+
+/// `/^[a-z]{2}$/`
+priv fn es_pais(t: str) -> bool {
+    for c: u32 in t.chars() { if c < 'a' || c > 'z' { return false } }
+    t.len() == 2
+}
+
+/// Cómo se reconoce una dirección que solo existe dentro de una casa o de una empresa.
+pub struct Casa { priv nombre: testarudo.js.Regla, priv numeros: testarudo.js.Regla, priv suyos: testarudo.js.Regla, priv nuevos: testarudo.js.Regla }
+
+pub fn Casa.new() -> Casa {
+    Casa {
+        nombre: testarudo.js.regla(r"^localhost\.?$|\.(localhost|local|lan|home|internal)\.?$", "i"),
+        numeros: testarudo.js.regla(r"^\d+(\.\d+){3}$", ""),
+        suyos: testarudo.js.regla(r"^(0|10|127)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\.", ""),
+        nuevos: testarudo.js.regla(r"^\[(::1?\]|::ffff:|fe80:|f[cd][\da-f]{2}:)", "i"),
+    }
+}
+
+/// Si es de dentro. Tiene que serlo entera: «localhost.top» y «10.pagos.top» son de fuera.
+pub fn Casa.es_dentro(c: Casa, h: str) -> bool {
+    c.nombre.prueba(h) || (c.numeros.prueba(h) && c.suyos.prueba(h)) || c.nuevos.prueba(h)
+}
+
+/// Lo mismo, dicho para el navegador: que no encuentre ninguna, aunque a una web de fuera la redirijan allí. Cada
+/// `???` son hasta tres cifras: con un solo asterisco se taparía también «10.pagos.top».
+pub fn sin_casa() -> str {
+    let l: Vec<str> = []
+    for x in ["localhost", "*.localhost", "*.local", "*.lan", "*.home", "*.internal"] {
+        l.push(x.clone())
+        l.push("$x.")
+    }
+    for x in ["0", "10", "127"] { l.push("$x.???.???.???") }
+    for x in ["192.168", "169.254"] { l.push("$x.???.???") }
+    for i in 16..32 { l.push("172.$i.???.???") }
+    for x in ["::", "::1", "::ffff:*", "fe80:*", "fc??:*", "fd??:*"] { l.push(x.clone()) }
+    std.text.join([t.clone() for t in ["MAP $x ~NOTFOUND" for x in l]], ", ")
+}

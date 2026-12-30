@@ -1,0 +1,159 @@
+/// ¿Me fío?: lo que se saca de haber abierto un enlace y cómo se cuenta. Abrirlo, preguntar a la IA y hacer la página
+/// del informe sigue en JavaScript.
+namespace testarudo.mefio
+
+/// `corta` de mefio.mjs: si pasa de `n` letras, las primeras y unos puntos suspensivos.
+priv fn corta(t: str, n: i64) -> str {
+    if testarudo.js.largo(t).to_i64() > n { "${testarudo.js.corta(t, 0, n - 1)}…" } else { t.clone() }
+}
+
+/// Un enlace sin nada de la persona. `cambiado`: si llevaba algo suyo.
+pub struct SinTi { pub url: str, pub cambiado: bool }
+
+const FALSO: str = "persona@example.com"
+
+/// Si el enlace lleva el correo de la persona (también en clave), lo cambia por uno inventado, para que quien lo mandó
+/// no sepa quién lo abre. Es para enlaces de http y https; si no es una dirección, falla.
+pub fn sin_ti(url: str) -> SinTi fails { testarudo.js.Fallo } {
+    let u = testarudo.dicho.direccion(url)?
+    let toda = u.toda.clone()
+    // El nombre de la web acaba en la primera barra que hay detrás de «https://»
+    let .Ok(desde) = try toda.find("://") else { return SinTi { url: toda, cambiado: false } }
+    let .Ok(barra) = try toda.find_from("/", desde + 3) else { return SinTi { url: toda, cambiado: false } }
+    let detras = toda[barra..].clone()
+    let almohadilla = donde(detras, "#")
+    let pregunta = std.num.min(donde(detras, "?"), almohadilla)
+    let r = SinTi { url: toda[..barra].clone(), cambiado: false }
+    for x in [detras[..pregunta].clone(), detras[pregunta..almohadilla].clone(), detras[almohadilla..].clone()] {
+        if x.len() == 1 && x != "/" { continue } // un «?» o un «#» sin nada detrás se pierde
+        let y = limpia(x)
+        r.url.push(y.url)
+        r.cambiado = r.cambiado || y.cambiado
+    }
+    r
+}
+
+/// Dónde empieza `que`, o el final si no está.
+priv fn donde(s: str, que: str) -> u64 {
+    match try s.find(que) {
+        .Ok(at) => at,
+        .Err(_) => s.len(),
+    }
+}
+
+/// Un trozo de la dirección, sin correos.
+priv fn limpia(t: str) -> SinTi {
+    let a = cambia_los(t, testarudo.js.regla(r"[\w.+-]+(?:@|%40)[\w-]+(?:\.[\w-]+)+", "i"), { x => .Some(if x.contains("%40") { FALSO.replace("@", "%40") } else { FALSO }) })
+    let es_correo = testarudo.js.regla(r"^[\w.+-]+@[\w-]+(\.[\w-]+)+$", "")
+    let b = cambia_los(a.url, testarudo.js.regla(r"[\w+/-]{12,}={0,2}", ""), { x =>
+        if es_correo.prueba(testarudo.js.de_base64(x)) { .Some("cGVyc29uYUBleGFtcGxlLmNvbQ") } else { .None }
+    })
+    SinTi { url: b.url, cambiado: a.cambiado || b.cambiado }
+}
+
+/// Cambia lo que cumple la regla por lo que diga `por`, y si no dice nada, lo deja.
+priv fn cambia_los(t: str, r: testarudo.js.Regla, por: str -> Option<str>) -> SinTi {
+    let url = ""
+    let cambiado = false
+    let van: u64 = 0
+    for h in r.todas(t) {
+        if por(h.texto(t)) is .Some(x) {
+            url.push(t[van..h.desde])
+            url.push(x)
+            van = h.hasta
+            cambiado = true
+        }
+    }
+    url.push(t[van..])
+    SinTi { url, cambiado }
+}
+
+const MS_DIA: i64 = 86_400_000
+
+/// Lo que se dice de cuándo se creó una dirección. Nada, si no se sabe. `z`: la hora de aquí, para saber de qué año es.
+pub fn de_edad(creada: Option<i64>, dominio: str, ahora: i64, z: time.TimeZone, i: testarudo.dicho.Idioma) -> Vec<testarudo.enganos.Hecho> {
+    let cuando = creada ?? return []
+    let dias = std.num.max(0, std.i64.div_floor(ahora - cuando, MS_DIA))
+    if dias < 45 {
+        let dice = match dias {
+            0 => i.con_uno("La dirección {0} se ha creado hoy", dominio),
+            1 => i.con_uno("La dirección {0} se creó ayer", dominio),
+            _ => i.con("La dirección {0} solo existe desde hace {1} días", [dominio.clone(), "$dias"]),
+        }
+        return [testarudo.enganos.Hecho { id: "nueva", peso: .Ojo, dice, porque: i.di("Las webs de estafas se crean para unos días. Una empresa conocida lleva años con la suya.") }]
+    }
+    let meses = (dias.to_f64() / 30.4).floor().to_i64()
+    let dice = if meses < 12 {
+        i.con("La dirección {0} existe desde hace {1} meses", [dominio.clone(), "$meses"])
+    } else {
+        i.con("La dirección {0} existe desde {1}", [dominio.clone(), "${testarudo.js.partes_de(z, cuando).ano}"])
+    }
+    [testarudo.enganos.Hecho { id: "edad", peso: .Dato, dice }]
+}
+
+/// Uno de cada, lo que más pesa primero. «Lleva el nombre de Correos» sobra si ya se ha visto que la página se hace pasar por Correos.
+pub fn en_orden(l: Vec<testarudo.enganos.Hecho>) -> Vec<testarudo.enganos.Hecho> {
+    let pasan = [h.marca.clone() for h in l if h.id == "pasa"]
+    let vistos: Vec<str> = []
+    let r: Vec<testarudo.enganos.Hecho> = []
+    for h in l {
+        if h.id == "lleva" && pasan.contains(h.marca) { continue }
+        let k = clave_de(h)
+        if vistos.contains(k) { continue }
+        vistos.push(k)
+        r.push(h.clone())
+    }
+    r.sort_by_key { h => cuanto_pesa(h.peso) }
+    r
+}
+
+/// Dos hechos con la misma clave dicen lo mismo.
+priv fn clave_de(h: testarudo.enganos.Hecho) -> str {
+    match h.id {
+        "inventado" => h.dice.clone(),
+        "lleva" | "imita" | "pasa" | "delante" | "suya" => "${h.id}${h.marca ?? "undefined"}",
+        _ => h.id.clone(),
+    }
+}
+
+priv fn cuanto_pesa(p: testarudo.enganos.Peso) -> u64 {
+    match p {
+        .No => 0,
+        .Ojo => 1,
+        .Bien => 2,
+        .Dato => 3,
+    }
+}
+
+/// Cómo se abre el navegador para lo de fuera: con qué órdenes y, si a Internet se sale por otro sitio, por cuál.
+pub struct ParaFuera { pub ordenes: str, pub servidor: Option<str> }
+
+/// Lo de casa no se le pide a ese otro sitio: va directo, y ahí no se encuentra.
+pub const SALTA: str = "<-loopback>,localhost,localhost.,*.localhost,*.localhost.,*.local,*.local.,*.lan,*.lan.,*.home,*.home.,*.internal,*.internal.,0.0.0.0/8,10.0.0.0/8,127.0.0.0/8,169.254.0.0/16,172.16.0.0/12,192.168.0.0/16,::/127,::ffff:0:0/96,fe80::/10,fc00::/7"
+
+/// `paso`: el sitio por el que se sale a Internet, si hay alguno. Si está en casa, se le llama por otro nombre, porque
+/// con el suyo tampoco se encontraría.
+pub fn para_fuera(paso: str) -> ParaFuera fails { testarudo.js.Fallo } {
+    let sin_casa = testarudo.enganos.sin_casa()
+    if paso.is_empty() { return ParaFuera { ordenes: "--host-resolver-rules=$sin_casa", servidor: .None } }
+    let u = testarudo.dicho.direccion(paso)?
+    let toda = u.toda.clone()
+    let ordenes = "--host-resolver-rules=$sin_casa"
+    if testarudo.enganos.Casa.new().es_dentro(u.host) {
+        ordenes = "--host-resolver-rules=MAP paso.invalid ${u.host}, $sin_casa"
+        toda = con_otro_nombre(toda, u.host)
+    }
+    if toda.ends_with("/") { toda = toda[..toda.len() - 1].clone() }
+    ParaFuera { ordenes, servidor: .Some(toda) }
+}
+
+/// La dirección, con `paso.invalid` donde ponía el nombre de la web.
+priv fn con_otro_nombre(toda: str, host: str) -> str {
+    let .Ok(barras) = try toda.find("://") else { return toda.clone() }
+    let desde = barras + 3
+    let fin = desde + donde(toda[desde..].clone(), "/")
+    // Delante del nombre puede ir quién entra: «ana:clave@»
+    let zona = toda[desde..fin].clone()
+    let .Ok(sitio) = try zona.rfind(host) else { return toda.clone() }
+    "${toda[..desde + sitio]}paso.invalid${toda[desde + sitio + host.len()..]}"
+}

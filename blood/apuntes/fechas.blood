@@ -1,0 +1,275 @@
+/// Las fechas y las horas de un texto, como las dice la gente: «el jueves a las cinco y media».
+namespace testarudo.apuntes
+
+/// Algo que se ha encontrado en un texto: lo que vale, el trozo de donde sale y en qué letra empieza.
+pub struct Visto { pub valor: str, pub de: str, pub en: u64 = 0 }
+
+const MESES: str = "enero|january|jan|febrero|february|feb|marzo|march|mar|abril|april|apr|mayo|may|junio|june|jun|julio|july|jul|agosto|august|aug|septiembre|setiembre|september|sept|sep|octubre|october|oct|noviembre|november|nov|diciembre|december|dec"
+
+/// De domingo a sábado, cada uno en los dos idiomas.
+const DIAS: [str; 7] = [
+    "domingo|sunday", "lunes|monday", "martes|tuesday", "mi[eé]rcoles|wednesday", "jueves|thursday", "viernes|friday",
+    "s[aá]bado|saturday",
+]
+
+const CIFRAS: str = "cero un dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete dieciocho diecinueve veinte"
+
+const FIGURES: str = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty"
+
+/// Una expresión que tiene que ir suelta, sin letras ni cifras pegadas.
+priv fn suelto(r: str) -> testarudo.js.Regla { testarudo.js.regla("(?<![\\p{L}\\d])(?:$r)(?![\\p{L}\\d])", "iu") }
+
+/// Un número, con cifras o con letras.
+priv fn numero() -> str { "\\d+|${CIFRAS.replace(" ", "|")}|una|uno|${FIGURES.replace(" ", "|")}" }
+
+/// «tres», «three» o «3» son 3. Nada, si no es un número.
+priv fn cifra(t: str) -> Option<f64> {
+    let x = testarudo.dicho.llano(t)
+    if x == "una" || x == "uno" { x = "un" }
+    if testarudo.js.son_cifras(x) && !x.is_empty() { return .Some(testarudo.dicho.numero_de(x)) }
+    for lista in [CIFRAS, FIGURES] {
+        let k: f64 = 0.0
+        for y in lista.split(" ") {
+            if y == x { return .Some(k) }
+            k += 1.0
+        }
+    }
+    .None
+}
+
+/// El número de un mes, de 0 a 11.
+priv fn que_mes(t: str) -> Option<i64> {
+    let x = testarudo.dicho.llano(t)
+
+    let k: i64 = 0
+    for grupo in [
+        "enero january jan", "febrero february feb", "marzo march mar", "abril april apr", "mayo may", "junio june jun",
+        "julio july jul", "agosto august aug", "septiembre setiembre september sept sep", "octubre october oct",
+        "noviembre november nov", "diciembre december dec",
+    ] {
+        if testarudo.dicho.lleva(grupo, x) { return .Some(k) }
+        k += 1
+    }
+    .None
+}
+
+/// Un día del calendario, contado desde el 1 de enero de 1970. Así sumar tres días es sumar tres.
+@derive(Copy, Eq)
+pub struct Dia { priv n: i64 }
+
+/// El día de esas partes de una fecha.
+pub fn Dia.de(p: testarudo.js.Partes) -> Dia {
+    Dia { n: std.time.days_from_civil(std.time.Date { year: p.ano.to_i32(), month: std.time.Month((p.mes + 1).to_u8()), day: std.time.Day(p.dia.to_u8()) }) }
+}
+
+/// Ese día de ese mes (de 0 a 11), si existe. Como en JavaScript, los años del 0 al 99 son 1900 y pico.
+priv fn Dia.si_existe(ano: f64, mes: i64, dia: f64) -> Option<Dia> {
+    if mes < 0 || mes > 11 || dia < 1.0 || dia > 31.0 || !(ano >= 0.0 && ano < 200_000.0) { return .None }
+    let a = if ano < 100.0 { ano.to_i64() + 1900 } else { ano.to_i64() }
+    let primero = Dia.de(testarudo.js.Partes { ano: a, mes })
+    let d = Dia { n: primero.n + dia.to_i64() - 1 }
+    if d.fecha().month == primero.fecha().month { .Some(d) } else { .None }
+}
+
+pub fn Dia.fecha(d: Dia) -> std.time.Date { std.time.civil_from_days(d.n) }
+
+priv fn Dia.ano(d: Dia) -> i64 { d.fecha().year.to_i64() }
+
+/// Dentro de unos días. Nada, si es más lejos de lo que llega el calendario de JavaScript.
+priv fn Dia.mas(d: Dia, dias: f64) -> Option<Dia> {
+    if !(dias < 100_000_000.0) { return .None }
+    let r = Dia { n: d.n + dias.to_i64() }
+    if r.n > 100_000_000 { .None } else { .Some(r) }
+}
+
+/// 0 es domingo.
+pub fn Dia.semana(d: Dia) -> i64 { std.i64.rem_floor(d.n + 4, 7) }
+
+/// 2027-03-15
+priv fn Dia.escrito(d: Dia) -> str {
+    let f = d.fecha()
+    "${f.year}-${testarudo.js.con_ceros(f.month.to_i64(), 2)}-${testarudo.js.con_ceros(f.day.to_i64(), 2)}"
+}
+
+/// Lo que hace falta para leer fechas y horas. Prepararlo cuesta más que usarlo: se hace una vez.
+pub struct Fechas {
+    priv iso: testarudo.js.Regla
+    priv barras: testarudo.js.Regla
+    /// «15 de marzo de 2027» y «March 15, 2027»
+    priv dia_y_mes: testarudo.js.Regla
+    priv mes_y_dia: testarudo.js.Regla
+    /// «dentro de tres días»
+    priv dentro: testarudo.js.Regla
+    priv pasado: testarudo.js.Regla
+    priv manana: testarudo.js.Regla
+    priv hoy: testarudo.js.Regla
+    /// «el jueves 14»
+    priv de_semana: testarudo.js.Regla
+    priv dias: Vec<testarudo.js.Regla>
+    /// «el día 14»
+    priv solo_dia: testarudo.js.Regla
+    /// «17:30», «a las cinco y media», «5pm» y «a mediodía»
+    priv con_minutos: testarudo.js.Regla
+    priv con_letras: testarudo.js.Regla
+    priv con_parte: testarudo.js.Regla
+    priv mediodia: testarudo.js.Regla
+    priv tarde: testarudo.js.Regla
+    priv madrugada: testarudo.js.Regla
+}
+
+pub fn Fechas.new() -> Fechas {
+    let numero = numero()
+    let de_dias = std.text.join([d.clone() for d in DIAS], "|")
+    Fechas {
+        iso: suelto(r"(\d{4})-(\d{1,2})-(\d{1,2})"),
+        barras: suelto(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})"),
+        dia_y_mes: suelto("(\\d{1,2})(?:º|st|nd|rd|th)?(?: de| of)? ($MESES)\\.?(?:,?(?: de| del)? (\\d{4}))?"),
+        mes_y_dia: suelto("($MESES)\\.? (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?"),
+        dentro: suelto("(?:dentro de|en|in) ($numero) (d[ií]as?|days?|semanas?|weeks?)"),
+        pasado: suelto("pasado ma[ñn]ana|the day after tomorrow"),
+        manana: suelto("(?<!(?:la|esta|de|cada|una|hasta) )ma[ñn]ana|tomorrow"),
+        hoy: suelto("hoy|today"),
+        de_semana: suelto("(?:(?:el|este|pr[oó]ximo|on|next|this) )*($de_dias)(?: (?:que viene|pr[oó]ximo))?(?: (?:d[ií]a )?(\\d{1,2})(?![\\d:.,h/]))?"),
+        dias: [suelto(d) for d in DIAS],
+        solo_dia: suelto(r"(?:el )?d[ií]a (\d{1,2})"),
+        con_minutos: suelto(r"(?:(?:a|sobre) las? |at )?(\d{1,2})[:.h](\d{2})(?: ?h)?(?: ?(?:de|por) la (mañana|tarde|noche|madrugada)| ?([ap]\.?m\.?))?"),
+        con_letras: suelto("(?:(?:a|sobre) las? |at )($numero)(?: (y media|y cuarto|menos cuarto))?(?: ?h(?:oras)?)?(?: ?(?:de|por) la (mañana|tarde|noche|madrugada)| ?([ap]\\.?m\\.?))?"),
+        con_parte: suelto(r"(\d{1,2}) ?(?:([ap]\.?m\.?)|h|(?:de|por) la (mañana|tarde|noche|madrugada))"),
+        mediodia: suelto("(?:al |a )?mediod[ií]a|noon"),
+        tarde: testarudo.js.regla("tarde|noche|^p", "i"),
+        madrugada: testarudo.js.regla("madrugada|^a", "i"),
+    }
+}
+
+/// Lo que se va encontrando, sin contar dos veces el mismo trozo del texto.
+priv struct Hallados { priv texto: str, priv l: Vec<Visto> }
+
+priv fn Hallados.apunta(mut h: Hallados, m: testarudo.js.Hallazgo, valor: str) {
+    let en = testarudo.js.a_trozo(h.texto, m.desde)
+    let fin = testarudo.js.a_trozo(h.texto, m.hasta)
+    for x in h.l { if en < x.en + testarudo.js.largo(x.de) && x.en < fin { return } }
+    h.l.push(Visto { valor: valor.clone(), de: testarudo.js.recorta(m.texto(h.texto)), en })
+}
+
+/// En el orden en que se leen.
+priv fn Hallados.ordenados(h: Hallados) -> Vec<Visto> {
+    let r = h.l.clone()
+    r.sort_by_key { x => x.en }
+    r
+}
+
+/// Las fechas que se dicen en un texto. `mes_primero`: 3/5 es el 5 de marzo, como en Estados Unidos.
+pub fn Fechas.fechas_en(f: Fechas, t: str, hoy: Dia, mes_primero: bool) -> Vec<Visto> {
+    let r = Hallados { texto: t.clone(), l: [] }
+    for (regla, como) in [
+        (f.iso.clone(), Forma.Iso), (f.barras.clone(), .Barras), (f.dia_y_mes.clone(), .DiaYMes), (f.mes_y_dia.clone(), .MesYDia),
+        (f.dentro.clone(), .Dentro), (f.pasado.clone(), .Pasado), (f.manana.clone(), .Manana), (f.hoy.clone(), .Hoy),
+        (f.de_semana.clone(), .DeSemana), (f.solo_dia.clone(), .SoloDia),
+    ] {
+        for m in regla.todas(t) {
+            let g: Vec<str> = [m.grupo(t, 1) ?? "", m.grupo(t, 2) ?? "", m.grupo(t, 3) ?? ""]
+            if f.que_dia(como, g, hoy, mes_primero) is .Some(d) { r.apunta(m, d.escrito()) }
+        }
+    }
+    r.ordenados()
+}
+
+/// Las maneras de decir una fecha.
+@derive(Copy, Eq)
+priv enum Forma { Iso, Barras, DiaYMes, MesYDia, Dentro, Pasado, Manana, Hoy, DeSemana, SoloDia }
+
+/// El día que es. `g`: los trozos de la expresión.
+priv fn Fechas.que_dia(f: Fechas, como: Forma, g: Vec<str>, hoy: Dia, mes_primero: bool) -> Option<Dia> {
+    match como {
+        .Iso => Dia.si_existe(a_numero(g[0]), a_numero(g[1]).to_i64() - 1, a_numero(g[2])),
+        .Barras => {
+            let al_reves = mes_primero && a_numero(g[0]) <= 12.0
+            let (d, m) = if al_reves { (g[1].clone(), g[0].clone()) } else { (g[0].clone(), g[1].clone()) }
+            Dia.si_existe(ano_entero(g[2], hoy), a_numero(m).to_i64() - 1, a_numero(d))
+        },
+        .DiaYMes => dia_del_mes(g[1], g[0], g[2], hoy),
+        .MesYDia => dia_del_mes(g[0], g[1], g[2], hoy),
+        .Dentro => {
+            let cada = if g[1].starts_with("s") || g[1].starts_with("S") || g[1].starts_with("w") || g[1].starts_with("W") { 7.0 } else { 1.0 }
+            let n = cifra(g[0]) ?? return .None
+            hoy.mas(n * cada)
+        },
+        .Pasado => hoy.mas(2.0),
+        .Manana => hoy.mas(1.0),
+        .Hoy => .Some(hoy),
+        .DeSemana => f.el_que_viene(g[0], g[1], hoy),
+        .SoloDia => {
+            for k in 0..62 {
+                let d = Dia { n: hoy.n + k.to_i64() }
+                if d.fecha().day.to_f64() == a_numero(g[0]) { return .Some(d) }
+            }
+            .None
+        },
+    }
+}
+
+priv fn a_numero(s: str) -> f64 { testarudo.dicho.numero_de(s) }
+
+/// Un año de dos cifras: hasta dentro de veinte años es de este siglo, y si no, del pasado.
+priv fn ano_entero(x: str, hoy: Dia) -> f64 {
+    let n = a_numero(x)
+    if x.len() != 2 { return n }
+    n + (if n > (hoy.ano() % 100 + 20).to_f64() { 1900.0 } else { 2000.0 })
+}
+
+/// Un día y un mes. Si no se dice el año, el primero que venga.
+priv fn dia_del_mes(mes: str, dia: str, ano: str, hoy: Dia) -> Option<Dia> {
+    let m = que_mes(mes) ?? return .None
+    let d = a_numero(dia)
+    if !ano.is_empty() { return Dia.si_existe(a_numero(ano), m, d) }
+    let v = Dia.si_existe(hoy.ano().to_f64(), m, d) ?? return .None
+    if v.n < hoy.n { Dia.si_existe((hoy.ano() + 1).to_f64(), m, d) } else { .Some(v) }
+}
+
+/// El primer jueves que venga. Si se dice «jueves 14», el primero que caiga en 14.
+priv fn Fechas.el_que_viene(f: Fechas, dice: str, numero: str, hoy: Dia) -> Option<Dia> {
+    let semana: i64 = -1
+    for k in 0..7 { if semana < 0 && f.dias[k].prueba(dice) { semana = k.to_i64() } }
+    for k in 1..370 {
+        let d = Dia { n: hoy.n + k.to_i64() }
+        if d.semana() == semana && (numero.is_empty() || d.fecha().day.to_f64() == a_numero(numero)) { return .Some(d) }
+    }
+    .None
+}
+
+/// Las horas: a las 10, 17:30, 5 de la tarde, 5pm, a mediodía.
+pub fn Fechas.horas_en(f: Fechas, t: str) -> Vec<Visto> {
+    let r = Hallados { texto: t.clone(), l: [] }
+    for m in f.con_minutos.todas(t) {
+        if es_precio(m.texto(t)) { continue } // «12.50» suele ser dinero
+        f.pon_hora(mut r, m, a_numero(m.grupo(t, 1) ?? ""), m.grupo(t, 2) ?? "00", m.grupo(t, 3) ?? m.grupo(t, 4) ?? "")
+    }
+    for m in f.con_letras.todas(t) {
+        let n = cifra(m.grupo(t, 1) ?? "") ?? continue
+        let y = m.grupo(t, 2) ?? ""
+        // La expresión no mira si va en mayúsculas, pero esto en JavaScript sí
+        let menos = y.contains("menos")
+        let minutos = if y.is_empty() { "00" } else if y.contains("media") { "30" } else if menos { "45" } else { "15" }
+        f.pon_hora(mut r, m, if menos { n - 1.0 } else { n }, minutos, m.grupo(t, 3) ?? m.grupo(t, 4) ?? "")
+    }
+    for m in f.con_parte.todas(t) {
+        f.pon_hora(mut r, m, a_numero(m.grupo(t, 1) ?? ""), "00", m.grupo(t, 2) ?? m.grupo(t, 3) ?? "")
+    }
+    for m in f.mediodia.todas(t) { f.pon_hora(mut r, m, 12.0, "00", "") }
+    r.ordenados()
+}
+
+/// Solo cifras y un punto en medio.
+priv fn es_precio(s: str) -> bool {
+    let .Ok(at) = try s.find(".") else { return false }
+    testarudo.js.son_cifras(s[..at].clone()) && testarudo.js.son_cifras(s[at + 1..].clone())
+}
+
+/// Apunta una hora, si existe. `parte`: «de la tarde» o «pm» suman doce.
+priv fn Fechas.pon_hora(f: Fechas, mut r: Hallados, m: testarudo.js.Hallazgo, hora: f64, minutos: str, parte: str) {
+    if !(hora >= 0.0 && hora < 24.0) || a_numero(minutos) > 59.0 { return }
+    let n = hora
+    if f.tarde.prueba(parte) && n < 12.0 { n += 12.0 }
+    if f.madrugada.prueba(parte) && n == 12.0 { n = 0.0 }
+    r.apunta(m, "${testarudo.js.con_ceros(n.to_i64(), 2)}:$minutos")
+}

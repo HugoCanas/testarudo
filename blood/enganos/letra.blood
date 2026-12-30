@@ -1,0 +1,61 @@
+/// Las condiciones que importan, con la frase tal cual y si está escrita en pequeño o en pálido.
+namespace testarudo.enganos
+
+/// Algo que se firma sin leer.
+priv struct Condicion { priv id: str, priv regla: testarudo.js.Regla, priv peso: Peso, priv dice: str }
+
+priv fn condiciones() -> Vec<Condicion> {
+    [
+        Condicion { id: "renueva", peso: .Ojo, dice: "Se renueva solo: si no lo cancelas, te vuelven a cobrar", regla: testarudo.js.regla(r"renovaci[oó]n autom[aá]tica|se renovar[aá](?! el contrato de trabajo)|renueva (de forma )?autom[aá]tica(mente)?|auto-?renew|renews? automatically", "i") },
+        Condicion { id: "prueba", peso: .Ojo, dice: "Lo gratis se acaba, y después se paga", regla: testarudo.js.regla(r"(prueba|trial|primer(os)? (mes|\d+ (d[ií]as|meses))|gratis (durante|los)|free for|first (month|\d+ (days|months)))[^.]{0,140}(despu[eé]s|luego|a partir|then|after|posteriormente)[^.]{0,90}(€|\$|£|\beur\b|euros?)", "i") },
+        Condicion { id: "permanencia", peso: .Ojo, dice: "Te obliga a quedarte un tiempo", regla: testarudo.js.regla(r"permanencia|compromiso m[ií]nimo|(m[ií]nimo|periodo) de \d+ meses|minimum (term|contract)", "i") },
+        Condicion { id: "penaliza", peso: .Ojo, dice: "Irte antes cuesta dinero", regla: testarudo.js.regla(r"penalizaci[oó]n|cargo por cancelaci[oó]n|coste de cancelaci[oó]n|early termination|cancellation fee", "i") },
+        Condicion { id: "nodevuelve", peso: .Ojo, dice: "No devuelven el dinero", regla: testarudo.js.regla(r"no (se )?(admiten|aceptan|realizan|hacen)( cambios (ni|o))? devoluciones|no (es )?reembolsable|non-?refundable|no refunds", "i") },
+        Condicion { id: "siniva", peso: .Dato, dice: "Al precio le falta el IVA", regla: testarudo.js.regla(r"iva no incluido|sin iva|\+ ?iva\b|m[aá]s iva|(excl\.?|excluding|plus|\+) ?vat", "i") },
+        Condicion { id: "gastos", peso: .Dato, dice: "Hay gastos que no están en el precio", regla: testarudo.js.regla(r"gastos de (gesti[oó]n|tramitaci[oó]n|manipulaci[oó]n)|(handling|service|booking) fee", "i") },
+        Condicion { id: "premium", peso: .Ojo, dice: "Llamar o escribir ahí cuesta dinero", regla: testarudo.js.regla(r"(sms|mensajes?|llamadas?)[^.]{0,30}(premium|tarificaci[oó]n)|\b(803|806|807|905|118\d\d)[ .\d]{3,}|coste (m[aá]ximo )?(de la )?llamada", "i") },
+        Condicion { id: "ceden", peso: .Dato, dice: "Pasan tus datos a otras empresas", regla: testarudo.js.regla(r"(ced(er|emos|eremos|idos)|compart(ir|imos|iremos|idos)|comunica(r|remos))[^.]{0,60}(terceros|socios|colaboradores|empresas del grupo)|share[^.]{0,60}(partners|third part)", "i") },
+    ]
+}
+
+/// De cada condición, el trozo más corto en el que sale.
+pub fn letra_pequena(p: Paginas, letras: Vec<Letra>, i: testarudo.dicho.Idioma) -> Vec<Hecho> {
+    let l: Vec<Hecho> = []
+    for c in p.firma {
+        if la_mas_corta(c.regla, letras) is .Some(k) {
+            l.push(Hecho {
+                id: c.id.clone(), peso: c.peso, dice: i.di(c.dice), cita: .Some(corta(la_frase(p, c.regla, letras[k].dice), 260)),
+                sel: letras[k].sel.clone(), porque: como_esta_escrita(letras[k], i),
+            })
+        }
+    }
+    l
+}
+
+priv fn la_mas_corta(r: testarudo.js.Regla, letras: Vec<Letra>) -> Option<u64> {
+    let gana: Option<u64> = .None
+    let mide: u64 = 0
+    for k in 0..letras.len() {
+        let suyo = testarudo.js.largo(letras[k].dice)
+        if (gana is .None || suyo < mide) && r.prueba(letras[k].dice) {
+            gana = .Some(k)
+            mide = suyo
+        }
+    }
+    gana
+}
+
+/// La frase que lo dice. Si está repartido en varias, el trozo entero.
+priv fn la_frase(p: Paginas, r: testarudo.js.Regla, dice: str) -> str {
+    for f in p.frases.parte(dice) { if r.prueba(f) { return f.clone() } }
+    dice.clone()
+}
+
+/// Si cuesta leerla, por qué.
+priv fn como_esta_escrita(x: Letra, i: testarudo.dicho.Idioma) -> str {
+    let pequena = x.px < 12.0
+    let palida = if x.contraste is .Some(c) { c < 3.5 } else { false }
+    if pequena && palida { return i.di("Está escrito en pequeño y casi del color del fondo.") }
+    if pequena { return i.con_uno("Está escrito en pequeño ({0} píxeles).", testarudo.js.de_numero(testarudo.js.redondea(x.px))) }
+    if palida { i.di("Está escrito casi del color del fondo.") } else { "" }
+}

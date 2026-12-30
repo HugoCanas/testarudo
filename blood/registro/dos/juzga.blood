@@ -1,0 +1,125 @@
+/// Las funciones de juzga.mjs. Lo que en JavaScript son dos funciones que se le pasan (`corto` y `pesa`), aquí llega ya
+/// contestado para cada foto.
+namespace testarudo.registro.dos
+
+pub fn de_juzga(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Env, std.sys.Fs }
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    match f {
+        "juzga.VE" => .Some(de_clases()),
+        "juzga.SUELTAS" => .Some(testarudo.js.de_textos(testarudo.juzga.frases_sueltas())),
+        "juzga.deAxe" => .Some(de_axe(a, idioma_en(a, 3))),
+        "juzga.deLoLeido" => .Some(de_lo_leido(a, idioma_en(a, 1))),
+        "juzga.sinTitulo" => .Some(testarudo.js.de_logico(testarudo.juzga.sin_titulo(testarudo.js.texto_en(a, 0)?))),
+        "juzga.deSiMisma" => .Some(de_si_misma(a, testarudo.js.partes_de(testarudo.js.zona_de_aqui(), momento_en(a, 2)?), idioma_en(a, 3))),
+        "juzga.secretos" => .Some(testarudo.js.de_lista([de_secreto(s) for s in testarudo.juzga.secretos(testarudo.js.texto_en(a, 0)?)])),
+        "juzga.nombra" => .Some(testarudo.js.de_texto(testarudo.juzga.nombra(testarudo.js.texto_en(a, 0)?, idioma_en(a, 1)))),
+        "juzga.deCasa" => .Some(testarudo.js.de_logico(testarudo.juzga.de_casa(testarudo.js.texto_en(a, 0)?)?)),
+        "juzga.NO_TOCAR" => .Some(testarudo.js.de_logico(testarudo.juzga.no_tocar().prueba(testarudo.js.texto_en(a, 0)?))),
+        "juzga.vetos" => {
+            let v = testarudo.juzga.Vetos.de(testarudo.js.texto_en(a, 0)?, testarudo.js.texto_en(a, 1)?)?
+            let rutas = if a.at_view(2) is .Some(l) { textos_de(l) } else { [] }
+            .Some(testarudo.js.de_lista([testarudo.js.de_logico(v.veta(r)) for r in rutas]))
+        },
+        _ => .None,
+    }
+}
+
+priv fn de_clases() -> std.json.Value {
+    let o = std.json.object()
+    for c in testarudo.juzga.clases() {
+        testarudo.js.pon(mut o, c.id, testarudo.js.de_lista([
+            testarudo.js.de_logico(c.roto), testarudo.js.de_texto(c.nombre), testarudo.js.de_texto(c.importa),
+            testarudo.js.de_texto(c.arreglo),
+        ]))
+    }
+    o.finish()
+}
+
+priv fn de_axe(a: std.json.Value, i: testarudo.dicho.Idioma) -> std.json.Value {
+    let regla = a.at_view(0) ?? return testarudo.js.indefinido()
+    let nodo = a.at_view(1) ?? return testarudo.js.indefinido()
+    let contraste: Option<(f64, str)> = match campo(nodo, "contraste") {
+        .Some(d) => .Some((numero_o_nada(d, "contrastRatio") ?? std.f64.NAN, texto(d, "expectedContrastRatio"))),
+        .None => .None,
+    }
+    let quien = testarudo.js.dado(a, 2)
+    let x = testarudo.juzga.DeAxe {
+        regla: texto(regla, "id"), impacto: texto(regla, "impact"), ayuda: texto(regla, "help"), sel: texto(nodo, "sel"), contraste,
+    }
+    let llama = if quien is .Some(q) { texto(q, "quien") } else { "" }
+    let html: Option<str> = if quien is .Some(q) { texto_o_nada(q, "html") } else { .None }
+    match testarudo.juzga.de_axe(x, llama, html, i) {
+        .Some(m) => de_mal(m, ["quien", "dice", "html", "sel"]),
+        .None => testarudo.js.indefinido(),
+    }
+}
+
+priv fn de_lo_leido(a: std.json.Value, i: testarudo.dicho.Idioma) -> std.json.Value {
+    let o = a.at_view(0) ?? return testarudo.js.indefinido()
+    let fotos = [testarudo.juzga.Foto {
+        src: texto(x, "src"), rota: es_cierto(x, "rota"), se_ve: numero_o_nada(x, "seVe") ?? std.f64.NAN,
+        mide: numero_o_nada(x, "mide") ?? std.f64.NAN, sel: texto_o_nada(x, "sel"),
+    } for x in lista_de(o, "imagenes")]
+    let sueltos = [testarudo.juzga.Suelto { texto: texto(x, "texto"), sel: texto_o_nada(x, "sel") } for x in lista_de(o, "sueltos")]
+    let faltas = [testarudo.juzga.Falta { mal: texto(x, "mal"), bien: texto(x, "bien"), sel: texto_o_nada(x, "sel") } for x in lista_de(o, "faltas")]
+    let pesos = lista_de(o, "imagenes")
+    let l = testarudo.juzga.de_lo_leido(sueltos, faltas, fotos, { u => testarudo.js.mayusculas(u) }, { u => lo_que_pesa(pesos, u) }, i)
+    testarudo.js.de_lista([de_mal(m, match m.tipo {
+        "relleno" => ["quien", "sel"],
+        "faltas" => ["quien", "dice", "sel"],
+        "imagen" => ["dice", "sel", "src"],
+        _ => ["dice", "pesa", "mide", "seVe", "sel"],
+    }) for m in l])
+}
+
+/// Lo que ocupa esa foto, si se sabe.
+priv fn lo_que_pesa(fotos: Vec<std.json.Value>, u: str) -> Option<f64> {
+    for x in fotos { if texto(x, "src") == u { return numero_o_nada(x, "pesa") } }
+    .None
+}
+
+priv fn de_si_misma(a: std.json.Value, hoy: testarudo.js.Partes, i: testarudo.dicho.Idioma) -> std.json.Value {
+    let x = a.at_view(0) ?? return testarudo.js.indefinido()
+    let donde = a.at_view(1) ?? return testarudo.js.indefinido()
+    let ficha = testarudo.juzga.Ficha {
+        titulo: texto(x, "titulo"), lengua: texto(x, "lengua"), descripcion: texto(x, "descripcion"), foto: texto(x, "foto"),
+        icono: texto(x, "icono"), movil: es_cierto(x, "movil"), raro: es_cierto(x, "raro"), noindex: es_cierto(x, "noindex"),
+        es: numero_o_nada(x, "es") ?? std.f64.NAN, en: numero_o_nada(x, "en") ?? std.f64.NAN, anio: numero_o_nada(x, "anio"),
+    }
+    let sitio = testarudo.juzga.Sitio { casera: es_cierto(donde, "casera"), portada: es_cierto(donde, "portada") }
+    testarudo.js.de_lista([de_mal(m, if m.dice is .Some(_) { ["dice"] } else { [] }) for m in testarudo.juzga.de_si_misma(ficha, sitio, hoy, i)])
+}
+
+/// `[tipo, { … }]`, con las claves que lleva en JavaScript, aunque no tengan nada.
+priv fn de_mal(m: testarudo.juzga.Mal, claves: Vec<str>) -> std.json.Value {
+    let o = std.json.object()
+    for c in claves {
+        testarudo.js.pon(mut o, c, match c {
+            "quien" => de_quiza(m.quien),
+            "dice" => de_quiza(m.dice),
+            "html" => de_quiza(m.html),
+            "sel" => de_quiza(m.sel),
+            "src" => de_quiza(m.src),
+            "pesa" => de_numero_o_nada(m.pesa),
+            "mide" => de_numero_o_nada(m.mide),
+            _ => de_numero_o_nada(m.se_ve),
+        })
+    }
+    testarudo.js.de_lista([testarudo.js.de_texto(m.tipo), o.finish()])
+}
+
+priv fn de_numero_o_nada(x: Option<f64>) -> std.json.Value {
+    match x {
+        .Some(n) => testarudo.js.de_decimal(n),
+        .None => testarudo.js.indefinido(),
+    }
+}
+
+priv fn de_secreto(s: testarudo.juzga.Secreto) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "de", testarudo.js.de_texto(s.de))
+    testarudo.js.pon(mut o, "clave", testarudo.js.de_texto(s.clave))
+    testarudo.js.pon(mut o, "sitio", testarudo.js.de_decimal(s.sitio.to_f64()))
+    o.finish()
+}

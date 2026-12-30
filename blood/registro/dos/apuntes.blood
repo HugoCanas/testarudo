@@ -1,0 +1,146 @@
+/// Las funciones de apuntes.mjs. Van en tandas, porque preparar las expresiones cuesta más que usarlas.
+namespace testarudo.registro.dos
+
+pub fn de_apuntes(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs }
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    let l = tanda(a)
+    let z = testarudo.js.zona_de_aqui()
+    match f {
+        "apuntes.fechasEn" => {
+            let r = testarudo.apuntes.Fechas.new()
+            .Some(testarudo.js.de_lista([
+                de_vistos(r.fechas_en(testarudo.js.texto_en(x, 0)?, dia_en(z, x, 1)?, es_cierto_en(x, 2))) for x in l
+            ]))
+        },
+        "apuntes.horasEn" => {
+            let r = testarudo.apuntes.Fechas.new()
+            .Some(testarudo.js.de_lista([de_vistos(r.horas_en(testarudo.js.texto_en(x, 0)?)) for x in l]))
+        },
+        "apuntes.parteNombre" => {
+            let c = testarudo.apuntes.Cosas.new(hoy_en(z))
+            .Some(testarudo.js.de_lista([de_persona(c.parte_nombre(testarudo.js.texto_en(x, 0)?)) for x in l]))
+        },
+        "apuntes.claseDe" => {
+            let c = testarudo.apuntes.Clases.new()
+            .Some(testarudo.js.de_lista([de_clase(c.clase_de(casilla_en(x.at_view(0) ?? continue))) for x in l]))
+        },
+        "apuntes.reparte" => {
+            let r = testarudo.apuntes.Apuntes.new(hoy_en(z))
+            .Some(testarudo.js.de_lista([
+                de_puestos(r.reparte(testarudo.js.texto_en(x, 0)?, casillas_en(x, 1), dia_en(z, x, 2)?, es_cierto_en(x, 3))?) for x in l
+            ]))
+        },
+        "apuntes.encargo" => {
+            let r = testarudo.apuntes.Apuntes.new(hoy_en(z))
+            .Some(testarudo.js.de_lista([de_encargo(r, x, dia_en(z, x, 3)?)? for x in l]))
+        },
+        _ => .None,
+    }
+}
+
+/// El día de hoy de verdad.
+priv fn hoy_en(z: time.TimeZone) -> testarudo.apuntes.Dia needs { std.sys.Clock } {
+    testarudo.apuntes.Dia.de(testarudo.js.partes_de(z, std.time.wall_ns() / 1_000_000))
+}
+
+priv fn casillas_en(a: std.json.Value, i: u64) -> Vec<testarudo.apuntes.Campo> {
+    let r: Vec<testarudo.apuntes.Campo> = []
+    if testarudo.js.dado(a, i) is .Some(l) { for k in 0..l.len() { if l.at_view(k) is .Some(x) { r.push(casilla_en(x)) } } }
+    r
+}
+
+priv fn casilla_en(x: std.json.Value) -> testarudo.apuntes.Campo {
+    testarudo.apuntes.Campo {
+        tipo: texto_o_nada(x, "tipo") ?? "text", nombre: texto(x, "nombre"), auto: texto(x, "auto"), min: texto(x, "min"),
+        max: texto(x, "max"), patron: texto(x, "patron"), largo: numero_o_nada(x, "largo"), opciones: textos_o_nada(x, "opciones"),
+        rotulos: textos_o_nada(x, "rotulos"), grupo: texto_o_nada(x, "grupo"), rotulo: texto(x, "rotulo"),
+    }
+}
+
+/// `{ nombre, apellidos }`
+priv fn de_persona(p: testarudo.apuntes.Persona) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "nombre", testarudo.js.de_texto(p.nombre))
+    testarudo.js.pon(mut o, "apellidos", testarudo.js.de_texto(p.apellidos))
+    o.finish()
+}
+
+priv fn de_clase(c: testarudo.apuntes.Clase) -> std.json.Value {
+    testarudo.js.de_texto(match c {
+        .Nunca => "nunca",
+        .Marca => "marca",
+        .Opcion => "opcion",
+        .Fecha => "fecha",
+        .Hora => "hora",
+        .Correo => "correo",
+        .Telefono => "telefono",
+        .Web => "web",
+        .Postal => "postal",
+        .Dni => "dni",
+        .Iban => "iban",
+        .Nombre => "nombre",
+        .Apellidos => "apellidos",
+        .Numero => "numero",
+        .Largo => "largo",
+        .Otro => "otro",
+    })
+}
+
+/// `[{ i, valor, dice, casilla, de?, mira? }]`
+priv fn de_puestos(l: Vec<testarudo.apuntes.Puesto>) -> std.json.Value {
+    let r: Vec<std.json.Value> = []
+    for x in l {
+        let o = std.json.object()
+        testarudo.js.pon(mut o, "i", testarudo.js.de_decimal(x.i.to_f64()))
+        testarudo.js.pon(mut o, "valor", if x.si { testarudo.js.de_logico(true) } else { testarudo.js.de_texto(x.valor) })
+        testarudo.js.pon(mut o, "dice", testarudo.js.de_texto(x.dice))
+        testarudo.js.pon(mut o, "casilla", testarudo.js.de_texto(x.casilla))
+        if x.de is .Some(de) { testarudo.js.pon(mut o, "de", testarudo.js.de_texto(de)) }
+        if x.mira { testarudo.js.pon(mut o, "mira", testarudo.js.de_logico(true)) }
+        r.push(o.finish())
+    }
+    testarudo.js.de_lista(r)
+}
+
+/// Lo que se le pregunta a la IA y, de cada contestación del último argumento, lo que se da por bueno.
+priv fn de_encargo(a: testarudo.apuntes.Apuntes, x: std.json.Value, hoy: testarudo.apuntes.Dia) -> std.json.Value
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    let hechos: Vec<testarudo.apuntes.Puesto> = []
+    if testarudo.js.dado(x, 2) is .Some(l) {
+        for k in 0..l.len() {
+            if l.at_view(k) is .Some(h) {
+                hechos.push(testarudo.apuntes.Puesto { i: (entero_o_nada(h, "i") ?? 0).to_u64(), dice: texto(h, "dice"), casilla: "" })
+            }
+        }
+    }
+    let e = a.encargo(testarudo.js.texto_en(x, 0)?, casillas_en(x, 1), hechos, hoy, es_cierto_en(x, 4)) ?? return testarudo.js.indefinido()
+    let leidos: Vec<std.json.Value> = []
+    for dicho in if x.at_view(5) is .Some(l) { textos_de(l) } else { [] } { leidos.push(de_puestos(a.lee(e, dicho)?)) }
+    testarudo.js.de_lista([
+        testarudo.js.de_texto(e.ordenes()), testarudo.js.de_texto(e.pregunta()), e.forma(), testarudo.js.de_lista(leidos),
+    ])
+}
+
+/// El día de un `Date`, en el reloj de aquí.
+priv fn dia_en(z: time.TimeZone, a: std.json.Value, i: u64) -> testarudo.apuntes.Dia fails { testarudo.js.MalPedido } {
+    testarudo.apuntes.Dia.de(testarudo.js.partes_de(z, momento_en(a, i)?))
+}
+
+/// Si el argumento es `true`.
+priv fn es_cierto_en(a: std.json.Value, i: u64) -> bool {
+    if testarudo.js.dado(a, i) is .Some(x) { x.as_bool() ?? false } else { false }
+}
+
+/// `[{ valor, de, en }]`
+priv fn de_vistos(l: Vec<testarudo.apuntes.Visto>) -> std.json.Value {
+    let r: Vec<std.json.Value> = []
+    for x in l {
+        let o = std.json.object()
+        testarudo.js.pon(mut o, "valor", testarudo.js.de_texto(x.valor))
+        testarudo.js.pon(mut o, "de", testarudo.js.de_texto(x.de))
+        testarudo.js.pon(mut o, "en", testarudo.js.de_decimal(x.en.to_f64()))
+        r.push(o.finish())
+    }
+    testarudo.js.de_lista(r)
+}

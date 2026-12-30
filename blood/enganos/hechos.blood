@@ -1,0 +1,42 @@
+/// Lo que se dice de un mensaje, una dirección o una página: cada cosa con su prueba. Son hechos, no acusaciones.
+namespace testarudo.enganos
+
+/// Cuánto pesa una cosa.
+@derive(Copy, Eq)
+pub enum Peso {
+    /// Basta para no fiarse
+    No
+    /// Hay que ir con cuidado
+    Ojo
+    /// Es buena señal
+    Bien
+    /// Solo se cuenta
+    Dato
+}
+
+/// Una cosa que se ha visto.
+pub struct Hecho {
+    /// Qué es, en una palabra: `imita`, `pide`…
+    pub id: str
+    pub peso: Peso
+    /// Lo que se le dice a la persona
+    pub dice: str
+    /// Por qué importa, si hace falta explicarlo
+    pub porque: str = ""
+    /// De qué marca se trata
+    pub marca: Option<str> = .None
+    /// La prueba: el trozo del mensaje o de la página
+    pub cita: Option<str> = .None
+    /// Dónde está en la página
+    pub sel: Option<str> = .None
+    /// En qué web
+    pub donde: Option<str> = .None
+    /// Si es una de las estafas de siempre
+    pub cuento: bool = false
+}
+
+/// `corta(t, n)`: el texto, y si pasa de `n` letras, unas pocas menos y unos puntos suspensivos.
+priv fn corta(t: str, n: u64) -> str {
+    if testarudo.js.largo(t) <= n { return t.clone() }
+    "${testarudo.js.recorta_fin(testarudo.js.corta(t, 0, n.to_i64() - 1))}…"
+}

@@ -1,0 +1,53 @@
+/// El resultado de «¿Me fío?», para leerlo en la terminal o en un chat.
+namespace testarudo.mefio
+
+/// Lo que ha pasado al abrir un enlace: `para`, si pedía demostrar que se es una persona, y `cae`, por qué no se ha abierto.
+pub struct Abierta { pub para: bool, pub cae: str }
+
+/// Todo lo que se sabe del mensaje.
+pub struct Resultado {
+    pub titulo: str
+    pub hechos: Vec<testarudo.enganos.Hecho>
+    pub abiertas: Vec<Abierta>
+    /// Por qué no se ha podido abrir nada
+    pub sin_abrir: str
+    pub consejos: Vec<str>
+}
+
+pub fn en_texto(r: Resultado, i: testarudo.dicho.Idioma) -> str {
+    let l: Vec<str> = [testarudo.js.mayusculas(r.titulo), ""]
+    let importan = [h.clone() for h in r.hechos if h.peso != .Dato]
+    let datos = [h.clone() for h in r.hechos if h.peso == .Dato]
+    let caben: u64 = if importan.is_empty() { 8 } else { 4 }
+    for h in importan { pon_hecho(h, i, mut l) }
+    for k in 0..std.num.min(caben, datos.len()) { pon_hecho(datos[k], i, mut l) }
+    for a in r.abiertas {
+        if a.para { l.push("· ${i.di("La web quiere comprobar que eres una persona, y ahí me paro: no la he visto por dentro.")}") } else if !a.cae.is_empty() { l.push("· ${a.cae}") }
+    }
+    if !r.sin_abrir.is_empty() { l.push("· ${r.sin_abrir}") }
+    l.push("")
+    l.push(i.di("Qué hacer:"))
+    for x in r.consejos { l.push("→ $x") }
+    std.text.join(l, "\n")
+}
+
+/// Un hecho, con su señal, y debajo su explicación y su prueba.
+priv fn pon_hecho(h: testarudo.enganos.Hecho, i: testarudo.dicho.Idioma, mut l: Vec<str>) {
+    let senal = match h.peso {
+        .No => "✘",
+        .Ojo => "!",
+        .Bien => "✔",
+        .Dato => "·",
+    }
+    l.push("$senal ${h.dice}.")
+    if !h.porque.is_empty() { l.push("  ${h.porque}") }
+    if h.cita is .Some(c) && !c.is_empty() { l.push("  ${i.con_uno("«{0}»", sin_comillas(c))}") }
+}
+
+/// Las citas van entre comillas: si ya las traían, se quitan antes.
+priv fn sin_comillas(c: str) -> str {
+    let desde: u64 = if c.starts_with("«") { 2 } else if c.starts_with("“") { 3 } else { 0 }
+    let r = c[desde..].clone()
+    let hasta = r.len() - (if r.ends_with("»") { 2 } else if r.ends_with("”") { 3 } else { 0 })
+    r[..hasta].clone()
+}

@@ -1,0 +1,146 @@
+/// Quién se entera de que has entrado en una página, y las prisas de mentira al comprar.
+namespace testarudo.enganos
+
+/// Los que siguen a la gente de web en web, y los que graban lo que hace. Prepararlos cuesta más que usarlos.
+pub struct Mirones {
+    priv miran: Vec<(str, testarudo.js.Regla)>
+    priv graban: Vec<(str, testarudo.js.Regla)>
+}
+
+pub fn Mirones.new() -> Mirones {
+    Mirones {
+        miran: [
+            ("Google", testarudo.js.regla(r"(^|\.)(google-analytics|googletagmanager|doubleclick|googleadservices|googlesyndication|analytics\.google)\.(com|net)$", "")),
+            ("Meta (Facebook e Instagram)", testarudo.js.regla(r"(^|\.)(facebook\.net|facebook\.com)$", "")),
+            ("TikTok", testarudo.js.regla(r"(^|\.)(analytics\.tiktok|tiktok)\.com$|(^|\.)ttwstatic\.com$", "")),
+            ("Microsoft", testarudo.js.regla(r"(^|\.)(bat\.bing\.com|clarity\.ms|adnxs\.com)$", "")),
+            ("X", testarudo.js.regla(r"(^|\.)(ads-twitter|analytics\.twitter)\.com$", "")),
+            ("LinkedIn", testarudo.js.regla(r"(^|\.)(licdn|ads\.linkedin)\.com$", "")),
+            ("Snapchat", testarudo.js.regla(r"(^|\.)(sc-static\.net|tr\.snapchat\.com)$", "")),
+            ("Pinterest", testarudo.js.regla(r"(^|\.)(ct\.pinterest\.com|pinimg\.com)$", "")),
+            ("Amazon", testarudo.js.regla(r"(^|\.)amazon-adsystem\.com$", "")),
+            ("Criteo", testarudo.js.regla(r"(^|\.)criteo\.(com|net)$", "")),
+            ("Taboola", testarudo.js.regla(r"(^|\.)taboola\.com$", "")),
+            ("Outbrain", testarudo.js.regla(r"(^|\.)outbrain\.com$", "")),
+            ("Adobe", testarudo.js.regla(r"(^|\.)(demdex\.net|omtrdc\.net)$", "")),
+            ("Yandex", testarudo.js.regla(r"(^|\.)yandex\.(ru|com)$", "")),
+            ("Comscore", testarudo.js.regla(r"(^|\.)scorecardresearch\.com$", "")),
+            ("HubSpot", testarudo.js.regla(r"(^|\.)(hs-analytics|hubspot|hs-scripts)\.(net|com)$", "")),
+            ("Klaviyo", testarudo.js.regla(r"(^|\.)klaviyo\.com$", "")),
+            ("PubMatic", testarudo.js.regla(r"(^|\.)pubmatic\.com$", "")),
+            ("Magnite", testarudo.js.regla(r"(^|\.)rubiconproject\.com$", "")),
+            ("Adform", testarudo.js.regla(r"(^|\.)adform\.net$", "")),
+            ("Teads", testarudo.js.regla(r"(^|\.)teads\.tv$", "")),
+            ("Quantcast", testarudo.js.regla(r"(^|\.)(quantserve|quantcount)\.com$", "")),
+        ],
+        graban: [
+            ("Hotjar", testarudo.js.regla(r"(^|\.)hotjar\.(com|io)$", "")),
+            ("Microsoft Clarity", testarudo.js.regla(r"(^|\.)clarity\.ms$", "")),
+            ("FullStory", testarudo.js.regla(r"(^|\.)fullstory\.com$", "")),
+            ("Mouseflow", testarudo.js.regla(r"(^|\.)mouseflow\.com$", "")),
+            ("Smartlook", testarudo.js.regla(r"(^|\.)smartlook\.(com|cloud)$", "")),
+            ("Lucky Orange", testarudo.js.regla(r"(^|\.)luckyorange\.(com|net)$", "")),
+            ("LogRocket", testarudo.js.regla(r"(^|\.)(logrocket|lr-ingest)\.(com|io)$", "")),
+            ("Yandex Metrica", testarudo.js.regla(r"(^|\.)mc\.yandex\.ru$", "")),
+        ],
+    }
+}
+
+/// `hosts`: a quién ha pedido cosas la página nada más abrirse, sin haber aceptado nada.
+pub fn quien_mira(m: Mirones, hosts: Vec<str>, i: testarudo.dicho.Idioma) -> Vec<Hecho> {
+    let l: Vec<Hecho> = []
+    let graban = los_que_estan(m.graban, hosts)
+    let miran = los_que_estan(m.miran, hosts)
+    if !graban.is_empty() {
+        l.push(Hecho {
+            id: "graban", peso: .Dato, dice: i.di("Graba lo que haces en la página: dónde pulsas y por dónde mueves el ratón"), porque: i.con_uno("Con {0}, y ha empezado antes de que aceptes nada.", testarudo.dicho.junta(graban, i.di("y"))),
+        })
+    }
+    if !miran.is_empty() {
+        l.push(Hecho {
+            id: "miran", peso: .Dato, dice: i.con_uno("Sin que aceptes nada, ya saben que has entrado: {0}", testarudo.dicho.junta(miran, i.di("y"))),
+            porque: i.di("En Europa hay que pedirte permiso antes."),
+        })
+    }
+    l
+}
+
+priv fn los_que_estan(l: Vec<(str, testarudo.js.Regla)>, hosts: Vec<str>) -> Vec<str> {
+    let r: Vec<str> = []
+    for (nombre, regla) in l { for h in hosts { if regla.prueba(h) { r.push(nombre.clone()); break } } }
+    r
+}
+
+/// Una cuenta atrás, en segundos, vista como varias personas distintas.
+pub struct Cuenta {
+    /// Lo que marcaba la primera vez y lo que marca al entrar otra vez, `pasan` segundos después
+    pub antes: f64
+    pub ahora: f64
+    pub pasan: f64
+    /// Lo que marcaría mañana, y al mover el reloj del navegador `mueve` segundos
+    pub manana: Option<f64> = .None
+    pub luego: f64 = std.f64.NAN
+    pub mueve: Option<f64> = .None
+    pub dice: str
+}
+
+/// Un número que mete prisa: lo que pone con un azar bajo, repetido, y con uno alto.
+pub struct Apuro {
+    /// `viendo`, `quedan` o `vendidos`
+    pub id: str
+    pub dice: str
+    pub bajo: f64
+    pub bajo2: f64
+    pub alto: Option<f64>
+}
+
+/// Lo que se ve al abrir la página como varias personas distintas.
+pub fn trucos(cuenta: Option<Cuenta>, numeros: Vec<Apuro>, i: testarudo.dicho.Idioma) -> Vec<Hecho> {
+    let l: Vec<Hecho> = []
+    if cuenta is .Some(c) {
+        if c.pasan >= 15.0 && (c.ahora - c.antes).abs() <= 3.0 {
+            l.push(Hecho {
+                id: "cuenta", peso: .Ojo, dice: i.di("La cuenta atrás empieza de nuevo con cada persona que entra"),
+                porque: i.con("La he abierto dos veces, como dos personas distintas y con {0} segundos de diferencia: las dos veces marcaba {1}. Si fuera de verdad, la segunda marcaría menos.", [testarudo.js.de_numero(c.pasan), en_tiempo(c.antes, i)]), cita: .Some(c.dice.clone()),
+            })
+        } else if acaba_todos_los_dias(c) {
+            l.push(Hecho {
+                id: "diaria", peso: .Ojo, dice: i.di("La oferta «acaba» todos los días"), porque: i.con_uno("He adelantado un día el reloj del navegador y la cuenta atrás vuelve a marcar lo mismo, {0}. Mañana seguirá ahí.", en_tiempo(c.antes, i)),
+                cita: .Some(c.dice.clone()),
+            })
+        }
+    }
+    for x in numeros {
+        let alto = x.alto ?? continue
+        if x.bajo != x.bajo2 || alto == x.bajo { continue }
+        l.push(Hecho {
+            id: "inventado", peso: .Ojo, dice: i.di(match x.id {
+                "viendo" => "El número de personas que lo están mirando es inventado",
+                "quedan" => "Los que «quedan» son un número inventado",
+                _ => "Los que «se han vendido» son un número inventado",
+            }),
+            porque: i.con("Lo saca tu propio navegador al azar: con un azar bajo pone {0}, y con uno alto, {1}.", [testarudo.js.de_numero(x.bajo), testarudo.js.de_numero(alto)]), cita: .Some(x.dice.clone()),
+        })
+    }
+    l
+}
+
+/// Si al mover el reloj baja, pero al día siguiente vuelve a marcar lo mismo.
+priv fn acaba_todos_los_dias(c: Cuenta) -> bool {
+    let manana = c.manana ?? return false
+    (c.luego - (c.antes - (c.mueve ?? 7200.0))).abs() <= 8.0 && (manana - c.antes).abs() <= 8.0
+}
+
+/// Unos segundos, dichos como los diría una persona.
+priv fn en_tiempo(segundos: f64, i: testarudo.dicho.Idioma) -> str {
+    let s = segundos
+    if s >= 86400.0 {
+        return i.con("{0} días y {1} horas", [entera(s / 86400.0), entera(s % 86400.0 / 3600.0)])
+    }
+    if s >= 3600.0 { return i.con("{0} h y {1} min", [entera(s / 3600.0), entera(s % 3600.0 / 60.0)]) }
+    let quedan = testarudo.js.de_numero(s % 60.0)
+    "${entera(s / 60.0)}:${if quedan.len() < 2 { "0" } else { "" }}$quedan"
+}
+
+/// `Math.floor(n)`, escrito.
+priv fn entera(n: f64) -> str { testarudo.js.de_numero(n.floor()) }

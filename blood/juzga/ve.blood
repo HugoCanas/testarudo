@@ -1,0 +1,248 @@
+/// Lo que puede salir en un vistazo. La lista es la misma de juzga.mjs.
+namespace testarudo.juzga
+
+/// Una clase de fallo: cómo se llama, por qué importa y cómo se arregla.
+pub struct Clase {
+    pub id: str
+    /// Si está roto, o solo es mejorable
+    pub roto: bool
+    pub nombre: str
+    pub importa: str
+    pub arreglo: str
+}
+
+/// Todas, en el orden en que se enseñan.
+pub fn clases() -> Vec<Clase> {
+    [
+        Clase {
+            id: "clave", roto: true, nombre: "Hay una clave secreta a la vista",
+            importa: "Cualquiera que abra la web puede copiarla y usarla. Si es de pago, la pagas tú.",
+            arreglo: "Anúlala en la página donde la creaste y haz otra. La nueva va en tu servidor, nunca en el código que recibe el navegador.",
+        },
+        Clase {
+            id: "vacia", roto: true, nombre: "Se abre en blanco",
+            importa: "Quien entra no ve nada.",
+            arreglo: "Ábrela, pulsa F12 y mira en Consola qué error sale.",
+        },
+        Clase {
+            id: "pagina", roto: true, nombre: "Enlaces a páginas que no existen",
+            importa: "Quien pulsa se encuentra un error y se va.",
+            arreglo: "Corrige la dirección o quita el enlace. Si la página sale al pulsar pero no al recargarla, el problema es el alojamiento: hay que decirle que todas las direcciones abran index.html.",
+        },
+        Clase {
+            id: "abrir", roto: true, nombre: "Sale un error al abrir",
+            importa: "Cuando salta un error, lo que venía detrás no se hace: puede faltar algo en la página, o que un botón no funcione.",
+            arreglo: "Ve a la línea que pone y mira qué se usa ahí antes de que exista.",
+        },
+        Clase {
+            id: "pulsar", roto: true, nombre: "Sale un error al pulsar",
+            importa: "Quien pulsa espera que pase algo, y se queda a medias.",
+            arreglo: "Púlsalo con la consola abierta (F12) y mira en qué línea salta.",
+        },
+        Clase {
+            id: "formulario", roto: true, nombre: "Un formulario que no llega a ningún sitio",
+            importa: "Quien lo rellena cree que te ha escrito, y tú no te enteras.",
+            arreglo: "Haz que envíe lo escrito a tu servidor. Si tu web no tiene servidor, hay servicios que te lo mandan al correo, como Formspree o Web3Forms: te dan una dirección y va en el action del formulario.",
+        },
+        Clase {
+            id: "local", roto: true, nombre: "Busca cosas en tu propio ordenador",
+            importa: "Pide algo a localhost, que es el ordenador de quien la abre. En el tuyo funciona y en los demás no.",
+            arreglo: "Pon la dirección pública de tu servidor en la configuración de la web y vuelve a publicarla.",
+        },
+        Clase {
+            id: "servidor", roto: true, nombre: "El servidor falla",
+            importa: "La página pide algo a tu servidor y él no contesta bien, así que lo que venía de ahí no sale.",
+            arreglo: "Mira si está en marcha y qué error apuntó a esa hora.",
+        },
+        Clase {
+            id: "falta", roto: true, nombre: "Pide un archivo que no está",
+            importa: "Se queda sin su aspecto, su letra o parte de lo que hace.",
+            arreglo: "Comprueba el nombre, con sus mayúsculas, y que el archivo se haya subido.",
+        },
+        Clase {
+            id: "imagen", roto: true, nombre: "Fotos que no se ven",
+            importa: "Sale un hueco o el dibujo de foto rota.",
+            arreglo: "Comprueba el nombre, con sus mayúsculas, y que la foto se haya subido.",
+        },
+        Clase {
+            id: "fondo", roto: true, nombre: "Fotos de fondo que no están",
+            importa: "Donde tendría que estar la foto sale un hueco o un color liso.",
+            arreglo: "Comprueba el nombre, con sus mayúsculas, y que la foto se haya subido.",
+        },
+        Clase {
+            id: "relleno", roto: true, nombre: "Se leen cosas que no tendrían que salir",
+            importa: "Son restos de programación o textos de relleno. Dan la impresión de que la web no funciona.",
+            arreglo: "Mira qué dato falta en ese sitio y pon algo para cuando no lo haya.",
+        },
+        Clase {
+            id: "ancho", roto: true, nombre: "No cabe en un móvil",
+            importa: "Hay que mover la página de lado para leerla.",
+            arreglo: "Quita el ancho fijo a lo que se sale (width en píxeles) y pon max-width: 100%. Si es una tabla, métela en una caja con overflow-x: auto.",
+        },
+        Clase {
+            id: "movil", roto: true, nombre: "No está preparada para móviles",
+            importa: "En un móvil sale todo diminuto.",
+            arreglo: "Pon esto en la cabecera (head): <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
+        },
+        Clase {
+            id: "ancla", roto: true, nombre: "Enlaces que no hacen nada",
+            importa: "Se pulsan y no pasa nada.",
+            arreglo: "Ponles la dirección buena. Si llevan a un sitio de la misma página, comprueba que haya algo con ese id.",
+        },
+        Clase {
+            id: "insegura", roto: true, nombre: "La dirección no es segura",
+            importa: "El navegador avisa a quien entra de que no se fíe, y lo que escriba se puede leer por el camino.",
+            arreglo: "Activa HTTPS en tu alojamiento. Casi todos lo dan gratis.",
+        },
+        Clase {
+            id: "tapado", roto: false, nombre: "Algo tapa un botón",
+            importa: "No se puede pulsar.",
+            arreglo: "Mira qué tiene encima: suele ser una capa invisible o algo con z-index.",
+        },
+        Clase {
+            id: "nada", roto: false, nombre: "Al pulsarlo no se nota nada",
+            importa: "Puede ser a propósito, por ejemplo si todavía no hay nada que guardar. Si no, falta avisar de lo que ha pasado.",
+            arreglo: "Pruébalo tú y decide.",
+        },
+        Clase {
+            id: "salta", roto: false, nombre: "Las cosas se mueven mientras carga",
+            importa: "Vas a pulsar algo, cambia de sitio y pulsas otra cosa.",
+            arreglo: "Ponles su tamaño desde el principio: width y height en las fotos, y un hueco del alto que toque para lo que llega después.",
+        },
+        Clase {
+            id: "lenta", roto: false, nombre: "Tarda en salir",
+            importa: "Mucha gente se va antes de verla.",
+            arreglo: "Aligera lo primero que se ve: fotos más pequeñas, menos letras distintas y lo que no haga falta al principio, para después.",
+        },
+        Clase {
+            id: "kilos", roto: false, nombre: "Pesa demasiado para abrirla con datos",
+            importa: "En un móvil con poca cobertura tarda muchísimo, y gasta los datos de quien entra.",
+            arreglo: "Haz más pequeño lo que más pesa, y carga el resto solo cuando se llega a ello: loading=\"lazy\".",
+        },
+        Clase {
+            id: "consola", roto: false, nombre: "Se queja la consola del navegador",
+            importa: "No se ve, pero suele avisar de algo que acaba fallando.",
+            arreglo: "Pulsa F12 y mira en Consola.",
+        },
+        Clase {
+            id: "fuera", roto: false, nombre: "Enlaces a otras webs que ya no existen",
+            importa: "Quien pulsa se encuentra un error.",
+            arreglo: "Cámbialos o quítalos.",
+        },
+        Clase {
+            id: "contraste", roto: false, nombre: "Textos que cuesta leer",
+            importa: "El color de la letra se parece demasiado al del fondo. Al sol, o con la vista cansada, no se lee.",
+            arreglo: "Oscurece la letra o aclara el fondo hasta llegar al contraste que pone.",
+        },
+        Clase {
+            id: "oscuro", roto: false, nombre: "En modo oscuro hay cosas que no se leen",
+            importa: "Mucha gente tiene el ordenador o el móvil en oscuro, y ve la web así.",
+            arreglo: "Revisa esos colores dentro de @media (prefers-color-scheme: dark): suele quedar una letra oscura sobre un fondo que se ha vuelto oscuro.",
+        },
+        Clase {
+            id: "foco", roto: false, nombre: "Con el teclado no se sabe dónde estás",
+            importa: "Quien no puede usar el ratón va con el tabulador, y aquí no se ve qué tiene elegido.",
+            arreglo: "Quita outline: none de los estilos, o pon otro aviso: :focus-visible { outline: 3px solid }.",
+        },
+        Clase {
+            id: "dedo", roto: false, nombre: "Botones que cuesta acertar con el dedo",
+            importa: "Son tan pequeños y están tan juntos que se pulsa el de al lado.",
+            arreglo: "Dales por lo menos 24x24 píxeles, o sepáralos.",
+        },
+        Clase {
+            id: "faltas", roto: false, nombre: "Faltas de ortografía",
+            importa: "Dan la impresión de que la web está hecha con prisa.",
+            arreglo: "Corrígelas. Si es un nombre propio, no hagas caso.",
+        },
+        Clase {
+            id: "nombre", roto: false, nombre: "Botones, enlaces o casillas sin nombre",
+            importa: "Quien no ve usa un lector que lee en alto, y aquí no puede decir para qué sirve.",
+            arreglo: "Si es un icono, ponle aria-label. Si es una casilla, ponle su label.",
+        },
+        Clase {
+            id: "alt", roto: false, nombre: "Fotos sin descripción",
+            importa: "Quien no ve no sabe qué hay, y Google tampoco.",
+            arreglo: "Escribe en alt lo que se ve. Si es de adorno, déjalo vacío: alt=\"\".",
+        },
+        Clase {
+            id: "zoom", roto: false, nombre: "No deja ampliar con los dedos",
+            importa: "Quien ve poco necesita acercarse.",
+            arreglo: "Quita user-scalable=no y maximum-scale de la etiqueta viewport.",
+        },
+        Clase {
+            id: "accesible", roto: false, nombre: "Otras cosas que estorban a quien no ve o no usa ratón",
+            importa: "Los lectores de pantalla y el teclado se lían aquí.",
+            arreglo: "Cada una dice lo que le falta.",
+        },
+        Clase {
+            id: "lengua", roto: false, nombre: "No dice en qué idioma está",
+            importa: "Los lectores la leen con otro acento y el navegador ofrece traducirla.",
+            arreglo: "Ponlo al principio: <html lang=\"es\">.",
+        },
+        Clase {
+            id: "idioma", roto: false, nombre: "Dice que está en otro idioma",
+            importa: "Los lectores la leen con otro acento y el navegador ofrece traducirla.",
+            arreglo: "Cambia lang al principio del todo, en la etiqueta html.",
+        },
+        Clase {
+            id: "titulo", roto: false, nombre: "La pestaña no dice qué página es",
+            importa: "Es lo que se ve en la pestaña, en los favoritos y en Google.",
+            arreglo: "Ponle a cada página un title que diga qué hay en ella.",
+        },
+        Clase {
+            id: "descripcion", roto: false, nombre: "No se describe a sí misma",
+            importa: "Google pone un trozo cualquiera debajo del nombre.",
+            arreglo: "Resúmela en una frase, en la cabecera: <meta name=\"description\" content=\"…\">",
+        },
+        Clase {
+            id: "compartir", roto: false, nombre: "Al mandar el enlace sale sin foto",
+            importa: "En WhatsApp, Discord o LinkedIn se ve solo la dirección.",
+            arreglo: "Pon en la cabecera una foto de 1200x630: <meta property=\"og:image\" content=\"https://…\">",
+        },
+        Clase {
+            id: "icono", roto: false, nombre: "No tiene icono propio",
+            importa: "En la pestaña y en los favoritos no se distingue de otras.",
+            arreglo: "Pon el tuyo en la cabecera: <link rel=\"icon\" href=\"…\">",
+        },
+        Clase {
+            id: "pesada", roto: false, nombre: "Fotos mucho más grandes de lo que se ven",
+            importa: "Tardan en salir y gastan datos en el móvil.",
+            arreglo: "Guárdalas con el ancho al que se ven, o el doble como mucho, y en formato WebP.",
+        },
+        Clase {
+            id: "sinjs", roto: false, nombre: "Las IA la ven casi vacía",
+            importa: "ChatGPT, Claude o Perplexity leen lo que manda el servidor y no encienden los programas de la página. Aquí lo escrito lo pone después un programa, así que cuando alguien les pregunta por esta web no saben qué decir. Si es una app en la que hay que entrar con tu cuenta, da igual.",
+            arreglo: "Haz que la página llegue ya escrita. Next.js, Nuxt y Astro lo hacen solos; en Angular es ng add @angular/ssr, y en React o Vue con Vite se llama prerender.",
+        },
+        Clase {
+            id: "cerrada", roto: false, nombre: "Hay IA que no pueden leerla",
+            importa: "Quien les pregunte por esta web no la encontrará ahí. Si lo has decidido tú, está bien; muchas veces lo pone el alojamiento sin avisar.",
+            arreglo: "Lo dice el archivo robots.txt. Abajo tienes uno para salir en las respuestas sin que aprendan de tu web.",
+        },
+        Clase {
+            id: "falso", roto: false, nombre: "Botones que solo funcionan con el ratón",
+            importa: "Son cajas normales que hacen de botón. Con el teclado no se llega a ellas, un lector de pantalla no las nombra y una IA que use la web no sabe que se pueden pulsar.",
+            arreglo: "Cambia la caja (div o span) por <button type=\"button\">. Si no puedes, ponle role=\"button\" y tabindex=\"0\", y que haga lo mismo con Intro.",
+        },
+        Clase {
+            id: "rastrea", roto: false, nombre: "Avisa a otras empresas de que has entrado",
+            importa: "Lo hace nada más abrir, sin preguntar. En Europa hay que pedir permiso antes, y rechazar tiene que ser igual de fácil que aceptar.",
+            arreglo: "No cargues esos programas hasta que la persona diga que sí. Si no los usas, quítalos: la web irá más rápida.",
+        },
+        Clase {
+            id: "viejo", roto: false, nombre: "El año del pie se ha quedado viejo",
+            importa: "Parece que nadie la cuida desde entonces.",
+            arreglo: "Haz que se ponga solo: new Date().getFullYear().",
+        },
+        Clase {
+            id: "noindex", roto: false, nombre: "Le pide a Google que no la enseñe",
+            importa: "Si es a propósito, está bien. Si no, nadie la va a encontrar buscando.",
+            arreglo: "Quita noindex de la etiqueta robots.",
+        },
+        Clase {
+            id: "doctype", roto: false, nombre: "Le falta la primera línea",
+            importa: "Sin ella el navegador la pinta como en los años 90, y algunas medidas salen mal.",
+            arreglo: "Escribe <!DOCTYPE html> al principio del todo.",
+        },
+    ]
+}

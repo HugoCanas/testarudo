@@ -1,0 +1,109 @@
+/// Lo que se ve en una página: qué pide y por quién se presenta. Mirarla por dentro (`mirada`) se queda en
+/// JavaScript, porque se mete en el navegador; aquí llega ya apuntado.
+namespace testarudo.enganos
+
+/// Una casilla de la página.
+pub struct CasillaVista {
+    pub tipo: str
+    pub auto: str
+    pub nombre: str
+    /// Lo que se lee a su lado
+    pub rotulo: str = ""
+    /// Si viene ya marcada
+    pub marcada: bool = false
+    pub sel: Option<str> = .None
+}
+
+/// Un formulario: a qué web manda lo escrito y si pide una contraseña.
+pub struct FormularioVisto { pub va: str, pub clave: bool }
+
+/// Un trozo de texto, con su tamaño en píxeles y cuánto destaca del fondo.
+pub struct Letra {
+    pub dice: str
+    pub px: f64
+    pub contraste: Option<f64>
+    pub sel: Option<str>
+}
+
+/// Lo que devuelve `mirada`.
+pub struct Pagina {
+    pub titulo: str = ""
+    pub sitio: str = ""
+    /// El titular más grande
+    pub h1: str = ""
+    pub arriba: Vec<str> = []
+    pub campos: Vec<CasillaVista> = []
+    pub formularios: Vec<FormularioVisto> = []
+    pub letras: Vec<Letra> = []
+    /// Los botones del aviso de las cookies
+    pub cookies: Vec<str> = []
+    pub legal: bool = false
+    pub contacto: bool = false
+    /// Lo que se ve, lo que hay aunque no se vea, y los programas
+    pub texto: str = ""
+    pub todo: str = ""
+    pub codigo: str = ""
+    /// Si copia algo sin que se le pida
+    pub copia: bool = false
+    /// Lo que ha dicho en ventanas de aviso
+    pub dialogos: str = ""
+}
+
+/// Una de las cosas que puede pedir, en el orden en que se cuentan.
+priv struct Peticion {
+    priv id: str
+    priv regla: testarudo.js.Regla
+    priv dice: str
+    /// Si con eso se hace daño
+    priv grave: bool
+}
+
+priv fn peticiones() -> Vec<Peticion> {
+    [
+        Peticion { id: "tarjeta", grave: true, dice: "el número de tu tarjeta", regla: testarudo.js.regla(r"cc-number|card.?num|n[uú]mero.*tarjeta|tarjeta de (cr[eé]dito|d[eé]bito)|\bcard number", "i") },
+        Peticion { id: "cvv", grave: true, dice: "el código de detrás de la tarjeta", regla: testarudo.js.regla(r"cc-csc|\bcv[cv]2?\b|\bcsc\b|c[oó]digo de seguridad|security code", "i") },
+        Peticion { id: "clave", grave: true, dice: "una contraseña", regla: testarudo.js.regla(r"password|contrase|clave de acceso|\bclave\b", "i") },
+        Peticion { id: "pin", grave: true, dice: "un PIN o un código que te llega al móvil", regla: testarudo.js.regla(r"\bpin\b|clave de firma|coordenadas|\botp\b|c[oó]digo (sms|de (verificaci[oó]n|confirmaci[oó]n))|one-time-code|verification code", "i") },
+        Peticion { id: "semilla", grave: true, dice: "las palabras secretas de tu monedero", regla: testarudo.js.regla(r"frase (de recuperaci[oó]n|semilla)|seed phrase|recovery phrase|12.palabras|private key|clave privada", "i") },
+        Peticion { id: "dni", grave: true, dice: "tu DNI", regla: testarudo.js.regla(r"\b(dni|nif|nie|pasaporte|passport)\b|social security", "i") },
+        Peticion { id: "iban", grave: true, dice: "tu número de cuenta", regla: testarudo.js.regla(r"\biban\b|n[uú]mero de cuenta|account number", "i") },
+        Peticion { id: "telefono", grave: false, dice: "tu teléfono", regla: testarudo.js.regla(r"\btel\b|tel[eé]fono|m[oó]vil|phone|celular", "i") },
+        Peticion { id: "correo", grave: false, dice: "tu correo", regla: testarudo.js.regla(r"e-?mail|correo", "i") },
+        Peticion { id: "direccion", grave: false, dice: "tu dirección", regla: testarudo.js.regla(r"direcci[oó]n|address|calle|street", "i") },
+        Peticion { id: "nacimiento", grave: false, dice: "tu fecha de nacimiento", regla: testarudo.js.regla(r"nacimiento|birth|bday", "i") },
+    ]
+}
+
+/// Lo que pide una página, cada cosa una vez.
+pub fn lo_que_pide(p: Paginas, campos: Vec<CasillaVista>) -> Vec<str> {
+    let vistas: Vec<str> = []
+    for c in campos {
+        if c.tipo == "password" {
+            vistas.push(if p.de_firma.prueba(c.nombre) { "pin" } else { "clave" })
+        } else {
+            for x in p.pide { if x.regla.prueba("${c.auto} ${c.nombre}") { vistas.push(x.id.clone()); break } }
+        }
+        if c.tipo == "email" { vistas.push("correo") }
+        if c.tipo == "tel" { vistas.push("telefono") }
+    }
+    [x.id.clone() for x in p.pide if vistas.contains(x.id)]
+}
+
+/// De todo lo que pide, lo que hace daño.
+priv fn lo_grave(p: Paginas, pide: Vec<str>) -> Vec<Peticion> { [x.clone() for x in p.pide if x.grave && pide.contains(x.id)] }
+
+/// Por quién se presenta la página: porque su título o su logotipo es ese nombre, no porque lo nombre de pasada.
+pub fn se_presenta(p: Paginas, marcas: Vec<Marca>, titulo: str, sitio: str, arriba: Vec<str>) -> Option<Marca> {
+    let trozos = p.corte.parte(titulo)
+    trozos.push(sitio.clone())
+    for k in 0..std.num.min(arriba.len(), 2) { trozos.push(arriba[k].clone()) }
+    let nombres: Vec<str> = []
+    for t in trozos {
+        if t.is_empty() { continue }
+        let entero = testarudo.dicho.llano(t)
+        nombres.push(testarudo.dicho.limpio(p.relleno.cambia_todo(entero, " ")))
+        nombres.push(entero)
+    }
+    for m in marcas { for a in m.alias { if nombres.contains(a) { return .Some(m.clone()) } } }
+    .None
+}

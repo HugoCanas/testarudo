@@ -5,10 +5,16 @@
 namespace testarudo.registro
 
 /// Llama a la función `f` con los argumentos `a`. Si no es de este grupo, `.None`.
-pub fn grupo2(f: str, _a: std.json.Value) -> Option<std.json.Value>
+pub fn grupo2(f: str, a: std.json.Value) -> Option<std.json.Value>
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs }
     fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
-    match f {
-        _ => .None,
-    }
+    if f.starts_with("dicho.") { return testarudo.registro.dos.de_dicho(f, a)? }
+    if f.starts_with("patron.") { return testarudo.registro.dos.de_patron(f, a)? }
+    if f.starts_with("casillas.") { return testarudo.registro.dos.de_casillas(f, a)? }
+    if f.starts_with("formularios.") { return testarudo.registro.dos.de_formularios(f, a)? }
+    if f.starts_with("enganos.") { return testarudo.registro.dos.de_enganos(f, a)? }
+    if f.starts_with("juzga.") { return testarudo.registro.dos.de_juzga(f, a)? }
+    if f.starts_with("apuntes.") { return testarudo.registro.dos.de_apuntes(f, a)? }
+    if f.starts_with("mefio.") { return testarudo.registro.dos.de_mefio(f, a)? }
+    .None
 }

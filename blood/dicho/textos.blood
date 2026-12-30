@@ -1,0 +1,37 @@
+/// Lo que se hace con un texto en varios archivos de Testarudo antes de mirarlo.
+namespace testarudo.dicho
+
+/// El texto sin acentos, en minúsculas y con un solo espacio entre palabra y palabra: `¿Qué TAL?` es `que tal`.
+pub fn llano(s: str) -> str {
+    let r = ""
+    let hueco = false
+    for c: u32 in testarudo.js.minusculas(testarudo.js.sin_marcas(s)).chars() {
+        if testarudo.js.es_letra(c) || testarudo.js.es_numero(c) {
+            if hueco && !r.is_empty() { r.push(" ") }
+            hueco = false
+            testarudo.js.pon_letra(mut r, c)
+        } else {
+            hueco = true
+        }
+    }
+    r
+}
+
+/// El texto con un solo espacio donde haya varios, y ninguno en los lados.
+pub fn limpio(s: str) -> str { testarudo.js.recorta(testarudo.js.cambia_espacios(s, " ")) }
+
+/// Una lista dicha seguida: `a, b y c`. El `y` va aparte porque depende del idioma.
+pub fn junta(l: Vec<str>, y: str) -> str {
+    if l.is_empty() { return "" }
+    let ultimo = l.len() - 1
+    if ultimo == 0 { return l[0].clone() }
+    "${std.text.join(l.slice(0, ultimo), ", ")} $y ${l[ultimo]}"
+}
+
+/// Si el texto lleva dentro esa palabra entera. Los dos tienen que venir de `llano`.
+pub fn lleva(texto: str, palabra: str) -> bool { " $texto ".contains(" $palabra ") }
+
+/// El texto, y si pasa de `n` letras, solo las primeras y unos puntos suspensivos.
+pub fn acorta(s: str, n: u64) -> str {
+    if testarudo.js.largo(s) > n { "${testarudo.js.corta(s, 0, n.to_i64())}…" } else { s.clone() }
+}

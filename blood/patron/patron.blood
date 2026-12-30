@@ -1,0 +1,291 @@
+/// Los patrones que pone una web en sus casillas (`pattern="[0-9]{5}"`). Los escribe cualquiera, y JavaScript
+/// rechaza muchos con las banderas `u` y `v` que un motor normal admite, como `[a-z.-]` con la `v`. Lo que
+/// hace Testarudo depende de si se rechaza o no, así que aquí se mira letra a letra con sus mismas normas.
+namespace testarudo.patron
+
+/// El patrón está mal escrito.
+@derive(Copy)
+priv struct Mal {}
+
+/// El patrón por el que se va leyendo.
+priv struct Lector {
+    priv letras: Vec<u32>
+    priv at: u64 = 0
+    priv conjuntos: bool
+    priv grupos: u64 = 0
+    priv nombres: Vec<str> = []
+}
+
+/// Si JavaScript aceptaría `new RegExp(patron, conjuntos ? 'v' : 'u')`.
+pub fn es_valido(patron: str, conjuntos: bool) -> bool {
+    let letras: Vec<u32> = []
+    for c: u32 in patron.chars() { letras.push(c) }
+    let l = Lector { letras, conjuntos }
+    try {
+        cuenta_grupos(mut l)?
+        lee_todo(mut l)?
+        true
+    } catch {
+        Mal => false,
+    }
+}
+
+/// El patrón de una casilla, listo para mirar si un texto entero lo cumple. Nada si está mal escrito.
+pub fn de_casilla(patron: str, conjuntos: bool) -> Option<testarudo.js.Regla> {
+    let entero = "^(?:$patron)$"
+    if !es_valido(entero, conjuntos) { return .None }
+    try { .Some(testarudo.js.regla_de_fuera(escrito_en_blood(entero, conjuntos)?, "u")?) } catch {
+        Mal | testarudo.js.Fallo { .. } => .None,
+    }
+}
+
+/// La letra que está `n` más allá, o 0 si ya no hay.
+priv fn ve(l: Lector, n: u64) -> u32 {
+    if l.at + n < l.letras.len() { l.letras[l.at + n] } else { 0 }
+}
+
+priv fn acaba(l: Lector) -> bool { l.at >= l.letras.len() }
+
+/// Pasa una letra, que tiene que ser esa.
+priv fn pasa(mut l: Lector, c: u32) fails { Mal } {
+    if acaba(l) || ve(l, 0) != c { fail Mal {} }
+    l.at += 1
+}
+
+/// Cuántos grupos hay y cómo se llaman. Hace falta antes de empezar: `\3` puede ir delante del grupo 3.
+priv fn cuenta_grupos(mut l: Lector) fails { Mal } {
+    let hondo: u64 = 0
+    while !acaba(l) {
+        let c = ve(l, 0)
+        if c == '\\' {
+            l.at += 2
+            continue
+        }
+        if c == '[' && (hondo == 0 || l.conjuntos) { hondo += 1 }
+        if c == ']' && hondo > 0 { hondo -= 1 }
+        l.at += 1
+        if c != '(' || hondo > 0 { continue }
+        if ve(l, 0) != '?' {
+            l.grupos += 1
+        } else if ve(l, 1) == '<' && ve(l, 2) != '=' && ve(l, 2) != '!' {
+            l.grupos += 1
+            l.at += 2
+            let nombre = lee_nombre(mut l)?
+            if l.nombres.contains(nombre) { fail Mal {} }
+            l.nombres.push(nombre)
+        }
+    }
+    l.at = 0
+}
+
+/// El nombre de un grupo, hasta su `>`.
+priv fn lee_nombre(mut l: Lector) -> str fails { Mal } {
+    let r = ""
+    while !acaba(l) && ve(l, 0) != '>' {
+        let c = ve(l, 0)
+        let vale = testarudo.js.es_letra(c) || c == '$' || c == '_'
+        let vale_despues = testarudo.js.es_cifra(c) || testarudo.js.es_marca(c)
+        if !vale && (r.is_empty() || !vale_despues) { fail Mal {} }
+        testarudo.js.pon_letra(mut r, c)
+        l.at += 1
+    }
+    pasa(mut l, '>')?
+    if r.is_empty() { fail Mal {} }
+    r
+}
+
+/// Todo el patrón. `abiertos` son los paréntesis sin cerrar: si es de los que miran alrededor, no se puede repetir.
+priv fn lee_todo(mut l: Lector) fails { Mal } {
+    let abiertos: Vec<bool> = []
+    while !acaba(l) {
+        let c = ve(l, 0)
+        let se_repite = if c == '(' {
+            abiertos.push(abre(mut l)?)
+            continue
+        } else if c == ')' {
+            l.at += 1
+            abiertos.pop() catch { NotFound => fail Mal {} }
+        } else if c == '|' || c == '^' || c == '$' {
+            l.at += 1
+            false
+        } else {
+            lee_pieza(mut l)?
+        }
+        if lee_repeticion(mut l)? && !se_repite { fail Mal {} }
+    }
+    if !abiertos.is_empty() { fail Mal {} }
+}
+
+/// Pasa un paréntesis que se abre, y dice si el grupo entero se puede repetir.
+priv fn abre(mut l: Lector) -> bool fails { Mal } {
+    l.at += 1
+    if ve(l, 0) != '?' { return true }
+    let c = ve(l, 1)
+    l.at += 2
+    if c == ':' { return true }
+    if c == '=' || c == '!' { return false }
+    if c != '<' { fail Mal {} }
+    if ve(l, 0) == '=' || ve(l, 0) == '!' {
+        l.at += 1
+        return false
+    }
+    lee_nombre(mut l)?
+    true
+}
+
+/// Una letra, una clase o algo con barra. Dice si se puede repetir.
+priv fn lee_pieza(mut l: Lector) -> bool fails { Mal } {
+    let c = ve(l, 0)
+    if c == '[' {
+        lee_clase(mut l, 0)?
+        return true
+    }
+    if c == '\\' { return lee_barra(mut l)? }
+    if es_especial(c) && c != '.' { fail Mal {} }
+    l.at += 1
+    true
+}
+
+/// Las letras que quieren decir algo en un patrón.
+priv fn es_especial(c: u32) -> bool { c < 0x80 && r"^$\.*+?()[]{}|".contains(std.text.from_scalar(c)) }
+
+/// Si hay un `*`, `+`, `?` o `{2,5}`, lo pasa y dice que sí.
+priv fn lee_repeticion(mut l: Lector) -> bool fails { Mal } {
+    let c = ve(l, 0)
+    if acaba(l) || (c != '*' && c != '+' && c != '?' && c != '{') { return false }
+    l.at += 1
+    if c == '{' {
+        let minimo = lee_cifras(mut l)?
+        let maximo = minimo
+        if ve(l, 0) == ',' {
+            l.at += 1
+            maximo = if ve(l, 0) == '}' { SIN_FIN } else { lee_cifras(mut l)? }
+        }
+        pasa(mut l, '}')?
+        if maximo < minimo { fail Mal {} }
+    }
+    if ve(l, 0) == '?' { l.at += 1 }
+    true
+}
+
+/// Desde aquí, JavaScript deja de contar.
+const SIN_FIN: u64 = 0x7fffffff
+
+/// Un número de al menos una cifra.
+priv fn lee_cifras(mut l: Lector) -> u64 fails { Mal } {
+    if !testarudo.js.es_cifra(ve(l, 0)) { fail Mal {} }
+    let n: u64 = 0
+    while testarudo.js.es_cifra(ve(l, 0)) {
+        n = std.num.min(n * 10 + (ve(l, 0) - '0').to_u64(), SIN_FIN)
+        l.at += 1
+    }
+    n
+}
+
+/// Lo que empieza por una barra, fuera de los corchetes. Dice si se puede repetir.
+priv fn lee_barra(mut l: Lector) -> bool fails { Mal } {
+    let c = ve(l, 1)
+    if c == 'b' || c == 'B' {
+        l.at += 2
+        return false
+    }
+    if c == 'k' {
+        l.at += 2
+        pasa(mut l, '<')?
+        if !l.nombres.contains(lee_nombre(mut l)?) { fail Mal {} }
+        return true
+    }
+    if c >= '1' && c <= '9' {
+        l.at += 1
+        if lee_cifras(mut l)? > l.grupos { fail Mal {} }
+        return true
+    }
+    if !lee_juego(mut l)? { lee_letra_con_barra(mut l)? }
+    true
+}
+
+/// `\d`, `\p{L}` y las demás que son muchas letras. Si no es una de esas, no se mueve y dice que no.
+priv fn lee_juego(mut l: Lector) -> bool fails { Mal } {
+    let c = ve(l, 1)
+    match c {
+        'd' | 'D' | 's' | 'S' | 'w' | 'W' => l.at += 2,
+        'p' | 'P' => {
+            l.at += 2
+            pasa(mut l, '{')?
+            let desde = l.at
+            while !acaba(l) && ve(l, 0) != '}' { l.at += 1 }
+            if l.at == desde { fail Mal {} }
+            pasa(mut l, '}')?
+        },
+        _ => return false,
+    }
+    true
+}
+
+/// Una letra escrita con barra, como `\n`, `\x41` o `\.`, y cuál es.
+priv fn lee_letra_con_barra(mut l: Lector) -> u32 fails { Mal } {
+    let c = ve(l, 1)
+    if l.at + 1 >= l.letras.len() { fail Mal {} }
+    l.at += 2
+    match c {
+        't' => 9,
+        'n' => 10,
+        'v' => 11,
+        'f' => 12,
+        'r' => 13,
+        '0' => {
+            if testarudo.js.es_cifra(ve(l, 0)) { fail Mal {} }
+            0
+        },
+        'c' => {
+            let letra = ve(l, 0)
+            if letra >= 0x80 || !std.text.is_ascii_alpha(letra.to_u8()) { fail Mal {} }
+            l.at += 1
+            letra % 32
+        },
+        'x' => lee_hexa(mut l, 2)?,
+        'u' => lee_unicode(mut l)?,
+        _ => {
+            if !es_especial(c) && c != '/' { fail Mal {} }
+            c
+        },
+    }
+}
+
+/// `n` cifras en base 16.
+priv fn lee_hexa(mut l: Lector, n: u64) -> u32 fails { Mal } {
+    let v: u32 = 0
+    for _ in 0..n { v = v * 16 + una_hexa(mut l)? }
+    v
+}
+
+priv fn una_hexa(mut l: Lector) -> u32 fails { Mal } {
+    let c = ve(l, 0)
+    if c >= 0x80 || !std.text.is_ascii_hexdigit(c.to_u8()) { fail Mal {} }
+    l.at += 1
+    if testarudo.js.es_cifra(c) { c - '0' } else { (c | 32) - 'a' + 10 }
+}
+
+/// `\u00e1`, `\u{1f600}` o las dos mitades seguidas de un emoji.
+priv fn lee_unicode(mut l: Lector) -> u32 fails { Mal } {
+    if ve(l, 0) == '{' {
+        l.at += 1
+        let v = una_hexa(mut l)?
+        while ve(l, 0) != '}' {
+            v = v * 16 + una_hexa(mut l)?
+            if v > 0x10ffff { fail Mal {} }
+        }
+        l.at += 1
+        return v
+    }
+    let alta = lee_hexa(mut l, 4)?
+    if alta < 0xd800 || alta > 0xdbff || ve(l, 0) != '\\' || ve(l, 1) != 'u' || ve(l, 2) == '{' { return alta }
+    let antes = l.at
+    l.at += 2
+    let baja = lee_hexa(mut l, 4)?
+    if baja < 0xdc00 || baja > 0xdfff {
+        l.at = antes
+        return alta
+    }
+    0x10000 + ((alta - 0xd800) << 10) + (baja - 0xdc00)
+}

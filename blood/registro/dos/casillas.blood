@@ -1,0 +1,55 @@
+/// Las funciones de casillas.mjs.
+namespace testarudo.registro.dos
+
+pub fn de_casillas(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Env, std.sys.Fs }
+    fails { testarudo.js.MalPedido } {
+    match f {
+        "casillas.conQue" => {
+            let r = testarudo.casillas.Reglas.new()
+            let z = testarudo.js.zona_de_aqui()
+            .Some(testarudo.js.de_lista([una_con_que(r, z, caso)? for caso in tanda(a)]))
+        },
+        "casillas.ENVIA" => {
+            .Some(testarudo.js.de_logico(testarudo.casillas.regla_envia().prueba(testarudo.js.texto_en(a, 0)?)))
+        },
+        _ => .None,
+    }
+}
+
+/// Un caso de `conQue`: la casilla, la fecha y el modo.
+priv fn una_con_que(r: testarudo.casillas.Reglas, z: time.TimeZone, a: std.json.Value) -> std.json.Value
+    fails { testarudo.js.MalPedido } {
+    let modo = match testarudo.js.texto_en(a, 2)? {
+        "largo" => testarudo.casillas.Modo.Largo,
+        "raro" => testarudo.casillas.Modo.Raro,
+        _ => testarudo.casillas.Modo.Normal,
+    }
+    de_relleno(testarudo.casillas.con_que(r, campo_en(a, 0)?, z, momento_en(a, 1)?, modo))
+}
+
+/// Una casilla. Lo que falta se queda como si no se hubiera dicho.
+priv fn campo_en(a: std.json.Value, i: u64) -> testarudo.casillas.Campo fails { testarudo.js.MalPedido } {
+    let .Some(v) = a.at_view(i) else { fail testarudo.js.MalPedido { que: "falta la casilla" } }
+    testarudo.casillas.Campo {
+        tipo: texto_o_nada(v, "tipo") ?? "text",
+        nombre: texto(v, "nombre"),
+        auto: texto(v, "auto"),
+        min: texto(v, "min"),
+        max: texto(v, "max"),
+        paso: texto(v, "paso"),
+        corto: numero_o_nada(v, "corto") ?? 0.0,
+        largo: numero_o_nada(v, "largo") ?? std.f64.INFINITY,
+        patron: texto(v, "patron"),
+        opciones: textos_o_nada(v, "opciones") ?? [],
+        hace: es_cierto(v, "hace"),
+    }
+}
+
+priv fn de_relleno(x: testarudo.casillas.Relleno) -> std.json.Value {
+    match x {
+        .Nada => testarudo.js.indefinido(),
+        .Marca => testarudo.js.de_logico(true),
+        .Escribe(s) => testarudo.js.de_texto(s),
+    }
+}

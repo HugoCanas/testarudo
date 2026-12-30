@@ -1,0 +1,185 @@
+/// Lo que se saca de haber abierto el enlace dos veces: con un móvil y con un ordenador.
+namespace testarudo.mefio
+
+/// Lo que se ha visto al abrirlo una vez.
+pub struct Entrada {
+    /// Lo que hay en la página, si se ha podido mirar
+    pub datos: Option<testarudo.enganos.Pagina> = .None
+    /// En qué dirección se ha acabado, y por cuáles ha pasado
+    pub acaba: Option<str> = .None
+    pub saltos: Vec<str> = []
+    /// Los archivos que ha intentado bajar
+    pub descargas: Vec<str> = []
+    /// A quién ha pedido cosas, y a qué aparatos de la casa ha intentado hablar
+    pub hosts: Vec<str> = []
+    pub dentro: Vec<str> = []
+    /// Lo que quiere hacer con el ordenador: `avisos`, `ubicacion`…
+    pub quiere: Vec<str> = []
+    pub copia: Vec<str> = []
+    /// El número con el que ha contestado: 200 es que bien
+    pub estado: Option<f64> = .None
+    /// Si se ha parado en una comprobación de «¿eres una persona?»
+    pub para: bool = false
+    /// Por qué no se ha abierto
+    pub porque: str = ""
+}
+
+/// Lo que se cuenta, y si la comprobación de persona era de verdad: a veces la trampa es esa.
+pub struct LoVisto { pub hechos: Vec<testarudo.enganos.Hecho>, pub para: bool }
+
+/// Lo que hace falta para sacar conclusiones. Prepararlo cuesta más que usarlo: se hace una vez.
+pub struct Miradas {
+    priv sitios: testarudo.enganos.Sitios
+    priv paginas: testarudo.enganos.Paginas
+    priv mirones: testarudo.enganos.Mirones
+    /// Un archivo que es un programa
+    priv programa: testarudo.js.Regla
+    priv tiendas: testarudo.js.Regla
+    priv este_mismo: testarudo.js.Regla
+    /// «Pulsa Permitir para seguir»
+    priv permitir: testarudo.js.Regla
+}
+
+pub fn Miradas.new() -> Miradas {
+    Miradas {
+        sitios: testarudo.enganos.Sitios.new(),
+        paginas: testarudo.enganos.Paginas.new(),
+        mirones: testarudo.enganos.Mirones.new(),
+        programa: testarudo.js.regla(r"\.(exe|msi|msix|bat|cmd|com|scr|pif|ps1|vbs|vbe|js|jse|wsf|hta|lnk|jar|apk|dmg|pkg|iso|img|vhdx?|xll|docm|xlsm|chm|reg)$", "i"),
+        tiendas: testarudo.js.regla(r"^(apps\.apple\.com|itunes\.apple\.com|play\.google\.com|apps\.microsoft\.com)$", ""),
+        este_mismo: testarudo.js.regla(r"^(localhost|127\.)", ""),
+        permitir: testarudo.js.regla(r"(pulsa|haz clic en|toca|click|press|tap)[^.]{0,40}(permitir|allow)", "i"),
+    }
+}
+
+/// Lo que se saca de haberla abierto con el móvil (`a`) y con el ordenador (`b`). Falla si alguna dirección no lo es.
+pub fn Miradas.de_lo_visto(m: Miradas, url: str, a: Entrada, b: Option<Entrada>, i: testarudo.dicho.Idioma) -> LoVisto
+    fails { testarudo.js.Fallo } {
+    let otra = (b ?? Entrada {}).clone()
+    let v = if a.datos is .None && otra.datos is .Some(_) { otra.clone() } else { a.clone() }
+    let acaba = v.acaba ?? (if v.saltos.is_empty() { url.clone() } else { v.saltos[v.saltos.len() - 1].clone() })
+    let l: Vec<testarudo.enganos.Hecho> = []
+    m.mira_a_donde_lleva(url, acaba, v.saltos, i, mut l)?
+    m.mira_lo_que_baja(distintos(a.descargas, otra.descargas), i, mut l)
+    m.mira_la_casa(a, otra, i, mut l)?
+    m.mira_lo_que_quiere(a, otra, if v.datos is .Some(p) { p.texto } else { "" }, i, mut l)
+    m.mira_el_disfraz(a, otra, i, mut l)?
+    let para = a.para
+    if v.datos is .Some(p) {
+        for h in testarudo.enganos.mira_pagina(m.paginas, m.sitios, p, acaba, i)? { l.push(h.clone()) }
+    }
+    let es_trampa = v.para && hay_trampa(l)
+    if es_trampa { para = false }
+    // Si `v` es lo del ordenador, que lo del móvil fuera trampa no cambia si él se paró
+    let parada = if a.datos is .None && otra.datos is .Some(_) { otra.para } else { para }
+    if !parada { for h in testarudo.enganos.quien_mira(m.mirones, distintos(a.hosts, otra.hosts), i) { l.push(h.clone()) } }
+    if a.porque == "certificado" {
+        l.push(testarudo.enganos.Hecho { id: "certificado", peso: .Ojo, dice: i.di("El navegador no se fía de esa web"), porque: i.di("No puede demostrar que es quien dice ser. No sigas si te sale ese aviso.") })
+    }
+    LoVisto { hechos: l, para }
+}
+
+priv fn hay_trampa(l: Vec<testarudo.enganos.Hecho>) -> bool {
+    for h in l { if h.id == "pega" || h.id == "avisos" { return true } }
+    false
+}
+
+/// Los de las dos listas, cada uno una vez.
+priv fn distintos(a: Vec<str>, b: Vec<str>) -> Vec<str> {
+    let r: Vec<str> = []
+    for l in [a.clone(), b.clone()] { for x in l { if !r.contains(x) { r.push(x.clone()) } } }
+    r
+}
+
+priv fn dominio(url: str) -> str fails { testarudo.js.Fallo } { testarudo.enganos.dominio_de(testarudo.dicho.direccion(url)?.host) }
+
+/// Si se acaba en otra web, por dónde ha pasado y qué tal es esa.
+priv fn Miradas.mira_a_donde_lleva(
+    m: Miradas, url: str, acaba: str, saltos: Vec<str>, i: testarudo.dicho.Idioma, mut l: Vec<testarudo.enganos.Hecho>,
+) fails { testarudo.js.Fallo } {
+    let va = dominio(acaba)?
+    if va == dominio(url)? { return }
+    let camino: Vec<str> = [dominio(url)?]
+    for x in saltos { let d = dominio(x)?; if !camino.contains(d) { camino.push(d) } }
+    l.push(testarudo.enganos.Hecho { id: "lleva_a", peso: .Dato, dice: i.con_uno("Al abrirlo se acaba en {0}", va), cita: .Some(std.text.join(camino, " → ")) })
+    for h in testarudo.enganos.mira_direccion(m.sitios, acaba, i) { if h.id != "insegura" { l.push(h.clone()) } }
+}
+
+/// Si nada más entrar baja un archivo.
+priv fn Miradas.mira_lo_que_baja(m: Miradas, bajan: Vec<str>, i: testarudo.dicho.Idioma, mut l: Vec<testarudo.enganos.Hecho>) {
+    if bajan.is_empty() { return }
+    let es_programa = false
+    for x in bajan { es_programa = es_programa || m.programa.prueba(x) }
+    l.push(testarudo.enganos.Hecho {
+        id: "descarga", peso: if es_programa { .No } else { .Ojo }, dice: i.con_uno("Nada más entrar te baja un archivo: {0}", corta(bajan[0], 60)),
+        porque: i.di(if es_programa { "Es un programa. No lo he dejado entrar. Si a ti se te ha bajado, no lo abras y bórralo." } else { "No lo he dejado entrar. No abras archivos que no has pedido." }),
+    })
+}
+
+/// Si intenta hablar con el router o la impresora.
+priv fn Miradas.mira_la_casa(m: Miradas, a: Entrada, b: Entrada, i: testarudo.dicho.Idioma, mut l: Vec<testarudo.enganos.Hecho>)
+    fails { testarudo.js.Fallo } {
+    let llevan: Vec<str> = []
+    for saltos in [a.saltos.clone(), b.saltos.clone()] { for x in saltos { llevan.push(testarudo.dicho.direccion(x)?.host.clone()) } }
+    // Que una web se mire a sí misma en este ordenador es normal cuando se está haciendo; que un enlace lleve ahí, no
+    let casa = [h.clone() for h in distintos(a.dentro, b.dentro) if llevan.contains(h) || !m.este_mismo.prueba(h)]
+    if casa.is_empty() { return }
+    l.push(testarudo.enganos.Hecho { id: "casa", peso: .Ojo, dice: i.con_uno("Intenta hablar con los aparatos de tu casa ({0})", casa[0]), porque: i.di("Una web normal no tiene nada que hacer con tu router ni con tu impresora. No le he dejado.") })
+}
+
+/// Los avisos, dónde está la persona y lo que deja copiado sin que se lo pidan.
+priv fn Miradas.mira_lo_que_quiere(m: Miradas, a: Entrada, b: Entrada, texto: str, i: testarudo.dicho.Idioma, mut l: Vec<testarudo.enganos.Hecho>) {
+    let quiere = distintos(a.quiere, b.quiere)
+    if m.permitir.busca(texto) is .Some(h) {
+        l.push(testarudo.enganos.Hecho {
+            id: "avisos", peso: .No, dice: i.di("Te pide pulsar «Permitir» para seguir"), porque: i.di("Es para llenarte de anuncios falsos y sustos de virus, aunque cierres la web. Ninguna comprobación se hace así."),
+            cita: .Some(corta(h.texto(texto), 120)),
+        })
+    } else if quiere.contains("avisos") {
+        l.push(testarudo.enganos.Hecho { id: "quiere", peso: .Dato, dice: i.di("Nada más entrar quiere mandarte avisos"), porque: i.di("Puedes decir que no: la web funciona igual.") })
+    }
+    if quiere.contains("ubicacion") {
+        l.push(testarudo.enganos.Hecho { id: "donde", peso: .Dato, dice: i.di("Nada más entrar quiere saber dónde estás"), porque: i.di("Puedes decir que no.") })
+    }
+    for copias in [a.copia.clone(), b.copia.clone()] {
+        for x in copias {
+            if !m.paginas.orden.prueba(x) { continue }
+            l.push(testarudo.enganos.Hecho {
+                id: "pega", peso: .No, dice: i.di("Te pide pegar una orden en tu ordenador. Eso instala un virus"), porque: i.di("Sin que toques nada, ha intentado dejar copiada esta orden para que la pegues."), cita: .Some(corta(x, 120)),
+            })
+            return
+        }
+    }
+}
+
+/// Lo que se compara de cada vez.
+priv struct Cara { priv host: str, priv titulo: str, priv pide: bool }
+
+priv fn Miradas.cara_de(m: Miradas, e: Entrada, p: testarudo.enganos.Pagina) -> Cara fails { testarudo.js.Fallo } {
+    let host = testarudo.dicho.direccion(e.acaba ?? "undefined")?.host
+    let pide = false
+    for x in testarudo.enganos.lo_que_pide(m.paginas, p.campos) {
+        pide = pide || (x != "telefono" && x != "correo" && x != "direccion" && x != "nacimiento")
+    }
+    let titulo = if !p.titulo.is_empty() { p.titulo.clone() } else if !p.h1.is_empty() { p.h1.clone() } else { testarudo.enganos.dominio_de(host) }
+    Cara { titulo, pide, host }
+}
+
+/// Si ha contestado, y no ha sido con un error.
+priv fn ha_ido_bien(e: Entrada) -> bool { e.estado is .Some(n) && n < 400.0 }
+
+/// Si a un móvil le enseña una web que pide datos y a un ordenador otra que no: se esconde de quien la busca.
+priv fn Miradas.mira_el_disfraz(m: Miradas, a: Entrada, b: Entrada, i: testarudo.dicho.Idioma, mut l: Vec<testarudo.enganos.Hecho>)
+    fails { testarudo.js.Fallo } {
+    let en_movil = a.datos ?? return
+    let en_pc = b.datos ?? return
+    if a.para || b.para || !ha_ido_bien(a) || !ha_ido_bien(b) { return }
+    let x = m.cara_de(a, en_movil)?
+    let y = m.cara_de(b, en_pc)?
+    let es_otra = testarudo.enganos.dominio_de(x.host) != testarudo.enganos.dominio_de(y.host)
+    // A la tienda de aplicaciones de cada uno sí es normal mandarle
+    if !es_otra || x.pide == y.pide || m.tiendas.prueba(x.host) || m.tiendas.prueba(y.host) { return }
+    l.push(testarudo.enganos.Hecho {
+        id: "disfraz", peso: .Ojo, dice: i.di("No enseña lo mismo a todo el mundo"), porque: i.con("En un móvil sale «{0}» y en un ordenador, «{1}». Lo hacen para que no las pillen.", [corta(x.titulo, 60), corta(y.titulo, 60)]),
+    })
+}
