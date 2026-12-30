@@ -119,17 +119,16 @@ export function lasQueVan(tools, texto, memoria = 16000, enUso = new Set()) {
  * `pregunta` es cómo se le pregunta a la persona donde no hay pantallas. `pide` y `contesta` acaban cuando no queda nada por hacer o le toca a ella.
  */
 export function charla({ m, mas = [], buscaIa = buscaIA, sale = () => {}, pregunta, trae, vueltas = 16 }) {
-  let pasado = [], mensajes, dichas = '', leido = '', ia, espera, conIa = false, hizo = [], puesta, deAhora = false; const enUso = new Set(); // «ahora guárdalo» no dice en qué programa: es el de antes
+  let pasado = [], mensajes, dichas = '', recien = [], leido = '', ia, espera, conIa = false, hizo = [], puesta, deAhora = false; const enUso = new Set(); // «ahora guárdalo» no dice en qué programa: es el de antes
   const todas = () => [...m.tools, ...mas], corte = (senal) => { if (senal?.aborted) throw Object.assign(new Error(di`Parado.`), { parado: true }); };
   const casaDe = (u) => new URL(u).host.replace(/^www\./, ''), nombrada = (u) => dichas.includes(casaDe(u)) || leido.includes(u.replace(/\/$/, ''));
-  const nombrado = (p) => ` ${liso(dichas)} `.includes(` ${liso(p)} `);
   /** Una dirección que ni ha dicho la persona ni sale en lo leído se queda en la portada de ese sitio: en lo de detrás podría ir lo que se ha hablado. */
   const recorta = (u) => { const h = casaDe(u); if (!leido || nombrada(u)) return u; if (h.length > 40 || h.split('.').length > 3) throw new Error(di`A esa dirección no voy: ni la ha pedido la persona ni sale en la página.`); return `${new URL(u).origin}/${/^(duckduckgo|google|bing)\./.test(h) ? new URL(u).search && `?q=${encodeURIComponent(new URL(u).searchParams.get('q') ?? '')}` : ''}`; };
   /** Lo que la IA no puede decidir sola, aunque se lo pida una web: abrir carpetas del ordenador, contestar por la persona, dejar algo puesto que siga solo o llevarse a otro sitio lo que se ha hablado. */
   const cuida = (name, { confirma, ...args }) => {
     if (SOLO[name] && Object.keys(args).length && !SOLO[name].test(dichas)) throw new Error(di`Eso no lo ha pedido la persona, así que no lo dejo puesto.`);
     if (name === 'mefio' && deAhora) return { foto: puesta, ...(args.sin_abrir && { sin_abrir: true }) }; // que la lea él: lo que copie la IA podría llevar algo de más
-    if (name === 'programa') return { ...args, suyo: !!args.programa && nombrado(args.programa) }; // si lo ha nombrado ella, no hay que preguntarle si se puede mirar
+    if (name === 'programa') return { ...args, suyo: recien.join('\n') }; // lo que ha dicho ella hace un momento: quien ve las ventanas sabe si ahí ha nombrado el programa, y entonces no hay que preguntarle si se puede mirar
     for (const k of ['donde', 'carpeta', 'aviso']) { const v = args[k]; if (typeof v === 'string' && v && !esDireccion(v) && !direccionDe(v) && existsSync(v.trim()) && !dichas.includes(v.trim())) throw new Error(di`Esa carpeta no la ha nombrado la persona, así que no la abro.`); }
     for (const k of ['donde', 'aviso', ...(name === 'mefio' ? ['texto'] : [])]) { const u = typeof args[k] === 'string' && direccionDe(args[k].trim()); if (u && recorta(u) !== u) args[k] = recorta(u); }
     if (name === 'mefio' && enlacesDe(args.texto).some((u) => recorta(u) !== u)) throw new Error(di`En «texto» pon el mensaje tal como lo ha escrito la persona: ese enlace no sale ni en lo que ha dicho ni en la página.`);
@@ -176,12 +175,12 @@ export function charla({ m, mas = [], buscaIa = buscaIA, sale = () => {}, pregun
   const yo = {
     get espera() { return espera; }, get ia() { return ia; }, get pasado() { return pasado; },
     /** Empieza de cero, sin acordarse de nada. */
-    nueva() { pasado = []; mensajes = undefined; enUso.clear(); dichas = ''; leido = ''; espera = undefined; hizo = []; puesta = undefined; },
+    nueva() { pasado = []; mensajes = undefined; enUso.clear(); dichas = ''; recien = []; leido = ''; espera = undefined; hizo = []; puesta = undefined; },
     /** `directo` es una herramienta ya elegida, con sus datos: no hay nada que entender. `suyo` es lo que de verdad ha dicho la persona, si en el texto hay algo que ha escrito otro: una rutina que redactó la IA, o lo que se leyó la última vez. `foto` es una que ha puesto ella, y se sigue teniendo a mano mientras se hable de lo mismo. */
     async pide(texto, senal, directo, suyo = texto, foto = undefined) {
       const t = texto.trim(); if (!t) return;
       if (espera && (SI.test(t) || NO.test(t))) { sale({ yo: t }); await yo.contesta({ id: espera, si: SI.test(t) }, senal, true); return; } // contesta escribiendo
-      dichas += `\n${suyo}`; if (suyo !== texto) leido += `\n${t}\n${sitiosDe(t).webs.join('\n')}`; hizo = []; pasado.push({ yo: t, hizo: [], dice: '' }); conIa = false; deAhora = !!foto;
+      dichas += `\n${suyo}`; recien = [...recien, suyo].slice(-2); if (suyo !== texto) leido += `\n${t}\n${sitiosDe(t).webs.join('\n')}`; hizo = []; pasado.push({ yo: t, hizo: [], dice: '' }); conIa = false; deAhora = !!foto;
       if (foto) { // si no hay quien la mire, se dice antes de empezar
         puesta = undefined; ia = await buscaIa(); corte(senal); if (!veFotos(ia)) { sale(ia ? { mal: CIEGA(ia) } : { falta: true, duda: { foto: true } }); cierra(''); return; }
         puesta = foto; leido += '\n…'; // lo que pone en la foto lo ha escrito otro: desde ahora, a una dirección que no haya dicho la persona no se le lleva nada

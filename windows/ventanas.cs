@@ -8,6 +8,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -323,10 +324,11 @@ namespace Testarudo {
       var l = combinacion.Length > 1 ? Regex.Split(combinacion, @"(?<=.)\+(?=.)") : new[] { combinacion }; var v = l.Select(Cual).ToArray();
       Manda(v.Select(k => Una((ushort)k, 0, DE_FUERA.Contains(k) ? 1u : 0u)).Concat(v.Reverse().Select(k => Una((ushort)k, 0, 2u | (DE_FUERA.Contains(k) ? 1u : 0u)))).ToArray());
     }
-    public static void Escribe(string t, int cada) { foreach (var c in t.Replace("\r\n", "\n")) { if (c == '\n') Pulsa("Enter"); else if (c == '\t') Pulsa("Tab"); else Manda(Una(0, c, 4), Una(0, c, 6)); if (cada > 0) Thread.Sleep(cada); } }
+    /// <summary>«vigila» mira antes de cada letra que todo siga igual, y a fondo cada pocas y antes de cada Intro.</summary>
+    public static void Escribe(string t, int cada, Action<bool> vigila = null) { var n = 0; foreach (var c in t.Replace("\r\n", "\n")) { if (vigila != null) vigila(n++ % 12 == 0 || c == '\n' || c == '\t'); if (c == '\n') Pulsa("Enter"); else if (c == '\t') Pulsa("Tab"); else Manda(Una(0, c, 4), Una(0, c, 6)); if (cada > 0) Thread.Sleep(cada); } }
     /// <summary>Lo mismo, tecla a tecla, como en un teclado de verdad.</summary>
-    public static void Teclea(string t, int cada) {
-      foreach (var c in t) { var v = Win.VkKeyScan(c); if (v == -1) Escribe(c.ToString(), 0); else { var l = new List<ushort>(); if ((v & 0x100) != 0) l.Add(16); if ((v & 0x200) != 0) l.Add(17); if ((v & 0x400) != 0) l.Add(18); l.Add((ushort)(v & 255)); Manda(l.Select(k => Una(k, 0, 0)).Concat(Enumerable.Reverse(l).Select(k => Una(k, 0, 2))).ToArray()); } if (cada > 0) Thread.Sleep(cada); }
+    public static void Teclea(string t, int cada, Action<bool> vigila = null) {
+      var n = 0; foreach (var c in t) { if (vigila != null) vigila(n++ % 12 == 0 || c == '\n' || c == '\t'); var v = Win.VkKeyScan(c); if (v == -1) Escribe(c.ToString(), 0); else { var l = new List<ushort>(); if ((v & 0x100) != 0) l.Add(16); if ((v & 0x200) != 0) l.Add(17); if ((v & 0x400) != 0) l.Add(18); l.Add((ushort)(v & 255)); Manda(l.Select(k => Una(k, 0, 0)).Concat(Enumerable.Reverse(l).Select(k => Una(k, 0, 2))).ToArray()); } if (cada > 0) Thread.Sleep(cada); }
     }
     static Win.Mete Boton(uint como) { var m = new Win.Mete { Tipo = 0 }; m.Lo.Raton = new Win.MeteRaton { Banderas = como }; return m; }
     public static void Rueda(Point p, int cuanto) { Win.SetCursorPos(p.X, p.Y); Thread.Sleep(40); var m = new Win.Mete { Tipo = 0 }; m.Lo.Raton = new Win.MeteRaton { Banderas = 0x800, Datos = cuanto * 120 }; Manda(m); }
@@ -365,10 +367,12 @@ namespace Testarudo {
       Win.SetProcessDpiAwarenessContext(new IntPtr(-4)); Win.SetThreadDpiAwarenessContext(new IntPtr(-4));
       fuera = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)); var entra = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
       Application.EnableVisualStyles(); Mando mando = null; Grabadora g = null; var ancla = new Form { ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.None, Opacity = 0, Size = new Size(1, 1) }; var hilo = ancla.Handle;
-      var lee = new Thread(() => {
-        string s; while ((s = entra.ReadLine()) != null) {
-          if (s.Trim() == "") continue; Dictionary<string, object> d; try { d = json.Deserialize<Dictionary<string, object>>(s); } catch (Exception e) { Cuenta(new { que = "aviso", dice = e.Message }); continue; }
-          var que = Da(d, "que", "");
+      // Uno lee lo que se pide y otro lo hace: así «para» se oye aunque se esté a mitad de un texto largo
+      var cola = new BlockingCollection<Dictionary<string, object>>();
+      var hace = new Thread(() => {
+        Win.SetThreadDpiAwarenessContext(new IntPtr(-4)); // es el que pulsa: con otra escala, las coordenadas no serían las de la pantalla
+        foreach (var x in cola.GetConsumingEnumerable()) {
+          var d = x; var que = Da(d, "que", "");
           try {
             if (que == "graba") ancla.BeginInvoke((Action)(() => { try { mando = new Mando(Cuenta, Textos(d)); mando.Show(); Win.ShowWindow(mando.Handle, 4); /* la primera ventana de un programa que se abre escondido sale escondida: la segunda vez ya no */ g = new Grabadora(Cuenta, Da(d, "carpeta", Path.GetTempPath()), Da(d, "ajenos", new System.Collections.ArrayList()).Cast<object>().Select(Convert.ToInt32)); Cuenta(new { que = "listo" }); } catch (Exception e) { Cuenta(new { que = "roto", dice = e.Message }); } }));
             else if (que == "dichos") ancla.BeginInvoke((Action)(() => { if (mando != null) mando.Pinta(Da(d, "lista", new System.Collections.ArrayList()).ToArray(), Da(d, "pausado", false)); if (g != null) g.Pausado = Da(d, "pausado", false); }));
@@ -376,7 +380,14 @@ namespace Testarudo {
             else Manos.Haz(que, d, Cuenta);
           } catch (Exception e) { Cuenta(new { que = "mal", dice = e.Message, id = Da(d, "id", 0) }); }
         }
-        ancla.BeginInvoke((Action)Application.Exit); // quien lo abrió se ha cerrado
+      }) { IsBackground = true }; hace.SetApartmentState(ApartmentState.MTA); hace.Start();
+      var lee = new Thread(() => {
+        string s; while ((s = entra.ReadLine()) != null) {
+          if (s.Trim() == "") continue; Dictionary<string, object> d; try { d = json.Deserialize<Dictionary<string, object>>(s); } catch (Exception e) { Cuenta(new { que = "aviso", dice = e.Message }); continue; }
+          if (Da(d, "que", "") == "para") Manos.Parado = true; else cola.Add(d);
+        }
+        Manos.Parado = true; cola.CompleteAdding(); if (!hace.Join(1500)) Environment.Exit(0); // quien lo abrió se ha cerrado; y si un programa colgado no contesta, no se le espera
+        ancla.BeginInvoke((Action)Application.Exit);
       }) { IsBackground = true }; lee.SetApartmentState(ApartmentState.MTA); lee.Start(); Cuenta(new { que = "vivo" }); Application.Run();
     }
   }
@@ -391,20 +402,20 @@ namespace Testarudo {
     /// <summary>Todo lo que hay en la ventana, de una vez: preguntar cosa por cosa tardaría mucho.</summary>
     static void Baja(AutomationElement e, int nivel, List<object> l) {
       if (l.Count > 4000) return; var a = e.Cached; var tipo = a.ControlType; if (tipo == ControlType.ScrollBar || a.AutomationId == "SystemMenuBar") return; var rol = Mira.Rol(tipo); if (tipo == ControlType.Document && Equals(Hay(e, ValuePattern.IsReadOnlyProperty), true)) rol = "document";
-      var es = new List<string>(); if (!a.IsEnabled) es.Add("disabled"); if (a.IsOffscreen) es.Add("fuera"); if (a.HasKeyboardFocus) es.Add("focused"); if (a.IsPassword) es.Add("clave"); if (Equals(Hay(e, SelectionItemPattern.IsSelectedProperty), true)) es.Add("selected");
-      var marca = Hay(e, TogglePattern.ToggleStateProperty); if (marca is ToggleState && (ToggleState)marca == ToggleState.On) es.Add("checked"); var abre = Hay(e, ExpandCollapsePattern.ExpandCollapseStateProperty); if (abre is ExpandCollapseState && (ExpandCollapseState)abre == ExpandCollapseState.Expanded) es.Add("expanded");
+      var es = new List<string>(); if (!a.IsEnabled) es.Add("disabled"); if (a.IsOffscreen) es.Add("fuera"); if (a.HasKeyboardFocus) es.Add("focused"); if (a.IsPassword) es.Add("clave"); if (rol == "textbox" && Equals(Hay(e, ValuePattern.IsReadOnlyProperty), true)) es.Add("readonly"); if (Equals(Hay(e, SelectionItemPattern.IsSelectedProperty), true)) es.Add("selected");
+      var marca = Hay(e, TogglePattern.ToggleStateProperty); if (marca is ToggleState && (ToggleState)marca == ToggleState.On) es.Add("checked"); var abre = Hay(e, ExpandCollapsePattern.ExpandCollapseStateProperty); if (abre is ExpandCollapseState && (ExpandCollapseState)abre == ExpandCollapseState.Expanded) es.Add("expanded"); else if (abre is ExpandCollapseState && (ExpandCollapseState)abre != ExpandCollapseState.LeafNode) es.Add("plegado");
       var v = a.IsPassword ? "" : Hay(e, ValuePattern.ValueProperty) as string; if (v == null) { var n = Hay(e, RangeValuePattern.ValueProperty); if (n is double) v = ((double)n).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture); } if (v == null && rol == "textbox") v = Mira.Valor(e);
       if (string.IsNullOrEmpty(v) && rol == "combobox") try { object s; if (e.TryGetCurrentPattern(SelectionPattern.Pattern, out s)) v = string.Join(", ", ((SelectionPattern)s).Current.GetSelection().Select(x => x.Current.Name)); } catch { }
       var r = a.BoundingRectangle; var i = cosas.Count; cosas[i] = e; l.Add(new { i, nivel, rol, nombre = Mira.Limpio(a.Name), id = a.AutomationId, pista = Mira.Limpio(a.HelpText), valor = Mira.Corta(v ?? "", 4000), es, caja = r.IsEmpty || double.IsInfinity(r.Width) ? null : new[] { (int)r.Left, (int)r.Top, (int)r.Right, (int)r.Bottom } });
       foreach (AutomationElement h in e.CachedChildren) Baja(h, nivel + 1, l);
     }
-    static object Una(IntPtr h) { return new { ventana = h.ToInt64(), titulo = Win.Titulo(h), clase = Win.Clase(h), programa = Mira.Programa(h), pid = Win.De(h), exe = Win.Exe(Win.Dueno(h)), cerrado = Win.NoDeja(Win.De(h)), caja = Cuatro(Win.Marco(h)), de = Mira.Principal(h).ToInt64(), delante = Win.GetForegroundWindow() == h }; }
+    static object Una(IntPtr h) { var programa = Mira.Programa(h); if (programa == "") programa = Win.Exe(Win.Dueno(h)); /* de una aplicación de la Tienda, el título no: puede llevar el correo de alguien */ return new { ventana = h.ToInt64(), titulo = Win.Titulo(h), clase = Win.Clase(h), programa, pid = Win.De(h), exe = Win.Exe(Win.Dueno(h)), cerrado = Win.NoDeja(Win.De(h)), caja = Cuatro(Win.Marco(h)), de = Mira.Principal(h).ToInt64(), delante = Win.GetForegroundWindow() == h }; }
     /// <summary>Un programa que no está delante no puede ponerse solo: Windows lo deja si antes se ha tocado una tecla.</summary>
-    static void Delante(IntPtr h) { if (Win.IsIconic(h)) Win.ShowWindow(h, 9); for (var i = 0; i < 20 && Win.GetForegroundWindow() != h; i++) { if (i > 0) Teclas.Pulsa("Alt"); Win.SetForegroundWindow(h); Thread.Sleep(50); } }
-    /// <summary>Si esa ventana es la que se está usando, o un cuadro o un menú suyo. La barra de tareas y el escritorio son del mismo programa que las carpetas, pero no cuentan.</summary>
+    static void Delante(IntPtr h) { if (Win.IsIconic(h)) Win.ShowWindow(h, 9); for (var i = 0; i < 20 && !Suya(Win.GetForegroundWindow(), h); i++) { if (i > 0) Teclas.Pulsa("Alt"); Win.SetForegroundWindow(h); Thread.Sleep(50); } }
+    /// <summary>Si esa ventana es la que se está usando, o un cuadro o un menú suyo. Que sea del mismo programa no basta: puede ser otro documento, y las aplicaciones de la Tienda van todas en ventanas del mismo proceso.</summary>
     static bool Suya(IntPtr x, IntPtr h) {
       if (x == IntPtr.Zero) return false; if (x == h || Mira.Principal(x) == h) return true; var c = Win.Clase(x); if (c.StartsWith("Shell_") || c == "Progman" || c == "WorkerW") return false;
-      return Win.De(x) == Win.De(h) || Win.De(x) == Win.Dueno(h);
+      if (Win.Dueno(x) != Win.Dueno(h)) return false; return Win.Titulo(x) == "" || c.Contains("Popup") || (c == "Windows.UI.Core.CoreWindow" && Win.De(x) != Win.De(h)); // un menú suelto, o lo de dentro de la aplicación
     }
     /// <summary>Con «ventana», no se pulsa ni se escribe nada si justo ahora hay otra cosa delante: un aviso, o la persona, que ha cambiado de programa.</summary>
     static void Comprueba(Dictionary<string, object> d, Point? p) {
@@ -413,6 +424,30 @@ namespace Testarudo {
     }
     /// <summary>Donde está el cursor. Hay programas que lo mueven solos a la casilla de la contraseña.</summary>
     static void SinClave(Dictionary<string, object> d) { if (!d.ContainsKey("ventana")) return; var clave = true; try { var e = AutomationElement.FocusedElement; clave = e != null && e.Current.IsPassword; } catch { clave = false; } if (clave) throw new Exception("ahí va una contraseña"); }
+    /// <summary>Que se deje lo que se esté haciendo: la persona ha pulsado Parar.</summary>
+    public static volatile bool Parado;
+    static readonly HashSet<string> TOMA = new HashSet<string> { "textbox", "combobox", "spinbutton" };
+    static bool SoloLee(AutomationElement e) { object p; try { return e.Current.ControlType == ControlType.Edit && e.TryGetCurrentPattern(ValuePattern.Pattern, out p) && ((ValuePattern)p).Current.IsReadOnly; } catch { return false; } }
+    /// <summary>Lo que hay que mirar mientras se escribe, que puede durar: que la ventana siga delante, que la persona no haya cogido el ratón y que el cursor no se haya ido a otro sitio.</summary>
+    static Action<bool> Vigila(Dictionary<string, object> d) {
+      Win.Punto q; Win.GetCursorPos(out q); var casilla = Programa.Da(d, "casilla", false);
+      return fondo => {
+        if (Parado) throw new Exception("parado"); if (!d.ContainsKey("ventana")) return; Comprueba(d, null);
+        Win.Punto p; Win.GetCursorPos(out p); if (Math.Abs(p.X - q.X) + Math.Abs(p.Y - q.Y) > 40) throw new Exception("se ha movido el ratón"); if (!fondo) return; SinClave(d);
+        if (casilla) { var rol = "textbox"; try { var e = AutomationElement.FocusedElement; if (e != null) rol = Mira.Rol(e); } catch { } if (!TOMA.Contains(rol)) throw new Exception("el cursor se ha ido"); }
+      };
+    }
+    static object Com(object o, string que, params object[] con) { return o.GetType().InvokeMember(que, BindingFlags.GetProperty | BindingFlags.InvokeMethod, null, o, con); }
+    /// <summary>De una ventana del Explorador, qué carpeta enseña, y si lo que se llama así (o, sin nombre, lo elegido) son todo carpetas. Con pestañas hay varias en la misma ventana: tiene que valer en todas en las que salga.</summary>
+    static object Carpeta(IntPtr h, string nombre) {
+      var ruta = ""; int si = 0, no = 0; var l = Com(Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")), "Windows"); var n = Convert.ToInt32(Com(l, "Count"));
+      for (var i = 0; i < n; i++) try {
+          var v = Com(l, "Item", i); if (v == null || Convert.ToInt64(Com(v, "HWND")) != h.ToInt64()) continue; var doc = Com(v, "Document"); var sitio = Com(doc, "Folder"); var r = Convert.ToString(Com(Com(sitio, "Self"), "Path")); if (ruta == "" || r.StartsWith("::")) ruta = r;
+          var son = nombre == null ? Com(doc, "SelectedItems") : Com(sitio, "Items"); var m = Convert.ToInt32(Com(son, "Count")); if (m > 3000) { no++; continue; }
+          for (var j = 0; j < m; j++) { var x = Com(son, "Item", j); if (nombre != null && Mira.Limpio(Convert.ToString(Com(x, "Name"))) != nombre) continue; if (Equals(Com(x, "IsFolder"), true)) si++; else no++; }
+        } catch (Exception) { no++; }
+      return new { ruta, es = si > 0 && no == 0 };
+    }
     static Rectangle[] Cajas(Dictionary<string, object> d, string k) { object v; return !d.TryGetValue(k, out v) || v == null ? new Rectangle[0] : ((System.Collections.ArrayList)v).Cast<System.Collections.ArrayList>().Select(x => x.Cast<object>().Select(Convert.ToInt32).ToArray()).Select(x => new Rectangle(x[0], x[1], x[2], x[3])).ToArray(); }
     static AutomationElement Cual(Dictionary<string, object> d) { AutomationElement e; if (!cosas.TryGetValue(Convert.ToInt32(d["i"]), out e)) throw new Exception("esa cosa ya no está: hay que volver a mirar"); return e; }
     static Point Centro(AutomationElement e) { System.Windows.Point p; try { if (e.TryGetClickablePoint(out p)) return new Point((int)p.X, (int)p.Y); } catch { } var r = Mira.Caja(e); if (r.IsEmpty) throw new Exception("no está a la vista"); return new Point(r.X + r.Width / 2, r.Y + r.Height / 2); }
@@ -426,14 +461,15 @@ namespace Testarudo {
           cosas.Clear(); h = De(d); var pid = Win.De(h); var todo = new List<object>(); // la ventana y, delante, lo que se le ha abierto encima: cuadros, menús, desplegables
           foreach (var x in Win.Todas()) if (x == h || Mira.Principal(x) == h || (Win.De(x) == pid && Win.GetWindow(x, 4) == IntPtr.Zero && Win.Titulo(x) == "" && Win.Marco(x).Width > 1)) { var l = new List<object>(); try { Baja(AutomationElement.FromHandle(x).GetUpdatedCache(Trae()), 0, l); } catch (ElementNotAvailableException) { } todo.Add(new { ventana = x.ToInt64(), titulo = Win.Titulo(x), caja = Cuatro(Win.Marco(x)), nodos = l }); }
           sale = todo; break;
-        case "delante": Delante(De(d)); Comprueba(d, null); break;
-        case "clic": var p = Donde(d); Comprueba(d, p); Teclas.Clic(p, Programa.Da(d, "derecho", false), Programa.Da(d, "veces", 1)); sale = new[] { p.X, p.Y }; break;
+        case "delante": if (!Programa.Da(d, "sin", false)) Delante(De(d)); Comprueba(d, null); break;
+        case "clic": var p = Donde(d); var dicho = Programa.Da<string>(d, "nombre", null); if (dicho != null && Mira.Limpio(Cual(d).Current.Name) != dicho) throw new Exception("eso ha cambiado"); if (Parado) throw new Exception("parado"); Comprueba(d, p); Teclas.Clic(p, Programa.Da(d, "derecho", false), Programa.Da(d, "veces", 1)); sale = new[] { p.X, p.Y }; break;
         case "arrastra": var de = Donde(d); var a = Donde((Dictionary<string, object>)d["a"]); Win.SetCursorPos(de.X, de.Y); Thread.Sleep(60); Teclas.Baja(); for (var i = 1; i <= 12; i++) { Win.SetCursorPos(de.X + (a.X - de.X) * i / 12, de.Y + (a.Y - de.Y) * i / 12); Thread.Sleep(20); } Thread.Sleep(80); Teclas.Suelta(); break;
-        case "teclas": Comprueba(d, null); SinClave(d); Teclas.Pulsa((string)d["texto"]); break;
-        case "letras": Comprueba(d, null); SinClave(d); if (Programa.Da(d, "teclado", false)) Teclas.Teclea((string)d["texto"], Programa.Da(d, "cada", 0)); else Teclas.Escribe((string)d["texto"], Programa.Da(d, "cada", 0)); break;
+        case "teclas": if (Parado) throw new Exception("parado"); Comprueba(d, null); SinClave(d); Teclas.Pulsa((string)d["texto"]); break;
+        case "letras": Comprueba(d, null); SinClave(d); if (Programa.Da(d, "teclado", false)) Teclas.Teclea((string)d["texto"], Programa.Da(d, "cada", 0), Vigila(d)); else Teclas.Escribe((string)d["texto"], Programa.Da(d, "cada", 0), Vigila(d)); break;
         case "rueda": var en = Donde(d); Comprueba(d, en); Teclas.Rueda(en, Programa.Da(d, "cuanto", -5)); sale = new[] { en.X, en.Y }; break;
         case "puntero": Win.Punto q; Win.GetCursorPos(out q); sale = new { punto = new[] { q.X, q.Y }, portapapeles = Win.GetClipboardSequenceNumber() }; break;
-        case "foco": var f0 = AutomationElement.FocusedElement; sale = f0 == null ? null : new { rol = Mira.Rol(f0), nombre = Mira.Limpio(f0.Current.Name), clave = f0.Current.IsPassword }; break;
+        case "foco": var f0 = AutomationElement.FocusedElement; sale = f0 == null ? null : new { rol = Mira.Rol(f0), nombre = Mira.Limpio(f0.Current.Name), clave = f0.Current.IsPassword, sololee = SoloLee(f0) }; break;
+        case "carpeta": sale = Carpeta(De(d), Programa.Da<string>(d, "nombre", null)); break;
         case "pinta": using (var de0 = new Bitmap((string)d["de"])) using (var b0 = de0.Clone(new Rectangle(0, 0, de0.Width, de0.Height), PixelFormat.Format24bppRgb)) { // una copia de esa foto, con un recuadro en lo que importa y tapado lo que no hay que enseñar
             using (var g0 = Graphics.FromImage(b0)) { foreach (var x in Cajas(d, "tapa")) g0.FillRectangle(Brushes.DimGray, x); using (var l0 = new Pen(Color.FromArgb(31, 79, 209), 4)) foreach (var x in Cajas(d, "marca")) { var m0 = x; m0.Inflate(5, 5); g0.DrawRectangle(l0, m0); } } sale = Foto.Guarda(b0, (string)d["a"]); } break;
         case "valor": sale = Mira.Valor(Cual(d)); break;
