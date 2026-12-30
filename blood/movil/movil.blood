@@ -1,0 +1,126 @@
+/// Testarudo en el móvil: cómo se enciende, cómo se apaga y qué se le manda. Va con ntfy: el ordenador deja el
+/// mensaje en un canal y el móvil lo recoge. El canal tiene un nombre al azar, y ese nombre es la llave.
+/// Es movil.mjs pasado a Blood, menos lo que habla por la red. `mio` es la carpeta de las cosas de la persona.
+namespace testarudo.movil
+
+const DE_SIEMPRE: str = "https://ntfy.sh"
+/// Sin letras que se confundan, por si hay que escribirlo a mano.
+const LETRAS: str = "abcdefghjkmnpqrstuvwxyz23456789"
+/// La marca de lo que manda Testarudo.
+const MIA: str = "ram"
+const SOLO_SUYO: u32 = 0o600
+
+priv fn archivo(mio: str) -> str { testarudo.datos.dentro_de(mio, "movil.json") }
+
+/// Cómo está puesto: servidor, canal, vuelta, detalle, pide y visto. Nada, si no lo ha encendido.
+pub fn el_movil(mio: str) -> Option<std.json.Value> needs { std.sys.Fs } {
+    let m = testarudo.datos.lee_datos(archivo(mio))?
+    if testarudo.datos.es_cierto(m) { .Some(m) } else { .None }
+}
+
+priv fn guarda(mio: str, m: std.json.Value) needs { std.sys.Fs } fails { std.sys.IoError } {
+    testarudo.datos.carpeta_privada(mio)?
+    testarudo.datos.guarda_entero(archivo(mio), testarudo.datos.en_json_bonito(m), SOLO_SUYO)?
+}
+
+/// Los dos canales: por el que se avisa, y por el que contesta el móvil. Son distintos para que no le salgan
+/// como avisos sus propias respuestas.
+pub struct Canales { pub canal: str, pub vuelta: str }
+
+pub fn canales_nuevos() -> Canales needs { std.sys.Random } fails { std.os.Errno } {
+    let grupos: Vec<str> = []
+    for _ in 0..4 { grupos.push(al_azar(4)?) }
+    Canales { canal: "testarudo-${std.text.join(grupos, "-")}", vuelta: "testarudo-r-${al_azar(24)?}" }
+}
+
+/// Tantas letras al azar. Los octetos del 248 en adelante se tiran: si no, unas letras saldrían más que otras.
+pub fn al_azar(n: u64) -> str needs { std.sys.Random } fails { std.os.Errno } {
+    let s = ""
+    while s.len() < n {
+        for x in std.sys.Random.bytes(32)? {
+            if x >= 248 || s.len() == n { continue }
+            let i = x.to_u64() % 31
+            s.push(LETRAS[i..i + 1])
+        }
+    }
+    s
+}
+
+/// Lo que se quiere cambiar. Lo que no se dice se queda como está.
+pub struct Pedido { pub servidor: Option<str>, pub detalle: Option<bool>, pub pide: Option<bool> }
+
+/// Lo enciende, o cambia cómo está. `nuevos` son los canales que tendrá si es la primera vez o si cambia de
+/// servidor.
+pub fn enciende(mio: str, p: Pedido, nuevos: Canales, ahora: i64) -> std.json.Value
+    needs { std.sys.Fs }
+    fails { testarudo.js.Fallo, std.sys.IoError } {
+    let antes = el_movil(mio)
+    let el_de_antes: Option<str> = .None
+    let pedia = false
+    if antes is .Some(m) {
+        el_de_antes = testarudo.datos.texto_de(m, "servidor")
+        pedia = testarudo.datos.cierto(m, "pide")
+    }
+    let s = bien_puesto(p.servidor.clone() ?? el_de_antes.clone() ?? DE_SIEMPRE)?
+    let segundos = std.json.Value.from_i64(std.i64.div_floor(ahora, 1000))
+    let m = recien_encendido(s, nuevos, segundos)
+    if antes is .Some(x) && el_de_antes == .Some(s.clone()) { m = x.clone() }
+    if p.detalle is .Some(x) { m = testarudo.datos.con_campo(m, "detalle", testarudo.js.de_logico(x)) }
+    if p.pide is .Some(x) {
+        m = testarudo.datos.con_campo(m, "pide", testarudo.js.de_logico(x))
+        // Lo que se escribió en el canal antes de encenderlo no es un encargo
+        if x && !pedia { m = testarudo.datos.con_campo(m, "desde", segundos) }
+    }
+    guarda(mio, m)?
+    m
+}
+
+/// La dirección del servidor, sin barras al final y con su `https://`.
+priv fn bien_puesto(t: str) -> str fails { testarudo.js.Fallo } {
+    let s = testarudo.js.recorta(t)
+    while s.ends_with("/") { s = s[..s.len() - 1].clone() }
+    if !s.starts_with("http://") && !s.starts_with("https://") { s = "https://$s" }
+    if testarudo.datos.direccion(s) is .None {
+        fail testarudo.js.Fallo { mensaje: "Esa dirección no está bien escrita." }
+    }
+    s
+}
+
+priv fn recien_encendido(servidor: str, c: Canales, desde: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "servidor", testarudo.js.de_texto(servidor))
+    testarudo.js.pon(mut o, "canal", testarudo.js.de_texto(c.canal))
+    testarudo.js.pon(mut o, "vuelta", testarudo.js.de_texto(c.vuelta))
+    testarudo.js.pon(mut o, "detalle", testarudo.js.de_logico(true))
+    testarudo.js.pon(mut o, "pide", testarudo.js.de_logico(false))
+    testarudo.js.pon(mut o, "desde", desde.clone())
+    o.finish()
+}
+
+/// El móvil ha contestado a la prueba.
+pub fn pon_visto(mio: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(m) = el_movil(mio) else { return }
+    guarda(mio, testarudo.datos.con_campo(m, "visto", testarudo.js.de_logico(true)))?
+}
+
+/// Lo apaga: ya no sale nada. Contesta si estaba encendido.
+pub fn apaga(mio: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let habia = el_movil(mio) is .Some(_)
+    testarudo.datos.borra(archivo(mio))?
+    habia
+}
+
+/// Para conectar el móvil: con la aplicación en Android se apunta sola; en un iPhone, y sin la aplicación, por
+/// la página.
+@derive(Eq, Show)
+pub struct Enlaces { pub web: str, pub android: str }
+
+/// `.None`, si la dirección del servidor no está bien escrita.
+pub fn enlaces(m: std.json.Value) -> Option<Enlaces> {
+    let servidor = testarudo.datos.texto_de(m, "servidor") ?? ""
+    let canal = testarudo.datos.texto_de(m, "canal") ?? ""
+    let u = testarudo.datos.direccion(servidor)?
+    let sin_cifrar = if u.scheme == "http" { "&secure=false" } else { "" }
+    let donde = testarudo.datos.sitio_con_puerto(u)
+    .Some(Enlaces { web: "$servidor/$canal", android: "ntfy://$donde/$canal?display=Testarudo$sin_cifrar" })
+}
