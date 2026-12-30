@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { SUYO } from '../../ajustes.mjs';
 import * as p from '../../planos.mjs';
 
-export const funciones = { tablas: p.tablas, rutas: p.rutas, tecnologias: p.tecnologias };
+export const funciones = { tablas: p.tablas, rutas: p.rutas, tecnologias: p.tecnologias, coloca: (l) => { const { altura, ...r } = p.coloca(l); return r; }, dibuja: (l, colores) => p.dibuja(l, (t) => colores[l.indexOf(t)]), estilo: () => p.PLANOS };
 const falla = (l) => { try { p.rutas(l); return ''; } catch (e) { return e.message; } };
 export const conocidas = [{ porque: 'los dos dicen que un permiso está mal escrito, cada uno a su manera', es: (f, [l]) => f === 'rutas' && falla(l).startsWith('Invalid regular expression') }];
 
@@ -69,6 +69,12 @@ function hechoCon({ elige, entero, uno, varias }) {
   return a;
 }
 
+/** Unas tablas cualesquiera, que se nombran unas a otras o a sí mismas. A veces hay dos que se llaman igual. */
+function esquema({ elige, entero, uno, varias, texto }) {
+  const n = entero(0, uno() < 0.15 ? 25 : 8), une = uno() * 0.6, raro = uno() < 0.2, l = varias(n, (i) => (raro ? elige([`t ${i}`, 'ñandú', '<b>', `x"${i}`, texto(3).toWellFormed(), 'una'])  : `${elige(['pedido', 'cliente', 'x', 'usuario_de_la_tienda'])}_${i}`));
+  return l.map((nombre) => ({ nombre, archivo: `${nombre}.php`, columnas: varias(entero(0, 9), (j) => ({ nombre: j ? `${elige(['a', 'nombre', 'fecha_de_alta', 'ñ', 'id'])}${elige(['', j])}` : 'id', tipo: elige(['int', 'varchar(255)', 'decimal(8,2)', '']), ...(!j && { clave: true }), ...(uno() < 0.1 && { clave: true }), ...(uno() < 0.2 && { nula: true }), ...(uno() < 0.1 && { unica: true }), ...(j && uno() < une && { ajena: { tabla: elige([...l, ...l, 'no-está']), columna: elige(['id', 'id', 'id', 'a', 'no']) } }) })) }));
+}
+
 export function* casos(z, cuantos) {
   const { elige, entero, varias, texto } = z, limpio = (t) => t.toWellFormed();
   for (const t of ['', '@Entity', '@Entity class', '@Entity class A', '@Entity class A{', '@Entity class A{int a;int b', 'class A { #[ORM\\Entity] class B {} }', '#[ORM\\Entity]\nclass A extends A { }', '#[ORM\\Entity]\nclass A extends A { #[ORM\\Column] #[ORM\\Id] int $a; }', '#[ORM\\Entity] class A { #[ORM\\ManyToOne] private $x; }', '#[ORM\\Entity] class A { #[ORM\\ManyToMany] private $x; }', '#[ORM\\Entity] class A { #[ORM\\Id] #[ORM\\OneToOne] private ?B $b; }\n']) yield ['tablas', [['a.php', t]]];
@@ -81,6 +87,10 @@ export function* casos(z, cuantos) {
     if (i % 5 === 0) yield ['tablas', [['r.php', `${elige(['#[ORM\\Entity]', '@Entity'])} class ${elige(NOMBRES)} {${limpio(texto(20))}`]]];
   }  for (const [a, t] of [['config/routes.yaml', 'uno:\n  path: /a'], ['config/routes.yaml', ''], ['a.php', '#[Route] class A { #[Route] function a() {} }'], ['a.php', "class A { #[Route('/x')] public function /* ñ */ a() {} }"], ['a.php', "class A { #[Route('/x')] public function /* ñ */ a() {} }😀"]]) yield ['rutas', [[a, t]]];
   for (const mal of ['(', '[', 'a{2,1}', '^/api(']) yield ['rutas', [['config/routes.yaml', 'uno:\n  path: /api'], ['security.yaml', `- { path: ${mal}, roles: X }`]]];
+  yield ['estilo']; yield ['coloca', []]; yield ['dibuja', [], []];
+  yield ['coloca', [{ nombre: 'a', archivo: '', columnas: [{ nombre: 'b_id' }] }]]; // sin tipo no se sabe lo que ocupa
+  for (const c of ['id', 'b']) yield ['dibuja', [{ nombre: 'a', archivo: '', columnas: [{ nombre: 'id', tipo: 'int' }, { nombre: 'b', tipo: 'int', ajena: { tabla: 'a', columna: c } }] }], [3]];
+  for (let i = 0; i < cuantos / 5; i++) { const l = esquema(z); yield i % 2 ? ['coloca', l] : ['dibuja', l, l.map(() => entero(0, 6))]; }
   yield ['tecnologias', join(SUYO, 'no-está')];
   for (let i = 0; i < cuantos; i++) { yield ['rutas', symfony(z)]; if (i % 5 === 0) yield ['tecnologias', proyecto(hechoCon(z))]; }
 }
