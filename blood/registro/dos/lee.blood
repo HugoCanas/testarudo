@@ -61,6 +61,13 @@ priv fn textos_o_nada(v: std.json.Value, clave: str) -> Option<Vec<str>> {
     }
 }
 
+/// Lo que hay en la lista de una clave. Vacía, si no está.
+priv fn lista_de(v: std.json.Value, clave: str) -> Vec<std.json.Value> {
+    let r: Vec<std.json.Value> = []
+    if campo(v, clave) is .Some(l) { for i in 0..l.len() { if l.at_view(i) is .Some(x) { r.push(x.to_owned()) } } }
+    r
+}
+
 /// Un texto que puede faltar, de vuelta.
 priv fn de_quiza(x: Option<str>) -> std.json.Value {
     match x {

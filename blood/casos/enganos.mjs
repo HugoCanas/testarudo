@@ -20,13 +20,20 @@ const SUELTAS = {
   enlacesDe: (_, t) => E.enlacesDe(t),
   miraMensaje: (di, t) => E.miraMensaje(t, di),
   dudaDe: (_, t) => E.dudaDe(t),
+  loQuePide: (_, p) => E.loQuePide(p),
+  sePresenta: (_, p) => E.sePresenta(p)?.nombre,
+  letraPequena: (di, p) => E.letraPequena(p, di),
+  miraPagina: (di, p, u) => E.miraPagina(p, u, di),
+  ORDEN: (_, t) => E.ORDEN.test(t),
+  quienMira: (di, l) => E.quienMira(l, di),
+  trucos: (di, x) => E.trucos(x, di),
   juicio: (di, l, dentro, enlace) => { const que = E.juicio(l); return [que, E.TITULO(que, di), E.consejos(l, que, di, dentro, enlace)]; },
   deUnMensaje: (di, t) => { const u = E.enlacesDe(t), l = [...E.miraMensaje(t, di), ...u.flatMap((x) => E.miraDireccion(x, di))], que = E.juicio(l); return [l, E.TITULO(que, di), E.consejos(l, que, di, false, u.length > 0)]; },
 };
 export const funciones = { SIN_CASA: () => E.SIN_CASA, MARCAS: () => E.MARCAS, ...Object.fromEntries(Object.entries(SUELTAS).map(([k, f]) => [k, conDi(f)])) };
 
 /** Las direcciones que Node y Blood no leen igual: están explicadas en casos/dicho.mjs. */
-export const conocidas = DE_DIRECCIONES.map(({ porque, es }) => ({ porque, es: (f, [lista]) => f === 'miraDireccion' && lista.some(([u]) => es(u)) }));
+export const conocidas = DE_DIRECCIONES.map(({ porque, es }) => ({ porque, es: (f, [lista]) => (f === 'miraDireccion' && lista.some(([u]) => es(u))) || (f === 'miraPagina' && lista.some(([, u]) => es(u))) }));
 
 /** Las frases de este archivo en inglés: las de en.mjs que están enteras en él. */
 const FUENTE = readFileSync(new URL('../../enganos.mjs', import.meta.url), 'utf8');
@@ -69,6 +76,29 @@ export function unMensaje(azar) {
 const DE_HOST = ['dominioDe', 'descifra', 'deQuienEs', 'esDentro'], DE_MENSAJES = ['enlacesDe', 'miraMensaje', 'dudaDe', 'deUnMensaje'];
 const IDS = ['lleva', 'imita', 'numeros', 'nadie', 'manda', 'nueva', 'descarga', 'disfraz', 'casa', 'avisos', 'cualquiera', 'pide', 'pasa', 'ia', 'pega', 'gratis', 'suya', 'prisa', 'corta', 'bizum'];
 
+
+/** Una página inventada, como la apunta `mirada`: con lo que piden, lo que firman y lo que cuentan las que engañan. */
+export function unaPagina(azar) {
+  const { elige, entero, uno, varias, texto } = azar, cumple = (l) => queCumpla(elige(l), azar), quiza = (p, x) => (uno() < p ? x() : undefined);
+  const lee = () => { const x = uno(); return x < 0.45 ? cumple(DE_PAGINA) : x < 0.55 ? cumple(PATRONES) : x < 0.7 ? elige(DE_LETRAS) : x < 0.9 ? elige(RELLENOS) : texto(8); };
+  const marca = () => elige(elige(E.MARCAS).alias), nombre = () => elige([marca, marca, () => `${marca()} ${elige(['oficial', 'España', 'soporte', 'área de clientes', 'x'])}`, () => elige(['Mi blog', '', 'Pago seguro']), lee])();
+  const campos = varias(entero(0, 4), () => ({ tipo: elige(['text', 'text', 'password', 'email', 'tel', 'checkbox']), auto: elige(['', '', '', 'cc-number', 'cc-csc', 'one-time-code', 'tel', 'bday']), nombre: uno() < 0.8 ? cumple(DE_PEDIR) : lee(), rotulo: elige(['', 'Quiero recibir ofertas', 'Recordarme', 'Acepto que cedan mis datos', lee()]), marcada: uno() < 0.4, sel: quiza(0.7, () => `#c${entero(1, 9)}`) }));
+  const p = {
+    titulo: varias(entero(1, 3), nombre).join(elige([' | ', ' - ', ': ', ' · ', ' '])), sitio: uno() < 0.3 ? nombre() : '', arriba: uno() < 0.4 ? varias(entero(1, 3), nombre) : [], campos,
+    formularios: varias(entero(0, 2), () => ({ va: elige(['', 'a.top', 'www.a.top', 'pagos.otra.es', 'forms.gle', 'www.bbva.es']), clave: uno() < 0.3 })),
+    letras: varias(entero(0, 5), () => ({ dice: varias(entero(1, 3), lee).join(elige(['. ', ' ', '? '])), px: elige([8, 10.5, 11.5, 11.99, 12, 16, 9.4]), contraste: elige([undefined, 1.2, 3.4, 3.5, 21]), sel: quiza(0.7, () => `p:nth-child(${entero(1, 9)})`) })),
+    cookies: quiza(0.4, () => varias(entero(0, 6), () => elige(['Aceptar', 'Configurar', 'Rechazar', 'Solo las necesarias', 'Más información', 'Continuar sin aceptar', lee()]))),
+    legal: uno() < 0.3, contacto: uno() < 0.3, texto: varias(entero(0, 4), lee).join(elige(['\n', '. '])) + elige(['', '', '', ' bla'.repeat(500), ' bla'.repeat(1100), ' bla'.repeat(1600)]), codigo: uno() < 0.3 ? cumple([E.ORDEN]) : '', todo: varias(entero(0, 3), lee).join('\n'), copia: uno() < 0.3, dialogos: quiza(0.3, lee),
+  };
+  if (uno() < 0.15) { p.texto = `${queCumpla(PEGALA, azar)} ${elige(['captcha', 'I am human', 'verifica que no eres un robot', 'instalar'])} ${elige([queCumpla(E.ORDEN, azar), ''])}${elige(['', '', ' bla'.repeat(500), ' bla'.repeat(1600)])}`; }
+  return p;
+}
+const SON = (re) => PATRONES.filter((r) => re.test(r.source)), PEGALA = SON(/^\(win\(dows/)[0];
+const DE_PEDIR = SON(/cc-number|cc-csc|^password|clave de firma|seed phrase|dni\|nif|iban|\\btel|e-\?mail|direcci\[oó\]n\|address|nacimiento/), DE_PAGINA = [...SON(/renovaci|primer|permanencia|penaliza|reembolsable|iva|gastos de|premium|ced\(er|troyano|cookie|rechaz|captcha/), PEGALA, ...DE_PEDIR];
+const DE_LETRAS = ['Prueba gratis 7 días. Después, 39,99 € al mes', 'La suscripción se renovará automáticamente. Puede cancelarla.', 'Tu ordenador está infectado con un virus. Llama a Microsoft: +34 900 123 456', 'Pulsa Windows + R, después Ctrl + V y Enter', 'Verifica que eres humano', 'frase de recuperación de 12 palabras', 'Precio: 10 € + IVA', 'your PC is locked, call support 1-800-555-0199', 'compartimos tus datos con terceros', 'Aviso legal'];
+const DE_MIRONES = PATRONES.filter((r) => r.source.startsWith('(^|\\.)'));
+const NUMEROS = [undefined, 0, 1, 2, 3, 3.5, 9, 14, 15, 20, 59, 60, 600, 899, 900, 3599, 3600, 7200, 22800, 30000, 86399, 86400, 93600, 200000];
+
 function* sueltos(azar, cuantos) {
   for (const t of [...MENSAJES, ...PREGUNTAS, ...TEXTOS, ...RELLENOS]) for (const f of DE_MENSAJES) yield [f, t];
   for (const t of MENSAJES) for (const q of PREGUNTAS) { yield ['dudaDe', `${q} ${t}`]; yield ['dudaDe', `${t}\n${q}`]; }
@@ -84,6 +114,12 @@ function* sueltos(azar, cuantos) {
     yield ['dudaDe', azar.varias(entero(1, 3), () => elige([elige(PREGUNTAS), elige(RELLENOS), elige(MENSAJES), queCumpla(elige(PATRONES), azar)])).join(elige([' ', '\n']))];
     yield ['miraMensaje', `${azar.varias(entero(1, 4), () => elige(['no', 'nunca', 'never', 'no me', 'dudé', 'a', 'don’t', 'Jamás ', 'el', 'uno', 'te', 'le', 'yo', '.', 'not', '\n'])).join(' ')} ${queCumpla(CONTESTA, azar)}`];
     yield ['juicio', azar.varias(entero(0, 4), () => ({ id: elige(IDS), peso: elige(['no', 'ojo', 'ojo', 'dato', 'dato', 'bien', undefined]), ...(azar.uno() < 0.2 && { cuento: true }), ...(azar.uno() < 0.3 && { marca: elige(['Correos', '', 'El {0}']) }) })), elige([undefined, true, false]), elige([undefined, true, false])];
+    const p = unaPagina(azar), host = elige([u, u, 'https://www.bbva.es/', 'https://a.top/x', 'http://otra.github.io/', 'https://correos.es', 'https://xn--pypal-4ve.com/']);
+    yield ['miraPagina', p, host]; yield [elige(['loQuePide', 'sePresenta', 'letraPequena']), p]; yield ['letraPequena', { letras: [...p.letras, ...unaPagina(azar).letras] }];
+    yield ['ORDEN', elige([() => queCumpla(E.ORDEN, azar), () => p.texto, () => p.codigo])()];
+    yield ['quienMira', azar.varias(entero(0, 6), () => azar.uno() < 0.8 ? `${elige(['', 'www.', 'x'])}${queCumpla(elige(DE_MIRONES), azar).replace(/^\./, '')}${elige(['', '', '', '.es'])}` : elige(['bbva.es', '', 'cdn.net']))];
+    const antes = elige(NUMEROS.slice(1)), n = () => elige(NUMEROS), cerca = (x) => (x === undefined ? undefined : x + elige([0, 0, 1, -3, 3.5, 8, -9, -20]));
+    yield ['trucos', elige([undefined, {}, { cuenta: { antes, ahora: elige([cerca(antes), n()]), pasan: elige([14.9, 15, 20, 33, undefined]), manana: elige([undefined, cerca(antes), n()]), luego: elige([cerca(antes - 7200), cerca(antes - 60), n()]), mueve: elige([undefined, 7200, 60]), dice: elige(['La oferta acaba en 10:00', '', '😀']) }, numeros: azar.varias(entero(0, 3), () => { const b = n() ?? 7; return { id: elige(['viendo', 'quedan', 'vendidos', 'x']), dice: elige(['Quedan 3', '']), bajo: b, bajo2: elige([b, b, n()]), alto: elige([b, n(), 74]) }; }) }])];
     yield ['descifra', `${elige(['', 'a.'])}xn--${texto(entero(1, 6), ['a', 'b', 'pypal', '-', '4ve', '9', 'z', '0', 'qia', 'k', '7'])}${elige(['', '.com'])}`];
   }
 }

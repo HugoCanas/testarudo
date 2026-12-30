@@ -57,8 +57,101 @@ pub fn de_enganos(f: str, a: std.json.Value) -> Option<std.json.Value>
             let s = testarudo.enganos.Sitios.new()
             .Some(testarudo.js.de_lista([de_un_mensaje(m, s, testarudo.js.texto_en(x, 0)?, i) for x in l]))
         },
+        "enganos.loQuePide" => {
+            let p = testarudo.enganos.Paginas.new()
+            .Some(testarudo.js.de_lista([
+                testarudo.js.de_textos(testarudo.enganos.lo_que_pide(p, pagina_en(x).campos)) for x in l
+            ]))
+        },
+        "enganos.sePresenta" => {
+            let p = testarudo.enganos.Paginas.new()
+            let marcas = testarudo.enganos.marcas()
+            .Some(testarudo.js.de_lista([de_quien(p, marcas, pagina_en(x)) for x in l]))
+        },
+        "enganos.letraPequena" => {
+            let p = testarudo.enganos.Paginas.new()
+            .Some(testarudo.js.de_lista([
+                de_hechos(testarudo.enganos.letra_pequena(p, pagina_en(x).letras, i)) for x in l
+            ]))
+        },
+        "enganos.miraPagina" => {
+            let p = testarudo.enganos.Paginas.new()
+            let s = testarudo.enganos.Sitios.new()
+            .Some(testarudo.js.de_lista([
+                de_pagina(p, s, pagina_en(x), testarudo.js.texto_en(x, 1)?, i) for x in l
+            ]))
+        },
+        "enganos.ORDEN" => {
+            let p = testarudo.enganos.Paginas.new()
+            .Some(testarudo.js.de_lista([testarudo.js.de_logico(p.orden.prueba(testarudo.js.texto_en(x, 0)?)) for x in l]))
+        },
+        "enganos.quienMira" => {
+            let m = testarudo.enganos.Mirones.new()
+            .Some(testarudo.js.de_lista([
+                de_hechos(testarudo.enganos.quien_mira(m, if x.at_view(0) is .Some(y) { textos_de(y) } else { [] }, i)) for x in l
+            ]))
+        },
+        "enganos.trucos" => .Some(testarudo.js.de_lista([de_trucos(x, i) for x in l])),
         _ => .None,
     }
+}
+
+/// Lo que devuelve `mirada`, del primer argumento.
+priv fn pagina_en(a: std.json.Value) -> testarudo.enganos.Pagina {
+    let p = a.at_view(0) ?? return testarudo.enganos.Pagina {}
+    testarudo.enganos.Pagina {
+        titulo: texto(p, "titulo"), sitio: texto(p, "sitio"), arriba: textos_o_nada(p, "arriba") ?? [],
+        campos: [testarudo.enganos.CasillaVista {
+            tipo: texto(c, "tipo"), auto: texto(c, "auto"), nombre: texto(c, "nombre"), rotulo: texto(c, "rotulo"),
+            marcada: es_cierto(c, "marcada"), sel: texto_o_nada(c, "sel"),
+        } for c in lista_de(p, "campos")],
+        formularios: [testarudo.enganos.FormularioVisto { va: texto(f, "va"), clave: es_cierto(f, "clave") } for f in lista_de(p, "formularios")],
+        letras: [testarudo.enganos.Letra {
+            dice: texto(x, "dice"), px: numero_o_nada(x, "px") ?? std.f64.NAN, contraste: numero_o_nada(x, "contraste"),
+            sel: texto_o_nada(x, "sel"),
+        } for x in lista_de(p, "letras")],
+        cookies: textos_o_nada(p, "cookies") ?? [], legal: es_cierto(p, "legal"), contacto: es_cierto(p, "contacto"),
+        texto: texto(p, "texto"), todo: texto(p, "todo"), codigo: texto(p, "codigo"), copia: es_cierto(p, "copia"),
+        dialogos: texto(p, "dialogos"),
+    }
+}
+
+/// Lo que se ve en una página. Si la dirección no vale, solo falla ese caso y no la tanda entera.
+priv fn de_pagina(
+    p: testarudo.enganos.Paginas, s: testarudo.enganos.Sitios, x: testarudo.enganos.Pagina, url: str, i: testarudo.dicho.Idioma,
+) -> std.json.Value {
+    match try testarudo.enganos.mira_pagina(p, s, x, url, i) {
+        .Ok(l) => de_hechos(l),
+        .Err(e) => {
+            let o = std.json.object()
+            testarudo.js.pon(mut o, "fallo", testarudo.js.de_texto(e.mensaje))
+            o.finish()
+        },
+    }
+}
+
+/// El nombre de la marca por la que se presenta la página, o nada.
+priv fn de_quien(p: testarudo.enganos.Paginas, marcas: Vec<testarudo.enganos.Marca>, x: testarudo.enganos.Pagina) -> std.json.Value {
+    let m = testarudo.enganos.se_presenta(p, marcas, x.titulo, x.sitio, x.arriba) ?? return testarudo.js.indefinido()
+    testarudo.js.de_texto(m.nombre)
+}
+
+/// La cuenta atrás y los números que meten prisa, y lo que se dice de ellos.
+priv fn de_trucos(a: std.json.Value, i: testarudo.dicho.Idioma) -> std.json.Value {
+    let o = a.at_view(0) ?? return testarudo.js.de_lista([])
+    let cuenta: Option<testarudo.enganos.Cuenta> = match campo(o, "cuenta") {
+        .Some(c) => .Some(testarudo.enganos.Cuenta {
+            antes: numero_o_nada(c, "antes") ?? std.f64.NAN, ahora: numero_o_nada(c, "ahora") ?? std.f64.NAN,
+            pasan: numero_o_nada(c, "pasan") ?? std.f64.NAN, manana: numero_o_nada(c, "manana"),
+            luego: numero_o_nada(c, "luego") ?? std.f64.NAN, mueve: numero_o_nada(c, "mueve"), dice: texto(c, "dice"),
+        }),
+        .None => .None,
+    }
+    let numeros = [testarudo.enganos.Apuro {
+        id: texto(x, "id"), dice: texto(x, "dice"), bajo: numero_o_nada(x, "bajo") ?? std.f64.NAN,
+        bajo2: numero_o_nada(x, "bajo2") ?? std.f64.NAN, alto: numero_o_nada(x, "alto"),
+    } for x in lista_de(o, "numeros")]
+    de_hechos(testarudo.enganos.trucos(cuenta, numeros, i))
 }
 
 /// Todo lo que se dice de un mensaje sin abrir sus enlaces: los hechos, el juicio y los consejos.
@@ -71,7 +164,7 @@ priv fn de_un_mensaje(m: testarudo.enganos.Mensajes, s: testarudo.enganos.Sitios
     testarudo.js.de_lista([
         de_hechos(hechos),
         testarudo.js.de_texto(testarudo.enganos.titulo(que, i)),
-        testarudo.js.de_textos(testarudo.enganos.consejos(hechos, que, i, false, !enlaces.is_empty())),
+        testarudo.js.de_textos(testarudo.enganos.consejos(hechos, que, testarudo.enganos.Desde { enlace: !enlaces.is_empty() }, i)),
     ])
 }
 
@@ -91,7 +184,7 @@ priv fn un_juicio(a: std.json.Value, i: testarudo.dicho.Idioma) -> std.json.Valu
             .Nada => "nada",
         }),
         testarudo.js.de_texto(testarudo.enganos.titulo(que, i)),
-        testarudo.js.de_textos(testarudo.enganos.consejos(hechos, que, i, dentro, enlace)),
+        testarudo.js.de_textos(testarudo.enganos.consejos(hechos, que, testarudo.enganos.Desde { dentro, enlace }, i)),
     ])
 }
 
@@ -125,6 +218,11 @@ priv fn de_hechos(l: Vec<testarudo.enganos.Hecho>) -> std.json.Value {
     testarudo.js.de_lista([de_hecho(h) for h in l])
 }
 
+/// Las condiciones que se firman: en JavaScript llevan las claves en otro orden, y el sitio aunque no se sepa.
+const DE_LA_FIRMA: [str; 9] = [
+    "renueva", "prueba", "permanencia", "penaliza", "nodevuelve", "siniva", "gastos", "premium", "ceden",
+]
+
 /// Un hecho, con sus claves en el mismo orden que en JavaScript.
 priv fn de_hecho(h: testarudo.enganos.Hecho) -> std.json.Value {
     let o = std.json.object()
@@ -138,8 +236,16 @@ priv fn de_hecho(h: testarudo.enganos.Hecho) -> std.json.Value {
         .Dato => "dato",
     }))
     testarudo.js.pon(mut o, "dice", testarudo.js.de_texto(h.dice))
-    testarudo.js.pon(mut o, "porque", testarudo.js.de_texto(h.porque))
+    let de_la_firma = es_de_la_firma(h.id)
+    if !de_la_firma { testarudo.js.pon(mut o, "porque", testarudo.js.de_texto(h.porque)) }
     if h.cita is .Some(c) { testarudo.js.pon(mut o, "cita", testarudo.js.de_texto(c)) }
+    if de_la_firma || h.id == "marcadas" { testarudo.js.pon(mut o, "sel", de_quiza(h.sel)) }
+    if de_la_firma { testarudo.js.pon(mut o, "porque", testarudo.js.de_texto(h.porque)) }
     if h.donde is .Some(d) { testarudo.js.pon(mut o, "donde", testarudo.js.de_texto(d)) }
     o.finish()
+}
+
+priv fn es_de_la_firma(id: str) -> bool {
+    for x in DE_LA_FIRMA { if x == id { return true } }
+    false
 }
