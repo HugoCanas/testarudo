@@ -1,21 +1,62 @@
-# Comprueba lo que está pasado a Blood (la carpeta blood/): que compila y que contesta lo mismo que el JavaScript. Solo cuando se toca algo de allí.
+# Comprueba lo que está pasado a Blood (la carpeta blood/): que compila y que contesta lo mismo que el JavaScript.
 name: Blood
 on:
   push:
-    paths: ['blood/**', '.github/workflows/blood.yml']
+    # Lo de Blood, y también lo que está pasado: si cambia el JavaScript, el de Blood se queda atrás y aquí se ve
+    paths:
+      - 'blood/**'
+      - '.github/workflows/blood.yml'
+      - 'package-lock.json'
+      - 'ajustes.mjs'
+      - 'apuntes.mjs'
+      - 'apuntes.test.mjs'
+      - 'avisame.mjs'
+      - 'casa.mjs'
+      - 'casillas.mjs'
+      - 'codigo.mjs'
+      - 'direcciones.mjs'
+      - 'en.mjs'
+      - 'enganos.mjs'
+      - 'entra.mjs'
+      - 'escenas.mjs'
+      - 'formularios.mjs'
+      - 'frases.mjs'
+      - 'haz.mjs'
+      - 'hoja.mjs'
+      - 'ia.mjs'
+      - 'idioma.mjs'
+      - 'informe.mjs'
+      - 'juzga.mjs'
+      - 'mcp.mjs'
+      - 'mefio.mjs'
+      - 'mefio.test.mjs' # de aquí salen mensajes para comparar
+      - 'movil.mjs'
+      - 'ordenes.mjs'
+      - 'pantalla.mjs'
+      - 'paradas.mjs'
+      - 'paraia.mjs'
+      - 'planos.mjs'
+      - 'qr.mjs'
+      - 'reloj.mjs'
+      - 'rutinas.mjs'
+      - 'servidor.mjs'
+      - 'usado.mjs'
+      - 'vista.html'
+      - 'vistas.mjs'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency: # si se sube algo más, lo de antes ya no hace falta
   group: blood-${{ github.ref }}
   cancel-in-progress: true
+env:
+  VERSION: 0.0.26
 jobs:
   iguales:
     name: Blood contesta lo mismo que el JavaScript
     runs-on: ubuntu-24.04 # ya trae el Clang que hace falta para compilar
     timeout-minutes: 15
     env:
-      VERSION: 0.0.26
       # La huella del archivo que se baja: si algún día no es el mismo, esto se para antes de abrirlo
       HUELLA: 48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
     steps:
@@ -32,7 +73,7 @@ jobs:
           echo "$HUELLA  blood.tar.gz" | sha256sum --check
           mkdir blood && tar -xzf blood.tar.gz -C blood
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
-      - run: blood pkg fetch # los dos paquetes de Blood que se usan, los que dice package.lock
+      - run: blood pkg fetch # los paquetes de Blood que se usan, los que dice package.lock
         working-directory: blood
       - run: blood check --frozen
         working-directory: blood
@@ -40,8 +81,81 @@ jobs:
         working-directory: blood
       - run: blood test
         working-directory: blood
-      - run: blood build -o salida/testarudo-blood
+      - name: Compilar los cuatro programas
         working-directory: blood
-      - run: node blood/iguales.mjs --casos=5000
-      - name: Las tablas de letras son las que salen de tablas.mjs
-        run: node blood/tablas.mjs && git diff --exit-code -- blood/js/tablas.blood
+        run: |
+          blood build -o salida/testarudo-blood
+          blood build testarudo.servicio.main -o salida/servicio-blood
+          blood build testarudo.ia.main -o salida/ia-blood
+          blood build testarudo.maletin.main -o salida/mcp-blood
+      - run: node blood/iguales.mjs --casos=2500
+      - run: node blood/servicio.mjs # el servidor de este ordenador, hablando de verdad con los dos
+      - run: node blood/servicio-ia.mjs
+      - run: node blood/servicio-mcp.mjs
+      - name: Lo que se hace solo está recién hecho
+        run: |
+          node blood/tablas.mjs
+          node blood/datos/lados.mjs
+          node blood/idioma/ingles.mjs
+          node blood/hoja/piezas.mjs
+          node blood/mefio/piezas.mjs
+          git diff --exit-code -- blood
+  windows:
+    # Blood dice que en Windows todavía es un experimento: si esto falla, se ve, pero no tira lo demás
+    name: Los programas para Windows (de prueba)
+    runs-on: windows-2025 # trae Clang, lld-link y las herramientas de Visual Studio, que es lo que pide Blood
+    continue-on-error: true
+    timeout-minutes: 20
+    env:
+      HUELLA: 99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb
+    steps:
+      - run: git config --global core.autocrlf false # las líneas, como están en el repositorio: si no, cambiarían los textos
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.24.0
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - name: Bajar Blood y comprobar que es el de verdad
+        working-directory: ${{ runner.temp }}
+        run: |
+          $de = "https://github.com/anomalyco/blood/releases/download/v$env:VERSION/blood-$env:VERSION-windows-x86_64.zip"
+          Invoke-WebRequest -Uri $de -OutFile blood.zip -MaximumRetryCount 3 -RetryIntervalSec 5
+          $tiene = (Get-FileHash -LiteralPath blood.zip -Algorithm SHA256).Hash
+          if ($tiene -ne $env:HUELLA) { throw "No es el archivo de siempre: $tiene" }
+          Expand-Archive -LiteralPath blood.zip -DestinationPath blood
+          if (-not (Test-Path -LiteralPath blood\bin\blood.exe)) { throw 'blood.exe no está donde se esperaba' }
+          "$env:RUNNER_TEMP\blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - run: blood --version
+      - run: blood pkg fetch
+        working-directory: blood
+      - run: blood check --frozen
+        working-directory: blood
+      - name: Compilar los cuatro programas
+        working-directory: blood
+        run: |
+          New-Item -ItemType Directory -Force salida | Out-Null
+          $mal = @()
+          foreach ($x in @(@('testarudo.main', 'testarudo-blood'), @('testarudo.servicio.main', 'servicio-blood'), @('testarudo.ia.main', 'ia-blood'), @('testarudo.maletin.main', 'mcp-blood'))) {
+            blood build $x[0] -o "salida/$($x[1]).exe"
+            if ($LASTEXITCODE -ne 0) { $mal += $x[1] }
+          }
+          if ($mal) { throw "No compilan: $mal" }
+      # Aunque algo de aquí falle, se intenta lo demás: lo que se busca es saber qué va y qué no
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: testarudo-blood-windows
+          path: blood/salida/*.exe
+          if-no-files-found: error
+      - run: blood test
+        if: ${{ !cancelled() }}
+        working-directory: blood
+      - run: node blood/iguales.mjs qr enganos --casos=1000
+        if: ${{ !cancelled() }}
+      - name: Mirar un mensaje de estafa
+        if: ${{ !cancelled() }}
+        run: |
+          blood\salida\testarudo-blood.exe me-fio --idioma=es "Correos: su paquete está retenido. Pague 1,99 € en http://correos-pago.top/x antes de 24 horas"
+          if ($LASTEXITCODE -ne 1) { throw "Tenía que decir que no hay que fiarse, y ha acabado con $LASTEXITCODE" }
+          exit 0

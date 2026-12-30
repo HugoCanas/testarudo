@@ -87,8 +87,9 @@ pub fn pedido(args: Vec<str>) -> str needs { std.sys.Env } {
     std.sys.Env.var("TESTARUDO_IDIOMA") ?? del_ordenador()
 }
 
-/// El idioma del ordenador, donde lo mira Node en Linux: `es_ES.UTF-8`, que él escribe `es-ES`.
+/// El idioma del ordenador, donde lo mira Node en Linux: `es_ES.UTF-8`, que él escribe `es-ES`. Windows no lo pone en
+/// ninguna variable, y Blood no lo dice: allí se habla en español si no se pide otra cosa.
 priv fn del_ordenador() -> str needs { std.sys.Env } {
-    let suyo = std.sys.Env.var("LC_ALL") ?? std.sys.Env.var("LC_MESSAGES") ?? std.sys.Env.var("LANG") ?? ""
+    let suyo = std.sys.Env.var("LC_ALL") ?? std.sys.Env.var("LC_MESSAGES") ?? std.sys.Env.var("LANG") ?? (if std.os.windows() { "es" } else { "" })
     suyo.replace("_", "-")
 }
