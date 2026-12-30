@@ -1,0 +1,53 @@
+# De usar y tirar: el testigo en un Windows de verdad. Solo está en la rama prueba-testigo.
+name: Testigo en Windows
+on:
+  push:
+    branches: [prueba-testigo]
+permissions:
+  contents: read
+concurrency:
+  group: testigo-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  VERSION: 0.0.26
+  HUELLA: 99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.24.0
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - name: Bajar Blood y comprobar que es el de verdad
+        working-directory: ${{ runner.temp }}
+        run: |
+          $de = "https://github.com/anomalyco/blood/releases/download/v$env:VERSION/blood-$env:VERSION-windows-x86_64.zip"
+          Invoke-WebRequest -Uri $de -OutFile blood.zip -MaximumRetryCount 3 -RetryIntervalSec 5
+          $tiene = (Get-FileHash -LiteralPath blood.zip -Algorithm SHA256).Hash
+          if ($tiene -ne $env:HUELLA) { throw "No es el archivo de siempre: $tiene" }
+          Expand-Archive -LiteralPath blood.zip -DestinationPath blood
+          "$env:RUNNER_TEMP\blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - run: blood pkg fetch
+        working-directory: blood
+      - name: Compilar el testigo
+        working-directory: blood
+        run: |
+          New-Item -ItemType Directory -Force salida | Out-Null
+          blood build testarudo.testigo.main -o salida/testigo.exe
+      - name: Las pruebas de dentro
+        if: ${{ !cancelled() }}
+        working-directory: blood
+        run: |
+          $f = Get-ChildItem testigo -Filter *.blood | ForEach-Object { "testigo/$($_.Name)" }
+          blood test @f
+      - name: El testigo entero
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: node --test --test-reporter=spec blood/testigo/prueba.mjs
