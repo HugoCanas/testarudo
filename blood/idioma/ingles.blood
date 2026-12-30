@@ -2,7 +2,7 @@
 namespace testarudo.idioma.ingles
 
 /// Las frases como están escritas en el código, en orden.
-pub const EN_ESPANOL: [str; 1848] = [
+pub const EN_ESPANOL: [str; 1853] = [
     " (se quedó a medias)",
     " con {0} pulsada",
     " en ",
@@ -863,6 +863,7 @@ pub const EN_ESPANOL: [str; 1848] = [
     "Me he parado antes de guardar «{0}»",
     "Me he parado antes de guardar «{0}» en «{1}»",
     "Me he parado antes de mirar y usar «{0}»",
+    "Me he parado antes de pulsar la tecla {0} en «{1}»",
     "Me he parado antes de pulsar la tecla {0}{1}",
     "Me he parado antes de pulsar {0}",
     "Me he parado antes de {0}",
@@ -1508,8 +1509,8 @@ pub const EN_ESPANOL: [str; 1848] = [
     "cada {0} días",
     "cada {0} horas",
     "cada {0} minutos",
-    "cambia de sitio tus archivos",
     "cambia la cuenta donde se paga",
+    "cambia tus archivos de sitio o de nombre",
     "con el dedo",
     "contesta con un error {0}",
     "contesta con un error, sin nada que enseñar",
@@ -1545,6 +1546,7 @@ pub const EN_ESPANOL: [str; 1848] = [
     "el aviso falso del banco",
     "el botón «{0}»",
     "el chantaje con un vídeo que no existe",
+    "el cuadro no dice qué pregunta",
     "el cursor no se ha quedado en una casilla, así que no he escrito",
     "el cursor se ha ido de la casilla, así que he parado a medias",
     "el código de detrás de la tarjeta",
@@ -1588,6 +1590,7 @@ pub const EN_ESPANOL: [str; 1848] = [
     "escribe: lo que se escribe (las fechas, 2027-03-15); lo que es de la persona, así: [tu correo], [tu nombre], [tu teléfono]. elige: la opción. tecla: Enter, Escape. rueda: abajo o arriba. usa: los datos en JSON, solo si la pantalla dice que la web tiene algo preparado",
     "escribe: lo que se escribe; en un documento se añade al final, y en una casilla cambia lo que había. Lo que es de la persona, así: [tu correo]. elige: la opción. tecla: Enter, Escape, Control+S. rueda: abajo o arriba",
     "eso enseñaría una contraseña, y no lo pulso",
+    "eso lleva teclas escondidas, y no lo escribo",
     "eso ya está escrito ahí",
     "eso ya no es lo que era. Vuelve a mirar",
     "español",
@@ -1628,6 +1631,7 @@ pub const EN_ESPANOL: [str; 1848] = [
     "la inversión que no puede perder",
     "la multa por mensaje",
     "la persona ha movido el ratón, así que he parado. Pregúntale si sigues",
+    "la persona ha tocado el teclado, así que he parado. Pregúntale si sigues",
     "la pestaña «{0}»",
     "la portada",
     "la página",
@@ -1679,6 +1683,7 @@ pub const EN_ESPANOL: [str; 1848] = [
     "no se puede: no se ve en la pantalla",
     "no sé dónde está el cursor",
     "no sé qué hace, porque no tiene nombre",
+    "no sé si ahí se escribe",
     "no veo esa opción",
     "nueva",
     "nuevas",
@@ -1854,7 +1859,7 @@ pub const EN_ESPANOL: [str; 1848] = [
 ]
 
 /// Cada una en inglés, en el mismo sitio que en la otra lista.
-pub const EN_INGLES: [str; 1848] = [
+pub const EN_INGLES: [str; 1853] = [
     " (it stopped halfway)",
     " with {0} held down",
     " at ",
@@ -2715,6 +2720,7 @@ pub const EN_INGLES: [str; 1848] = [
     "I've stopped before saving “{0}”",
     "I've stopped before saving “{0}” in “{1}”",
     "I've stopped before looking at and using “{0}”",
+    "I've stopped before pressing the {0} key on “{1}”",
     "I've stopped before pressing the {0} key{1}",
     "I stopped before clicking {0}",
     "I stopped before this: {0}",
@@ -3360,8 +3366,8 @@ pub const EN_INGLES: [str; 1848] = [
     "every {0} days",
     "every {0} hours",
     "every {0} minutes",
-    "it moves your files around",
     "changes the account to pay into",
+    "it moves or renames your files",
     "touch",
     "it answers with an error {0}",
     "it answers with an error, with nothing to show",
@@ -3397,6 +3403,7 @@ pub const EN_INGLES: [str; 1848] = [
     "the fake warning from the bank",
     "the button “{0}”",
     "blackmail over a video that doesn't exist",
+    "the box doesn't say what it is asking",
     "the cursor didn't land in a text box, so I haven't typed anything",
     "the cursor left the text box, so I've stopped halfway",
     "the code on the back of the card",
@@ -3440,6 +3447,7 @@ pub const EN_INGLES: [str; 1848] = [
     "escribe: what's typed (dates, 2027-03-15); what belongs to the person, like this: [your email], [your name], [your phone number]. elige: the option. tecla: Enter, Escape. rueda: abajo (down) or arriba (up). usa: the data as JSON, only if the screen says the site has something prepared",
     "escribe: what to type; in a document it's added at the end, and in a box it replaces what was there. Anything that belongs to the person goes like this: [your email]. elige: the option. tecla: Enter, Escape, Control+S. rueda: arriba (up) or abajo (down)",
     "that would reveal a password, so I won't press it",
+    "that has hidden keys in it, so I won't type it",
     "that's already typed there",
     "that isn't what it was any more. Look again",
     "Spanish",
@@ -3480,6 +3488,7 @@ pub const EN_INGLES: [str; 1848] = [
     "the investment that can't lose",
     "the fine by message",
     "the person has moved the mouse, so I've stopped. Ask them whether to go on",
+    "the person has used the keyboard, so I've stopped. Ask them whether to go on",
     "the tab “{0}”",
     "the home page",
     "the page",
@@ -3531,6 +3540,7 @@ pub const EN_INGLES: [str; 1848] = [
     "it can't be done: it isn't visible on the screen",
     "I don't know where the cursor is",
     "I don't know what it does, because it has no name",
+    "I don't know if that is a place to type",
     "I can't see that option",
     "new",
     "new",

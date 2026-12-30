@@ -12,7 +12,8 @@ pub fn informe(r: SinAbrir, h: testarudo.idioma.Habla, z: time.TimeZone, cuando:
         .Nada => "nada",
     }
     let s = "<!DOCTYPE html>\n"
-    s.push(r#"<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">"#)
+    s.push("<html lang=\"${h.idioma}\">")
+    s.push(r#"<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">"#)
     s.push("<title>$titulo: $quien</title>\n<style>${en_lineas(testarudo.mefio.piezas.ESTILO)}</style></head>")
     s.push("<body class=\"$clase\">\n<style>header{background:${color_de(r.que)}}${junto(testarudo.mefio.piezas.SUYO)}</style>\n")
     s.push("<header><div><h1>$titulo</h1><p>$quien</p></div></header><main>\n${que_hacer(r, h)}\n${lo_visto(r, h)}\n")

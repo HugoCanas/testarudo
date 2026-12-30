@@ -48,7 +48,7 @@ priv fn dice_dos_veces(v: std.json.Value) -> bool {
 }
 
 priv fn claves_repetidas(keys: buf<str>) -> bool {
-    keys.len() > 1 && testarudo.datos.sin_repetir(Vec { items: keys.clone() }).len() != keys.len()
+    keys.len() > 1 && testarudo.listas.sin_repetir(Vec { items: keys.clone() }).len() != keys.len()
 }
 
 /// El mismo objeto con ese dato puesto en su sitio, o quitado si es `.None`.
