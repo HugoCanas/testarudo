@@ -162,6 +162,12 @@ priv fn haz(d: Donde, ruta: str, a: std.json.Value) -> http.Response
     match ruta {
         "/rutina" => {
             if quita && testarudo.rutinas.quita_rutina(d.mio, id) { return hecho() }
+            if testarudo.datos.cierto(a, "hora") {
+                // Lo que contesta a «¿a qué hora la quieres?»
+                let ahora = std.sys.Clock.wall().ns / 1_000_000
+                let _ = testarudo.rutinas.pon_hora(d.mio, id, testarudo.datos.escrito_de(a, "hora"), ahora)?
+                return hecho()
+            }
             let esta = testarudo.rutinas.rutinas(d.mio).any { x => testarudo.datos.texto_de(x, "id") == .Some(id.clone()) }
             if esta { fallo(501, SOLO_JS) } else { fallo(400, YA_NO_ESTA) }
         },

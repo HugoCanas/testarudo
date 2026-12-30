@@ -1,0 +1,89 @@
+/// Hubo un tiempo en que «cada noche a las 9» se guardaba como las 9 de la mañana. Si lo que pone en una rutina dice
+/// una hora y está puesta a la de doce horas antes o después, se le pregunta a la persona. No se cambia sola.
+namespace testarudo.rutinas
+
+/// Las dos horas entre las que se duda.
+@derive(Eq, Show)
+pub struct Duda {
+    /// A la que está puesta: `09:00`
+    pub puesta: str,
+    /// La que se dijo al pedirla: `21:00`
+    pub dicha: str,
+}
+
+/// La pregunta, para la persona.
+pub fn Duda.dice(d: Duda) -> str {
+    "¿A qué hora la quieres? Está puesta a las ${a_hora(d.puesta)}, pero en lo que pediste parece que es a las ${a_hora(d.dicha)}."
+}
+
+const MEDIO_DIA: i64 = 720
+
+/// La duda que hay con esa rutina, si la hay. Solo se sabe de las que llevan la hora escrita en lo que hay que
+/// hacer: al apuntarla, lo normal es quitarla de ahí.
+pub fn duda_hora(x: std.json.Value, z: time.TimeZone, ahora: i64) -> Option<Duda> {
+    if !testarudo.datos.cierto(x, "activa") || testarudo.datos.cierto(x, "horaVista") { return .None }
+    let puesta = la_puesta(x, z)?
+    let dicha = la_hora_de(cuando_de(testarudo.datos.texto_de(x, "que") ?? "", z, ahora)?.vez, z)?
+    let distan = minutos_de(dicha) - minutos_de(puesta)
+    if distan == MEDIO_DIA || distan == -MEDIO_DIA { .Some(Duda { puesta, dicha }) } else { .None }
+}
+
+/// A qué hora está puesta. Las que se hacen cada tantos minutos no tienen hora.
+priv fn la_puesta(x: std.json.Value, z: time.TimeZone) -> Option<str> {
+    if testarudo.datos.cierto(x, "hora") { return testarudo.datos.texto_de(x, "hora") }
+    if !testarudo.datos.cierto(x, "una") { return .None }
+    .Some(hora_en(testarudo.js.lee_fecha(z, testarudo.datos.texto_de(x, "una")?)?, z))
+}
+
+priv fn la_hora_de(v: Vez, z: time.TimeZone) -> Option<str> {
+    match v {
+        .Dias { hora, .. } => .Some(hora.clone()),
+        .Una { momento } => .Some(hora_en(momento, z)),
+        .Cada { .. } => .None,
+    }
+}
+
+priv fn minutos_de(hora: str) -> i64 {
+    let (h, m) = en_numeros(hora)
+    h * 60 + m
+}
+
+/// Lo que ha contestado la persona a esa duda: a qué hora la quiere. Solo vale una de las dos.
+pub fn pon_hora(mio: str, id: str, hora: str, ahora: i64) -> str
+    needs { std.sys.Env, std.sys.Fs }
+    fails { testarudo.js.Fallo, std.sys.IoError } {
+    let z = testarudo.js.zona_de_aqui()
+    let ya_no = "Eso ya no está."
+    let .Some(x) = testarudo.datos.la_guardada(donde(mio), ARCHIVO, id) else { fail testarudo.js.Fallo { mensaje: ya_no } }
+    let .Some(d) = duda_hora(x, z, ahora) else { fail testarudo.js.Fallo { mensaje: ya_no } }
+    if hora != d.puesta && hora != d.dicha { fail testarudo.js.Fallo { mensaje: ya_no } }
+    let y = testarudo.datos.con_campo(x, "horaVista", testarudo.js.de_logico(true))
+    if hora != d.puesta { y = a_la_otra(y, d, z, ahora)? }
+    guarda(mio, id, y)?
+    let .Some(vez) = vez_de(y, z) else { fail testarudo.js.Fallo { mensaje: ya_no } }
+    "Hecho: lo haré ${dice_cuando(vez, z)}."
+}
+
+/// La rutina, cambiada a la hora que se dijo, y con cuándo le toca ahora.
+priv fn a_la_otra(x: std.json.Value, d: Duda, z: time.TimeZone, ahora: i64) -> std.json.Value fails { testarudo.js.Fallo } {
+    let y = match testarudo.datos.texto_de(x, "una") {
+        .Some(una) if !una.is_empty() => {
+            let momento = doce_horas_mas_alla(testarudo.js.lee_fecha(z, una) ?? ahora, d, z)
+            testarudo.datos.con_campo(x, "una", testarudo.js.de_texto(testarudo.js.en_iso(momento)))
+        },
+        _ => testarudo.datos.con_campo(x, "hora", testarudo.js.de_texto(d.dicha)),
+    }
+    let pasada = "Esa hora ya ha pasado."
+    let .Some(vez) = vez_de(y, z) else { fail testarudo.js.Fallo { mensaje: pasada } }
+    let .Some(toca) = siguiente(vez, z, ahora) else { fail testarudo.js.Fallo { mensaje: pasada } }
+    testarudo.datos.con_campo(y, "proxima", std.json.Value.from_i64(toca))
+}
+
+/// El mismo momento, doce horas antes o después. Las doce de la noche son las de esa noche, no las de la anterior.
+priv fn doce_horas_mas_alla(momento: i64, d: Duda, z: time.TimeZone) -> i64 {
+    let p = testarudo.js.partes_de(z, momento)
+    let (dicha, _) = en_numeros(d.dicha)
+    let (puesta, _) = en_numeros(d.puesta)
+    let mas: i64 = if dicha > puesta || dicha == 0 { 12 } else { -12 }
+    testarudo.js.momento_de(z, testarudo.js.Partes { hora: p.hora + mas, ..p })
+}

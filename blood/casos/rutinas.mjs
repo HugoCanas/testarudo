@@ -17,9 +17,9 @@ export async function vida(dentro, archivo, hace, antes, pasos) {
   try { for (const id of readdirSync(donde)) { let t; try { t = readFileSync(join(donde, id, archivo), 'utf8'); } catch { /* no está */ } salen.push([id, t]); } } catch { /* no hay ninguna */ }
   rmSync(donde, { recursive: true, force: true }); return bien(salen);
 }
-const HACE = { rutinas: () => r.rutinas(), quitaRutina: (id) => r.quitaRutina(id), nuevaRutina: (ahora, p) => siendo(ahora, () => r.nuevaRutina(p)).then(({ x, dice }) => [x, dice]), apunta: (ahora, id, q) => siendo(ahora, () => r.apunta(id, q)) };
+const HACE = { rutinas: () => r.rutinas(), quitaRutina: (id) => r.quitaRutina(id), nuevaRutina: (ahora, p) => siendo(ahora, () => r.nuevaRutina(p)).then(({ x, dice }) => [x, dice]), apunta: (ahora, id, q) => siendo(ahora, () => r.apunta(id, q)), ponHora: (ahora, id, hora) => siendo(ahora, () => r.ponHora(id, hora)) };
 export const funciones = {
-  cuandoDe: (t, ahora) => siendo(ahora, () => r.cuandoDe(t)), siguiente: r.siguiente, diceCuando: r.diceCuando, loNuevo: (t, antes) => bien(r.loNuevo(t, antes)),
+  cuandoDe: (t, ahora) => siendo(ahora, () => r.cuandoDe(t)), siguiente: r.siguiente, diceCuando: r.diceCuando, dudaHora: (x, ahora) => siendo(ahora, () => r.dudaHora(x)), loNuevo: (t, antes) => bien(r.loNuevo(t, antes)),
   vida: (antes, pasos) => vida('rutinas', 'rutina.json', async ([que, ...a]) => HACE[que](...a), antes, pasos),
 };
 export const conocidas = [{ porque: 'una guía que no es JSON: cada uno dice a su manera que no se entiende', es: (f, a) => f === 'vida' && a[1].some((p) => p[2]?.guia?.endsWith('/rota')) }];
@@ -44,11 +44,22 @@ export function* casos({ elige, entero, uno, texto, varias }, cuantos) {
   const guias = join(MIO, 'guias'); for (const [d, t] of [['buena', { titulo: 'Pedir cita 😀' }], ['muda', {}], ['rota', undefined]]) { mkdirSync(join(guias, d), { recursive: true }); writeFileSync(join(guias, d, 'guia.json'), t ? JSON.stringify(t) : '{'); }
   const pedida = (n) => { const p = { que: elige([...QUE, '  con espacios  ']), ...vez(n) }; if (uno() < 0.2) p.suyo = elige(['lo suyo', '']); if (uno() < 0.25) { p.guia = join(guias, elige(['buena', 'muda', 'rota', 'no está', '../guias/buena'])); if (uno() < 0.5) p.valores = { nombre: 'José', n: 1.5 }; } if (uno() < 0.3) Object.assign(p, elige([{ cada: 0 }, { cada: 5 }, { cada: 30.4 }, { cada: 29.9 }, { una: undefined, hora: '8:05' }, { hora: '24:00' }, { hora: undefined }, { dias: [] }, { dias: [7, 8] }, { dias: [1, 1, 3, 9] }, { dias: undefined }, { una: '' }, { una: 'ayer' }])); return p; };
   const guardada = (i, n) => { const id = `r${i}`; return [id, uno() < 0.1 ? elige(['{', 'null', '0', '']) : JSON.stringify({ id, que: elige(QUE), ...vez(n), hecha: new Date(n + entero(-9, 0) * 864e5).toISOString(), activa: uno() < 0.8, ...(uno() < 0.3 && { ultima: { estado: 'mal', dice: 'x' } }), proxima: n + 1000 })]; };
+  /** Una rutina con la hora escrita en lo que hay que hacer, puesta a esa hora, a la contraria o a otra. */
+  const dudosa = (n) => {
+    const h = entero(1, 12), m = elige(['', '', ':30', ':05']), cuando = elige([() => elige(['cada noche', 'cada tarde', 'cada mañana', 'cada día', 'los lunes', 'every night']), () => elige(['mañana', 'esta noche', 'hoy', 'el 3 de enero', 'el domingo'])])(), que = `${cuando} a las ${h}${m} mira eso`;
+    const puesta = `${String((h + elige([0, 12, 12, 12, 3])) % 24).padStart(2, '0')}${m || ':00'}`, dia = new Date(n + entero(0, 3) * 864e5); dia.setHours(...puesta.split(':').map(Number), 0, 0);
+    return { que: uno() < 0.9 ? que : elige([...QUE, undefined]), activa: uno() < 0.95, ...(uno() < 0.05 && { horaVista: true }), ...(uno() < 0.65 ? { hora: puesta, dias: semana() } : uno() < 0.9 ? { una: dia.toISOString() } : { cada: 60 }) };
+  };
   for (const t of TEXTOS) { yield ['cuandoDe', limpio(t), INICIO]; yield ['loNuevo', limpio(t), []]; yield ['loNuevo', `x\n${limpio(t)}`, undefined]; }
   for (const h of HORAS) { for (const c of CADA) yield ['cuandoDe', `${c} ${h} mira eso`, INICIO]; for (const u of UNAS) { yield ['cuandoDe', `${u} ${h} mira eso`, INICIO + 45 * 864e5]; yield ['cuandoDe', `${u} ${h} mira eso`, CAMBIOS[0]]; } }
+  for (let h = 0; h < 24; h++) for (const m of ['00', '05']) { const hora = `${String(h).padStart(2, '0')}:${m}`; yield ['diceCuando', { hora, dias: [1] }]; yield ['diceCuando', { una: `2027-01-05T${hora}` }]; }
   for (let i = 0; i < cuantos; i++) {
-    const n = ahora(); yield ['cuandoDe', frase(), n]; yield ['siguiente', vez(n), n]; yield ['diceCuando', vez(n)];
+    const n = ahora(); yield ['cuandoDe', frase(), n]; yield ['siguiente', vez(n), n]; yield ['diceCuando', vez(n)]; yield ['dudaHora', dudosa(n), n];
     if (i % 4 === 0) { const eran = varias(entero(0, 6), () => elige(PAGINA).replace(/^\w+(: | ")/, '').replace(/".*$/, '')); yield ['loNuevo', pagina(), uno() < 0.2 ? undefined : eran]; }
+    if (i % 10 === 0) { // lo que contesta la persona a «¿a qué hora la quieres?»: una de las dos, otra cualquiera, o dos veces
+      const d = dudosa(n), otra = (h) => h && `${String((Number(h.slice(0, 2)) + 12) % 24).padStart(2, '0')}${h.slice(2)}`, suya = d.hora ?? (d.una && new Date(d.una).toTimeString().slice(0, 5)), di = () => ['ponHora', n, uno() < 0.95 ? 'r0' : 'r9', elige([suya, otra(suya), otra(suya), '15:00', '']) ?? '09:00'];
+      yield ['vida', [['r0', JSON.stringify({ id: 'r0', ...d, hecha: new Date(n).toISOString(), proxima: n + 1000 })]], varias(entero(1, 2), di)];
+    }
     if (i % 20 === 0) { const antes = Array.from({ length: entero(0, 4) }, (_, k) => guardada(k, n)), id = () => elige(['r0', 'r1', n.toString(36), 'no está', '..', '']); yield ['vida', antes, varias(entero(1, 5), () => elige([() => ['rutinas'], () => ['quitaRutina', id()], () => ['nuevaRutina', n, pedida(n)], () => ['nuevaRutina', n, pedida(n)], () => ['apunta', n, id(), { estado: elige(['hecho', 'mal']), dice: uno() < 0.2 ? `${'ab 😀'.repeat(1700)}` : limpio(texto(20)) }]])())]; }
   }
 }

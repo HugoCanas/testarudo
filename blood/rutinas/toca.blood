@@ -26,25 +26,48 @@ const LOS_MESES: [str; 12] = [
     "diciembre",
 ]
 
+/// «lunes, 4 de enero»
+priv fn el_dia(momento: i64, z: time.TimeZone) -> str {
+    let p = testarudo.js.partes_de(z, momento)
+    "${DIAS[p.semana.to_u64()]}, ${p.dia} de ${LOS_MESES[p.mes.to_u64()]}"
+}
+
 /// «lunes, 4 de enero, 8:05»
 pub fn dia_y_hora(momento: i64, z: time.TimeZone) -> str {
+    "${el_dia(momento, z)}, ${sin_cero(hora_en(momento, z))}"
+}
+
+/// La hora de ese momento: «08:05».
+pub fn hora_en(momento: i64, z: time.TimeZone) -> str {
     let p = testarudo.js.partes_de(z, momento)
-    let mes = LOS_MESES[p.mes.to_u64()]
-    "${DIAS[p.semana.to_u64()]}, ${p.dia} de $mes, ${p.hora}:${testarudo.js.con_ceros(p.minuto, 2)}"
+    "${testarudo.js.con_ceros(p.hora, 2)}:${testarudo.js.con_ceros(p.minuto, 2)}"
+}
+
+priv fn sin_cero(hora: str) -> str { if hora.starts_with("0") { hora[1..].clone() } else { hora.clone() } }
+
+/// Una hora que no se confunda: «9:00 de la mañana», y no «9:00», que quien la pidió para la noche puede leer
+/// sin darse cuenta.
+pub fn a_hora(hora: str) -> str {
+    let (n, _) = en_numeros(hora)
+    let t = sin_cero(hora)
+    if n > 12 { return t }
+    if n == 12 { return "$t del mediodía" }
+    if n == 0 { return "$t (medianoche)" }
+    if n < 6 { "$t de la madrugada" } else { "$t de la mañana" }
 }
 
 const DE_LUNES_A_DOMINGO: [i64; 7] = [1, 2, 3, 4, 5, 6, 0]
 
-/// «cada día a las 8:00», «de lunes a viernes a las 7:45».
+/// «cada día a las 8:00 de la mañana», «de lunes a viernes a las 19:45».
 pub fn dice_cuando(v: Vez, z: time.TimeZone) -> str {
     match v {
-        .Una { momento } => dia_y_hora(momento, z),
+        .Una { momento } => "${el_dia(momento, z)}, ${a_hora(hora_en(momento, z))}",
         .Cada { minutos } => {
             if minutos == 60.0 { return "cada hora" }
             "cada ${testarudo.js.de_numero(minutos)} minutos"
         },
         .Dias { hora, dias } => {
-            let a_las = if hora.starts_with("0") { hora[1..].clone() } else { hora.clone() }
+            let a_las = a_hora(hora)
             // De lunes a domingo, y cada uno una vez
             let suyos = [d for d in DE_LUNES_A_DOMINGO if dias.contains(d.to_f64())]
             if suyos.len() == 7 { return "cada día a las $a_las" }

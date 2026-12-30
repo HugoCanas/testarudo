@@ -40,7 +40,8 @@ const SEGURIDAD = [
 ];
 const FUNCIONA = [
   ['móvil apagado', M('GET', '/LLAVE/movil')], ['no está', M('GET', '/LLAVE/no-est%C3%A1')], ['sin cifrar', M('GET', '/LLAVE/no-está')], ['foto de una rutina', M('GET', '/LLAVE/rutina/r1')], ['foto que no hay', M('GET', '/LLAVE/rutina/r2')], ['foto de un aviso', M('GET', '/LLAVE/pendiente/a1')],
-  ['JSON roto', POST('/movil', '{')], ['nada', POST('/nada', '')], ['null', POST('/movil', 'null')], ['una lista', POST('/rutina', '[]')], ['un número', POST('/rutina', '5')], ['quita una rutina que no hay', POST('/rutina', { id: 'x', quita: true })], ['quita una', POST('/rutina', { id: 'r1', quita: true })], ['ya no está', POST('/rutina', { id: 'r1', quita: true })], ['olvida', POST('/espera', { id: 'a1', quita: true })], ['ya olvidado', POST('/espera', { id: 'a1', quita: true })], ['mira uno que no hay', POST('/espera', { id: 'a1' })], ['mal servidor', POST('/movil', { servidor: 'http://a b' })], ['lo apaga', POST('/movil', { apaga: true })],
+  ['JSON roto', POST('/movil', '{')], ['nada', POST('/nada', '')], ['null', POST('/movil', 'null')], ['una lista', POST('/rutina', '[]')], ['un número', POST('/rutina', '5')], ['hora de una que no hay', POST('/rutina', { id: 'x', hora: '21:00' })], ['hora que no es ninguna de las dos', POST('/rutina', { id: 'r3', hora: '15:00' })], ['hora que no es un texto', POST('/rutina', { id: 'r3', hora: 21 })], ['a la hora que dijo', POST('/rutina', { id: 'r3', hora: '21:00' })], ['ya contestada', POST('/rutina', { id: 'r3', hora: '09:00' })], ['hora sin dudas', POST('/rutina', { id: 'r1', hora: '20:00' })],
+  ['quita una rutina que no hay', POST('/rutina', { id: 'x', quita: true })], ['quita una', POST('/rutina', { id: 'r1', quita: true })], ['ya no está', POST('/rutina', { id: 'r1', quita: true })], ['olvida', POST('/espera', { id: 'a1', quita: true })], ['ya olvidado', POST('/espera', { id: 'a1', quita: true })], ['mira uno que no hay', POST('/espera', { id: 'a1' })], ['mal servidor', POST('/movil', { servidor: 'http://a b' })], ['lo apaga', POST('/movil', { apaga: true })],
 ];
 /** Lo que ya se sabe que contesta distinto, y solo eso: nunca que Blood deje pasar algo que JavaScript no deja. */
 const ECHADA = (b) => b.estado === 400 && b.cuerpo === 'Bad Request\n', SABIDAS = [
@@ -52,6 +53,9 @@ const ECHADA = (b) => b.estado === 400 && b.cuerpo === 'Bad Request\n', SABIDAS 
 const guardado = (d, id) => { try { return readFileSync(join(d, id), 'utf8'); } catch { return undefined; } }, hay = (d) => { try { return readdirSync(d); } catch { return []; } };
 /** Lo mismo en las dos carpetas: una rutina y un aviso, con su foto. */
 for (const d of Object.values(DE)) for (const [de, id, archivo] of [['rutinas', 'r1', 'rutina.json'], ['pendientes', 'a1', 'aviso.json']]) { mkdirSync(join(d, de, id), { recursive: true }); writeFileSync(join(d, de, id, archivo), JSON.stringify({ id, que: 'x', titulo: 'x', cuando: 'x', cada: 1440, activa: false, hora: '08:00', dias: [1], vio: 'x', veces: [], hecha: '2027-01-01T00:00:00Z' })); writeFileSync(join(d, de, id, 'foto.jpg'), `foto ${id}`); }
+
+// Y otra puesta a las nueve de la mañana, que se pidió para la noche
+for (const d of Object.values(DE)) { mkdirSync(join(d, 'rutinas', 'r3'), { recursive: true }); writeFileSync(join(d, 'rutinas', 'r3', 'rutina.json'), JSON.stringify({ id: 'r3', que: 'Cada noche a las 9 mira a.com', hora: '09:00', dias: [0, 1, 2, 3, 4, 5, 6], activa: true, hecha: '2027-01-01T00:00:00Z', proxima: 4e12 })); }
 
 const nadie = async () => undefined, c = await casa({ puerto: 0, suyo: join(BASE, 'suyo'), ias: async () => [], buscaIa: nadie, avisale: nadie, cadaCuanto: 1e8, reloj: { pon: nadie, quita: nadie, puesto: async () => false } });
 const p = spawn(join(AQUI, 'salida', 'servicio-blood'), ['--puerto=0'], { env: { ...process.env, TESTARUDO_MIO: DE.blood }, stdio: ['ignore', 'pipe', 'inherit'] });
@@ -69,7 +73,7 @@ async function compara(que, texto) {
   if (texto.startsWith('POST') && r.js.estado === 200 && r.blood.estado === 200) { r.js.cuerpo = r.blood.cuerpo = 'HECHO'; } // JavaScript contesta cómo está todo; lo que cuenta es lo que ha quedado guardado, que se compara abajo
   const js = JSON.stringify(r.js), blood = JSON.stringify(r.blood), de = js !== blood && SABIDAS.find(([k]) => k(que, r.js, r.blood)); if (js === blood) bien++; else if (de) sabidas.set(de[1], [...(sabidas.get(de[1]) ?? []), que]); else falla(que, r.js, r.blood);
 }
-const quedan = (que) => { const de = (d) => ({ rutinas: hay(join(d, 'rutinas')), pendientes: hay(join(d, 'pendientes')), movil: guardado(d, 'movil.json')?.replace(/testarudo-[\w-]+/g, 'CANAL').replace(/"desde": \d+/, '"desde": 0') }), a = de(DE.js), b = de(DE.blood); if (JSON.stringify(a) === JSON.stringify(b)) bien++; else falla(`lo guardado después de «${que}»`, a, b); };
+const quedan = (que) => { const de = (d) => ({ rutinas: hay(join(d, 'rutinas')).map((x) => [x, guardado(d, join('rutinas', x, 'rutina.json'))]), pendientes: hay(join(d, 'pendientes')), movil: guardado(d, 'movil.json')?.replace(/testarudo-[\w-]+/g, 'CANAL').replace(/"desde": \d+/, '"desde": 0') }), a = de(DE.js), b = de(DE.blood); if (JSON.stringify(a) === JSON.stringify(b)) bien++; else falla(`lo guardado después de «${que}»`, a, b); };
 try {
   for (const [que, texto] of [...SEGURIDAD, ...FUNCIONA]) { await compara(que, texto); if (texto.startsWith('POST')) quedan(que); }
   for (const x of [{ servidor: 'https://uno.es/' }, { detalle: false }, { detalle: true, pide: false }, {}]) { await compara(`enciende ${JSON.stringify(x)}`, POST('/movil', x)); quedan(`enciende ${JSON.stringify(x)}`); }

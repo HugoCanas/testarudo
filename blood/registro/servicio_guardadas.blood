@@ -48,6 +48,10 @@ priv fn un_paso(p: std.json.Value) -> std.json.Value
             let r = testarudo.rutinas.nueva_rutina(mio(), testarudo.rutinas.pedida_de(dato_en(p, 2)), testarudo.js.entero_en(p, 1)?)?
             testarudo.js.de_lista([r.x.clone(), testarudo.js.de_texto(r.dice)])
         },
+        "ponHora" => {
+            let (ahora, id) = (testarudo.js.entero_en(p, 1)?, testarudo.js.texto_en(p, 2)?)
+            testarudo.js.de_texto(testarudo.rutinas.pon_hora(mio(), id, testarudo.js.texto_en(p, 3)?, ahora)?)
+        },
         "apunta" => {
             let v = dato_en(p, 3)
             let r = testarudo.rutinas.Resultado {

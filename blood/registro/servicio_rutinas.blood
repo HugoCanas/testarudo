@@ -26,6 +26,19 @@ priv fn de_rutinas(f: str, a: std.json.Value) -> Option<std.json.Value>
             let .Some(v) = testarudo.rutinas.vez_de(dato_en(a, 0), z) else { return .Some(testarudo.js.indefinido()) }
             .Some(testarudo.js.de_texto(testarudo.rutinas.dice_cuando(v, z)))
         },
+        "rutinas.dudaHora" => {
+            let z = testarudo.js.zona_de_aqui()
+            let .Some(d) = testarudo.rutinas.duda_hora(dato_en(a, 0), z, testarudo.js.entero_en(a, 1)?) else {
+                return .Some(testarudo.js.indefinido())
+            }
+            let o = std.json.object()
+            testarudo.js.pon(mut o, "puesta", testarudo.js.de_texto(d.puesta))
+            testarudo.js.pon(mut o, "dicha", testarudo.js.de_texto(d.dicha))
+            testarudo.js.pon(mut o, "dicePuesta", testarudo.js.de_texto(testarudo.rutinas.a_hora(d.puesta)))
+            testarudo.js.pon(mut o, "diceDicha", testarudo.js.de_texto(testarudo.rutinas.a_hora(d.dicha)))
+            testarudo.js.pon(mut o, "dice", testarudo.js.de_texto(d.dice()))
+            .Some(o.finish())
+        },
         "rutinas.loNuevo" => {
             let antes: Option<Vec<str>> = .None
             let v = dato_en(a, 1)
