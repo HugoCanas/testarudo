@@ -1,0 +1,18 @@
+/// Lo básico de cómo ve una web una IA. Que sea igual que paraia.mjs lo mira iguales.mjs.
+namespace testarudo.paraia
+
+test "si se nombra a un programa, para el vale solo lo suyo" {
+    let r = Robots.lee("User-agent: *\nDisallow: /\n\nUser-agent: GPTBot\nAllow: /\nDisallow: /privado")
+    assert r.veta("otro", "/")
+    assert !r.veta("gptbot", "/")
+    assert r.veta("GPTBot", "/privado/a")
+}
+
+test "una letra llega aunque venga disfrazada" {
+    assert llano("ma&ntilde;ana") == "manana"
+    assert llano("ma&#241;ana ma\\u00f1ana") == "mañana mañana"
+}
+
+test "un formulario se ofrece con un nombre sencillo" {
+    assert apodo("Pide tu cita en la clínica de aquí") == "pide-cita-en-clinica-aqui"
+}

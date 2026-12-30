@@ -1,0 +1,126 @@
+/// Lo que hay que añadir a un formulario para que la IA del navegador lo sepa rellenar.
+namespace testarudo.paraia
+
+/// Los formularios que tiene sentido que rellene una IA: ni los de contraseñas o tarjetas, ni los que comprueban
+/// que eres una persona. Da sus números en la lista.
+pub fn para_ofrecer(l: Vec<testarudo.ficha.Ficha>) -> Vec<u64> {
+    let r: Vec<u64> = []
+    for i in 0..l.len() {
+        let campos = testarudo.escenas.lista_de(l[i], "campos")
+        let entero = l[i].cierto("boton") && l[i].mira("va") is .Some(_) && !l[i].cierto("captcha")
+        if entero && campos.len() < 25 && !campos.any(es_delicado) { r.push(i) }
+    }
+    r
+}
+
+/// Si en ese campo va una contraseña o una tarjeta.
+priv fn es_delicado(c: testarudo.ficha.Ficha) -> bool {
+    if c.texto("tipo") == "password" { return true }
+    let t = std.text.ascii_lower_str("${como_texto(c, "auto")} ${como_texto(c, "nombre")}")
+    t.starts_with("cc-") || t.contains("tarjeta") || testarudo.escenas.lleva_con_una(t, "card", "num")
+        || lleva_suelto(t, "cvc") || lleva_suelto(t, "cvv")
+}
+
+/// `/\bcvc\b/`: si está esa palabra, sin más letras pegadas.
+priv fn lleva_suelto(t: str, palabra: str) -> bool {
+    let partes = t.split(palabra)
+    for i in 1..partes.len() {
+        if !acaba_en_palabra(partes[i - 1]) && !empieza_por_palabra(partes[i]) { return true }
+    }
+    false
+}
+
+priv fn empieza_por_palabra(s: str) -> bool { !s.is_empty() && testarudo.js.es_de_palabra(s.byte(0).to_u32()) }
+
+priv fn acaba_en_palabra(s: str) -> bool { !s.is_empty() && testarudo.js.es_de_palabra(s.byte(s.len() - 1).to_u32()) }
+
+/// El código para un formulario: `{ sel, que, codigo, faltan }`. No lo envía: eso lo pulsa la persona.
+pub fn con_herramienta(f: testarudo.ficha.Ficha) -> testarudo.ficha.Ficha {
+    let que = para_que_es(f)
+    let campos = uno_por_grupo(testarudo.escenas.lista_de(f, "campos"))
+    let pide = [sin_marca_final(c.texto("nombre")) for c in campos]
+    let r = testarudo.ficha.Ficha {}
+    r.pon("sel", f.tal_cual("sel"))
+    r.pon("que", testarudo.js.de_texto(que))
+    r.pon("codigo", testarudo.js.de_texto(etiqueta(que, [x.clone() for x in pide if !x.is_empty()])))
+    r.pon("faltan", testarudo.js.de_lista([casilla_sin_nombre(c).valor() for c in campos if !c.cierto("llave")]))
+    r
+}
+
+/// Lo que dice su botón o su título. En un buscador, primero el botón.
+priv fn para_que_es(f: testarudo.ficha.Ficha) -> str {
+    let titulo = f.texto("titulo")
+    let boton = testarudo.ficha.Ficha.de(f.mira("boton") ?? .Null).texto("dice")
+    let primero_el_boton = if f.cierto("busca") { !boton.is_empty() } else { titulo.is_empty() }
+    testarudo.js.recorta(if primero_el_boton { boton } else { titulo })
+}
+
+/// De las casillas de un mismo grupo, solo la primera.
+priv fn uno_por_grupo(l: Vec<testarudo.ficha.Ficha>) -> Vec<testarudo.ficha.Ficha> {
+    let r: Vec<testarudo.ficha.Ficha> = []
+    for c in l {
+        if c.mira("grupo") is .Some(_) && r.any({ x => testarudo.ficha.igual_en(x, c, "grupo") }) { continue }
+        r.push(c.clone())
+    }
+    r
+}
+
+/// `s.replace(/\s*[*:]+$/, '')`: quita el asterisco de lo obligatorio y los dos puntos.
+priv fn sin_marca_final(s: str) -> str {
+    let fin = s.len()
+    while fin > 0 && (s.byte(fin - 1) == '*' || s.byte(fin - 1) == ':') { fin -= 1 }
+    if fin == s.len() { s.clone() } else { testarudo.js.recorta_fin(s[..fin].clone()) }
+}
+
+priv fn etiqueta(que: str, pide: Vec<str>) -> str {
+    let nombre = o_si_no(apodo(que), "formulario")
+    let detalle = if pide.is_empty() { que.clone() } else { "$que (${std.text.join(pide, ", ")})" }
+    "<form toolname=\"$nombre\" tooldescription=\"${entre_comillas(detalle)}\">"
+}
+
+/// Sin `name`, la IA no puede rellenar esa casilla.
+priv fn casilla_sin_nombre(c: testarudo.ficha.Ficha) -> testarudo.ficha.Ficha {
+    let r = testarudo.ficha.Ficha {}
+    r.pon("sel", c.tal_cual("sel"))
+    r.pon("codigo", testarudo.js.de_texto("name=\"${o_si_no(apodo(c.texto("nombre")), "dato")}\""))
+    r.pon("nombre", c.tal_cual("nombre"))
+    r
+}
+
+priv fn o_si_no(s: str, otro: str) -> str { if s.is_empty() { otro.clone() } else { s.clone() } }
+
+/// El texto, listo para ir entre comillas dentro de una etiqueta.
+priv fn entre_comillas(t: str) -> str { t.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;") }
+
+/// Las palabras que no dicen nada en un apodo largo.
+const DE_RELLENO: [str; 12] = ["de", "la", "el", "los", "las", "un", "una", "tu", "tus", "the", "a", "your"]
+
+/// Un nombre corto para un programa: «Pide tu cita» es `pide-tu-cita`. Cinco palabras como mucho.
+priv fn apodo(t: str) -> str {
+    let l = trozos_sencillos(testarudo.js.minusculas(testarudo.js.sin_marcas(t)))
+    let r: Vec<str> = []
+    for x in l {
+        let sobra = l.len() >= 4 && testarudo.listas.esta(DE_RELLENO, x)
+        if !sobra && r.len() < 5 { r.push(x.clone()) }
+    }
+    std.text.join(r, "-")
+}
+
+/// Los trozos que solo tienen letras corrientes y cifras.
+priv fn trozos_sencillos(t: str) -> Vec<str> {
+    let r: Vec<str> = []
+    let va = ""
+    for c: u32 in t.chars() {
+        if (c >= 'a' && c <= 'z') || testarudo.js.es_cifra(c) {
+            testarudo.js.pon_letra(mut va, c)
+        } else if !va.is_empty() {
+            r.push(va.clone())
+            va = ""
+        }
+    }
+    if !va.is_empty() { r.push(va) }
+    r
+}
+
+/// `String(o[clave])`, para un texto. Si no está, JavaScript escribe `undefined`.
+priv fn como_texto(o: testarudo.ficha.Ficha, clave: str) -> str { if o.mira(clave) is .None { "undefined" } else { o.texto(clave) } }
