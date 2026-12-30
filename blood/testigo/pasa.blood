@@ -1,0 +1,226 @@
+/// Lo que llega de la app de IA: qué se deja pasar, qué se apunta y qué se pregunta.
+namespace testarudo.testigo
+
+const EMPIEZAN_ASI: str = "notifications/"
+
+/// Una línea de la app. Lo que no se entiende entero no se manda: se contesta que está mal.
+priv fn del_cliente(mut t: Testigo, linea: [u8]) needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } {
+    let v = std.json.Value.parse_bytes(linea) catch {
+        std.json.Bad { .. } => {
+            raro(mut t, "la app mandó algo que no es JSON")
+            t.al_cliente.push(linea_de_error(.Null, MAL_ESCRITO, "Parse error"))
+            return
+        },
+    }
+    if !(v is .List { .. }) {
+        un_mensaje(mut t, v, 0)
+        return
+    }
+    let l = testarudo.datos.en_lista(v)
+    if l.is_empty() || l.len() > 100 {
+        t.al_cliente.push(linea_de_error(.Null, MAL_PEDIDO, "Invalid Request"))
+        return
+    }
+    // Al programa se le mandan sueltos; a la app se le contesta todo junto, como lo pidió
+    t.cuenta += 1
+    let lote = t.cuenta
+    t.lotes.push(Lote { num: lote, faltan: l.len(), respuestas: [] })
+    for x in l { un_mensaje(mut t, x, lote) }
+}
+
+/// Una línea tan larga que no se ha guardado: no se sabe ni qué número tenía.
+priv fn larga_del_cliente(mut t: Testigo) needs { Apuntes } {
+    raro(mut t, "la app mandó un mensaje demasiado grande")
+    t.al_cliente.push(linea_de_error(.Null, MAL_PEDIDO, "Message too large"))
+}
+
+priv fn un_mensaje(mut t: Testigo, v: std.json.Value, lote: u64) needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } {
+    let id = dato(v, "id")
+    let con_id = v.get_view("id") is .Some(_)
+    let bien = dato(v, "jsonrpc") == std.json.Value.Str("2.0") && !dice_dos_veces(v) && (!con_id || id_vale(id))
+    let metodo = dato(v, "method").as_str()
+    if !bien {
+        raro(mut t, "la app mandó un mensaje mal hecho")
+        // A una respuesta o un aviso no se le contesta
+        if con_id || metodo is .None { responde(mut t, lote, linea_de_error(if id_vale(id) { id } else { .Null }, MAL_PEDIDO, "Invalid Request")) } else { uno_menos(mut t, lote) }
+        return
+    }
+    if metodo is .Some(m) {
+        if con_id { una_peticion(mut t, v, id, m, lote) } else {
+            un_aviso(mut t, v, m)
+            uno_menos(mut t, lote)
+        }
+    } else {
+        una_respuesta(mut t, v, id)
+        uno_menos(mut t, lote)
+    }
+}
+
+/// Un aviso no espera respuesta. Una herramienta pedida como si fuera un aviso no pasa: nadie se enteraría.
+priv fn un_aviso(mut t: Testigo, v: std.json.Value, metodo: str) needs { Apuntes } {
+    if !metodo.starts_with(EMPIEZAN_ASI) {
+        raro(mut t, "la app pidió algo sin esperar respuesta: ${a_la_vista(metodo, 60)}")
+        return
+    }
+    if metodo == "notifications/cancelled" { deja_de_esperar(mut t, dato(dato(v, "params"), "requestId"), v) } else { t.al_servidor.push(v.encode()) }
+}
+
+/// La app ya no quiere esa petición. Si estaba esperando a la persona, no se llega a hacer.
+priv fn deja_de_esperar(mut t: Testigo, id: std.json.Value, aviso: std.json.Value) needs { Apuntes } {
+    if saca(mut t, { x => x.estado != .Dentro && x.estado != .DeVuelta && mismo_id(x.id, id) }) is .Some(x) {
+        apunta_decision(t, x.num, "anulada", "app")
+        if x.estado == .EnApp { t.al_cliente.push(ya_no_preguntes(t, x.num)) }
+        uno_menos(mut t, x.lote)
+        return
+    }
+    // Lo que el programa ya está haciendo puede que se haga igual: se avisa, y si contesta se apunta
+    let at = t.vivas.find_index { x => x.estado == .Dentro && mismo_id(x.id, id) }
+    if at is .Some(_) { t.al_servidor.push(aviso.encode()) }
+}
+
+/// La respuesta de la app a algo que le pidió el programa, o a una pregunta del testigo.
+priv fn una_respuesta(mut t: Testigo, v: std.json.Value, id: std.json.Value) needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } {
+    if id.as_str() is .Some(s) && s.starts_with(mis_preguntas(t)) {
+        contesta_la_app(mut t, s, v)
+        return
+    }
+    let at = t.suyas.find_index { x => mismo_id(x, id) }
+    if at is .Some(k) {
+        let _: Option<std.json.Value> = try t.suyas.remove(k)
+        t.al_servidor.push(v.encode())
+    } else {
+        raro(mut t, "la app contestó a algo que nadie le había preguntado")
+    }
+}
+
+/// Los pasos de la conversación entre la app y el programa, que no hacen nada fuera.
+priv fn es_de_tramite(metodo: str) -> bool {
+    match metodo {
+        "initialize" | "ping" | "server/discover" | "tools/list" | "resources/list" | "resources/templates/list" | "prompts/list" | "prompts/get" => true,
+        "resources/subscribe" | "resources/unsubscribe" | "subscriptions/listen" | "logging/setLevel" | "completion/complete" => true,
+        "tasks/get" | "tasks/list" | "tasks/result" | "tasks/cancel" => true,
+        _ => false,
+    }
+}
+
+priv fn una_peticion(mut t: Testigo, v: std.json.Value, id: std.json.Value, metodo: str, lote: u64) needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } {
+    let repetido = t.vivas.find_index { x => x.estado != .DeVuelta && mismo_id(x.id, id) }
+    if repetido is .Some(_) || t.vivas.len() >= MUCHAS_VIVAS {
+        raro(mut t, "la app repitió un número de petición, o pidió demasiadas cosas a la vez")
+        responde(mut t, lote, linea_de_error(id, MAL_PEDIDO, "Duplicate request id or too many requests"))
+        return
+    }
+    let datos = dato(v, "params")
+    quien_habla(mut t, metodo, datos)
+    t.cuenta += 1
+    let x = Viva {
+        num: t.cuenta, id, metodo: metodo.clone(), lote, moderna: es_moderno(datos), estado: .Dentro,
+        mensaje: v.clone(), hecho: .None, pregunta: .None, vence: 0,
+    }
+    if metodo == "tools/call" { una_herramienta(mut t, move x, datos) } else if metodo == "resources/read" {
+        // Leer un documento del programa es leer, pero puede ser uno de un sitio delicado
+        let ficha = Ficha { solo_lee: .None, rompe: false, dice: "", huella: "resources/read" }
+        mira_y_decide(mut t, move x, "read_resource", .Some(ficha), objeto([("uri", dato(datos, "uri"))]))
+    } else if es_de_tramite(metodo) {
+        let _ = anota(t, "otro", [("p", std.json.Value.from_u64(x.num)), ("metodo", .Str(metodo.clone()))], false)
+        manda(mut t, move x)
+    } else {
+        // Un método que no se conoce puede hacer cualquier cosa
+        mira_y_decide(mut t, move x, metodo, .None, datos)
+    }
+}
+
+/// Se queda con el nombre de la app y con si sabe preguntar.
+priv fn quien_habla(mut t: Testigo, metodo: str, datos: std.json.Value) {
+    let saluda = metodo == "initialize"
+    if !saluda && !es_moderno(datos) { return }
+    let sobre = dato(datos, "_meta")
+    let app = if saluda { dato(datos, "clientInfo") } else { dato(sobre, APP_EN) }
+    t.app_pregunta = sabe_preguntar(if saluda { dato(datos, "capabilities") } else { dato(sobre, SABE_EN) })
+    if dato(app, "name").as_str() is .Some(n) { t.quien = nombre_de_la_ia(t.a.idioma, n) }
+}
+
+/// Al programa. Se vuelve a escribir entero, para que lea justo lo que se ha mirado aquí.
+priv fn manda(mut t: Testigo, move x: Viva) {
+    t.al_servidor.push(x.mensaje.encode())
+    x.estado = .Dentro
+    x.pregunta = .None
+    t.vivas.push(move x)
+}
+
+priv fn una_herramienta(mut t: Testigo, move x: Viva, datos: std.json.Value) needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } {
+    let nombre = dato(datos, "name").as_str() ?? ""
+    let args = dato(datos, "arguments")
+    if nombre.is_empty() || !(args.is_object() || args.is_null()) {
+        responde(mut t, x.lote, linea_de_error(x.id, MALOS_DATOS, "Invalid params"))
+        return
+    }
+    let marca = dato(datos, "requestState").as_str() ?? ""
+    if marca.starts_with(MI_MARCA) {
+        vuelve_con_respuesta(mut t, move x, marca)
+        return
+    }
+    if !marca.is_empty() && ya_aprobada(mut t, x.mensaje, marca) {
+        x.hecho = .Some(el_hecho(t, nombre, juzga(nombre, .None, args, false)))
+        if anota(t, "sigue", apunte_de(t, x, args), true) { manda(mut t, move x) } else { niega(mut t, x, no_puedo_apuntar(t)) }
+        return
+    }
+    let ficha = t.fichas.get_cloned_str(nombre)
+    mira_y_decide(mut t, move x, nombre, ficha, args)
+}
+
+/// La misma llamada, para comparar: el método, la herramienta y todos sus datos.
+priv fn llamada_escrita(mensaje: std.json.Value) -> str {
+    let d = dato(mensaje, "params")
+    objeto([("m", dato(mensaje, "method")), ("n", dato(d, "name")), ("a", dato(d, "arguments")), ("t", dato(d, "task"))]).encode()
+}
+
+/// Si es la continuación de una llamada que la persona ya aprobó y el programa dejó a medias. Vale una vez.
+priv fn ya_aprobada(mut t: Testigo, mensaje: std.json.Value, marca: str) -> bool {
+    let esta = llamada_escrita(mensaje)
+    let at = t.siguen.find_index { s => s.marca == marca && s.llamada == esta }
+    let .Some(k) = at else { return false }
+    (try t.siguen.remove(k)) is .Ok(_)
+}
+
+priv fn el_hecho(t: Testigo, nombre: str, j: Juicio) -> Hecho {
+    Hecho { quien: t.quien.clone(), programa: t.a.programa.clone(), herramienta: nombre.clone(), verbo: j.verbo.clone(), cosas: j.cosas.clone() }
+}
+
+/// Lo que se apunta de una petición.
+priv fn apunte_de(t: Testigo, x: Viva, datos: std.json.Value) -> Vec<(str, std.json.Value)> {
+    let l: Vec<(str, std.json.Value)> = [("p", std.json.Value.from_u64(x.num)), ("metodo", .Str(a_la_vista(x.metodo, 60)))]
+    if x.hecho is .Some(h) { l.append_move(hecho_apuntado(t.tapa, h)) }
+    let d = datos_tapados(t.tapa, datos, 300, t.a.idioma)
+    // Con muchos datos se guarda menos de cada uno
+    if d.encode().len() > 4000 { d = datos_tapados(t.tapa, datos, 40, t.a.idioma) }
+    if d.encode().len() > 6000 { d = .Str(di(t.a.idioma, "demasiado para guardarlo", "too much to keep")) }
+    l.push(("datos", d))
+    l
+}
+
+priv fn no_puedo_apuntar(t: Testigo) -> str {
+    di(t.a.idioma, "No se ha hecho: el testigo no puede apuntarlo en su cuaderno, y sin apuntarlo no deja pasar nada. Mira si queda sitio en el disco.",
+        "It was not done: the witness cannot write it down in its record, and it lets nothing through without doing so. Check that there is room on the disk.")
+}
+
+/// Lo mira, lo apunta, y lo manda o lo pregunta. Siempre se apunta antes de mandarlo.
+priv fn mira_y_decide(mut t: Testigo, move x: Viva, nombre: str, ficha: Option<Ficha>, datos: std.json.Value) needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } {
+    let j = juzga(nombre, ficha, datos, t.a.todo)
+    x.hecho = .Some(el_hecho(t, nombre, j))
+    let pregunta = hay_que_preguntar(j)
+    if !anota(t, "pide", apunte_de(t, x, datos), pregunta) {
+        niega(mut t, x, no_puedo_apuntar(t))
+        return
+    }
+    if !pregunta {
+        manda(mut t, move x)
+        return
+    }
+    if (lee_reglas(t.a.carpeta).any({ r => la_cubre(r, j, t.a.orden, nombre, ficha) })) {
+        if apunta_decision(t, x.num, "si", "regla") { manda(mut t, move x) } else { niega(mut t, x, no_puedo_apuntar(t)) }
+        return
+    }
+    let regla = regla_posible(j, t.a.orden, t.a.programa, nombre, ficha)
+    pide_permiso(mut t, move x, j, datos, regla)
+}

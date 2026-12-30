@@ -14,7 +14,7 @@ const TOPE_LINEA: u64 = 16000
 /// La huella de antes de la primera línea.
 const NADA_ANTES: str = "0000000000000000000000000000000000000000000000000000000000000000"
 
-pub shareable service Apuntes {
+pub service Apuntes {
     /// Escribe una línea. Con `firme`, no vuelve hasta que está en el disco. Dice si se ha podido.
     fn apunta(datos: std.json.Value, firme: bool) -> bool
 }
@@ -120,14 +120,15 @@ priv fn como_acaba(ruta: str) -> Fin needs { std.sys.Fs } fails { std.sys.IoErro
     Fin { largo, huella: NADA_ANTES, suelto }
 }
 
-priv fn archivo_viejo(carpeta: str, n: u64) -> str { std.path.join(carpeta, "registro-${testarudo.js.con_ceros(n, 6)}.jsonl") }
+priv fn archivo_viejo(carpeta: str, n: u64) -> str { std.path.join(carpeta, "registro-${testarudo.js.con_ceros(n.to_i64(), 6)}.jsonl") }
 
 /// Los números de los archivos viejos, del más antiguo al más nuevo.
 priv fn viejos(carpeta: str) -> Vec<u64> needs { std.sys.Fs } {
     let l: Vec<u64> = []
     for n in testarudo.datos.hay_en(carpeta) {
         if n.starts_with("registro-") && n.ends_with(".jsonl") && n.len() == 21 {
-            if (try std.num.parse_u64(n[9..15])) is .Ok(k) { l.push(k) }
+            let k: Option<u64> = try std.num.parse_u64(n[9..15])
+            if k is .Some(x) { l.push(x) }
         }
     }
     l.sort()
@@ -209,7 +210,7 @@ test "las huellas cuadran, y se ve lo que se toca, se quita o se mete" {
     provide { std.sys.Host } {
         let t = std.test.TempDir.with_prefix("registro")?
         defer std.test.TempDir.close_quiet(move t)
-        let c = t.path().to_owned()
+        let c = t.path().clone()
         for x in ["uno", "dos", "tres", "cuatro"] { escribe_en(c, dato_de_prueba(x), false, 100000)? }
         let sano = std.sys.Fs.read_text(archivo_de(c))?
         let bien = repasa(c, "")
@@ -234,7 +235,7 @@ test "si se apaga a mitad de una línea, sigue y lo cuenta" {
     provide { std.sys.Host } {
         let t = std.test.TempDir.with_prefix("registro")?
         defer std.test.TempDir.close_quiet(move t)
-        let c = t.path().to_owned()
+        let c = t.path().clone()
         escribe_en(c, dato_de_prueba("uno"), false, 100000)?
         let antes = std.sys.Fs.read_text(archivo_de(c))?
         std.sys.write_text(archivo_de(c), "$antes{\"tipo\":\"a med")?
@@ -253,8 +254,8 @@ test "al llenarse empieza otro archivo y las huellas siguen" {
     provide { std.sys.Host } {
         let t = std.test.TempDir.with_prefix("registro")?
         defer std.test.TempDir.close_quiet(move t)
-        let c = t.path().to_owned()
-        for n in 0u64..60 { escribe_en(c, dato_de_prueba("$n"), false, 400)? }
+        let c = t.path().clone()
+        for n in 0u64..120 { escribe_en(c, dato_de_prueba("$n"), false, 400)? }
         let r = repasa(c, "")
         assert viejos(c).len() == ARCHIVOS_QUE_QUEDAN
         assert r.rotas == [] && !r.empieza_de_cero

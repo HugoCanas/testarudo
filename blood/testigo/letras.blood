@@ -23,6 +23,19 @@ priv fn a_la_vista(t: str, tope: u64) -> str {
     s.trim().clone()
 }
 
+/// El texto con sus líneas, pero sin nada escondido.
+priv fn sin_invisibles(t: str) -> str {
+    let s = ""
+    for c: u32 in t.chars() {
+        if es_invisible(c) || c == 0x2028 || c == 0x2029 || (c >= 127 && c < 160) {
+            s.push("⟨${en_hexadecimal(c)}⟩")
+        } else {
+            testarudo.js.pon_letra(mut s, c)
+        }
+    }
+    s
+}
+
 /// Letras que no se ven, o que cambian el orden en que se leen las demás.
 priv fn es_invisible(c: u32) -> bool {
     c == 0xad || c == 0x61c || c == 0x180e || c == 0xfeff || (c >= 0x200b && c <= 0x200f)

@@ -1,0 +1,210 @@
+/// Preguntar a la persona, y hacer lo que diga. Si no dice nada, es que no.
+namespace testarudo.testigo
+
+@derive(Copy, Eq, Show)
+pub enum Decision { No, Si, Siempre }
+
+/// Con esto empieza la marca que se le da a la app para que vuelva con la respuesta.
+const MI_MARCA: str = "testigo:"
+
+/// Con esto empiezan los números de las preguntas del testigo. Lleva un texto al azar para que un programa no
+/// pueda hacerse pasar por él.
+priv fn mis_preguntas(t: Testigo) -> str { "testigo-${t.a.sesion}-" }
+
+priv fn apunta_decision(t: Testigo, num: u64, que: str, donde: str) -> bool needs { Apuntes } {
+    anota(t, "decide", [("p", std.json.Value.from_u64(num)), ("que", .Str(que.clone())), ("donde", .Str(donde.clone()))], que == "si" || que == "siempre")
+}
+
+priv fn pide_permiso(mut t: Testigo, move x: Viva, j: Juicio, datos: std.json.Value, move regla: Option<Regla>) needs { Apuntes, std.sys.Clock, std.sys.Random } {
+    let esperan = t.vivas.filter({ y => y.estado != .Dentro }).len()
+    if esperan >= MUCHAS_PREGUNTAS {
+        let _ = apunta_decision(t, x.num, "no", "demasiadas")
+        niega(mut t, x, di(t.a.idioma, "No se ha hecho: ya hay demasiadas preguntas esperando a la persona.", "It was not done: too many questions are already waiting for the person."))
+        return
+    }
+    let i = t.a.idioma
+    let h = x.hecho.clone() ?? hecho_leido(.Null)
+    x.pregunta = .Some(Pregunta {
+        num: x.num,
+        titulo: frase(i, h, .Quiere),
+        motivos: [motivo_dicho(i, m) for m in j.motivos],
+        datos: datos_a_la_vista(t, datos),
+        siempre: move regla,
+    })
+    x.vence = std.sys.Clock.now() + t.a.espera_ns
+    let en_app = t.app_pregunta && !t.a.solo_pagina
+    // Con la versión nueva solo se puede preguntar así en estas dos peticiones
+    x.estado = if en_app && x.moderna { .DeVuelta } else if en_app { .EnApp } else { .EnPagina }
+    match x.estado {
+        .EnApp => t.al_cliente.push(pregunta_a_la_app(t, x)),
+        .DeVuelta => pide_que_vuelva(mut t, mut x),
+        _ => {},
+    }
+    t.vivas.push(move x)
+}
+
+/// Los datos de la llamada, para leerlos antes de contestar. Si no caben, se dice.
+priv fn datos_a_la_vista(t: Testigo, datos: std.json.Value) -> str {
+    let i = t.a.idioma
+    let d = datos_tapados(t.tapa, datos, 2000, i)
+    let s = sin_invisibles(std.json.format_pretty(d.encode()) ?? d.encode())
+    let largo = testarudo.js.largo(s)
+    if largo <= 20000 { return s }
+    "${testarudo.js.corta(s, 0, 20000)}\n${di(i, "… y hay más: ${largo - 20000} letras que no caben aquí", "… and there is more: ${largo - 20000} characters that do not fit here")}"
+}
+
+/// Las respuestas que se ofrecen, siempre en este orden: no, sí una vez, sí siempre.
+priv fn opciones(i: Idioma, p: Pregunta) -> Vec<str> {
+    let l = [di(i, "No", "No"), di(i, "Sí, solo esta vez", "Yes, only this time")]
+    let v: Vec<str> = [x.clone() for x in l]
+    if p.siempre is .Some(r) { v.push(di(i, "Sí, y siempre: ${regla_dicha(i, r)}", "Yes, and always: ${regla_dicha(i, r)}")) }
+    v
+}
+
+/// El formulario que enseña la app: el texto, y una sola cosa que elegir.
+priv fn formulario(t: Testigo, x: Viva) -> std.json.Value {
+    let i = t.a.idioma
+    let p = x.pregunta.clone() ?? Pregunta { num: x.num, titulo: "", motivos: [], datos: "", siempre: .None }
+    let texto = "${p.titulo}."
+    for m in p.motivos { texto.push("\n$m") }
+    let corto = testarudo.js.corta(p.datos, 0, 1500)
+    texto.push("\n\n${di(i, "Lo que manda", "What it sends")}:\n$corto")
+    if corto.len() < p.datos.len() { texto.push(di(i, "\n… y hay más que no cabe aquí", "\n… and there is more that does not fit here")) }
+    let elige = objeto([
+        ("type", .Str("string")),
+        ("title", .Str(di(i, "¿Lo dejas?", "Do you allow it?"))),
+        ("enum", testarudo.js.de_textos(opciones(i, p))),
+    ])
+    let forma = objeto([
+        ("type", .Str("object")),
+        ("properties", objeto([("respuesta", move elige)])),
+        ("required", testarudo.js.de_textos(["respuesta"])),
+    ])
+    objeto([("message", .Str(texto)), ("requestedSchema", move forma)])
+}
+
+priv fn pregunta_a_la_app(t: Testigo, x: Viva) -> str {
+    objeto([("jsonrpc", .Str("2.0")), ("id", .Str("${mis_preguntas(t)}${x.num}")), ("method", .Str("elicitation/create")), ("params", formulario(t, x))]).encode()
+}
+
+priv fn ya_no_preguntes(t: Testigo, num: u64) -> str {
+    objeto([("jsonrpc", .Str("2.0")), ("method", .Str("notifications/cancelled")), ("params", objeto([("requestId", .Str("${mis_preguntas(t)}$num"))]))]).encode()
+}
+
+/// En la versión nueva no se pregunta por delante: se contesta «falta esto» y la app repite la petición.
+priv fn pide_que_vuelva(mut t: Testigo, mut x: Viva) needs { std.sys.Random } {
+    let azar = std.sys.Random.bytes(16) catch { std.os.Errno { .. } => {
+        // Sin azar no hay marca segura: se pregunta en la página
+        x.estado = .EnPagina
+        return
+    } }
+    let marca = "$MI_MARCA${std.enc.hex_str(azar)}"
+    let pide = objeto([("method", .Str("elicitation/create")), ("params", con_dato(formulario(t, x), "mode", .Some(.Str("form"))))])
+    let r = objeto([
+        ("resultType", .Str("input_required")),
+        ("inputRequests", objeto([("testigo", move pide)])),
+        ("requestState", .Str(marca.clone())),
+    ])
+    responde(mut t, x.lote, linea_de_resultado(x.id, move r))
+    // Esa petición ya está contestada: lo que queda esperando es la marca
+    x.id = .Str(marca)
+    x.lote = 0
+}
+
+/// La app vuelve con lo que ha dicho la persona. La marca vale una sola vez, y solo para la misma llamada.
+priv fn vuelve_con_respuesta(mut t: Testigo, move x: Viva, marca: str) needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } {
+    let datos = dato(x.mensaje, "params")
+    let esperaba = saca(mut t, { y => y.estado == .DeVuelta && y.id == std.json.Value.Str(marca.clone()) })
+    if esperaba is .Some(e) {
+        if llamada_escrita(e.mensaje) == llamada_escrita(x.mensaje) {
+            let dice = decision_de(t.a.idioma, e.pregunta, dato(dato(datos, "inputResponses"), "testigo"))
+            // Se manda lo que se preguntó, con el número y el sobre de ahora
+            let suyos = con_dato(dato(e.mensaje, "params"), "_meta", .Some(dato(datos, "_meta")))
+            let y = Viva { id: x.id.clone(), lote: x.lote, mensaje: con_dato(con_dato(e.mensaje, "id", .Some(x.id.clone())), "params", .Some(suyos)), ..e }
+            decide(mut t, y, dice, "app")
+            return
+        }
+        let _ = apunta_decision(t, e.num, "anulada", "app")
+    }
+    // La marca no vale: se trata como una petición nueva, sin lo que traía para el testigo
+    let limpios = con_dato(con_dato(datos, "requestState", .None), "inputResponses", .None)
+    x.mensaje = con_dato(x.mensaje, "params", .Some(limpios))
+    una_herramienta(mut t, move x, limpios)
+}
+
+/// Lo que ha elegido la persona, sacado de la respuesta de la app. Cualquier cosa rara es que no.
+priv fn decision_de(i: Idioma, p: Option<Pregunta>, r: std.json.Value) -> Decision {
+    let .Some(q) = p else { return .No }
+    if dato(r, "action") != std.json.Value.Str("accept") { return .No }
+    let elegida = dato(dato(r, "content"), "respuesta").as_str() ?? return .No
+    let l = opciones(i, q)
+    if elegida == l[1] { return .Si }
+    if l.len() > 2 && elegida == l[2] { .Siempre } else { .No }
+}
+
+/// Contesta la app a una pregunta del testigo. Si no sabe preguntar aunque dijo que sí, se pasa a la página.
+priv fn contesta_la_app(mut t: Testigo, id: str, v: std.json.Value) needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let mia = mis_preguntas(t)
+    let de_esta = saca(mut t, { x => x.estado == .EnApp && "$mia${x.num}" == id })
+    // Si ya no espera nadie, llega tarde: no pasa nada
+    let .Some(x) = de_esta else { return }
+    if v.get_view("error") is .Some(_) {
+        x.estado = .EnPagina
+        t.vivas.push(x)
+        return
+    }
+    decide(mut t, x, decision_de(t.a.idioma, x.pregunta, dato(v, "result")), "app")
+}
+
+/// Contesta la persona en la página.
+priv fn contesta_la_pagina(mut t: Testigo, num: u64, d: Decision) needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    if saca(mut t, { x => x.estado == .EnPagina && x.num == num }) is .Some(x) { decide(mut t, x, d, "pagina") }
+}
+
+/// Hace lo que ha dicho la persona: lo manda, o contesta que no.
+priv fn decide(mut t: Testigo, x: Viva, d: Decision, donde: str) needs { Apuntes, std.sys.Env, std.sys.Fs } {
+    let i = t.a.idioma
+    if d == .No {
+        let _ = apunta_decision(t, x.num, "no", donde)
+        niega(mut t, x, di(i, "No se ha hecho: la persona ha dicho que no. No lo intentes de otra forma sin hablarlo antes con ella.",
+            "It was not done: the person said no. Do not try it another way without talking to them first."))
+        return
+    }
+    // Solo hay siempre si se ofreció
+    let regla: Option<Regla> = if d == .Siempre { match x.pregunta { .Some(p) => p.siempre.clone(), .None => .None } } else { .None }
+    if !apunta_decision(t, x.num, if regla is .Some(_) { "siempre" } else { "si" }, donde) {
+        niega(mut t, x, no_puedo_apuntar(t))
+        return
+    }
+    if regla is .Some(r) {
+        try { anade_regla(t.a.carpeta, r)? } catch {
+            // Vale para esta vez; la próxima se volverá a preguntar
+            std.sys.IoError { path, .. } => raro(mut t, "no se pudo guardar la regla en ${nombre_de(path)}"),
+        }
+    }
+    manda(mut t, x.clone())
+}
+
+/// Lo que ha esperado demasiado: no.
+priv fn se_acabo_el_tiempo(mut t: Testigo) needs { Apuntes, std.sys.Clock } {
+    let ahora = std.sys.Clock.now()
+    t.siguen.retain { s => s.vence > ahora }
+    while saca(mut t, { x => x.estado != .Dentro && x.vence <= ahora }) is .Some(x) {
+        let _ = apunta_decision(t, x.num, "sin_respuesta", "")
+        if x.estado == .EnApp { t.al_cliente.push(ya_no_preguntes(t, x.num)) }
+        // A la que tenía que volver ya se le contestó
+        if x.estado != .DeVuelta {
+            niega(mut t, x, di(t.a.idioma, "No se ha hecho: la persona no ha contestado a tiempo. Pregúntale antes de volver a intentarlo.",
+                "It was not done: the person did not answer in time. Ask them before trying again."))
+        }
+    }
+}
+
+/// Las que hay que enseñar en la página.
+priv fn preguntas_de_la_pagina(t: Testigo) -> Vec<Pregunta> {
+    let l: Vec<Pregunta> = []
+    for x in t.vivas {
+        if x.estado == .EnPagina && x.pregunta is .Some(p) { l.push(p.clone()) }
+    }
+    l
+}
