@@ -2,7 +2,7 @@
 namespace testarudo.registro.dos
 
 pub fn de_mefio(f: str, a: std.json.Value) -> Option<std.json.Value>
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs }
+    needs { std.sys.Env, std.sys.Fs }
     fails { testarudo.js.MalPedido } {
     let l = tanda(a)
     let i = testarudo.dicho.Idioma.tal_cual()
