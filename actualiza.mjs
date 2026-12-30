@@ -21,7 +21,8 @@ const paquete = (d) => { try { return JSON.parse(readFileSync(join(d, 'package.j
 const sitio = (d = AQUI) => { const [, repo, rama] = /^github:([\w.-]+\/[\w.-]+)#([\w./-]+)$/.exec(paquete(d).desde ?? '') ?? []; return { repo, rama, pagina: `https://github.com/${repo}/tree/${rama}` }; };
 /** De qué día es esa copia. GitHub lo apunta en hecha.txt al hacer el ZIP: en la carpeta de quien lo programa no está. */
 const marca = (d) => { try { const [, sha, dia] = /^([\da-f]{40}) (\S+)/.exec(readFileSync(join(d, 'hecha.txt'), 'utf8')) ?? []; return sha && { sha, dia }; } catch { return undefined; } };
-const elDia = (x) => new Date(x).toLocaleDateString(LENGUA, { dateStyle: 'long' });
+/** Con la hora, si las dos son del mismo día. */
+const elDia = (x, y) => { const d = new Date(x); return y && new Date(y).toDateString() === d.toDateString() ? d.toLocaleString(LENGUA, { dateStyle: 'long', timeStyle: 'short' }) : d.toLocaleDateString(LENGUA, { dateStyle: 'long' }); };
 /** Cómo ha llegado aquí esta copia, porque cada una se pone al día de una manera: la que instaló «Instalar Testarudo», una carpeta suelta, la que trae npx o la de quien lo programa. */
 export function deQueTipo(d = AQUI, { windows = ES_WINDOWS, env = process.env } = {}) {
   if (existsSync(join(d, '.git'))) return 'git'; if (basename(dirname(d)) === 'node_modules') return 'npx';
@@ -44,8 +45,9 @@ export async function hayOtra({ d = AQUI, trae = fetch, tipo = deQueTipo(d) } = 
   if ([401, 404].includes(r.status)) return { ...x, estado: 'privado', dice: `${di`No puedo mirar si hay otra versión: ${de} es privado, o ya no está ahí. No guardo contraseñas, así que no puedo entrar por ti. Lo puedes hacer tú:`}\n\n${aMano(pagina, tipo)}` };
   const j = r.ok ? await r.json().catch(() => undefined) : undefined, sha = j?.sha, dia = j?.commit?.committer?.date; if (!/^[\da-f]{40}$/.test(sha ?? '') || Number.isNaN(Date.parse(dia))) return { ...x, estado: 'sinred', dice: di`GitHub no me deja mirarlo ahora. Vuelve a probar dentro de una hora.` };
   if (mia?.sha === sha) return { ...x, estado: 'igual', dice: di`Ya tienes la última versión, la del ${elDia(dia)}.` };
+  if (mia && Date.parse(mia.dia) > Date.parse(dia)) return { ...x, estado: 'igual', dice: di`La tuya es más nueva que la de ${de}: no hay nada que poner.` };
   if (tipo === 'suelta') return { ...x, estado: 'suelta', dice: `${di`Hay una versión del ${elDia(dia)}, pero esta carpeta no está instalada, así que no la cambio yo. Lo puedes hacer tú:`}\n\n${aMano(pagina, tipo)}` };
-  return { ...x, estado: 'nueva', sha, dia, dice: `${mia ? di`Hay una versión del ${elDia(dia)}. La tuya es del ${elDia(mia.dia)}.` : di`La última versión es del ${elDia(dia)}. No sé de qué día es la tuya.`}\n${SEGURO(de)}${CIERRA(tipo)}` };
+  return { ...x, estado: 'nueva', sha, dia, dice: `${mia ? di`Hay una versión del ${elDia(dia, mia.dia)}. La tuya es del ${elDia(mia.dia, dia)}.` : di`La última versión es del ${elDia(dia)}. No sé de qué día es la tuya.`}\n${SEGURO(de)}${CIERRA(tipo)}` };
 }
 const SEGURO = (de) => di`La saco de ${de}, la preparo aparte y compruebo que arranca antes de cambiarla. Tus datos y tus guías no se tocan. Si algo falla, se queda la que tienes.`, CIERRA = (tipo) => (tipo === 'instalada' ? ` ${di`Mientras, Testarudo se cierra, y se vuelve a abrir solo.`}` : '');
 

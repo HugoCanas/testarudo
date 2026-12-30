@@ -1923,6 +1923,7 @@ export const EN = {
   "A esta carpeta le faltan las piezas que usa Testarudo. Escribe esto y vuelve a probar:": "This folder is missing the parts Testarudo uses. Type this and try again:",
   "actualiza": "update",
   "Mira si hay una versión más nueva de Testarudo y, si le dices que sí, la pone. Dice de dónde viene, tus datos no se tocan y, si falla, se queda la que tenías": "Checks whether there's a newer version of Testarudo and, if you say yes, installs it. It says where it comes from, your data is not touched and, if it fails, you keep the one you had",
+  "La tuya es más nueva que la de {0}: no hay nada que poner.": "Yours is newer than the one at {0}: there's nothing to install.",
   "Buscar una versión nueva": "Look for a new version",
   "Poner Testarudo al día": "Update Testarudo",
   "Abrir su página en GitHub": "Open its page on GitHub",
