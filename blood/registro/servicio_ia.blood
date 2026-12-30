@@ -40,6 +40,7 @@ priv fn de_ia(f: str, a: std.json.Value) -> Option<std.json.Value>
             .Some(testarudo.ia.elige(l, testarudo.js.decimal_en(a, 1)?) ?? testarudo.js.indefinido())
         },
         "ia.prepara" => .Some(testarudo.ia.prepara(dato_en(a, 0), testarudo.js.decimal_en(a, 1)?)),
+        "ia.pequena" => .Some(testarudo.js.de_logico(testarudo.ia.pequena(dato_en(a, 0)))),
         "ia.encoge" => {
             let l = testarudo.datos.en_lista(dato_en(a, 0))
             let si = testarudo.ia.encoge(mut l, testarudo.js.decimal_en(a, 1)?, testarudo.js.texto_en(a, 2)?)

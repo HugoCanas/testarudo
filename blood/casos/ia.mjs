@@ -24,7 +24,7 @@ export const suyas = {
 const enIngles = enIdioma('en', import.meta.url);
 export const funciones = {
   encarga: (x, texto, turnos, mas, quedan, idioma) => (idioma === 'en' ? enIngles('encarga', x, texto, turnos, mas, quedan) : suyas.encarga(x, texto, turnos, mas, quedan)),
-  flojo: (t) => bien(ia.flojo(t)), leeJSON: (t) => bien(ia.leeJSON(t)), delTexto: (t, n) => bien(ia.delTexto(t, n)), endereza: (a, f) => bien(ia.endereza(a, f)), elige: ia.elige, prepara: ia.prepara,
+  flojo: (t) => bien(ia.flojo(t)), leeJSON: (t) => bien(ia.leeJSON(t)), delTexto: (t, n) => bien(ia.delTexto(t, n)), endereza: (a, f) => bien(ia.endereza(a, f)), elige: ia.elige, prepara: ia.prepara, pequena: ia.pequena,
   encoge: (l, tope, nota) => { const si = ia.encoge(l, tope, nota); return bien([si, l]); }, manda,
   turno: async (x, m, mas, quedan) => { let i = 0; const r = await ia.turno(x, m, { ...mas, trae: async () => { if (i >= quedan.length) throw new Error('se acabó'); return quedan[i++]; } }); return bien([r, !!x.sinManos, !!x.sinOjos, x.quita ?? []]); },
 };
@@ -62,7 +62,7 @@ export function* casos({ elige, entero, uno, texto, varias }, cuantos) {
   yield ['flojo', '['.repeat(3000)]; yield ['flojo', '['.repeat(900)];
   for (let i = 0; i < cuantos; i++) {
     yield ['flojo', roto()]; yield ['leeJSON', elige([roto(), `\`\`\`json\n${roto()}\n\`\`\``])]; yield ['delTexto', dicho(), ['usa', 'apunta', 'otra']]; yield ['endereza', args(), elige(FORMAS)]; yield ['elige', varias(entero(0, 6), modelo), elige([0, 10, 15, 100])];
-    if (i % 4) continue; yield ['prepara', { ...una(), ...(uno() < 0.5 && { memoria: undefined }), ...(uno() < 0.4 && { cabe: 4096 }) }, elige([8, 28, 29, 64]) * 2 ** 30]; yield ['encoge', mensajes(entero(0, 20)), elige([0, 200, 1000, 5000, 1e5]), elige(['', 'Lo de antes'])];
+    if (i % 4) continue; yield ['pequena', { modelo: elige(['qwen3.5:4b', 'gemma4:E2B', 'x-9B-q4', 'llama-70b', '10b', '10,5b', 'v2.5-32b-3b', 'gpt-oss:120b', 'mixtral-8x7b', 'q4b8', '4bit', '0b', 'nada', 'ñ7b', undefined, `${limpio(texto(3))}${entero(0, 20)}b`]), ...(uno() < 0.6 && { pesa: elige([0, 3e9, 7e9, 9e9]) }), casa: uno() < 0.8 }]; yield ['prepara', { ...una(), ...(uno() < 0.5 && { memoria: undefined }), ...(uno() < 0.4 && { cabe: 4096 }) }, elige([8, 28, 29, 64]) * 2 ** 30]; yield ['encoge', mensajes(entero(0, 20)), elige([0, 200, 1000, 5000, 1e5]), elige(['', 'Lo de antes'])];
     yield ['manda', una(), mensajes(), mas()]; const x = una(); yield ['turno', x, mensajes(), mas(), [...varias(entero(0, 3), queja), contesta(x.ollama)]];
     const y = { ...una(), memoria: elige([4000, 5000, 8192, 32768]), ...(uno() < 0.2 && { ojos: false }) }; delete y.sinManos;
     yield ['encarga', y, `Prueba «${limpio(texto(6))}»`, entero(0, 9), { herramientas: MANOS, tope: elige([1e9, 1e9, 1e9, 1e9, -1]), resumen: elige(['', 'Lo de antes']), hechos: varias(entero(1, 4), () => elige([{ texto: 'hecho' }, { texto: 'hecho' }, { texto: 'largo '.repeat(entero(30, 900)) }, { texto: 'mira', foto: elige(['/9j/abcd', 'iVBORw==']) }, ...(uno() < 0.2 ? [{ fallo: 'se ha cerrado' }] : [])])) }, marcha(y.ollama), elige(['es', 'es', 'en'])];

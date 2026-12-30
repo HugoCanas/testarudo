@@ -10,15 +10,30 @@
 
 Tampoco hay en Blood un Playwright, así que lo que maneja el navegador no se puede pasar.
 
-## Probarlo (en Linux)
+## Mirar un mensaje raro sin Internet
 
-Hace falta Clang 16 o más nuevo, Node y [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26). Desde esta carpeta:
+Es lo que ya sirve suelto, sin Node ni navegador:
 
 ```bash
-blood pkg fetch                          # la primera vez: baja los dos paquetes de Blood que se usan
-blood build -o salida/testarudo-blood    # compila
-salida/testarudo-blood qr "https://hola.es"
+salida/testarudo-blood me-fio "Correos: su paquete está retenido. Pague 1,99 € en http://correos-pago.top/x"
+salida/testarudo-blood me-fio < mensaje.txt
+salida/testarudo-blood me-fio --informe=pagina.html "…"    # y una página para enseñársela a alguien
 ```
+
+Dice con palabras corrientes qué tiene de raro y qué hacer. Acaba con un 1 si no hay que fiarse, con un 0 si no lo ve tan claro y con un 2 si no ha podido mirar. Solo mira cómo está escrito: para abrir el enlace, saber cuánto hace que existe esa web, leer una foto o preguntar a una IA hace falta `testarudo mefio`.
+
+## Hacer los programas (en Linux)
+
+Hace falta Clang 16 o más nuevo, Node y [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26). Desde esta carpeta, la primera vez, `blood pkg fetch`: baja los paquetes de Blood que se usan. Son cuatro programas, para que el que solo hace cuentas no lleve detrás un servidor:
+
+| Programa | Qué hace | Cómo se hace | Ocupa |
+| --- | --- | --- | --- |
+| `testarudo-blood` | `me-fio`, `qr` y las comparaciones | `blood build -o salida/testarudo-blood` | 3,7 MB |
+| `servicio-blood` | la puerta y una parte de la página de casa, en `127.0.0.1` | `blood build testarudo.servicio.main -o salida/servicio-blood` | 2,9 MB |
+| `ia-blood` | dice qué IA hay en marcha en este ordenador | `blood build testarudo.ia.main -o salida/ia-blood` | 2,6 MB |
+| `mcp-blood` | Testarudo dentro de una IA, con dos herramientas: `avisa` y `rutina` | `blood build testarudo.maletin.main -o salida/mcp-blood` | 1,5 MB |
+
+Una vez hechos no necesitan ni Node ni Blood. En Windows es lo mismo, acabado en `.exe`; GitHub lo intenta cada vez que se toca algo de aquí, y guarda allí los programas. Para lo que hace falta: [Blood en Windows](https://github.com/anomalyco/blood/blob/v0.0.26/docs/windows-bootstrap.md).
 
 ## Comprobar que contesta lo mismo
 
@@ -26,17 +41,55 @@ salida/testarudo-blood qr "https://hola.es"
 blood check && blood lint && blood test  # que está bien escrito
 node iguales.mjs                         # que contesta igual que el JavaScript
 node iguales.mjs qr --casos=50000        # solo un módulo, con más casos
+node servicio.mjs                        # el servidor, preguntando lo mismo a los dos por la red
+node servicio-ia.mjs                     # hablar con una IA, que es de mentira
+node servicio-mcp.mjs                    # las herramientas para otras IA
 ```
 
 `iguales.mjs` les hace las mismas preguntas al JavaScript de verdad y al programa de Blood, y compara las respuestas letra por letra. Los casos son textos raros elegidos a mano y miles inventados. Con otra `--semilla=` salen otros.
 
+Algunos archivos los escribe un programa a partir del JavaScript: si cambian las frases o el aspecto de una página, se vuelven a hacer con `node idioma/ingles.mjs`, `node hoja/piezas.mjs` y `node mefio/piezas.mjs`.
+
 ## Qué está pasado
 
-| JavaScript | Blood | Qué hay |
-| --- | --- | --- |
-| `qr.mjs` | `qr/` | Entero: `tablero`, `trazo` y `enLetras` |
+«Entero» quiere decir que está todo lo que ese archivo da a los demás.
 
-Lo demás de `js/` no es de Testarudo. Es lo que JavaScript trae hecho y en Blood falta o funciona distinto:
+| JavaScript | Blood | Qué hay | Qué no, y por qué |
+| --- | --- | --- | --- |
+| `apuntes.mjs` | `apuntes/` | Entero | |
+| `avisame.mjs` | `avisame/` | Entender lo que se pide, los precios, decidir si hay que avisar y lo guardado | Abrir la web, preguntar a una IA y avisar en la pantalla: necesitan el navegador o programas de cada sistema |
+| `casa.mjs` | `servicio/` | Quién puede entrar, el móvil, los avisos y las rutinas | Los trabajos, el chat y todo lo que abre un navegador: contesta que eso lo hace el de siempre |
+| `casillas.mjs` | `casillas/`, `patron/` | Con qué se rellena cada casilla y qué botones envían | Encontrar las casillas y vaciarlas: se ejecuta dentro de la página |
+| `codigo.mjs` | `codigo/` | Entero | |
+| `direcciones.mjs` | `direcciones/` | Entero | |
+| `en.mjs`, `idioma.mjs` | `idioma/` | Todas las frases en inglés, y elegir el idioma | |
+| `enganos.mjs` | `enganos/` | Todas las reglas: direcciones, mensajes, páginas y prisas | `mirada`, `relojes` y `prisas`: se ejecutan dentro de la página |
+| `entra.mjs`, `ordenes.mjs` | `entra/`, `ordenes/` | Qué orden se ha pedido y con qué | |
+| `escenas.mjs` | `escenas/` | Entero | |
+| `formularios.mjs` | `formularios/` | Cuáles se prueban y qué se cuenta de ellos | Rellenarlos y enviarlos: es el navegador |
+| `frases.mjs` | `frases/` | Entero | |
+| `haz.mjs` | `maletin/parecida.blood` | `cual`: saber cuál se pide con otras palabras | Lo demás maneja el navegador |
+| `hoja.mjs` | `hoja/` | La página de una guía entera | El programa que lleva dentro se copia tal cual: lo ejecuta el navegador |
+| `ia.mjs` | `ia/` | Encontrar las IA de este ordenador, hablar con ellas, entender lo que contestan y llevar un encargo entero (`encarga`) | Las IA de fuera: van cifradas, y esa parte de Blood no la ha revisado nadie de fuera. `examina` y elegir una para siempre: faltan |
+| `informe.mjs` | `mefio/informe.blood` | Solo lo que usa ¿Me fío? | Los informes de las pruebas largas: no se ha hecho |
+| `juzga.mjs` | `juzga/`, `paraia/`, `codigo/` | Entero | |
+| `mcp.mjs` | `maletin/` | Hablar con la IA, leer las guías, `rutina`, y ver y quitar en `avisa` | Las demás herramientas: usan el navegador o Windows |
+| `mefio.mjs` | `mefio/` | Mirar un mensaje sin abrirlo, qué opina la IA, qué se saca de lo que ha visto el navegador, y el informe | Abrir el enlace, leer una foto y preguntar cuándo se hizo la web: navegador e Internet. El informe con fotos, por lo mismo |
+| `movil.mjs` | `movil/` | Encenderlo, apagarlo y preparar el mensaje | Mandarlo y escuchar: van cifrados |
+| `pantalla.mjs` | `pantalla/` | Entero | |
+| `paradas.mjs` | `paradas/` | Entero | |
+| `paraia.mjs` | `paraia/` | Cómo ve una web una IA | `ofrecidas` y `queOfrece`: se ejecutan dentro de la página |
+| `planos.mjs` | `planos/` | Entero | |
+| `qr.mjs` | `qr/` | Entero | |
+| `reloj.mjs` | `reloj/` | Qué habría que mandarle a cada sistema | Mandárselo y ver si ya está puesto: aquí no se toca ninguna tarea |
+| `rutinas.mjs` | `rutinas/` | Cuándo toca, qué hay nuevo y lo guardado | Hacerlas, y que dos programas no las hagan a la vez |
+| `servidor.mjs` | `servidor/` | La llave y la firma. Lo que contesta por la red está en `servicio/` | |
+| `usado.mjs` | `usado/` | Qué código no se usa | `vigila`: habla con el navegador |
+| `vistas.mjs` | `vistas/` | Lo que se manda a las pantallas del chat | |
+
+Lo que no sale en la tabla no está pasado. Casi todo maneja el navegador (`motor.mjs`, `vistazo.mjs`, `ensena.mjs`, `dentro.mjs`…) o los programas de Windows.
+
+`datos/`, `dicho/`, `ficha/` y `listas/` son ayudas que usan varios. Lo de `js/` no es de Testarudo: es lo que JavaScript trae hecho y en Blood falta o funciona distinto:
 
 | Archivo | Para qué |
 | --- | --- |
@@ -47,36 +100,64 @@ Lo demás de `js/` no es de Testarudo. Es lo que JavaScript trae hecho y en Bloo
 | `js/numero.blood` | escribir números como `String(n)`, y `Math.round` |
 | `js/regla.blood` | expresiones regulares |
 | `js/fecha.blood` | `new Date(…)` con la hora de un sitio y sus cambios de hora |
+| `js/fecha_escrita.blood` | leer una fecha escrita como la guarda Testarudo |
+| `js/base64.blood` | leer lo que va escrito en base64 |
 | `js/valor.blood` | los datos que van y vienen de `iguales.mjs` |
 | `js/tablas.blood` | las tablas de letras. No se toca a mano: la escribe `node tablas.mjs` |
 
 ## Lo que se sabe que es distinto
 
-- **Medias letras.** JavaScript puede partir un emoji por la mitad, y Blood no. Donde quedaría medio emoji, Blood pone `�`, que es lo que pone JavaScript al guardarlo en un archivo.
-- **Expresiones regulares sin la `u`.** Para JavaScript un emoji son dos letras, y para Blood, una.
-- **`\p{…}` en las expresiones regulares.** Blood lleva Unicode 16 y Node, el 17: hay 4791 letras nuevas que no conoce, casi todas chinas. `js/clases.blood` sí las conoce.
-- **`(?<=…)` sin un largo máximo**, como `(?<=\s+)`. Blood no puede y lo dice. En Testarudo hay dos expresiones así, una en `avisame.mjs` y otra en `enganos.mjs`.
-- **Un grupo dentro de una repetición**, como `(?:(a)|b)*`. JavaScript lo olvida en cada vuelta y Blood no. En Testarudo hay tres así, en `pide.mjs` y `manos-windows.mjs`, pero solo miran si se cumple o cambian el texto entero, y ahí da igual.
-- **`\p{Lu}` con la `i`.** Blood acepta minúsculas que no tienen una mayúscula propia, como la `ı` turca. En Testarudo no se usa.
-- **Los años del 0 al 99.** Para `new Date(26, 0)`, JavaScript entiende 1926 y `js/fecha.blood`, el año 26.
+Las comparaciones cuentan esto aparte y lo enseñan siempre. Nada de aquí cambia lo que se dice de un mensaje o de una web normales.
 
-`iguales.mjs` cuenta aparte las de las expresiones regulares y las enseña siempre.
+**Textos y expresiones regulares**
+
+- **Medias letras.** JavaScript puede partir un emoji por la mitad, y Blood no. Donde quedaría medio emoji, Blood pone `�`, que es lo que pone JavaScript al guardarlo en un archivo.
+- **Expresiones sin la `u`.** Para JavaScript un emoji son dos letras y para Blood, una. `js/regla.blood` lo tiene en cuenta casi siempre.
+- **`\p{…}` y las letras nuevas.** Blood lleva Unicode 16 y Node, el 17: hay 4791 letras que no conoce, casi todas chinas. `js/clases.blood` sí las conoce.
+- **`(?<=…)` sin un largo máximo**, como `(?<=\s+)`. Blood no puede y lo dice. Las dos que había en Testarudo se miran a mano.
+- **Un grupo dentro de una repetición**, como `(?:(a)|b)*`. JavaScript lo olvida en cada vuelta y Blood no. Donde pasa en Testarudo, da igual.
+- **`\p{Lu}` con la `i`.** Blood acepta minúsculas que no tienen una mayúscula propia, como la `ı` turca.
+- **Los nombres que JavaScript trae en todos los objetos**, como `constructor`. Si alguien llama así a una casilla, en JavaScript sale el código de una función. Blood no lo hace.
+- **JSON mal hecho.** Los dos dicen que no se entiende, cada uno con sus palabras. Con más de 2000 cosas unas dentro de otras, Blood se para antes.
+- **Fechas.** Solo se leen como las guarda Testarudo. Y para `new Date(26, 0)`, JavaScript entiende 1926 y Blood, el año 26.
+
+**Direcciones**
+
+- Un trozo cifrado que acaba en guion (`xn--…-`): Node 22 lo admite, y Blood no.
+- Nombres con letras hebreas o árabes mezcladas con signos muy nuevos: Node los rechaza, y Blood los admite.
+
+**Los otros programas**
+
+- **`servicio-blood`** contesta 400 a las direcciones mal escritas antes de mirar nada más, no admite peticiones de más de 1 MB y, cuando algo sale bien, solo dice que está hecho.
+- **`ia-blood`** solo sabe cuánta memoria tiene el ordenador en Linux. En los demás cuenta con 16 GB, y podría elegir otro modelo. Si no encuentra ninguna IA o la que se le pide, lo dice en español.
+- **`mcp-blood`** dice los errores del protocolo con otras palabras. El número del error es el mismo.
+- **En Windows** no se sabe el idioma del ordenador: se habla en español si no se pide `--idioma=en`.
 
 ## Cuánto corre
 
-Medido en Linux, con cuatro procesadores compartidos con otros programas. Es la mediana de varias veces y cuenta también lo que tarda en arrancar:
+Medido en Linux el 30 de diciembre de 2026, en un ordenador compartido con otros programas. Es la mediana de 41 veces y cuenta lo que tarda en arrancar. Arrancar Node sin hacer nada son 27 ms.
 
 | | Blood | Node |
 | --- | --- | --- |
-| Un código cuadrado | 2 ms | 29 ms (18 son de arrancar Node) |
-| 1000 códigos seguidos | 171 ms | 1117 ms |
-| 20 000 códigos seguidos | 3,4 s | 20,5 s |
+| Mirar un mensaje sin abrir el enlace, y guardar el informe | 9 ms | 196 ms (237 con `testarudo mefio`) |
+| Un código cuadrado | 3 ms | 38 ms |
+| Que otra IA pregunte qué herramientas hay | 3 ms, con 2 herramientas | 327 ms, con todas |
 
-Un código cuadrado se hace una vez y en Node ya sale al momento, así que nadie lo va a notar. El programa ocupa 1 MB y, una vez compilado, no necesita ni Node ni Blood.
+Casi todo es arrancar. El de siempre carga además lo que necesita para abrir el navegador, que aquí no está: no son dos programas iguales. Cuando ya está en marcha, la cosa cambia:
+
+| Seguidos, en un solo programa | Blood | Node |
+| --- | --- | --- |
+| 5000 mensajes, solo las reglas | 225 ms | 115 ms |
+| 1000 códigos cuadrados | 185 ms | 1118 ms |
+
+Con las reglas de los mensajes, que son expresiones regulares, **Node va el doble de rápido**. Con las cuentas del código cuadrado gana Blood. En Blood se cuenta también leer los casos y escribir las respuestas; en Node, no.
+
+Nadie va a notar la diferencia al mirar un mensaje: 0,2 segundos ya es al momento, y preguntar a una IA o abrir una web tarda mucho más. Lo que sí cambia es el tamaño: 3,7 MB en un solo archivo, contra los 124 MB de Node y los 67 MB de las librerías de Testarudo.
 
 ## Pasar otro módulo
 
 1. Escríbelo en una carpeta con su nombre, con `namespace testarudo.nombre`.
-2. Apunta sus funciones en el archivo de tu grupo: `registro/grupo1.blood`, `grupo2.blood` o `grupo3.blood`. `registro/base.blood` es un ejemplo.
+2. Apunta sus funciones en `registro/`: lo de textos en `grupo1.blood`, lo de juzgar en `grupo2.blood` y lo que habla con archivos o con otros programas en `grupo3.blood`. `registro/base.blood` es un ejemplo.
 3. Haz `casos/nombre.mjs` con las funciones de verdad y los casos. `casos/qr.mjs` es un ejemplo corto.
-4. `node iguales.mjs nombre`. Lo que salga distinto se arregla; si no se puede, se apunta aquí arriba.
+4. `node iguales.mjs nombre`. Lo que salga distinto se arregla; si no se puede, se apunta aquí arriba y en las `conocidas` de sus casos.
+5. Añade el `.mjs` a la lista de `.github/workflows/blood.yml`, para que se compare cuando cambie.

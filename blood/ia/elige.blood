@@ -29,6 +29,21 @@ priv fn es_mejor(a: std.json.Value, b: std.json.Value, tope: f64) -> bool {
     if cabe_a { pesa_a > pesa_b } else { pesa_a < pesa_b }
 }
 
+/// Si es de las pequeñas, que con «encuentra lo que falla» se pierden: hasta 10.000 millones de parámetros, que es lo
+/// que quiere decir el 4b de su nombre, o unos 7 GB. Si no se sabe, o no está en casa, no.
+pub fn pequena(ia: std.json.Value) -> bool {
+    if !testarudo.datos.cierto(ia, "casa") { return false }
+    let nombre = testarudo.datos.texto_de(ia, "modelo") ?? ""
+    let n = 0.0
+    for h in testarudo.js.regla(r"(?<![\w.])e?(\d+(?:[.,]\d+)?)b(?![a-z\d])", "i").todas(nombre) {
+        let x = std.num.parse_f64((h.grupo(nombre, 1) ?? "").replace(",", ".")) ?? 0.0
+        if x > n { n = x }
+    }
+    if n > 0.0 { return n <= 10.0 }
+    let pesa = testarudo.datos.numero_de(ia, "pesa") ?? 0.0
+    pesa > 0.0 && pesa < 7000000000.0
+}
+
 /// Si esa IA está en este mismo ordenador. Si no se entiende su dirección, no.
 priv fn de_casa(u: str) -> bool { testarudo.direcciones.de_casa(u) ?? false }
 
