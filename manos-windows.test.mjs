@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { aparte, pide, tira } from './ajustes.mjs';
 import { alPulsar, noSeAbre } from './cautela.mjs';
-import { deArbol, loDijo, mismoTrozo, pesa, programas, seLlaman, tecla, vetado } from './manos-windows.mjs';
+import { deArbol, diceNotas, loDijo, mismoTrozo, pesa, programas, seLlaman, tecla, vetado } from './manos-windows.mjs';
 import { maletin } from './mcp.mjs';
 import { charla, lasQueVan } from './pide.mjs';
 import { deAlguien, ES_WINDOWS, ventanas } from './ventanas.mjs';
@@ -82,7 +82,7 @@ test('abre uno que está instalado, y una IA lo usa como una herramienta más', 
   const w2 = deMentira(); w2.d = d; const m2 = maletin({ losProgramas: () => w2.abre(), enCasa: true, conVista: () => true }), salen = [], guion = [{ programa: 'Agenda' }, { programa: 'Notas' }]; let n = 0;
   const trae = async () => { const a = guion[n++]; return { estado: 200, texto: JSON.stringify({ choices: [{ finish_reason: 'stop', message: a ? { content: '', tool_calls: [{ id: `a${n}`, function: { name: 'programa', arguments: JSON.stringify(a) } }] } : { content: 'Ya está.' } }] }) }; };
   const c = charla({ m: m2, trae, buscaIa: async () => ({ url: 'http://127.0.0.1:1/v1', modelo: 'x', memoria: 16000 }), sale: (x) => salen.push(x) }); await c.pide('mira en el programa agenda quién hay'); assert.deepEqual(salen.filter((x) => x.vista).map((x) => [x.vista.estado, x.vista.dice]), [['va', ''], ['pregunta', 'Me he parado antes de mirar y usar «Notas»']], JSON.stringify(salen)); assert.ok(!JSON.stringify(salen).includes('diario')); await c.cierra();
-  assert.ok(lasQueVan(m2.tools, 'escribe en el bloc de notas').some((x) => x.name === 'programa')); assert.ok(!lasQueVan(m2.tools, 'mira el tiempo en Bilbao').some((x) => x.name === 'programa')); assert.ok(lasQueVan(m2.tools, 'ahora guárdalo', 16000, new Set(['programa'])).some((x) => x.name === 'programa'), 'sigue con el de antes');
+  assert.ok(lasQueVan(m2.tools, 'escribe en el bloc de notas').some((x) => x.name === 'programa')); assert.ok(lasQueVan(m2.tools, 'apunta en las notas que hay examen').some((x) => x.name === 'programa')); assert.ok(!lasQueVan(m2.tools, 'mira el tiempo en Bilbao').some((x) => x.name === 'programa')); assert.ok(lasQueVan(m2.tools, 'ahora guárdalo', 16000, new Set(['programa'])).some((x) => x.name === 'programa'), 'sigue con el de antes');
 }));
 test('los menús y los cuadros van en su sitio, y lo que no se ve no sale', () => { const l = deArbol(deMentira().arbol(), 1); assert.equal(l.fuera, 1); assert.equal(l[0].nombre, 'Contacto'); assert.ok(l.every((e) => e.delante));
   const w = deMentira(); w.cuadro = true; const k = deArbol(w.arbol(), 1); assert.equal(k[0].nombre, 'Contacto', 'la ventana, lo primero'); assert.deepEqual(k.filter((e) => e.nombre === 'Sí').map((e) => [e.lugar, e.delante]), [['dialog "Atención"', false]]); });
@@ -136,6 +136,16 @@ test('lo que solo se ha leído en una foto se vuelve a mirar justo antes de puls
   await caso([pon('Mapa')], [pon('Comprar')], async (w, yCambia) => { w.png = () => foto([10, 100, 50, 12]); await w.p.pantalla(); yCambia(); await sigue(w, pulsa('Mapa'), ['clic 35,106']); assert.equal(w.leidas <= 2, true, 'si se ve igual, no hace falta leer otra vez antes de pulsar'); });
   // Lo que ha habido que preguntar se mira con más sitio alrededor: la pregunta del cuadro no puede ser otra
   await caso([pon('¿Borrar la nota?', 10, 40), pon('Sí')], [pon('¿Borrar la cuenta?', 10, 40), pon('Sí')], async (w, yCambia) => { const r = await para(w, pulsa('Sí')); yCambia(); w.h.length = 0; const x = await r.sigue(); assert.match(x.dice, /ya no es lo que era/); assert.equal(x.seguro, false); assert.deepEqual(w.h, []); });
+});
+test('«apunta en las notas» es el Bloc de notas, si no hay otro con el que confundirlo', async () => {
+  for (const x of ['Apunta en las notas que mañana hay examen', 'por favor, anota la lista en las notas', 'write it down in my notes', 'Escribe en notas: pan']) assert.ok(diceNotas(x), x); for (const x of ['apunta en las notas de clase', 'no escribas en las notas', 'mira las notas', 'apunta en la agenda', 'mira en las notas', '¿qué pone en las notas del examen?', true, undefined]) assert.ok(!diceNotas(x), String(x));
+  const dicho = 'Apunta en las notas: comprar pan', BLOCS = { 1: { titulo: 'Sin título: Bloc de notas', programa: 'Notepad', exe: 'Notepad', pid: 10 } }, OTRA = { titulo: 'Notas rápidas', programa: 'Sticky Notes', exe: 'StickyNotes', pid: 11 }, va = async (x, suyo, sale) => conMentira({ arbol: una(n(1, 'textbox', 'Texto')), sinAbrir: true, tope: 200, ...x }, async (w, p) => { const r = await p.abre('Bloc de notas', { suyo }).catch((e) => ({ estado: e.message })); assert.match(r.estado, sale, suyo); });
+  await va({ V: BLOCS }, dicho, /^va$/); await va({ V: BLOCS }, 'apunta en las notas de clase', /^pregunta$/); await va({ V: { ...BLOCS, 2: OTRA } }, dicho, /^pregunta$/); await va({ V: { 2: { titulo: 'Bloc de notas - Ana', programa: 'Chat', exe: 'chat', pid: 9 } } }, dicho, /^pregunta$/);
+  const NADA = { 3: { titulo: 'x', programa: 'x', exe: 'x', pid: 3 } }, menu = (...l) => ({ V: { ...NADA }, hay: async () => l.map((nombre) => ({ nombre, id: nombre })), lanza: async () => {} }); await va(menu('Bloc de notas', 'Paint'), dicho, /He abierto «Bloc de notas»/); await va(menu('Bloc de notas', 'OneNote'), dicho, /^pregunta$/); await va(menu('Bloc de notas', 'Notas rápidas'), dicho, /^pregunta$/);
+});
+test('lo que devuelve, publica, junta o importa se pregunta, y quitar la negrita no', () => {
+  for (const x of ['Devuélvelo', 'Devolver', 'Go live', 'Aceptar todo', 'Accept all', 'Merge', 'Merge pull request', 'Repetir pedido', 'Repetir el último pedido', 'Importar', 'Importar contactos', 'Import', 'Refund', 'Quitar', 'Quitar negrita y borrar', 'Quitar cuenta']) assert.ok(pesa(x), x);
+  for (const x of ['Quitar negrita', 'Quitar la cursiva', 'Remove bold', 'Quitar color de fuente', 'Importe', 'Importante', 'Combinar celdas', 'Merge cells', 'Merge & Center', 'Repetir', 'Devoluciones', 'Reorder columns']) assert.equal(pesa(x), undefined, x); assert.equal(pesa('Sí', { cuadro: '¿Quitar negrita y borrar el texto?' }), 'cuadro');
 });
 test('solo escribe donde se escribe: en una lista, Control+A y Suprimir serían los archivos', async () => {
   await conMentira({ exe: 'explorer', arbol: una(n(1, 'option', 'a.txt'), n(2, 'textbox', 'Nombre', { valor: 'a.txt', nivel: 2, es: ['readonly'] })) }, async (w) => { await no(w, escribe('Nombre', ''), /ahí no se escribe/); }); // 2 a

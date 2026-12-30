@@ -73,6 +73,9 @@ export const loDijo = (nombre, texto) => {
 };
 /** Palabras que salen en el nombre de muchos programas y no nombran a ninguno: decir «de» no es pedir el «Libro de cuentas». */
 const SUELTAS = /^((de|del|la|el|los|las|y|a|en|para|por|con|un|una|the|of|for|and|to|my|mi|app|desktop|escritorio|microsoft|windows|google|adobe|editor|visor|viewer|manager|gestor|programa|explorador|explorer|nuevo|new|pro|free)( |$))+$/, dicePedido = (q, suyo) => !SUELTAS.test(q) && loDijo(q, suyo);
+const BLOC = /^(bloc de notas|notepad)$/, DE_NOTAS = /(?<!\p{L})(notas|notes)(?!\p{L})|^(onenote|evernote|obsidian|notion|joplin|simplenote|google keep|stickynotes|sticky notes)/u;
+/** «Apunta en las notas» es el Bloc de notas, si no hay otro programa de notas con el que confundirlo. «Las notas de clase» o «las notas del examen» son otra cosa. */
+export const diceNotas = (suyo) => { const x = ` ${liso(String(suyo))} `; return /(?<!\p{L})(apunt|anot|escrib|pon|copi|peg|guard|write|jot|note|put|type|add|paste)\p{L}* /u.test(x) && ['en las notas', 'en notas', 'en mis notas', 'in the notes', 'in notes', 'in my notes'].some((q) => x.includes(` ${q} `) && !new RegExp(` ${q} (de|del|of|from)(?!\\p{L})`, 'u').test(x) && loDijo(q, suyo)); };
 const abreInstalado = ({ id }) => new Promise((ok, no) => { const p = spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'explorer.exe'), [`shell:AppsFolder\\${id}`], { detached: true, stdio: 'ignore' }); p.on('error', no).on('spawn', () => { p.unref(); ok(); }); });
 
 /**
@@ -136,11 +139,13 @@ export function programas({ conQue = ventanas, leeFotos = lee, hay = instalados,
     nuestro = mio || (nuestro && x.ventana === w?.ventana); w = x; previas = new Set((await lista()).map((y) => y.ventana)); try { await pide('delante', { ventana: w.ventana }); } catch (e) { throw new Error(LO_QUE_DICE(e.message)); }
     const l = await mira(); if (!l) { w = undefined; throw CERRADA(); } if (!PRESTADA.test(w.exe)) dejados.add(cual1(w)); return va(l, [], conFoto, true);
   }
+  const otroDeNotas = (n) => !BLOC.test(liso(n)) && DE_NOTAS.test(liso(n));
   /** Si la persona ha nombrado ese programa. Que salga en su título no basta: «Chat con Ana» no es lo que pide quien dice «el teléfono de Ana». */
   async function nombrado(x, pedido, suyo) {
     if (typeof suyo !== 'string') return suyo === true; const q = sinArticulo(pedido), suyos = [x.programa, x.programa?.replace(/^(microsoft|adobe|google) (?=\p{L}{3})/iu, ''), x.exe].filter((t) => t && !PRESTADA.test(t));
     if (EXPLORADOR.test(x.exe) && ([/^(.+?)(?: (?:y|and) \d+ .+)?(?: [-–—] |: )/u.exec(x.titulo)?.[1], 'explorador', 'explorador de archivos', 'file explorer'].some((t) => t && loDijo(t, suyo)))) return true; // «Fotos - Explorador de archivos» es la carpeta Fotos
     if (((/\S\s+\S/.test(x.titulo.trim()) || EXPLORADOR.test(x.exe)) && loDijo(x.titulo, suyo)) || suyos.some((t) => (!SUELTAS.test(liso(t)) && loDijo(t, suyo)) || (nota(t, q) && dicePedido(q, suyo)))) return true; // un chat aparte se titula «Ana»: con una palabra sola no basta, salvo en una carpeta
+    if (/^notepad$/i.test(x.exe) && diceNotas(suyo) && !(await lista()).some((y) => y.ventana !== x.ventana && !/^notepad$/i.test(y.exe) && otroDeNotas(y.programa || y.exe))) return true; // de lo que está abierto, es lo único de notas
     const cola = x.titulo.split(/ [-–—] |: /).at(-1); if (!nota(cola, q) || !dicePedido(q, suyo)) return false;
     menu ??= await hay(); return menu.some((a) => liso(a.nombre) === liso(cola)); // «Sin título: Bloc de notas»: lo del final es un programa del menú Inicio
   }
@@ -165,7 +170,7 @@ export function programas({ conQue = ventanas, leeFotos = lee, hay = instalados,
         }
         throw new Error(di`He abierto «${a.nombre}», pero no veo su ventana. Puede que esté tardando, o que ya estuviera abierto.`);
       };
-      return suyo === true || (typeof suyo === 'string' && (loDijo(a.nombre, suyo) || dicePedido(sinArticulo(pedido), suyo))) ? arranca() : { ...base(), estado: 'pregunta', titulo: a.nombre, sitio: a.nombre, pide: [], texto: '', dice: di`Me he parado antes de abrir «${a.nombre}» para usarlo`, sigue: una(arranca), deja: dejado };
+      return suyo === true || (typeof suyo === 'string' && (loDijo(a.nombre, suyo) || dicePedido(sinArticulo(pedido), suyo) || (BLOC.test(liso(a.nombre)) && diceNotas(suyo) && !menu.some((y) => otroDeNotas(y.nombre))))) ? arranca() : { ...base(), estado: 'pregunta', titulo: a.nombre, sitio: a.nombre, pide: [], texto: '', dice: di`Me he parado antes de abrir «${a.nombre}» para usarlo`, sigue: una(arranca), deja: dejado };
     },
     /** Hace esos pasos, uno detrás de otro. Si uno no se puede dar, para ahí y dice por qué. `vale` son las marcas de lo que la persona ha dicho que sí: cada una es de una cosa concreta, y se gasta. */
     async da(pasos, { desde = 0, vale, contado = [], conFoto } = {}) {
