@@ -9,6 +9,8 @@ pub struct Acierto {
     pub ruta: str,
     pub titulo: str,
     pub cita: str,
+    /// Otra frase del mismo documento que también puede ser, y dónde está.
+    pub otra: Option<(str, Lugar)>,
     pub lugar: Lugar,
     pub seccion: str,
     pub falta: Porque,
@@ -122,8 +124,8 @@ priv fn las_frases(t: str) -> Vec<str> {
     r
 }
 
-/// La mejor frase de un documento. `.None` si no hay ninguna que venga a cuento.
-priv fn la_mejor_frase(l: Leido, nombre_: str, p: Pregunta) -> Option<(Frase, f64)> {
+/// Las dos mejores frases de un documento, con su nota. Ninguna, si ninguna viene a cuento.
+priv fn las_mejores_frases(l: Leido, nombre_: str, p: Pregunta) -> Vec<(Frase, f64)> {
     let (del_nombre, _) = lo_que_tiene("$nombre_ ${l.titulo}", p)
     let secciones: Vec<Vec<f64>> = []
     for s in l.secciones {
@@ -140,8 +142,7 @@ priv fn la_mejor_frase(l: Leido, nombre_: str, p: Pregunta) -> Option<(Frase, f6
     let todo: Vec<f64> = [0.0 for _ in 0..p.terminos.len()]
     for f in frases { for k in 0..todo.len() { todo[k] = todo[k].max(f.tiene[k]) } }
 
-    let mejor: Option<u64> = .None
-    let su_nota = 0.0
+    let mejores: Vec<(u64, f64)> = []
     for i in 0..frases.len() {
         let f = frases[i]
         let suya = f.junto
@@ -158,18 +159,16 @@ priv fn la_mejor_frase(l: Leido, nombre_: str, p: Pregunta) -> Option<(Frase, f6
             }
             suya += v * p.terminos[k].vale
         }
-        let trae = lo_trae(p.quiere, f.texto)
-        if propio == 0.0 && !trae { continue }
-        if trae { suya += p.total * (if p.quiere is .Cuanto && !trae_dinero(f.texto) { 0.08 } else { 0.18 }) }
+        let trae = lo_que_suma(p.quiere, f.texto)
+        if propio == 0.0 && trae == 0.0 { continue }
+        suya += p.total * trae
         // Un título dice de qué va, pero casi nunca contesta
-        if l.trozos[f.trozo].titulo { suya *= 0.7 }
-        if suya > su_nota {
-            su_nota = suya
-            mejor = .Some(i)
-        }
+        if l.trozos[f.trozo].titulo { suya *= 0.6 }
+        mejores.push((i, suya / p.total.max(0.001)))
     }
-    let k = mejor?
-    .Some((frases[k].clone(), su_nota / p.total.max(0.001)))
+    mejores.sort_by { a, b => if a.1 > b.1 { .Less } else if a.1 < b.1 { .Greater } else { a.0.cmp(b.0) } }
+    // La segunda solo si le anda cerca
+    [(frases[m.0].clone(), m.1) for m in mejores[..std.num.min(2, mejores.len())] if m.1 > mejores[0].1 * 0.7]
 }
 
 /// Busca de verdad: los documentos, y en cada uno la frase.
@@ -183,20 +182,23 @@ priv fn encuentra(x: Indice, p: Pregunta, carpetas: Vec<str>, cuantos: u64) -> V
         vistos += 1
         let f = x.partes[q.parte].fichas[q.doc]
         let raiz = carpetas.find({ c => cuelga_de(f.ruta, c) }) ?? continue
-        let a = Acierto { ruta: f.ruta.clone(), titulo: "", cita: "", lugar: .Entero, seccion: "", falta: f.falta, trozo: 0, nota: q.nota * 0.3, cubre: q.cubre }
+        let a = Acierto { ruta: f.ruta.clone(), titulo: "", cita: "", otra: .None, lugar: .Entero, seccion: "", falta: f.falta, trozo: 0, nota: q.nota * 0.3, cubre: q.cubre }
         // Uno que no se pudo leer solo se encuentra por el nombre, y así se dice
         if f.largo > 0 {
             let .Ok(d) = try abre_documento(f.ruta, carpetas) else { continue }
             let l = lee_formato(formato_de(f.ruta) ?? .Texto, move d)
             a.titulo = l.titulo.clone()
-            if la_mejor_frase(l, std.path.relative(raiz, f.ruta), p) is .Some((frase, nota)) {
-                let t = l.trozos[frase.trozo]
-                a.nota += nota
-                a.cita = frase.texto.clone()
-                a.lugar = t.lugar
-                a.trozo = frase.trozo
-                a.seccion = l.secciones[t.seccion].clone()
+            let frases = las_mejores_frases(l, std.path.relative(raiz, f.ruta), p)
+            let trozo = if frases.is_empty() { 0 } else { frases[0].0.trozo }
+            if !l.trozos.is_empty() {
+                // Si nada de dentro viene a cuento es que se llama así: se enseña cómo empieza
+                a.cita = if frases.is_empty() { l.trozos[0].texto.clone() } else { frases[0].0.texto.clone() }
+                a.lugar = l.trozos[trozo].lugar
+                a.trozo = trozo
+                a.seccion = l.secciones[l.trozos[trozo].seccion].clone()
             }
+            if !frases.is_empty() { a.nota += frases[0].1 }
+            if frases.len() > 1 { a.otra = .Some((frases[1].0.texto.clone(), l.trozos[frases[1].0.trozo].lugar)) }
         }
         r.push(a)
     }
@@ -206,5 +208,5 @@ priv fn encuentra(x: Indice, p: Pregunta, carpetas: Vec<str>, cuantos: u64) -> V
 }
 
 /// Si lo que se ha encontrado viene a cuento, o solo se parece en alguna palabra suelta.
-const BASTA: f64 = 0.5
+const BASTA: f64 = 0.42
 priv fn esta_claro(l: Vec<Acierto>) -> bool { !l.is_empty() && l[0].cubre >= BASTA }

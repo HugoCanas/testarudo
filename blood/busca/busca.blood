@@ -288,6 +288,10 @@ priv fn respuesta_dicha(i: Idioma, p: Pregunta, l: Vec<Acierto>) -> str {
         let debajo = !a.seccion.is_empty() && a.seccion != a.cita
         if debajo && a.lugar is .Fila(_) { donde = "$donde, ${di(i, "columnas", "columns")}: ${a.seccion}" } else if debajo { donde = "$donde${if donde.is_empty() { "" } else { ", " }}${di(i, "en", "under")} «${a.seccion}»" }
         if !donde.is_empty() { s.push("  ($donde)\n") }
+        if a.otra is .Some((cita, lugar)) {
+            let alli = sitio_dicho(i, lugar)
+            s.push("  «${corto(cita, 600)}»${if alli.is_empty() { "" } else { " ($alli)" }}\n")
+        }
     }
     s.push("\n")
     s
@@ -304,6 +308,10 @@ priv fn aciertos_en_json(p: Pregunta, l: Vec<Acierto>) -> std.json.Value {
         testarudo.js.pon(mut x, "cita", .Str(a.cita.clone()))
         testarudo.js.pon(mut x, "lugar", .Str(sitio_dicho(.Es, a.lugar)))
         testarudo.js.pon(mut x, "seccion", .Str(a.seccion.clone()))
+        if a.otra is .Some((cita, lugar)) {
+            testarudo.js.pon(mut x, "otra_cita", .Str(cita.clone()))
+            testarudo.js.pon(mut x, "otro_lugar", .Str(sitio_dicho(.Es, lugar)))
+        }
         testarudo.js.pon(mut x, "leido", .Bool(a.falta == .Nada))
         r.push(x.finish())
     }

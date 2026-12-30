@@ -25,8 +25,9 @@ casero arrendador landlord
 sueldo salario nomina salary wage
 medico doctor doctora
 medicina medicamento pastilla farmaco
-perro perra mascota can canino
-gato felino mascota
+perro perra mascota can canino animales
+gato felino mascota animales
+presidenta preside presidir
 cuesta costar precio importe valer total
 cobrar cuota tarifa precio
 pagar abonar ingresar importe cuota
@@ -82,10 +83,19 @@ doctor surgery appointment
 cost price
 """
 
+/// Estas dicen algo, pero poco: casi todas las preguntas llevan una. Valen menos que las demás.
+const FLOJAS: str = """
+pasa pasar sirve servir llevar lleva quitar volver vuelve poner dar dio sacar saque llamar llama papel papeles documento documentos cosa cosas
+nuevo nueva dijo buscar encontrar guardar apunte apuntado saber necesito necesita hizo hice paso ocurre
+need find show use used look say said tell get give take document documents paper papers thing things file files new long
+"""
+
 /// La lista de palabras vacías, para mirar deprisa. Son nuestras: no hace falta la que aguanta claves de fuera.
-priv fn las_vacias() -> Set<str> {
+priv fn las_vacias() -> Set<str> { en_conjunto(VACIAS) }
+
+priv fn en_conjunto(lista: str) -> Set<str> {
     let s: Set<str> = Set.new()
-    for l in VACIAS.lines() {
+    for l in lista.lines() {
         for p in l.split(" ") { let _ = s.insert(p.trim()) }
     }
     s

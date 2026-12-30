@@ -53,9 +53,11 @@ priv fn entiende(pregunta: str, x: Indice, vacias: Set<str>) -> Pregunta {
         }
     }
     let total = cuantos_hay(x)
+    let flojas = en_conjunto(FLOJAS)
     let r = Pregunta { terminos: [], quiere: que_quiere(llana_), total: 0.0 }
     for f in formas {
         let t = un_termino(f, x, total)
+        if flojas.contains(f) { t.vale *= 0.4 }
         // Dos palabras con la misma raíz cuentan una vez
         if r.terminos.any({ o => o.variantes[0].raiz == t.variantes[0].raiz }) { continue }
         r.total += t.vale
@@ -68,22 +70,29 @@ priv fn un_termino(forma: str, x: Indice, total: u64) -> Termino {
     let raiz = raiz_de(forma)
     let n = en_cuantos(x, raiz)
     let r = Termino { forma: forma.clone(), variantes: [Variante { raiz: raiz.clone(), peso: 1.0 }], vale: lo_que_vale(total, n), esta: n > 0 }
-    for p in las_parecidas(raiz) {
-        let m = en_cuantos(x, p)
-        if m == 0 { continue }
-        r.variantes.push(Variante { raiz: p.clone(), peso: 0.6 })
-        r.esta = true
-        // Si la gente lo pregunta de una manera y los papeles lo dicen de otra, lo que cuenta es lo de los papeles
-        if n == 0 { r.vale = r.vale.min(lo_que_vale(total, m) + 1.0) }
-    }
+    con_parecidas(mut r, raiz, x, total, n == 0)
     if n == 0 {
         for (p, lejos, m) in las_que_suenan(x, raiz) {
             r.variantes.push(Variante { raiz: p.clone(), peso: if lejos == 1 { 0.8 } else { 0.6 } })
             if !r.esta { r.vale = lo_que_vale(total, m) }
             r.esta = true
+            // «custo» era «costó», y eso en los papeles es «precio»
+            if lejos == 1 { con_parecidas(mut r, p, x, total, false) }
         }
     }
     r
+}
+
+/// Añade las otras maneras de decir esa palabra que salgan en los documentos.
+priv fn con_parecidas(mut r: Termino, raiz: str, x: Indice, total: u64, no_estaba: bool) {
+    for p in las_parecidas(raiz) {
+        let m = en_cuantos(x, p)
+        if m == 0 || r.variantes.any({ v => v.raiz == p }) { continue }
+        r.variantes.push(Variante { raiz: p.clone(), peso: 0.6 })
+        r.esta = true
+        // Si la gente lo pregunta de una manera y los papeles lo dicen de otra, lo que cuenta es lo de los papeles
+        if no_estaba { r.vale = r.vale.min(lo_que_vale(total, m) + 1.0) }
+    }
 }
 
 /// Las palabras de los documentos que se escriben casi igual: una letra de más, de menos, cambiada o en otro orden.
@@ -153,5 +162,16 @@ priv fn lo_trae(q: Quiere, texto: str) -> bool {
     }
 }
 
-/// Si además lleva la moneda: «429 €» contesta mejor a «cuánto» que «8 kg».
+/// Cuánto se le suma a una frase por traer lo que se pide. «429 €» contesta mejor a «cuánto» que «8 kg», y el total, mejor
+/// que lo suelto; a «cuándo», lo que está por venir.
+priv fn lo_que_suma(q: Quiere, texto: str) -> f64 {
+    if !lo_trae(q, texto) { return 0.0 }
+    let l = " ${llano(texto)}"
+    match q {
+        .Cuanto => if !trae_dinero(texto) { 0.08 } else if l.contains(" total") { 0.28 } else { 0.18 },
+        .Cuando => if [" proxim", " hasta", " valid", " caduc", " venc", " next", " due", " until", " expir"].any({ p => l.contains(p) }) { 0.26 } else { 0.18 },
+        _ => 0.18,
+    }
+}
+
 priv fn trae_dinero(texto: str) -> bool { texto.contains("€") || texto.contains("euro") || texto.contains("£") || texto.contains("$$") }
