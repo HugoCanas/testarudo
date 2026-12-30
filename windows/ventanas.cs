@@ -30,7 +30,11 @@ namespace Testarudo {
     [StructLayout(LayoutKind.Sequential)] public struct MeteTecla { public ushort Tecla, Codigo; public uint Banderas, Hora; public IntPtr Extra; }
     [StructLayout(LayoutKind.Explicit)] public struct Lo { [FieldOffset(0)] public MeteRaton Raton; [FieldOffset(0)] public MeteTecla Tecla; }
     [StructLayout(LayoutKind.Sequential)] public struct Mete { public uint Tipo; public Lo Lo; }
+    [StructLayout(LayoutKind.Sequential)] public struct Hilo { public int Mide, Banderas; public IntPtr Activa, Foco, Coge, Menu, Mueve, Cursor; public Caja Caja; }
     [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+    [DllImport("user32.dll")] public static extern IntPtr GetThreadDpiAwarenessContext();
+    [DllImport("user32.dll")] public static extern int GetAwarenessFromDpiAwarenessContext(IntPtr c);
+    [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint hilo, ref Hilo h);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr c);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
     [DllImport("user32.dll", SetLastError = true)] public static extern bool RegisterRawInputDevices(Aparato[] l, uint n, uint mide);
@@ -79,6 +83,8 @@ namespace Testarudo {
     public static int Dueno(IntPtr h) { var d = FindWindowEx(h, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null); return De(d == IntPtr.Zero ? h : d); }
     /// <summary>El nombre de su archivo, sin «.exe». Vacío si no se deja mirar.</summary>
     public static string Exe(int pid) { try { using (var p = Process.GetProcessById(pid)) return p.ProcessName; } catch { return ""; } }
+    /// <summary>La casilla de Windows que tiene el cursor. Es rápido de mirar, pero hay programas que dibujan las suyas y dan siempre la misma.</summary>
+    public static IntPtr Foco() { var h = new Hilo { Mide = Marshal.SizeOf(typeof(Hilo)) }; return GetGUIThreadInfo(0, ref h) ? h.Foco : IntPtr.Zero; }
     public static bool Baja(int tecla) { return (GetAsyncKeyState(tecla) & 0x8000) != 0; }
     public static List<IntPtr> Todas(bool guardadas = false) { var l = new List<IntPtr>(); EnumWindows((h, x) => { if (IsWindowVisible(h) && (guardadas || !IsIconic(h)) && !Escondida(h)) l.Add(h); return true; }, IntPtr.Zero); return l; }
     public static bool Escondida(IntPtr h) { int v; return DwmGetWindowAttribute(h, 14, out v, 4) == 0 && v != 0; }
@@ -430,10 +436,10 @@ namespace Testarudo {
     static bool SoloLee(AutomationElement e) { object p; try { return e.Current.ControlType == ControlType.Edit && e.TryGetCurrentPattern(ValuePattern.Pattern, out p) && ((ValuePattern)p).Current.IsReadOnly; } catch { return false; } }
     /// <summary>Lo que hay que mirar mientras se escribe, que puede durar: que la ventana siga delante, que la persona no haya cogido el ratón y que el cursor no se haya ido a otro sitio.</summary>
     static Action<bool> Vigila(Dictionary<string, object> d) {
-      Win.Punto q; Win.GetCursorPos(out q); var casilla = Programa.Da(d, "casilla", false);
+      Win.Punto q; Win.GetCursorPos(out q); var casilla = Programa.Da(d, "casilla", false); var foco = Win.Foco();
       return fondo => {
         if (Parado) throw new Exception("parado"); if (!d.ContainsKey("ventana")) return; Comprueba(d, null);
-        Win.Punto p; Win.GetCursorPos(out p); if (Math.Abs(p.X - q.X) + Math.Abs(p.Y - q.Y) > 40) throw new Exception("se ha movido el ratón"); if (!fondo) return; SinClave(d);
+        Win.Punto p; Win.GetCursorPos(out p); if (Math.Abs(p.X - q.X) + Math.Abs(p.Y - q.Y) > 40) throw new Exception("se ha movido el ratón"); var ahora = Win.Foco(); if (!fondo && ahora == foco) return; foco = ahora; SinClave(d);
         if (casilla) { var rol = "textbox"; try { var e = AutomationElement.FocusedElement; if (e != null) rol = Mira.Rol(e); } catch { } if (!TOMA.Contains(rol)) throw new Exception("el cursor se ha ido"); }
       };
     }
@@ -469,6 +475,7 @@ namespace Testarudo {
         case "rueda": var en = Donde(d); Comprueba(d, en); Teclas.Rueda(en, Programa.Da(d, "cuanto", -5)); sale = new[] { en.X, en.Y }; break;
         case "puntero": Win.Punto q; Win.GetCursorPos(out q); sale = new { punto = new[] { q.X, q.Y }, portapapeles = Win.GetClipboardSequenceNumber() }; break;
         case "foco": var f0 = AutomationElement.FocusedElement; sale = f0 == null ? null : new { rol = Mira.Rol(f0), nombre = Mira.Limpio(f0.Current.Name), clave = f0.Current.IsPassword, sololee = SoloLee(f0) }; break;
+        case "escala": sale = Win.GetAwarenessFromDpiAwarenessContext(Win.GetThreadDpiAwarenessContext()); break; // 2: las coordenadas son los puntos de la pantalla
         case "carpeta": sale = Carpeta(De(d), Programa.Da<string>(d, "nombre", null)); break;
         case "pinta": using (var de0 = new Bitmap((string)d["de"])) using (var b0 = de0.Clone(new Rectangle(0, 0, de0.Width, de0.Height), PixelFormat.Format24bppRgb)) { // una copia de esa foto, con un recuadro en lo que importa y tapado lo que no hay que enseñar
             using (var g0 = Graphics.FromImage(b0)) { foreach (var x in Cajas(d, "tapa")) g0.FillRectangle(Brushes.DimGray, x); using (var l0 = new Pen(Color.FromArgb(31, 79, 209), 4)) foreach (var x in Cajas(d, "marca")) { var m0 = x; m0.Inflate(5, 5); g0.DrawRectangle(l0, m0); } } sale = Foto.Guarda(b0, (string)d["a"]); } break;

@@ -94,7 +94,7 @@ const MALA_IDEA = /shell:|\.(bat|cmd|com|exe|ps1|psm1|vbs|vbe|jse|wsf|wsh|hta|ms
  * `carpeta` es si se sabe seguro que lo que se abre es una carpeta: eso solo es mirar.
  */
 export function alPulsar(e, { l = [], exe = '', lleva, nuestro, doble = false, carpeta = false } = {}) {
-  const todo = [e.nombre, e.pista, palabras(e.id)].filter(Boolean).join(' '); if (VER_CLAVE.test(liso(todo))) return { no: 'clave' };
+  const todo = [e.nombre, e.pista, palabras(e.id)].filter(Boolean).join(' '); if (!DE_LISTA.has(e.rol) && VER_CLAVE.test(liso(todo))) return { no: 'clave' };
   if (esCaja(e) || (QUIETOS.has(e.rol) && !doble)) return {};
   const c = cuadroDe(e, l), archivos = deArchivos(l), aqui = archivos && (archivos.ventana === e.ventana || /^menu/.test(e.lugar ?? '')), n = liso(e.nombre), x = { cuadro: c.texto, pega: PEGA.test(liso(`${e.nombre} ${e.pista}`)), copia: COPIA.test(n) }, explora = EXPLORADOR.test(exe), escrito = lleva?.(c.aparte ? e.ventana : undefined);
   if (CALCULADORA.test(exe)) return { ...x, que: CIERRA.test(n) && !nuestro ? 'cierra' : undefined };
