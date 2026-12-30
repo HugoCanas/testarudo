@@ -96,6 +96,9 @@ jobs:
       - run: node blood/servicio-mcp.mjs
       - run: node --test blood/testigo/prueba.mjs # el testigo, entre una IA y un programa que se portan mal
       - run: node --test blood/busca/prueba.mjs # el buscador, con archivos de verdad y otros hechos a mala idea
+      - run: node --test blood/busca/ventana.prueba.mjs # y su ventana, en un navegador
+        env:
+          CHROME_PATH: /usr/bin/google-chrome # el que ya trae
       - name: Lo que se hace solo está recién hecho
         run: |
           node blood/tablas.mjs
@@ -160,6 +163,12 @@ jobs:
           TEMP: ${{ runner.temp }}
       - run: node --test blood/testigo/prueba.mjs
         if: ${{ !cancelled() }}
+      - run: node --test --test-force-exit blood/busca/prueba.mjs blood/busca/windows.prueba.mjs # el buscador, y lo suyo que solo pasa aquí
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        env: # con el nombre corto, las rutas no serían las que apunta
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
       - run: node blood/iguales.mjs qr enganos --casos=1000
         if: ${{ !cancelled() }}
       - name: Mirar un mensaje de estafa

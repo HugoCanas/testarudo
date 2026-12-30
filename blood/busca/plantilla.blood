@@ -145,7 +145,7 @@ function resumen(r) {
   if (r.parecido) return ['{{No lo encuentro en tus documentos||I cannot find it in your documents}}', `${faltan} {{Por si querías decir otra cosa, esto lleva palabras que se parecen:||In case you meant something else, this has words that look similar:}}`];
   if (!n) return ['{{No lo encuentro en tus documentos||I cannot find it in your documents}}', `${faltan} {{Prueba con otras palabras, como las que pondría en el papel.||Try other words, like the ones the paper would use.}}`];
   if (!r.claro) return ['{{No lo encuentro en tus documentos||I cannot find it in your documents}}', `${faltan} {{Lo que más se acerca es esto:||This is the closest:}}`];
-  return [`{{Está en||Found in}} ${documentos(n)}`, [faltan && `${faltan} {{De lo demás hay esto.||About the rest there is this.}}`, corregido].filter(Boolean).join(' ')];
+  return [`{{Está en||Found in}} ${documentos(n)}${n < buscado.cuantos ? '' : ' {{o más||or more}}'}`, [faltan && `${faltan} {{De lo demás hay esto.||About the rest there is this.}}`, corregido].filter(Boolean).join(' ')];
 }
 async function busca(pregunta, mas = {}) {
   const yo = ++turno, tarda = setTimeout(() => anuncia('{{Buscando…||Searching…}}'), 500); buscado = { pregunta, cuantos: 5, ...mas }; $('#resultados').setAttribute('aria-busy', 'true');
