@@ -81,49 +81,33 @@ priv fn es_virama(c: u32) -> bool {
 
 priv fn es_arabe(c: u32) -> bool { c >= 0x620 && c <= 0x6ff }
 
-/// Hebreo, árabe y lo demás que se escribe de derecha a izquierda. Los tramos de Unicode donde están.
-const AL_REVES: [(u32, u32); 5] = [(0x590, 0x8ff), (0xfb1d, 0xfdff), (0xfe70, 0xfeff), (0x10800, 0x10fff), (0x1e800, 0x1efff)]
-
-priv fn va_al_reves(c: u32) -> bool {
-    for (desde, hasta) in AL_REVES { if c >= desde && c <= hasta { return testarudo.js.es_letra(c) } }
-    false
-}
-
 /// Un trozo no puede mezclar letras que se leen a un lado y al otro: en pantalla saldría en otro orden, y es una forma
 /// de engañar.
 priv fn van_al_mismo_lado(s: str) -> bool {
     for trozo in s.split(".") {
-        let letras: Vec<u32> = [c for c: u32 in trozo.chars() if !testarudo.js.es_marca(c)]
-        if hay_al_reves(letras) && !(if es_de_aqui(letras[0]) { es_seguido(letras) } else { es_seguido_al_reves(letras) }) {
-            return false
-        }
+        let lados = sin_marcas_al_final([lado_de(c) for c: u32 in trozo.chars()])
+        if !hay_al_reves(lados) { continue }
+        if !(if lados[0] == .Derecha { es_seguido(lados) } else { es_seguido_al_reves(lados) }) { return false }
     }
     true
 }
 
-/// Una letra que se lee de izquierda a derecha.
-priv fn es_de_aqui(c: u32) -> bool { testarudo.js.es_letra(c) && !va_al_reves(c) }
-
-/// Las cifras con las que se escriben los números en árabe.
-priv fn es_cifra_arabe(c: u32) -> bool { c >= 0x660 && c <= 0x669 }
-
-priv fn hay_al_reves(l: Vec<u32>) -> bool {
-    for c in l { if va_al_reves(c) || es_cifra_arabe(c) { return true } }
-    false
+/// Los acentos del final no cuentan: van con la última letra.
+priv fn sin_marcas_al_final(l: Vec<Lado>) -> Vec<Lado> {
+    let hasta = l.len()
+    while hasta > 0 && l[hasta - 1] == .Marca { hasta -= 1 }
+    [l[k] for k in 0..hasta]
 }
 
+priv fn hay_al_reves(l: Vec<Lado>) -> bool { l.contains(.Izquierda) || l.contains(.CifraArabe) }
+
 /// Si empieza por una letra de izquierda a derecha, las otras no valen. A Node se le escapa la última, y aquí igual.
-priv fn es_seguido(l: Vec<u32>) -> bool { !hay_al_reves(l.slice(0, l.len() - 1)) }
+priv fn es_seguido(l: Vec<Lado>) -> bool {
+    for k in 0..l.len() - 1 { if l[k] == .Izquierda || l[k] == .CifraArabe { return false } }
+    true
+}
 
 /// Si no, no valen las de izquierda a derecha ni mezclar cifras, y tiene que acabar en letra o en número.
-priv fn es_seguido_al_reves(l: Vec<u32>) -> bool {
-    let nuestras = false
-    let arabes = false
-    for c in l {
-        if es_de_aqui(c) { return false }
-        nuestras = nuestras || testarudo.js.es_cifra(c)
-        arabes = arabes || es_cifra_arabe(c)
-    }
-    let ultima = l[l.len() - 1]
-    (va_al_reves(ultima) || testarudo.js.es_numero(ultima)) && !(nuestras && arabes)
+priv fn es_seguido_al_reves(l: Vec<Lado>) -> bool {
+    !l.contains(.Derecha) && !(l.contains(.Cifra) && l.contains(.CifraArabe)) && l[l.len() - 1] != .Signo
 }
