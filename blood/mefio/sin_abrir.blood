@@ -1,0 +1,56 @@
+/// Lo que se dice de un mensaje sin abrir sus enlaces.
+namespace testarudo.mefio
+
+/// Lo que se sabe de un mensaje, y el juicio.
+pub struct SinAbrir {
+    /// El mensaje, si no era solo una dirección
+    pub texto: str
+    pub enlaces: Vec<str>
+    pub que: testarudo.enganos.Juicio
+    pub resultado: Resultado
+}
+
+/// Lo que se ha visto en un mensaje, sin juzgar todavía.
+priv struct Visto { texto: str, suelta: bool, enlaces: Vec<str>, hechos: Vec<testarudo.enganos.Hecho> }
+
+/// Mira un mensaje sin salir a Internet: ni abre los enlaces ni pregunta a nadie.
+pub fn sin_abrir(m: testarudo.enganos.Mensajes, s: testarudo.enganos.Sitios, mensaje: str, i: testarudo.dicho.Idioma) -> SinAbrir
+    fails { testarudo.js.Fallo } {
+    juzgado(lo_que_se_ve(m, s, mensaje, i)?, i)
+}
+
+/// Lo mismo, y si las reglas no lo tienen claro, se le pregunta a una IA. Si ella falla, se sigue sin su opinión.
+pub fn sin_abrir_con_ia(
+    m: testarudo.enganos.Mensajes, s: testarudo.enganos.Sitios, mensaje: str, mut ia: testarudo.ia.Ia, i: testarudo.dicho.Idioma,
+) -> SinAbrir needs { testarudo.ia.Red } fails { testarudo.js.Fallo } {
+    let v = lo_que_se_ve(m, s, mensaje, i)?
+    if !v.suelta && testarudo.enganos.juicio(v.hechos) != .No {
+        let opinion = (try opina(mut ia, v.texto, i)).ok() ?? .None
+        if opinion is .Some(o) && lo_que_teme(o, i) is .Some(h) { v.hechos.push(h) }
+    }
+    juzgado(v, i)
+}
+
+/// Lo que dicen las reglas del mensaje y de cómo están escritos sus enlaces.
+priv fn lo_que_se_ve(m: testarudo.enganos.Mensajes, s: testarudo.enganos.Sitios, mensaje: str, i: testarudo.dicho.Idioma) -> Visto
+    fails { testarudo.js.Fallo } {
+    let texto = testarudo.js.recorta(mensaje)
+    if texto.is_empty() { fail testarudo.js.Fallo { mensaje: i.di("Pega el mensaje, o escribe la dirección de la web.") } }
+    let v = match testarudo.direcciones.direccion_de(texto) {
+        .Some(u) => Visto { texto, suelta: true, enlaces: [u], hechos: [] },
+        .None => Visto {
+            texto: texto.clone(), suelta: false, enlaces: testarudo.enganos.enlaces_de(m, texto),
+            hechos: testarudo.enganos.mira_mensaje(m, texto, i),
+        },
+    }
+    for u in v.enlaces { for h in testarudo.enganos.mira_direccion(s, u, i) { v.hechos.push(h.clone()) } }
+    v
+}
+
+priv fn juzgado(v: Visto, i: testarudo.dicho.Idioma) -> SinAbrir {
+    let l = en_orden(v.hechos)
+    let que = testarudo.enganos.juicio(l)
+    let consejos = testarudo.enganos.consejos(l, que, testarudo.enganos.Desde { enlace: !v.enlaces.is_empty() }, i)
+    let resultado = Resultado { titulo: testarudo.enganos.titulo(que, i), hechos: l, abiertas: [], sin_abrir: "", consejos }
+    SinAbrir { texto: if v.suelta { "" } else { v.texto.clone() }, enlaces: v.enlaces.clone(), que, resultado }
+}

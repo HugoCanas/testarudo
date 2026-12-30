@@ -5,7 +5,8 @@ pub fn de_mefio(f: str, a: std.json.Value) -> Option<std.json.Value>
     needs { std.sys.Env, std.sys.Fs }
     fails { testarudo.js.MalPedido } {
     let l = tanda(a)
-    let i = testarudo.dicho.Idioma.tal_cual()
+    // El segundo argumento, si está, es el idioma
+    let i = testarudo.idioma.tabla(testarudo.js.texto_en(a, 1) ?? "es")
     match f {
         "mefio.sinTi" => .Some(testarudo.js.de_lista([sin_ti(testarudo.js.texto_en(x, 0)?) for x in l])),
         "mefio.paraFuera" => {
@@ -125,15 +126,35 @@ priv fn resultado_en(r: std.json.Value) -> testarudo.mefio.Resultado {
     }
 }
 
-/// Lo que dice la IA, del argumento `k`.
-priv fn dicho_en(x: std.json.Value, k: u64) -> Option<testarudo.mefio.Dicho> {
-    let d = testarudo.js.dado(x, k) ?? return .None
-    .Some(testarudo.mefio.Dicho { es: texto(d, "es"), motivo: texto(d, "motivo"), cita: texto(d, "cita") })
+/// Una IA que contesta siempre lo mismo.
+layer IaDePrueba(texto: str): testarudo.ia.Red {
+    fn pide(_url: str, _cuerpo: std.json.Value, _llave: str, _tope_ms: u64) -> testarudo.ia.Respuesta fails { testarudo.js.Fallo } {
+        testarudo.ia.Respuesta { estado: 200, texto: texto.clone() }
+    }
 }
 
+priv fn una_ia() -> testarudo.ia.Ia {
+    testarudo.ia.Ia.new(testarudo.datos.lee_json(r#"{"url":"http://localhost/v1","modelo":"x","nombre":"La mía","casa":true,"memoria":8000}"#) ?? .Null)
+}
+
+/// Los argumentos: el mensaje y lo que contesta la IA. Sale lo que opina y lo que se le ha preguntado.
 priv fn una_opinion(x: std.json.Value, i: testarudo.dicho.Idioma) -> std.json.Value {
-    let d = dicho_en(x, 1) ?? return testarudo.js.indefinido()
-    let r = testarudo.mefio.opinion_de(d, testarudo.js.texto_en(x, 0) ?? "", i) ?? return testarudo.js.indefinido()
+    let ia = una_ia()
+    let mensaje = testarudo.js.texto_en(x, 0) ?? ""
+    let (url, cuerpo) = testarudo.ia.lo_que_se_manda(ia, testarudo.mefio.la_pregunta(mensaje, i))
+    match try con_ella(mut ia, mensaje, testarudo.js.texto_en(x, 1) ?? "", i) {
+        .Ok(o) => testarudo.js.de_lista([de_opinion(o), testarudo.js.de_texto("$url ${testarudo.datos.en_json(cuerpo)}")]),
+        .Err(e) => de_fallo(e),
+    }
+}
+
+priv fn con_ella(mut ia: testarudo.ia.Ia, mensaje: str, dice: str, i: testarudo.dicho.Idioma) -> Option<testarudo.mefio.Opinion>
+    fails { testarudo.js.Fallo } {
+    provide { IaDePrueba(dice) } { testarudo.mefio.opina(mut ia, mensaje, i)? }
+}
+
+priv fn de_opinion(cual: Option<testarudo.mefio.Opinion>) -> std.json.Value {
+    let r = cual ?? return testarudo.js.indefinido()
     let o = std.json.object()
     testarudo.js.pon(mut o, "es", testarudo.js.de_texto(r.es))
     testarudo.js.pon(mut o, "porque", testarudo.js.de_texto(r.porque))
@@ -142,12 +163,27 @@ priv fn una_opinion(x: std.json.Value, i: testarudo.dicho.Idioma) -> std.json.Va
     o.finish()
 }
 
-/// Los argumentos: el mensaje, su dirección si es solo eso, y lo que dice la IA.
+/// Los argumentos: el mensaje y, si hay una IA a la que preguntar, lo que contesta.
 priv fn sin_abrir(
     m: testarudo.enganos.Mensajes, s: testarudo.enganos.Sitios, x: std.json.Value, i: testarudo.dicho.Idioma,
 ) -> std.json.Value {
-    let suelta: Option<str> = if testarudo.js.dado(x, 1) is .Some(u) { u.as_str() } else { .None }
-    let r = testarudo.mefio.sin_abrir(m, s, testarudo.js.recorta(testarudo.js.texto_en(x, 0) ?? ""), suelta, dicho_en(x, 2), i)
+    let mensaje = testarudo.js.texto_en(x, 0) ?? ""
+    let dicho: Option<str> = if testarudo.js.dado(x, 1) is .Some(t) { t.as_str() } else { .None }
+    match try mirado(m, s, mensaje, dicho, i) {
+        .Ok(r) => de_sin_abrir(r, i),
+        .Err(e) => de_fallo(e),
+    }
+}
+
+priv fn mirado(
+    m: testarudo.enganos.Mensajes, s: testarudo.enganos.Sitios, mensaje: str, dicho: Option<str>, i: testarudo.dicho.Idioma,
+) -> testarudo.mefio.SinAbrir fails { testarudo.js.Fallo } {
+    let t = dicho ?? return testarudo.mefio.sin_abrir(m, s, mensaje, i)?
+    let ia = una_ia()
+    provide { IaDePrueba(t) } { testarudo.mefio.sin_abrir_con_ia(m, s, mensaje, mut ia, i)? }
+}
+
+priv fn de_sin_abrir(r: testarudo.mefio.SinAbrir, i: testarudo.dicho.Idioma) -> std.json.Value {
     testarudo.js.de_lista([
         testarudo.js.de_textos(r.enlaces),
         testarudo.js.de_texto(match r.que {

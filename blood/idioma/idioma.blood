@@ -38,6 +38,16 @@ pub fn en_ingles(frase: str) -> Option<str> {
     .None
 }
 
+/// Todas las frases de ese idioma juntas, para lo que las busca en una tabla. En español está vacía: ya lo están.
+pub fn tabla(idioma: str) -> testarudo.dicho.Idioma {
+    let t = testarudo.dicho.Idioma.tal_cual()
+    if idioma != "en" { return t }
+    for k in 0..testarudo.idioma.ingles.EN_ESPANOL.len() {
+        t.apunta(testarudo.idioma.ingles.EN_ESPANOL[k], testarudo.idioma.ingles.EN_INGLES[k])
+    }
+    t
+}
+
 /// Cambia cada `{0}`…`{9}` por su hueco. Lo que se pone no se vuelve a mirar, aunque lleve llaves.
 pub fn rellena(frase: str, huecos: Vec<str>) -> str {
     let sale = ""

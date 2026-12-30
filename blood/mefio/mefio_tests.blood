@@ -22,3 +22,24 @@ test "si se sale a Internet por un sitio de casa, se le llama por otro nombre" {
     assert r.servidor == .Some("http://ana:x@paso.invalid:8080")
     assert r.ordenes[2].contains("MAP paso.invalid 127.0.0.1,")
 }
+
+test "sin mensaje no hay nada que mirar" {
+    let r = try sin_abrir(testarudo.enganos.Mensajes.new(), testarudo.enganos.Sitios.new(), " \n ", testarudo.dicho.Idioma.tal_cual())
+    assert r is .Err(_)
+}
+
+/// Una IA apagada.
+layer NadieContesta: testarudo.ia.Red {
+    fn pide(url: str, _cuerpo: std.json.Value, _llave: str, _tope_ms: u64) -> testarudo.ia.Respuesta fails { testarudo.js.Fallo } {
+        fail testarudo.js.Fallo { mensaje: "Nadie contesta en $url" }
+    }
+}
+
+test "si la IA falla, se sigue con lo que dicen las reglas" {
+    let m = testarudo.enganos.Mensajes.new()
+    let s = testarudo.enganos.Sitios.new()
+    let i = testarudo.dicho.Idioma.tal_cual()
+    let ia = testarudo.ia.Ia.new(testarudo.datos.lee_json(r#"{"url":"http://127.0.0.1:1/v1","modelo":"q"}"#) ?? .Null)
+    let con = provide { NadieContesta } { sin_abrir_con_ia(m, s, "Hola, ¿quedamos mañana?", mut ia, i)? }
+    assert en_texto(con.resultado, i) == en_texto(sin_abrir(m, s, "Hola, ¿quedamos mañana?", i)?.resultado, i)
+}

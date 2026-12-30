@@ -1,15 +1,15 @@
-/// Lo que se dice de un mensaje sin abrir sus enlaces, contando lo que opina una IA si se le ha preguntado.
+/// Lo que opina una IA de un mensaje: qué se le pregunta y cuánto caso se le hace.
 namespace testarudo.mefio
 
 /// Lo que ha contestado la IA, con las claves que se le piden. Vacío, si no lo ha puesto.
-pub struct Dicho { pub es: str, pub motivo: str, pub cita: str }
+priv struct Dicho { es: str, motivo: str, cita: str }
 
 /// Lo que vale de esa opinión.
 pub struct Opinion { pub es: str, pub porque: str, pub motivo: str, pub cita: str }
 
 /// Por qué puede ser un engaño: la IA elige uno, y lo que se le cuenta a la persona está escrito aquí. Una IA pequeña
 /// acierta con el motivo, pero al explicarlo se inventa cosas. El último es que no hay ninguno.
-pub fn motivos(i: testarudo.dicho.Idioma) -> Vec<(str, str)> {
+priv fn motivos(i: testarudo.dicho.Idioma) -> Vec<(str, str)> {
     [
         (i.di("pide dinero por algo que no se ha visto"), i.di("Pide dinero por algo que no has visto ni puedes comprobar. Primero se ve, y luego se paga.")),
         (i.di("pide una contraseña, un código o la tarjeta"), i.di("Pide algo que no se da nunca por un mensaje: una contraseña, un código o los datos de la tarjeta.")),
@@ -22,7 +22,7 @@ pub fn motivos(i: testarudo.dicho.Idioma) -> Vec<(str, str)> {
 }
 
 /// La opinión, ya mirada: tiene que señalar una frase del mensaje, y si no encuentra motivo, no acusa.
-pub fn opinion_de(d: Dicho, mensaje: str, i: testarudo.dicho.Idioma) -> Option<Opinion> {
+priv fn opinion_de(d: Dicho, mensaje: str, i: testarudo.dicho.Idioma) -> Option<Opinion> {
     if d.es != "normal" && d.es != "raro" && d.es != "engaño" { return .None }
     let l = motivos(i)
     let porque = ""
@@ -52,30 +52,76 @@ priv fn solo_letras(s: str) -> str {
     r
 }
 
-/// Lo que se sabe de un mensaje, y el juicio.
-pub struct SinAbrir { pub enlaces: Vec<str>, pub que: testarudo.enganos.Juicio, pub resultado: Resultado }
-
-/// `texto`: el mensaje, sin huecos alrededor. `suelta`: si es solo una dirección, la dirección entera.
-/// A la IA se le hace caso solo si las reglas no lo tienen ya claro.
-pub fn sin_abrir(
-    m: testarudo.enganos.Mensajes, s: testarudo.enganos.Sitios, texto: str, suelta: Option<str>, dicho: Option<Dicho>, i: testarudo.dicho.Idioma,
-) -> SinAbrir {
-    let hechos: Vec<testarudo.enganos.Hecho> = if suelta is .Some(_) { [] } else { testarudo.enganos.mira_mensaje(m, texto, i) }
-    let enlaces: Vec<str> = if suelta is .Some(u) { [u.clone()] } else { testarudo.enganos.enlaces_de(m, texto) }
-    for u in enlaces { for h in testarudo.enganos.mira_direccion(s, u, i) { hechos.push(h.clone()) } }
-    if suelta is .None && testarudo.enganos.juicio(hechos) != .No && dicho is .Some(d) {
-        if lo_que_teme(opinion_de(d, texto, i), i) is .Some(h) { hechos.push(h) }
-    }
-    let l = en_orden(hechos)
-    let que = testarudo.enganos.juicio(l)
-    let consejos = testarudo.enganos.consejos(l, que, testarudo.enganos.Desde { enlace: !enlaces.is_empty() }, i)
-    let resultado = Resultado { titulo: testarudo.enganos.titulo(que, i), hechos: l, abiertas: [], sin_abrir: "", consejos }
-    SinAbrir { enlaces, que, resultado }
+/// La forma que tiene que tener la respuesta: un esquema de JSON.
+priv fn forma(l: Vec<(str, str)>) -> std.json.Value {
+    objeto([
+        ("type", testarudo.js.de_texto("object")),
+        ("properties", objeto([
+            ("quiere", objeto([("type", testarudo.js.de_texto("string")), ("maxLength", testarudo.js.de_decimal(90.0))])),
+            ("cita", objeto([("type", testarudo.js.de_texto("string"))])),
+            ("motivo", uno_de([motivo.clone() for (motivo, _) in l])),
+            ("es", uno_de(["normal", "raro", "engaño"])),
+        ])),
+        ("required", testarudo.js.de_textos(["quiere", "cita", "motivo", "es"])),
+        ("additionalProperties", testarudo.js.de_logico(false)),
+    ])
 }
 
-/// Solo puede hacer desconfiar más, nunca menos.
-priv fn lo_que_teme(o: Option<Opinion>, i: testarudo.dicho.Idioma) -> Option<testarudo.enganos.Hecho> {
-    let x = o ?? return .None
+priv fn objeto(l: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let o = std.json.object()
+    for (clave, valor) in l { testarudo.js.pon(mut o, clave, valor.clone()) }
+    o.finish()
+}
+
+/// Un texto, pero solo de esos.
+priv fn uno_de(valen: Vec<str>) -> std.json.Value {
+    objeto([("type", testarudo.js.de_texto("string")), ("enum", testarudo.js.de_textos(valen))])
+}
+
+/// Lo que se le dice, con unos ejemplos: sin ellos, una IA pequeña ve engaños en todas partes.
+const QUIEN_ES: str = "Ayudas a una persona que ha recibido un mensaje y no sabe si es un engaño. La mayoría de los mensajes son normales: avisos, citas, cosas entre amigos y familia. No veas engaños donde no los hay."
+const PREGUNTA: str = """
+    Ejemplos:
+    «¿Me pagas los 10 € del cine de ayer?» → normal: es algo que ya habéis hecho juntos.
+    «Mañana te cobramos la cuota del gimnasio, como cada mes» → normal: avisa y no pide nada.
+    «Tu prima me ha dado tu número. Ingresa 300 € para reservar el piso y te mando las llaves» → engaño: pide dinero por algo que no se ha visto.
+    «Tu clave del portal es 1234» → normal: te da algo, no te lo pide.
+    «Responde con tu contraseña para no perder la cuenta» → engaño: pide una contraseña.
+
+    El mensaje que ha recibido:
+    ---
+    {0}
+    ---
+    quiere: qué quiere que haga la persona, en pocas palabras. cita: la frase del mensaje que más cuenta para decidirlo, copiada tal cual. motivo: el que mejor le vaya de la lista. es: «normal», «raro» o «engaño».
+    """
+
+priv fn dice(papel: str, que: str) -> std.json.Value {
+    objeto([("role", testarudo.js.de_texto(papel)), ("content", testarudo.js.de_texto(que))])
+}
+
+/// Lo que se le pregunta de un mensaje.
+pub fn la_pregunta(mensaje: str, i: testarudo.dicho.Idioma) -> testarudo.ia.Peticion {
+    testarudo.ia.Peticion {
+        mensajes: [dice("system", i.di(QUIEN_ES)), dice("user", i.con_uno(PREGUNTA, corta(mensaje, 3000)))],
+        herramientas: [],
+        forma: forma(motivos(i)),
+        tope: 200.0,
+        suelta: 0.0,
+    }
+}
+
+/// Le pregunta a la IA. Nada, si no contesta lo que se le pide.
+pub fn opina(mut ia: testarudo.ia.Ia, mensaje: str, i: testarudo.dicho.Idioma) -> Option<Opinion>
+    needs { testarudo.ia.Red } fails { testarudo.js.Fallo } {
+    let j = testarudo.ia.lee_json(testarudo.ia.turno(mut ia, la_pregunta(mensaje, i))?.dice) ?? return .None
+    let d = Dicho { es: suyo(j, "es"), motivo: suyo(j, "motivo"), cita: suyo(j, "cita") }
+    opinion_de(d, mensaje, i)
+}
+
+priv fn suyo(j: std.json.Value, clave: str) -> str { testarudo.datos.texto_de(j, clave) ?? "" }
+
+/// Lo que se apunta de esa opinión. Solo puede hacer desconfiar más, nunca menos.
+priv fn lo_que_teme(x: Opinion, i: testarudo.dicho.Idioma) -> Option<testarudo.enganos.Hecho> {
     if x.cita.is_empty() || x.es == "normal" { return .None }
     let engano = x.es == "engaño"
     .Some(testarudo.enganos.Hecho {

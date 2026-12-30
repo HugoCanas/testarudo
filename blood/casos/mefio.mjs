@@ -2,18 +2,19 @@
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { direccionDe } from '../../direcciones.mjs';
 import { ORDEN } from '../../enganos.mjs';
 import * as M from '../../mefio.mjs';
 import { TEXTOS } from '../azar.mjs';
+import { enIdioma } from '../otro_idioma.mjs';
 import { patronesDe, queCumpla } from '../cumple.mjs';
 import { deTanda, enteras } from '../tandas.mjs';
 import { DE_DIRECCIONES, DIRECCIONES } from './dicho.mjs';
 import { unaDireccion, unaPagina, unMensaje } from './enganos.mjs';
 
+URL.canParse = (u) => { try { return Boolean(new URL(u)); } catch { return false; } }; // el de Node 22 se cansa: lo cuenta casos/direcciones.mjs
 /** Una tanda. Si un caso da un error, los demás siguen. */
 const enLista = (f) => async (lista) => { const r = []; for (const x of lista) try { r.push(enteras(await f(...x))); } catch (e) { r.push({ fallo: e.message }); } return r; };
-const ia = () => ({ url: 'http://localhost/v1', modelo: 'x', casa: true, memoria: 8000 }), diria = (j) => async () => ({ estado: 200, texto: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(j) } }] }) });
+const ia = () => ({ url: 'http://localhost/v1', modelo: 'x', nombre: 'La mía', casa: true, memoria: 8000 }), contesta = (j) => JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(j) } }] });
 const copia = (r) => ({ titulo: '', hechos: [], abiertas: [], consejos: [], ...r });
 let carpeta;
 
@@ -24,20 +25,21 @@ const SUELTAS = {
   // `para` también, que lo cambia ella
   deLoVisto: (url, a, b) => { const l = M.deLoVisto(url, a, b); return [l, a.para]; },
   enTexto: (r) => M.enTexto(copia(r)),
-  opina: (t, j) => M.opina(ia(), t, { trae: diria(j) }),
-  // El segundo argumento, si es solo una dirección, es para Blood: `direccionDe` es de otro archivo
-  mefio: async (t, _, j) => {
+  // Lo que opina y lo que se le ha preguntado
+  opina: async (t, dice) => { let va; const r = await M.opina(ia(), t, { trae: async (url, cuerpo) => { va = `${url} ${JSON.stringify(enteras(cuerpo))}`; return { estado: 200, texto: dice }; } }); return [r, va]; },
+  mefio: async (t, dice) => {
     if (!carpeta) { carpeta = join(mkdtempSync(join(tmpdir(), 'mefio-')), 'x'); mkdirSync(carpeta); }
-    const r = await M.mefio(t, { abre: false, destino: carpeta, ahora: new Date(0), ...(j && { buscaIa: async () => ia(), trae: diria(j) }) }); return [r.enlaces, r.que, r.hechos, M.enTexto(r)];
+    const r = await M.mefio(t, { abre: false, destino: carpeta, ahora: new Date(0), ...(dice && { buscaIa: async () => ia(), trae: async () => ({ estado: 200, texto: dice }) }) }); return [r.enlaces, r.que, r.hechos, M.enTexto(r)];
   },
 };
-export const funciones = Object.fromEntries(Object.entries(SUELTAS).map(([k, f]) => [k, enLista(f)]));
+/** Las de mefio.mjs en el idioma en el que se haya arrancado: las usa el hilo de otro_idioma.mjs. */
+export const suyas = Object.fromEntries(Object.entries(SUELTAS).map(([k, f]) => [k, enLista(f)]));
+const enIngles = enIdioma('en', import.meta.url);
+export const funciones = Object.fromEntries(Object.entries(suyas).map(([k, f]) => [k, (lista, idioma) => (idioma === 'en' ? enIngles(k, lista) : f(lista))]));
 
 /** Las direcciones que Node y Blood no leen igual: están explicadas en casos/dicho.mjs. */
 export const conocidas = [
   ...DE_DIRECCIONES.map(({ porque, es }) => ({ porque, es: (f, [lista]) => ['sinTi', 'paraFuera'].includes(f) && lista.some(([u]) => typeof u === 'string' && es(u)) })),
-  // Se ve con: node -e 'for (let i = 0; i < 9999; i++) if (!URL.canParse("https://españa.es")) { console.log(i); break }'
-  { porque: 'una dirección suelta con ñ o acentos: `URL.canParse` de Node 22 empieza a decir que no vale cuando se le ha llamado unos miles de veces', es: (f, [lista]) => f === 'mefio' && lista.some(([t, u]) => u && /[\u0080-\u00ff]/.test(t)) },
 ];
 
 const PATRONES = patronesDe('mefio.mjs'), PERMITIR = PATRONES.find((r) => r.source.startsWith('(pulsa')), MALOS = PATRONES.find((r) => r.source.includes('msix'));
@@ -73,7 +75,7 @@ function* sueltos(azar, cuantos) {
   const { elige, entero, uno, varias, texto } = azar;
   for (const u of [...DIRECCIONES.filter((x) => /^https?:/i.test(x)), ...TEXTOS.filter((x) => !URL.canParse(x))]) { yield ['sinTi', u]; if (u) yield ['paraFuera', u]; }
   for (const c of CORREOS) for (const f of ['utf8', 'base64', 'base64url']) for (const u of ['https://x.top/', 'https://x.top/?e=', 'https://x.top/a#']) yield ['sinTi', u + Buffer.from(c).toString(f)];
-  for (const t of TEXTOS) if (t.trim()) yield ['mefio', t, direccionDe(t.trim())];
+  for (const t of TEXTOS) yield ['mefio', t];
   for (let i = 0; i < cuantos; i++) {
     yield ['sinTi', conCorreo(azar)];
     if (uno() < 0.2) yield ['paraFuera', elige(['', `${elige(['http', 'https'])}://${elige(['', '', 'ana:clave@', 'ana@', 'localhost@', '127.0.0.1:x@'])}${elige([...HOSTS, '[::1]', '10.0.0.2', '10.1', 'NAS.local.'])}${elige(['', ':8080', ':443', ':80'])}${elige(['', '/', '/x/', '/127.0.0.1'])}`])];
@@ -85,8 +87,12 @@ function* sueltos(azar, cuantos) {
     yield ['enTexto', { titulo: frase(), hechos: varias(entero(0, 12), () => ({ id: elige(IDS), peso: elige(['no', 'ojo', 'bien', 'dato', 'dato', 'dato']), dice: frase(), porque: frase(), cita: cita() })).filter((x) => uno() < 0.6 || x.peso === 'dato'), abiertas: varias(entero(0, 2), () => ({ para: uno() < 0.3, cae: elige([undefined, 'Esa web no contesta.']) })), sinAbrir: elige([undefined, undefined, 'No hay navegador.']), consejos: varias(entero(1, 3), frase) }];
     const t = uno() < 0.12 ? elige([unaDireccion(azar), 'bbva.es', 'localhost:8080', 'www.correos-envio.top/p?x=1', '192.168.1.1', 'x.y']) : uno() < 0.3 ? `Hola. ${texto(20)} Mañana quedamos, y trae el pan.` : unMensaje(azar), n = t.length;
     const desde = entero(0, n), j = { quiere: 'x', cita: elige([t.slice(desde, desde + entero(1, 40)), t.slice(desde, desde + 12).toUpperCase(), ` ${t.slice(desde, desde + 25)}… `, 'Dame tu contraseña', '', '¡!', undefined]), motivo: elige(MOTIVOS), es: elige(['normal', 'raro', 'engaño', 'engaño', 'engaño', 'ENGAÑO', undefined]) };
-    const limpio = JSON.parse(JSON.stringify(enteras(j))), largo = uno() < 0.1 ? `${' bla'.repeat(entero(740, 752))}${t}` : t;
-    yield ['opina', largo, limpio]; if (t.trim()) yield ['mefio', t, direccionDe(t.trim()), elige([undefined, limpio, limpio])];
+    const respuesta = uno() < 0.05 ? elige(['{}', '{"choices":[]}', contesta('hola')]) : contesta(enteras(j)), largo = uno() < 0.1 ? `${' bla'.repeat(entero(740, 752))}${t}` : t;
+    yield ['opina', largo, respuesta]; yield ['mefio', t, elige([undefined, respuesta, respuesta])];
   }
 }
-export function* casos(azar, cuantos) { yield* deTanda(sueltos(azar, cuantos), Object.keys(SUELTAS)); }
+/** Lo que dice algo se compara también en inglés. */
+export function* casos(azar, cuantos) {
+  yield* deTanda(sueltos(azar, cuantos), Object.keys(SUELTAS));
+  for (const [f, lista] of deTanda(sueltos(azar, cuantos / 5), Object.keys(SUELTAS))) if (!['sinTi', 'paraFuera'].includes(f)) yield [f, f === 'opina' ? lista.filter(([, dice]) => dice.includes('content')) : lista, 'en']; // ia/ se queja en español
+}
