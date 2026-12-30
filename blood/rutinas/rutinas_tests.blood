@@ -1,0 +1,16 @@
+/// Lo que más fácil es romper. La prueba de verdad es la comparación (casos/rutinas.mjs).
+namespace testarudo.rutinas
+
+test "de noche, las doce son las doce de la noche" {
+    assert hora_de("a las 12", "esta noche") == .Some("00:00")
+    assert hora_de("a las 12 DE LA NOCHE", "cada dia") == .Some("00:00")
+    assert hora_de("a las 12", "cada dia") == .Some("12:00")
+    assert hora_de("AT MIDNIGHT", "") == .Some("00:00")
+}
+
+test "si no dice de qué parte del día es la hora, vale la de cada cuánto" {
+    assert hora_de("a las 9", "cada noche") == .Some("21:00")
+    assert hora_de("a la 1", "cada noche") == .Some("01:00")
+    assert hora_de("a las 9 de la mañana", "cada noche") == .Some("09:00")
+    assert hora_de("a las 8 DE LA TARDE", "a diario") == .Some("20:00")
+}

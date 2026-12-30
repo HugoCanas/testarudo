@@ -60,8 +60,11 @@ pub fn cuando_de(texto: str, z: time.TimeZone, ahora: i64) -> Option<Dicho> {
         if trozos_de(p, t) is .Some(x) { return .Some(Dicho { vez: cada_cuanto(x, z, ahora)?, que: x.que }) }
     }
     let y = trozos_de("^(?<d><UNA>)<SEP>(?<h><HORA>)", t)?
-    let hora = hora_de(y.hora ?? "")?
-    .Some(Dicho { vez: .Una { momento: que_dia(liso(y.dia), hora, z, ahora) }, que: y.que })
+    let dia = liso(y.dia)
+    let dicha = liso(y.hora ?? "")
+    let hora = hora_de(y.hora ?? "", dia)?
+    let momento = que_dia(dia, hora, z, ahora)
+    .Some(Dicho { vez: .Una { momento: si_ya_es_manana(momento, dia, dicha, z, ahora) }, que: y.que })
 }
 
 /// Lo que queda de la frase, limpio y con la primera letra en mayúscula.
@@ -80,9 +83,9 @@ priv fn sin_el_trozo(t: str, h: testarudo.js.Hallazgo) -> str {
 priv fn con_mayuscula(primera: str, resto: str) -> str { "${testarudo.js.mayusculas(primera)}$resto" }
 
 priv fn cada_cuanto(x: Trozos, z: time.TimeZone, ahora: i64) -> Option<Vez> {
-    let hora: Option<str> = .None
-    if x.hora is .Some(h) { hora = .Some(hora_de(h)?) }
     let d = liso(x.dia)
+    let hora: Option<str> = .None
+    if x.hora is .Some(h) { hora = .Some(hora_de(h, d)?) }
     if dice("hora|hour", d) { return .Some(.Cada { minutos: 60.0 }) }
     if dice("semana$|week$", d) && !dice("entre|fin", d) {
         let hoy = testarudo.js.partes_de(z, ahora).semana.to_f64()
@@ -92,25 +95,31 @@ priv fn cada_cuanto(x: Trozos, z: time.TimeZone, ahora: i64) -> Option<Vez> {
     .Some(.Dias { hora: hora ?? suya, dias: [n.to_f64() for n in dias_de(x.dia)] })
 }
 
-/// «A las 8 de la tarde» es 20:00.
-priv fn hora_de(t: str) -> Option<str> {
+/// «A las 8 de la tarde» es 20:00. Si no dice si es de la mañana o de la noche, vale lo que diga `cuando`: «cada
+/// noche a las 9» son las 21:00.
+priv fn hora_de(t: str, cuando: str) -> Option<str> {
     let h = entera("<HORA>").busca(t)?
     let medio = h.grupo(t, 4)
     if medio is .None { medio = h.grupo(t, 8) }
-    if medio is .Some(m) { return .Some(if dice("noche|night", m) { "00:00" } else { "12:00" }) }
+    if medio is .Some(m) { return .Some(if dice("noche|night", liso(m)) { "00:00" } else { "12:00" }) }
     let cifras = h.grupo(t, 1)
     if cifras is .None { cifras = h.grupo(t, 5) }
     let n = testarudo.js.lee_cifras(cifras?)
     if n > 24 { return .None }
-    let parte = h.grupo(t, 3) ?? ""
-    let ap = h.grupo(t, 7) ?? ""
-    let tarde = dice("tarde|noche", parte) || dice("^[pP]", ap)
-    let alba = dice("^[aA]", ap) || dice("madrugada", parte)
-    if tarde && n < 12 { n += 12 }
-    if alba && n == 12 { n = 0 }
+    let parte = liso(h.grupo(t, 3) ?? h.grupo(t, 7) ?? cuando)
+    n = con_su_parte(n, parte)
     let minutos = h.grupo(t, 2)
     if minutos is .None { minutos = h.grupo(t, 6) }
     .Some("${testarudo.js.con_ceros(n % 24, 2)}:${minutos ?? "00"}")
+}
+
+/// La hora de 0 a 24, sabiendo la parte del día. De noche, las 12 son las 0, y de la 1 a las 5 ya es de madrugada.
+priv fn con_su_parte(n: i64, parte: str) -> i64 {
+    let noche = dice("noche|night", parte)
+    let tarde = dice(r"tarde|afternoon|evening|^p\.?m", parte) || (noche && n > 5)
+    if tarde && n < 12 { return n + 12 }
+    if n == 12 && (noche || dice(r"madrugada|^a\.?m", parte)) { return 0 }
+    n
 }
 
 /// Los días que se nombran, por orden.
@@ -159,8 +168,16 @@ priv fn que_dia(u: str, hora: str, z: time.TimeZone, ahora: i64) -> i64 {
         d = dias_despues(d, if faltan == 0 { 7 } else { faltan }, z)
     }
     let (h, m) = en_numeros(hora)
-    let de_noche = dice("noche|tonight", u) && h < 12
-    testarudo.js.momento_de(z, testarudo.js.Partes { hora: if de_noche { h + 12 } else { h }, minuto: m, segundo: 0, ms: 0, ..d })
+    testarudo.js.momento_de(z, testarudo.js.Partes { hora: h, minuto: m, segundo: 0, ms: 0, ..d })
+}
+
+/// «Esta noche a las 12», o a la 1, ya es mañana.
+priv fn si_ya_es_manana(momento: i64, dia: str, hora: str, z: time.TimeZone, ahora: i64) -> i64 {
+    if momento > ahora || !dice("^(hoy|esta|today|tonight)", dia) { return momento }
+    let d = testarudo.js.partes_de(z, momento)
+    let de_noche = d.hora < 6 && dice("noche|night", "$dia $hora")
+    if d.hora != 0 && !de_noche { return momento }
+    testarudo.js.momento_de(z, testarudo.js.Partes { dia: d.dia + 1, ..d })
 }
 
 /// Tantos días después, a la misma hora.
