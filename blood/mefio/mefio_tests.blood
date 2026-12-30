@@ -45,7 +45,7 @@ test "si la IA falla, se sigue con lo que dicen las reglas" {
 }
 
 test "la orden acaba con un 1 si no hay que fiarse, y lee lo que le entra por la tubería" {
-    provide { std.sys.Env.Empty, std.sys.Fs.Empty, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Fs.Empty, std.sys.Stdio.Capture } {
         std.sys.Stdio.Capture.feed_text("Correos: su paquete está retenido. Pague 1,99 € en http://correos-pago.top/x antes de 24 horas")
         assert orden(["--idioma=es"])? == 1
         assert std.sys.Stdio.Capture.stdout_text()?.starts_with("NO TE FÍES")
@@ -54,7 +54,7 @@ test "la orden acaba con un 1 si no hay que fiarse, y lee lo que le entra por la
 }
 
 test "sin mensaje y en una terminal, dice cómo se usa en vez de quedarse esperando" {
-    provide { std.sys.Env.Empty, std.sys.Fs.Empty, std.sys.Stdio.Capture } {
+    provide { std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Fs.Empty, std.sys.Stdio.Capture } {
         std.sys.Stdio.Capture.set_tty(true)
         let r = try { orden(["--idioma=en"])? } catch {
             testarudo.js.Fallo { mensaje } => { assert mensaje.starts_with("Paste the message"); 9 },

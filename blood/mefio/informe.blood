@@ -1,0 +1,89 @@
+/// La página que se guarda con lo que se ha visto de un mensaje, para enseñársela a alguien. Es `informeDe` cuando no
+/// se ha abierto ningún enlace: con fotos de la web solo la hace el JavaScript, que es quien tiene el navegador.
+namespace testarudo.mefio
+
+/// La página entera. `cuando` es la hora como la escribe `toISOString`, y `z`, el reloj con el que se dice.
+pub fn informe(r: SinAbrir, h: testarudo.idioma.Habla, z: time.TimeZone, cuando: str) -> str {
+    let titulo = testarudo.datos.seguro(r.resultado.titulo)
+    let quien = testarudo.datos.seguro(de_quien(r, h))
+    let clase = match r.que {
+        .No => "no",
+        .Ojo => "ojo",
+        .Nada => "nada",
+    }
+    let s = "<!DOCTYPE html>\n"
+    s.push(r#"<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">"#)
+    s.push("<title>$titulo: $quien</title>\n<style>${en_lineas(testarudo.mefio.piezas.ESTILO)}</style></head>")
+    s.push("<body class=\"$clase\">\n<style>header{background:${color_de(r.que)}}${junto(testarudo.mefio.piezas.SUYO)}</style>\n")
+    s.push("<header><div><h1>$titulo</h1><p>$quien</p></div></header><main>\n${que_hacer(r, h)}\n${lo_visto(r, h)}\n")
+    if !r.texto.is_empty() {
+        s.push("<section><h2>${h.dice("El mensaje")}</h2><blockquote class=\"mensaje\">${testarudo.datos.seguro(r.texto)}</blockquote></section>")
+    }
+    s.push("</main><footer>${testarudo.datos.seguro(la_nota(h, z, cuando))}</footer></body></html>")
+    s
+}
+
+priv fn en_lineas(l: [str]) -> str { std.text.join([x.clone() for x in l], "\n") }
+
+priv fn junto(l: [str]) -> str { std.text.join([x.clone() for x in l], "") }
+
+priv fn color_de(que: testarudo.enganos.Juicio) -> str {
+    match que {
+        .No => "#a81e16",
+        .Ojo => "#8a5a00",
+        .Nada => "#2f4a6d",
+    }
+}
+
+/// La web del primer enlace o, si no hay ninguno, «El mensaje».
+priv fn de_quien(r: SinAbrir, h: testarudo.idioma.Habla) -> str {
+    if r.enlaces.get_view(0) is .Some(u) && testarudo.datos.direccion(u) is .Some(d) { return d.host.clone() }
+    h.dice("El mensaje")
+}
+
+priv fn que_hacer(r: SinAbrir, h: testarudo.idioma.Habla) -> str {
+    let l = [testarudo.datos.seguro(x) for x in r.resultado.consejos]
+    let dentro = if l.len() > 1 { "<ol><li>${std.text.join(l, "</li><li>")}</li></ol>" } else { "<p>${std.text.join(l, "")}</p>" }
+    "<section class=\"haz\"><h2>${h.dice("Qué hacer")}</h2>$dentro</section>"
+}
+
+/// Primero lo que importa y después los datos sueltos.
+priv fn lo_visto(r: SinAbrir, h: testarudo.idioma.Habla) -> str {
+    let graves = [un_hecho(x, h) for x in r.resultado.hechos if x.peso != .Dato]
+    let datos = [un_hecho(x, h) for x in r.resultado.hechos if x.peso == .Dato]
+    let s = "<section class=\"fio\" style=\"margin-top:0\"><div>"
+    if !graves.is_empty() { s.push("<ul>${std.text.join(graves, "")}</ul>") }
+    if !datos.is_empty() {
+        let hueco = if graves.is_empty() { "0" } else { "2.5rem" }
+        s.push("<h2 style=\"font-size:1.375rem;margin:$hueco 0 1rem\">${h.dice("Y además")}</h2><ul>${std.text.join(datos, "")}</ul>")
+    }
+    s.push("</div>\n<aside class=\"vista\"></aside></section>")
+    s
+}
+
+priv fn un_hecho(x: testarudo.enganos.Hecho, h: testarudo.idioma.Habla) -> str {
+    let (clase, chapa) = match x.peso {
+        .No => ("no", "Malo"),
+        .Ojo => ("ojo", "Ojo"),
+        .Bien => ("bien", "Bien"),
+        .Dato => ("dato", "Dato"),
+    }
+    let s = "<li class=\"$clase\"><b class=\"chapa\">${h.dice(chapa)}</b><div><h3>${testarudo.datos.seguro(x.dice)}</h3>"
+    if !x.porque.is_empty() { s.push("<p>${testarudo.datos.seguro(x.porque)}</p>") }
+    if x.cita is .Some(c) && !c.is_empty() { s.push("<blockquote>${testarudo.datos.seguro(c)}</blockquote>") }
+    s.push("</div></li>")
+    s
+}
+
+priv fn la_nota(h: testarudo.idioma.Habla, z: time.TimeZone, cuando: str) -> str {
+    h.di("Mirado el {0}. Son pistas, no una garantía: que no haya nada raro no quiere decir que sea de fiar.", [dia_y_hora(h, z, cuando)])
+}
+
+/// «30 de diciembre de 2026 a las 9:05», o «30 December 2026 at 09:05».
+priv fn dia_y_hora(h: testarudo.idioma.Habla, z: time.TimeZone, cuando: str) -> str {
+    let dia = testarudo.hoja.dia_largo(h, z, cuando)
+    let .Some(momento) = testarudo.js.lee_fecha(z, cuando) else { return dia }
+    let p = testarudo.js.partes_de(z, momento)
+    let minuto = testarudo.js.con_ceros(p.minuto, 2)
+    if h.idioma == "en" { "$dia at ${testarudo.js.con_ceros(p.hora, 2)}:$minuto" } else { "$dia a las ${p.hora}:$minuto" }
+}

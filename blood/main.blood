@@ -5,6 +5,7 @@ namespace testarudo
 const AYUDA: str = """
     testarudo-blood me-fio "TEXTO"   dice qué tiene de raro un mensaje o un enlace, sin abrirlo y sin Internet
                                      (también: testarudo-blood me-fio < mensaje.txt)
+                                     --informe=pagina.html guarda además una página para enseñarla
     testarudo-blood qr TEXTO         dibuja un código cuadrado para la cámara del móvil
     --idioma=en                      lo dice en inglés
 
@@ -51,14 +52,14 @@ priv fn orden(args: Vec<str>) -> u8
 }
 
 /// Mira si un mensaje es de fiar. El 1 quiere decir «no te fíes»: si no se ha podido mirar, se acaba con un 2.
-priv fn mirado(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+priv fn mirado(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     try { testarudo.mefio.orden(args)? } catch {
         testarudo.js.Fallo { mensaje } => {
             std.sys.Stdio.eprintln(mensaje)
             2
         },
         std.sys.IoError { path, kind } => {
-            std.sys.Stdio.eprintln("No he podido leer ($path): $kind")
+            std.sys.Stdio.eprintln("No he podido leer o guardar ($path): $kind")
             2
         },
     }

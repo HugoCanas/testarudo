@@ -1,5 +1,5 @@
 // mefio.mjs contra mefio/. Lo que abre el navegador, pregunta a la IA o a Internet no se pasa: aquí `mefio` va sin abrir, y a la IA se le hace decir lo que toque.
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ORDEN } from '../../enganos.mjs';
@@ -16,7 +16,7 @@ URL.canParse = (u) => { try { return Boolean(new URL(u)); } catch { return false
 const enLista = (f) => async (lista) => { const r = []; for (const x of lista) try { r.push(enteras(await f(...x))); } catch (e) { r.push({ fallo: e.message }); } return r; };
 const ia = () => ({ url: 'http://localhost/v1', modelo: 'x', nombre: 'La mía', casa: true, memoria: 8000 }), contesta = (j) => JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(j) } }] });
 const copia = (r) => ({ titulo: '', hechos: [], abiertas: [], consejos: [], ...r });
-let carpeta;
+let carpeta; const destino = () => { if (!carpeta) { carpeta = join(mkdtempSync(join(tmpdir(), 'mefio-')), 'x'); mkdirSync(carpeta); } return carpeta; };
 
 const SUELTAS = {
   sinTi: M.sinTi,
@@ -28,9 +28,9 @@ const SUELTAS = {
   // Lo que opina y lo que se le ha preguntado
   opina: async (t, dice) => { let va; const r = await M.opina(ia(), t, { trae: async (url, cuerpo) => { va = `${url} ${JSON.stringify(enteras(cuerpo))}`; return { estado: 200, texto: dice }; } }); return [r, va]; },
   mefio: async (t, dice) => {
-    if (!carpeta) { carpeta = join(mkdtempSync(join(tmpdir(), 'mefio-')), 'x'); mkdirSync(carpeta); }
-    const r = await M.mefio(t, { abre: false, destino: carpeta, ahora: new Date(0), ...(dice && { buscaIa: async () => ia(), trae: async () => ({ estado: 200, texto: dice }) }) }); return [r.enlaces, r.que, r.hechos, M.enTexto(r)];
+    const r = await M.mefio(t, { abre: false, destino: destino(), ahora: new Date(0), ...(dice && { buscaIa: async () => ia(), trae: async () => ({ estado: 200, texto: dice }) }) }); return [r.enlaces, r.que, r.hechos, M.enTexto(r)];
   },
+  informe: async (t, ms) => { await M.mefio(t, { abre: false, destino: destino(), ahora: new Date(ms) }); return readFileSync(join(destino(), 'index.html'), 'utf8'); },
 };
 /** Las de mefio.mjs en el idioma en el que se haya arrancado: las usa el hilo de otro_idioma.mjs. */
 export const suyas = Object.fromEntries(Object.entries(SUELTAS).map(([k, f]) => [k, enLista(f)]));
@@ -75,7 +75,7 @@ function* sueltos(azar, cuantos) {
   const { elige, entero, uno, varias, texto } = azar;
   for (const u of [...DIRECCIONES.filter((x) => /^https?:/i.test(x)), ...TEXTOS.filter((x) => !URL.canParse(x))]) { yield ['sinTi', u]; if (u) yield ['paraFuera', u]; }
   for (const c of CORREOS) for (const f of ['utf8', 'base64', 'base64url']) for (const u of ['https://x.top/', 'https://x.top/?e=', 'https://x.top/a#']) yield ['sinTi', u + Buffer.from(c).toString(f)];
-  for (const t of TEXTOS) yield ['mefio', t];
+  for (const t of TEXTOS) { yield ['mefio', t]; yield ['informe', t, 1.7e12]; }
   for (let i = 0; i < cuantos; i++) {
     yield ['sinTi', conCorreo(azar)];
     if (uno() < 0.2) yield ['paraFuera', elige(['', `${elige(['http', 'https'])}://${elige(['', '', 'ana:clave@', 'ana@', 'localhost@', '127.0.0.1:x@'])}${elige([...HOSTS, '[::1]', '10.0.0.2', '10.1', 'NAS.local.'])}${elige(['', ':8080', ':443', ':80'])}${elige(['', '/', '/x/', '/127.0.0.1'])}`])];
@@ -89,6 +89,7 @@ function* sueltos(azar, cuantos) {
     const desde = entero(0, n), j = { quiere: 'x', cita: elige([t.slice(desde, desde + entero(1, 40)), t.slice(desde, desde + 12).toUpperCase(), ` ${t.slice(desde, desde + 25)}… `, 'Dame tu contraseña', '', '¡!', undefined]), motivo: elige(MOTIVOS), es: elige(['normal', 'raro', 'engaño', 'engaño', 'engaño', 'ENGAÑO', undefined]) };
     const respuesta = uno() < 0.05 ? elige(['{}', '{"choices":[]}', contesta('hola')]) : contesta(enteras(j)), largo = uno() < 0.1 ? `${' bla'.repeat(entero(740, 752))}${t}` : t;
     yield ['opina', largo, respuesta]; yield ['mefio', t, elige([undefined, respuesta, respuesta])];
+    if (i % 5 === 0) yield ['informe', t, ahora];
   }
 }
 /** Lo que dice algo se compara también en inglés. */

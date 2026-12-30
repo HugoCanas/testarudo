@@ -33,7 +33,26 @@ pub fn de_mefio(f: str, a: std.json.Value) -> Option<std.json.Value>
             let s = testarudo.enganos.Sitios.new()
             .Some(testarudo.js.de_lista([sin_abrir(m, s, x, i) for x in l]))
         },
+        "mefio.informe" => {
+            let m = testarudo.enganos.Mensajes.new()
+            let s = testarudo.enganos.Sitios.new()
+            let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 1) ?? "es")
+            let z = testarudo.js.zona_de_aqui()
+            .Some(testarudo.js.de_lista([un_informe(m, s, x, i, h, z) for x in l]))
+        },
         _ => .None,
+    }
+}
+
+/// Los argumentos: el mensaje y la hora, en milésimas.
+priv fn un_informe(
+    m: testarudo.enganos.Mensajes, s: testarudo.enganos.Sitios, x: std.json.Value, i: testarudo.dicho.Idioma,
+    h: testarudo.idioma.Habla, z: time.TimeZone,
+) -> std.json.Value {
+    let cuando = testarudo.js.en_iso(testarudo.js.entero_en(x, 1) ?? 0)
+    match try testarudo.mefio.sin_abrir(m, s, testarudo.js.texto_en(x, 0) ?? "", i) {
+        .Ok(r) => testarudo.js.de_texto(testarudo.mefio.informe(r, h, z, cuando)),
+        .Err(e) => de_fallo(e),
     }
 }
 
