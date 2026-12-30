@@ -72,12 +72,12 @@ export async function nuevaRutina({ que, suyo, guia, valores, hora, dias, cada, 
 }
 
 /**
- * Si lo que pone en la rutina dice una hora y está puesta a la de doce horas antes o después: hubo un tiempo en que «cada noche a las 9» se guardaba como las 9 de la mañana. Solo se sabe de las que llevan la hora escrita en lo que hay que hacer: al apuntarla, lo normal es quitarla de ahí.
+ * Si lo que pone en la rutina dice una hora y está puesta a la de doce horas antes o después: hubo un tiempo en que «cada noche a las 9» se guardaba como las 9 de la mañana. Solo se sabe de las que llevan la hora escrita en lo que hay que hacer (al apuntarla, lo normal es quitarla de ahí) y dejan claro qué parte del día es: con «cada día a las 9» puesta a las 21:00 no se duda, que las 9 pueden ser de la noche.
  * No se cambia sola: devuelve las dos, { puesta, dicha, dice }, para que lo diga la persona.
  */
 export function dudaHora(x) {
-  if (!x.activa || x.horaVista || (!x.hora && !x.una)) return undefined; const y = cuandoDe(x.que ?? ''), dicha = y?.hora ?? (y?.una && horaEn(new Date(y.una))), puesta = x.hora ?? horaEn(new Date(x.una)), min = (h) => h.split(':').reduce((a, b) => a * 60 + Number(b), 0);
-  return dicha && Math.abs(min(dicha) - min(puesta)) === 720 ? { puesta, dicha, dicePuesta: aHora(puesta), diceDicha: aHora(dicha), dice: di`¿A qué hora la quieres? Está puesta a las ${aHora(puesta)}, pero en lo que pediste parece que es a las ${aHora(dicha)}.` } : undefined;
+  if (!x.activa || x.horaVista || (!x.hora && !x.una)) return undefined; const y = cuandoDe(x.que ?? ''), dicha = y?.hora ?? (y?.una && horaEn(new Date(y.una))), puesta = x.hora ?? horaEn(new Date(x.una)), resto = y?.que ?? '', cuando = resto && liso(x.que).endsWith(liso(resto)) ? x.que.trim().slice(0, -resto.length) : x.que ?? '', claro = /noche|tarde|madrugada|mediod[ií]a|(?:cada|por la|de la|todas las) mañanas?|night|evening|afternoon|morning|noon|\d\s*[ap]\.?m\b/i.test(cuando) || Number(dicha?.slice(0, 2)) > 12, min = (h) => h.split(':').reduce((a, b) => a * 60 + Number(b), 0);
+  return dicha && claro && Math.abs(min(dicha) - min(puesta)) === 720 ? { puesta, dicha, dicePuesta: aHora(puesta), diceDicha: aHora(dicha), dice: di`¿A qué hora la quieres? Está puesta a las ${aHora(puesta)}, pero en lo que pediste parece que es a las ${aHora(dicha)}.` } : undefined;
 }
 /** Lo que ha contestado la persona a esa duda: a qué hora la quiere. */
 export async function ponHora(id, hora) {
