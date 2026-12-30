@@ -1,0 +1,72 @@
+/// Por qué no se abre una web, por lo que dice el navegador.
+namespace testarudo.direcciones
+
+/// Lo que se sabe reconocer, en el orden en que se mira.
+@derive(Copy, Eq)
+pub enum Motivo { NoExiste, SinInternet, Tarda, NoContesta, Certificado }
+
+pub const MOTIVOS: [Motivo; 5] = [.NoExiste, .SinInternet, .Tarda, .NoContesta, .Certificado]
+
+/// En qué se nota cada uno. Cada quien lo cuenta con sus palabras.
+pub fn Motivo.se_nota(m: Motivo, t: str) -> bool {
+    match m {
+        .NoExiste => t.contains("ERR_NAME_NOT_RESOLVED"),
+        .SinInternet => t.contains("ERR_INTERNET_DISCONNECTED"),
+        .Tarda => t.contains("ERR_TIMED_OUT") || t.contains("ERR_CONNECTION_TIMED_OUT") || se_acaba_el_tiempo(t),
+        .NoContesta => lleva_una(t, [
+            "ERR_CONNECTION_REFUSED", "ERR_CONNECTION_RESET", "ERR_CONNECTION_CLOSED", "ERR_CONNECTION_ABORTED",
+            "ERR_CONNECTION_FAILED", "ERR_EMPTY_RESPONSE", "ERR_ADDRESS_UNREACHABLE",
+        ]),
+        .Certificado => t.contains("ERR_CERT") || t.contains("ERR_SSL"),
+    }
+}
+
+priv fn lleva_una(t: str, l: Vec<str>) -> bool { l.any({ x => t.contains(x) }) }
+
+/// `/Timeout \d+ms/`
+priv fn se_acaba_el_tiempo(t: str) -> bool {
+    let partes = t.split("Timeout ")
+    for i in 1..partes.len() {
+        let cifras = salta(partes[i], 0, std.text.is_ascii_digit)
+        if cifras > 0 && partes[i][cifras..].starts_with("ms") { return true }
+    }
+    false
+}
+
+/// Por qué no se ha podido abrir esa web, para ponerlo detrás de «No se puede abrir…:». El código del navegador,
+/// solo si no se sabe qué es.
+pub fn por_que_no_abre(h: testarudo.idioma.Habla, mensaje: str) -> str {
+    for m in MOTIVOS {
+        if m.se_nota(mensaje) { return h.dice(en_palabras(m)) }
+    }
+    codigo_del_navegador(mensaje) ?? mensaje.split("\n")[0].clone()
+}
+
+priv fn en_palabras(m: Motivo) -> str {
+    match m {
+        .NoExiste => "no existe ninguna web con esa dirección. Mira si está bien escrita",
+        .SinInternet => "no hay Internet",
+        .Tarda => "tarda demasiado en contestar",
+        .NoContesta => "no contesta. Mira si está encendida",
+        .Certificado => "su certificado de seguridad no es válido",
+    }
+}
+
+/// `/ERR_[A-Z_]+/.exec(t)?.[0]`
+priv fn codigo_del_navegador(t: str) -> Option<str> {
+    let partes = t.split("ERR_")
+    for i in 1..partes.len() {
+        let fin = salta(partes[i], 0, { c => c == '_' || std.text.is_ascii_upper(c) })
+        // «ERR_ERR_X» sale partido dos veces, y es un solo código
+        if fin > 0 || (partes[i].is_empty() && i + 1 < partes.len()) { return .Some(desde_ahi(t, partes, i)) }
+    }
+    .None
+}
+
+/// El código que empieza en el `ERR_` número `i`.
+priv fn desde_ahi(t: str, partes: Vec<str>, i: u64) -> str {
+    let desde: u64 = 0
+    for k in 0..i { desde += partes[k].len() + 4 }
+    let fin = salta(t, desde, { c => c == '_' || std.text.is_ascii_upper(c) })
+    t[desde - 4..fin].clone()
+}
