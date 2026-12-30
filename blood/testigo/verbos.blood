@@ -25,7 +25,7 @@ priv fn verbo_de(palabra: str) -> Option<Verbo> {
         "move" | "rename" | "mv" | "mueve" | "mover" | "renombra" => verbo_nuevo(.Cambia, "mover", "movió", "move", "moved"),
         "copy" | "cp" | "copia" | "copiar" => verbo_nuevo(.Cambia, "copiar", "copió", "copy", "copied"),
         "install" | "instala" | "instalar" => verbo_nuevo(.Ejecuta, "instalar", "instaló", "install", "installed"),
-        "run" | "execute" | "exec" | "eval" | "evaluate" | "shell" | "bash" | "command" | "spawn" | "script" | "terminal" | "ejecuta" | "ejecutar" =>
+        "run" | "execute" | "exec" | "eval" | "evaluate" | "shell" | "bash" | "command" | "spawn" | "sudo" | "script" | "terminal" | "ejecuta" | "ejecutar" =>
             ejecutar(),
         "read" | "retrieve" | "cat" | "view" | "lee" | "leer" | "head" | "tail" => verbo_nuevo(.Lee, "leer", "leyó", "read", "read"),
         "search" | "find" | "grep" | "lookup" | "busca" | "buscar" => verbo_nuevo(.Lee, "buscar", "buscó", "search", "searched"),
@@ -168,23 +168,30 @@ priv fn verbo_de_la_descripcion(t: str) -> Option<Verbo> {
     mejor
 }
 
-/// «…and deletes it». Aquí «comments» o «orders» son cosas, así que solo cuentan las que no tienen duda.
+/// «…and permanently deletes it». Aquí «comments» o «orders» son cosas, así que solo cuentan las que no tienen duda.
 priv fn lo_de_detras(l: Vec<str>) -> Option<Verbo> {
+    let toca = false
     for k in 1..l.len() {
-        if !esta(["and", "then", "also", "y", "luego", "despues", "tambien"], l[k - 1]) || tambien_es_cosa(l[k]) || tambien_es_cosa(sin_ese(l[k])) { continue }
+        if esta(["and", "then", "also", "y", "luego", "despues", "tambien"], l[k - 1]) { toca = true } else if !esta(["permanently", "irreversibly", "automatically", "optionally"], l[k - 1]) { toca = false }
+        if !toca || tambien_es_cosa(l[k]) || tambien_es_cosa(sin_ese(l[k])) { continue }
+        if l[k].starts_with("execute") || l[k].starts_with("ejecuta") { return .Some(ejecutar()) }
         if verbo_serio(l[k]) is .Some(v) { return .Some(v) }
         if verbo_serio(sin_ese(l[k])) is .Some(v) { return .Some(v) }
     }
     .None
 }
 
-/// `delete`, `deletes` y `publishes`.
+/// `delete`, `deletes`, `publishes` y `deleting`.
 priv fn verbo_conjugado(p: str) -> Option<Verbo> {
     // «This tool does not delete»
     if p == "does" { return .None }
     if verbo_de(p) is .Some(v) { return .Some(v) }
     if verbo_de(sin_ese(p)) is .Some(v) { return .Some(v) }
     if p.ends_with("es") && p.len() > 2 { return verbo_de(p[..p.len() - 2]) }
+    if p.ends_with("ing") && p.len() > 5 {
+        let raiz: str = p[..p.len() - 3].clone()
+        for x in [raiz.clone(), "${raiz}e", raiz[..raiz.len() - 1].clone()] { if verbo_de(x) is .Some(v) { return .Some(v) } }
+    }
     .None
 }
 
@@ -192,7 +199,7 @@ priv fn sin_ese(p: str) -> str { if p.ends_with("s") && p.len() > 1 { p[..p.len(
 
 /// Palabras con las que empieza una frase antes de decir qué hace: «This tool will permanently…».
 priv fn es_arranque(p: str) -> bool {
-    esta(["this", "the", "tool", "it", "function", "command", "can", "will", "lets", "allows", "you", "to", "permanently", "irreversibly", "also", "then", "automatically", "and", "use", "warning", "important", "note", "danger",
+    esta(["this", "the", "a", "an", "that", "which", "for", "used", "useful", "tool", "it", "function", "command", "can", "will", "lets", "allows", "you", "to", "permanently", "irreversibly", "also", "then", "automatically", "and", "use", "warning", "important", "note", "danger",
         "esta", "herramienta", "sirve", "para", "permite", "permanentemente", "tambien", "y", "atencion", "cuidado", "ojo"], p)
 }
 
@@ -257,10 +264,10 @@ test "lo que no se sabe qué hace no pasa por leer" {
 }
 
 test "la descripción" {
-    for d in ["Permanently deletes the account", "This tool deletes everything", "Reads the note, then deletes it", "Get the mail and delete it", "Reads.\nWarning: removes the old one"] {
+    for d in ["Permanently deletes the account", "This tool deletes everything", "Reads the note, then deletes it", "Get the mail and delete it", "Reads.\nWarning: removes the old one", "Retrieve and permanently remove a message", "Used to delete files", "A tool that deletes files", "Tool for deleting files"] {
         assert verbo_de_la_descripcion(d) is .Some(v) && v.clase == .Borra
     }
-    for d in ["Get issues and comments", "List posts and orders", "Use this tool when you need to delete a file", "Execute a SELECT query", "Get the current time. Call this tool first before creating events."] {
+    for d in ["Get issues and comments", "List posts and orders", "Use this tool when you need to delete a file", "Execute a SELECT query", "Listing files", "A list of deleted files", "Get the current time. Call this tool first before creating events."] {
         assert verbo_de_la_descripcion(d) is .None || verbo_de_la_descripcion(d) is .Some(v) && v.clase <= .Duda
     }
     assert verbo_de_la_descripcion("Deletes the file after reading") is .Some(_)

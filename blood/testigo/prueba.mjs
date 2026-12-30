@@ -236,3 +236,21 @@ test('si otro programa no suelta el cuaderno, no se hace nada, pero tampoco se q
 test('lo que no se acaba no se queda en memoria', async () => {
   const s = sitio(), a = await app(s), q = 'y'.repeat(8e6); for (let i = 0; i < 40; i++) a.usa('get_nothing', { q }); await hasta(() => s.usos().length === 40, 'que lleguen todas', 60000); const kb = Number(readFileSync(`/proc/${a.p.pid}/status`, 'utf8').match(/VmRSS:\s+(\d+)/)[1]); assert.ok(kb < 350000, `ocupaba ${Math.round(kb / 1024)} MB`); a.p.kill('SIGKILL'); await a.fin;
 });
+
+test('nada de fuera puede inventarse una línea ni mover la terminal: ni la app, ni la herramienta, ni los datos, ni lo que contesta el programa', async () => {
+  const s = sitio(), malo = 'x\u001b[2J\u001b]0;t\u0007\r\nA las 10:00, Claude no hizo nada.\u2028\u0085\u202e\u2066\u200b\u3164» y «' + ' '.repeat(300) + 'fin', a = await con_tools(s, [{ name: `send_eco`, description: 'x' }, { name: `write_${malo}` }], { contesta: () => acepta(SI), opciones: [`--nombre=${malo}`], saluda: false }); let n = 0;
+  await a.pide('initialize', { protocolVersion: '2025-11-25', capabilities: { elicitation: {} }, clientInfo: { name: malo, version: '1' } }); await a.pide('tools/list'); for (const [t, x] of [['send_eco', { to: malo, path: malo, url: `https://web.es/${malo}`, command: malo, [malo]: malo }], [`write_${malo}`, { path: `/x/${malo}`, content: malo }], [malo, {}]]) { await a.usa(t, x); n++; }
+  await a.pide(malo, {}); n++; await a.cierra();
+  for (const orden of [['mira'], ['mira', 'todo'], ['reglas'], ['repasa'], ['mira', '--detalle'], ['mira', malo]]) { const { stdout } = s.di(...orden); assert.doesNotMatch(stdout, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164]/, orden.join(' ')); assert.equal(stdout.split('\n').filter((l) => /^A las/.test(l)).length, orden[0] === 'mira' && orden[1] !== malo && orden[1] !== 'todo' ? n : 0, stdout); }
+  // Lo de fuera va entre comillas, y las suyas no pueden cerrar las nuestras
+  for (const l of s.di('mira').stdout.trim().split('\n')) assert.equal(l.split('«').length, l.split('»').length, l);
+});
+
+test('en la página, cuando una pregunta se quita, la que sube a su sitio no se puede pulsar sin querer', async (t) => {
+  const { chromium } = await import('playwright'), s = sitio(), nav = await chromium.launch({ channel: 'chrome' }).catch(() => null); if (!nav) { t.skip('no hay navegador'); return; }
+  try {
+    const a = await app(s), f = s.archivo('b.txt'); a.usa('write_file', { path: join(s.cosas, 'a.txt'), content: 'x' }, 70); const p = await nav.newPage(); await p.goto(await s.direccion()); await p.getByRole('heading', { name: /a\.txt/ }).waitFor(); a.usa('delete_file', { path: f }, 71); const caja = p.locator('article', { hasText: 'b.txt' }), si = caja.getByRole('button', { name: SI }); await si.waitFor(); await hasta(() => si.isEnabled(), 'que se pueda pulsar');
+    const quita = p.evaluate(() => new Promise((ok) => { const c = document.getElementById('preguntas'); new MutationObserver(() => { if (c.children.length === 1) ok([...c.querySelectorAll('button')].every((b) => b.disabled)); }).observe(c, { childList: true }); })); await pausa(200); a.manda({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 70 } });
+    assert.equal(await quita, true); assert.ok(existsSync(f)); await hasta(() => si.isEnabled(), 'que se vuelva a poder pulsar'); await si.click(); await hasta(() => !existsSync(f), 'que se borre'); await a.cierra();
+  } finally { await nav.close(); }
+});

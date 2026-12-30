@@ -64,7 +64,8 @@ priv fn juzga(nombre: str, prefijo: str, ficha: Option<Ficha>, datos: std.json.V
     // «read_file» con un texto para guardar no es solo leer. Buscar un texto sí
     if solo_mira && mira.trae_texto && verbo.to_do != "search" { motivos.push(.TraeTexto) }
     // Una dirección puede llevar datos dentro: pedirla es mandarlos fuera
-    if solo_mira && !mira.cosas.webs.is_empty() { motivos.push(.SaleALaWeb) }
+    let otro_ordenador = mira.todas_las_rutas.any { r => r.starts_with("\\\\") || r.starts_with("//") }
+    if solo_mira && (!mira.cosas.webs.is_empty() || otro_ordenador) { motivos.push(.SaleALaWeb) }
     // Con cosas conocidas que solo miran, un archivo es donde se guarda lo mirado
     if solo_mira && es_conocida(nombre) && nombre != "git_log" && !mira.todas_las_rutas.is_empty() { motivos.push(.TraeTexto) }
     if mira.delicado || mira.todas_las_rutas.any({ r => es_delicado(r) }) { motivos.push(.SitioDelicado) }
@@ -98,7 +99,7 @@ priv fn motivo_dicho(i: Idioma, m: Motivo) -> str {
         .SeEjecutaSolo => di(i, "Lo que se guarda ahí lo ejecuta o lo lee solo otro programa.", "What is kept there is run or read by another program on its own."),
         .RutaRara => di(i, "La ruta está escrita de una forma rara, o son demasiadas para comprobarlas.", "The path is written in a strange way, or there are too many to check."),
         .TraeTexto => di(i, "Se llama como algo que solo mira, pero lleva algo para guardar o enviar.", "It is named like something that only looks, but it carries something to save or send."),
-        .SaleALaWeb => di(i, "Va a pedir una dirección de Internet, y en la dirección pueden ir datos tuyos.", "It is going to ask for an Internet address, and your data can travel in the address."),
+        .SaleALaWeb => di(i, "Pide algo fuera de este ordenador, y en la dirección pueden ir datos tuyos.", "It asks for something outside this computer, and your data can travel in the address."),
         .OrdenDentro => di(i, "Dentro de los datos va una orden que cambia algo.", "The data carries an order that changes something."),
         .PreguntaTodo => di(i, "Has pedido que se pregunte por todo.", "You have asked to be asked about everything."),
     }

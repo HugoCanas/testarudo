@@ -72,7 +72,8 @@ priv fn llega_respuesta(mut t: Testigo, v: std.json.Value, id: std.json.Value, l
     if x.hecho is .Some(_) {
         let _ = anota(t, "acaba", como_acabo(t, x, v), false)
         if dato(r, "resultType") == std.json.Value.Str("input_required") && dato(r, "requestState").as_str() is .Some(marca) && marca.len() <= TOPE_MARCA {
-            if t.siguen.len() >= MUCHAS_A_MEDIAS { let _ = try t.siguen.remove(0) }
+            // La más vieja se olvida: si la app vuelve con ella, se vuelve a preguntar
+            if t.siguen.len() >= MUCHAS_A_MEDIAS { t.siguen = t.siguen.slice(1, t.siguen.len()) }
             // La app volverá con lo que falta: es la misma llamada, y ya está aprobada
             t.siguen.push(Sigue { marca, llamada: x.llamada.clone(), vence: std.sys.Clock.now() + t.a.espera_ns })
         }

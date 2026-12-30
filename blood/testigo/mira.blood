@@ -165,7 +165,8 @@ priv fn nada_apuntado(i: Idioma, b: Busca) -> str {
         "todo" => "",
         _ => di(i, " hoy", " today"),
     }
-    let de = if b.que.is_empty() { "" } else { di(i, " con «${std.text.join(b.que, " ")}»", " with \"${std.text.join(b.que, " ")}\"") }
+    let que = sin_comillas(std.text.join(b.que, " "), 200)
+    let de = if b.que.is_empty() { "" } else { di(i, " con «$que»", " with \"$que\"") }
     di(i, "No hay nada así apuntado$cuando$de.\n", "Nothing like that is written down$cuando$de.\n")
 }
 

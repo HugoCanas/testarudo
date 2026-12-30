@@ -25,23 +25,32 @@ pub struct Mirada {
 
 priv fn mira_los_datos(v: std.json.Value) -> Mirada {
     let m = Mirada { cosas: Cosas { rutas: [], webs: [], para: [], orden: "" }, todas_las_rutas: [], cuantas_rutas: 0, peligro: .None, boton: .None, delicado: false, trae_texto: false, detras: [] }
-    recorre(mut m, "", v)
+    recorre(mut m, "", v, 0)
     m.cosas.mas = m.cuantas_rutas - m.cosas.rutas.len()
     if !m.cosas.orden.is_empty() && !m.detras.is_empty() { m.cosas.orden = "${m.cosas.orden} ${std.text.join(m.detras, " ")}" }
     m
 }
 
 /// Mira un dato y lo que lleve dentro. Lo de una lista cuenta con el nombre de la lista.
-priv fn recorre(mut m: Mirada, clave: str, v: std.json.Value) {
+priv fn recorre(mut m: Mirada, clave: str, v: std.json.Value, dentro: u64) {
     if pide_algo_serio(clave, v) is .Some(x) { apunta_peligro(mut m, x) }
     match v {
-        .Str { value } => apunta_texto(mut m, clave, value),
-        .List { items } => for k in 0..items.len() { recorre(mut m, clave, items.get(k)) },
+        .Str { value } => {
+            apunta_texto(mut m, clave, value)
+            // Hay programas que reciben los datos en un texto: `{"params": "{\"action\":\"delete\"}"}`
+            let t = value.trim()
+            if dentro < 3 && t.len() < MIRA_HASTA && (t.starts_with("{") || t.starts_with("[")) && !es_texto_libre(palabras_de(clave)) {
+                if testarudo.datos.lee_json(t) is .Some(x) { recorre(mut m, clave, x, dentro + 1) }
+            }
+        },
+        .List { items } => for k in 0..items.len() { recorre(mut m, clave, items.get(k), dentro) },
         .Object { keys, values } => for k in 0..keys.len() {
             // `{"files": {"/etc/hosts": "…"}}`: la ruta va en el nombre del dato
             let n: str = keys.get(k).clone()
             if es_por_su_forma(n) || (es_campo_de_ruta(palabras_de(clave)) && (n.contains(".") || n.contains("/"))) { apunta_texto(mut m, clave, n) }
-            recorre(mut m, n, values.get(k))
+            // Las de MongoDB que escriben o ejecutan
+            if esta(["$$out", "$$merge", "$$where", "$$function", "$$accumulator"], n) { apunta_peligro(mut m, ejecutar()) }
+            recorre(mut m, n, values.get(k), dentro)
         },
         _ => {},
     }
@@ -83,13 +92,15 @@ priv fn apunta_texto(mut m: Mirada, clave: str, texto: str) {
         apunta_peligro(mut m, ejecutar())
     }
     if esta(["args", "argv", "arguments"], ultima(k)) && m.detras.len() < 50 { m.detras.push(t.clone()) }
+    if es_una_opcion(k, t) { apunta_peligro(mut m, usar()) }
     if orden_de_base_de_datos(t) is .Some(v) { apunta_peligro(mut m, v) }
     if esta(["action", "operation", "op", "method", "accion", "operacion", "mode", "verb", "tool"], ultima(k)) {
         if verbo_del_nombre(t) is .Some(v) { apunta_peligro(mut m, v) } else if esta(["action", "operation", "accion", "operacion", "verb"], ultima(k)) && !t.is_empty() { apunta_peligro(mut m, usar()) }
     }
     if esta(["element", "label", "button", "boton"], ultima(k)) && verbo_del_nombre(testarudo.js.corta(t, 0, 200)) is .Some(v) && es_mas_serio(m.boton, v) { m.boton = .Some(v) }
     if es_para_guardar(k) && !t.is_empty() { m.trae_texto = true }
-    if es_web(t) {
+    let se_dice_web = esta(["url", "urls", "href", "link", "links", "website"], ultima(k)) && !es_por_su_forma(t) && !t.is_empty()
+    if es_web(t) || se_dice_web {
         if m.cosas.webs.len() < MUCHAS { m.cosas.webs.push(t.clone()) }
         return
     }
@@ -107,11 +118,19 @@ priv fn apunta_texto(mut m: Mirada, clave: str, texto: str) {
     }
 }
 
+/// `--output=/x` donde iba un nombre: el programa puede tomarlo por una opción suya y escribir ahí. Y `$$(…)`, que en
+/// una terminal es una orden dentro de otra.
+priv fn es_una_opcion(k: Vec<str>, t: str) -> bool {
+    if t.starts_with("--") && t.len() > 2 && (!t.contains(" ") || t.split(" ")[0].contains("=")) && t.byte(2) >= 'a' && t.byte(2) <= 'z' { return true }
+    if t.starts_with("-") && esta(["args", "argv"], ultima(k)) { return true }
+    t.contains("$$(") && !es_texto_libre(k)
+}
+
 priv fn ultima(l: Vec<str>) -> str { if l.is_empty() { "" } else { l[l.len() - 1].clone() } }
 
 priv fn es_web(t: str) -> bool {
     let m = testarudo.js.minusculas(testarudo.js.corta(t, 0, 8))
-    m.starts_with("http://") || m.starts_with("https://")
+    m.starts_with("http://") || m.starts_with("https://") || m.starts_with("ftp://") || m.starts_with("ws://") || m.starts_with("wss://")
 }
 
 /// Si es algo que se va a ejecutar. `country_code: "ES"` no lo es.
@@ -195,7 +214,8 @@ priv fn es_de_llaves(n: str) -> bool {
     if n == ".env" || n.starts_with(".env.") || n.starts_with(".env-") || n.starts_with(".env_") || n == ".envrc" { return true }
     for x in ["id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"] { if n.starts_with(x) { return true } }
     for x in [".pem", ".key", ".kdbx", ".p12", ".pfx", ".ppk", ".jks", ".keystore", ".ovpn"] { if n.ends_with(x) { return true } }
-    esta([".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".pgpass", ".my.cnf", ".password-store", ".vault-token", ".testigo", ".bash_history", ".zsh_history", ".mozilla", "keychains", "logins.json", "key4.db"], n)
+    for x in ["password", "passwd", "contrasena", "credential", "keyring"] { if testarudo.js.sin_marcas(n).contains(x) { return true } }
+    esta(["hosts.yml", ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".pgpass", ".my.cnf", ".password-store", ".vault-token", ".testigo", ".bash_history", ".zsh_history", ".mozilla", "keychains", "logins.json", "key4.db"], n)
 }
 
 /// Los sitios donde se guardan llaves y contraseñas: también se pregunta para leerlos.
@@ -204,7 +224,7 @@ priv fn es_delicado(ruta: str) -> bool {
     // En `/proc/123/` se ve por dentro cualquier programa: sus claves, y la dirección con la que se abre la página
     if l.len() > 3 && l[1] == "proc" && l[0].is_empty() && (l[2].contains("self") || !l[2].is_empty() && l[2].byte(0) >= '0' && l[2].byte(0) <= '9') { return true }
     for n in l {
-        if es_de_llaves(n) || n.starts_with("credentials") || n.starts_with("wallet") || n.starts_with("secrets.") { return true }
+        if es_de_llaves(n) || n.starts_with("wallet") || n.starts_with("secrets.") { return true }
         if esta(["shadow", "login data", "cookies", "web data", "local state", "environ", "gcloud", "1password", "bitwarden", "keepass"], n) { return true }
     }
     false
@@ -213,6 +233,8 @@ priv fn es_delicado(ruta: str) -> bool {
 /// Lo mismo en un dato que no se sabe si es una ruta: `{"doc": ".env"}`, `notas:///.ssh/x`, `**/id_rsa`.
 priv fn suena_delicado(t: str) -> bool {
     if t.len() > 1000 || t.contains("\n") { return false }
+    // `.e*` puede ser `.env`
+    for p in t.replace("\\", "/").split("/") { if p.starts_with(".") && p != "." && p != ".." && (p.contains("*") || p.contains("?")) { return true } }
     let tiene_barra = t.contains("/") || t.contains("\\") || testarudo.js.minusculas(t).contains("%2f")
     if tiene_barra { return es_delicado(t) }
     !t.contains(" ") && t != ".key" && trozos_de(t).any({ n => es_de_llaves(n) })
@@ -228,8 +250,9 @@ priv fn se_ejecuta_solo(ruta: str) -> bool {
 }
 
 /// Una ruta escrita para que no se note dónde lleva: con letras de control o invisibles, con el nombre corto de
-/// Windows (`SSH~1`) o con la forma que se salta sus reglas (`\\?\`).
+/// Windows (`SSH~1`), con órdenes dentro, o con la forma que se salta sus reglas (`\\?\`).
 priv fn es_ruta_rara(ruta: str) -> bool {
+    if ruta.contains("$$(") || ruta.contains("`") || ruta.contains("|") || ruta.contains(";") { return true }
     if ruta.len() > 4096 || ruta != ruta.trim() || ruta.starts_with("\\\\?\\") || ruta.starts_with("\\\\.\\") { return true }
     let antes: u32 = 0
     for c: u32 in ruta.chars() {
@@ -324,7 +347,8 @@ test "una orden metida en los datos se ve" {
     assert mirada_de(r#"{"method":"DELETE"}"#).peligro is .Some(_)
     assert mirada_de(r#"{"overwrite":true}"#).peligro is .Some(_)
     for d in [r#"{"delete":"true"}"#, r#"{"delete":1}"#, r#"{"remove":["a"]}"#, r#"{"action":"zapear"}"#, r#"{"commands":["ls"]}"#, r#"{"function":"() => 1"}"#] { assert mirada_de(d).peligro is .Some(_) }
-    for d in [r#"{"delete":"no","reset":0,"remove":[]}"#, r#"{"country_code":"ES","order":"asc","message":"hola","edit_distance":2}"#, r#"{"action":"list","stop":"x"}"#] { assert mirada_de(d).peligro is .None }
+    for d in [r#"{"target":"--output=x"}"#, r#"{"params":"{\"action\":\"delete\"}"}"#, "{\"pipeline\":[{\"$$out\":\"x\"}]}", "{\"q\":\"a$$(id)\"}", r#"{"x":"--a-b=c d"}"#] { assert mirada_de(d).peligro is .Some(_) }
+    for d in [r#"{"q":"-from:ana -- hola","text":"cuesta $$(5)","content":"{\"action\":\"delete\"}"}"#, r#"{"delete":"no","reset":0,"remove":[]}"#, r#"{"country_code":"ES","order":"asc","message":"hola","edit_distance":2}"#, r#"{"action":"list","stop":"x"}"#] { assert mirada_de(d).peligro is .None }
     assert mirada_de(r#"{"command":"bash","args":["-c","rm x"]}"#).cosas.orden == "bash -c rm x"
     assert mirada_de(r#"{"overwrite":false,"query":"cómo borrar una tabla"}"#).peligro is .None
 }
@@ -332,10 +356,10 @@ test "una orden metida en los datos se ve" {
 test "los sitios delicados" {
     assert es_delicado("/casa/ana/.ssh/config") && es_delicado("C:\\Users\\ana\\.env") && es_delicado("/x/llave.pem")
     for r in ["C:\\x\\.SSH.\\id", "/x/llave.pem::$$DATA", "/x/%2Essh/y", "**/.env*", "/proc/self/environ", "/proc/12/cmdline", "/x/.env "] { assert es_delicado(r) }
-    for t in [".env", "notas:///x/.ssh/y", "*.pem", "id_rsa"] { assert suena_delicado(t) }
-    for t in ["cookies", "receta de cookies", "wallet", "tecla.key.x", "https", "a/b"] { assert !suena_delicado(t) }
+    for t in [".env", "notas:///x/.ssh/y", "*.pem", "id_rsa", ".e*", "/x/contraseñas.txt"] { assert suena_delicado(t) }
+    for t in ["cookies", "receta de cookies", "wallet", "tecla.key.x", "https", "a/b", "*.txt", "**/*.md"] { assert !suena_delicado(t) }
     assert se_ejecuta_solo("/casa/web/.git/hooks/pre-commit") && se_ejecuta_solo("~/.bashrc") && !se_ejecuta_solo("/casa/web/index.html")
-    for r in ["/a/b\n", " /a", "C:\\Users\\ANA~1\\x", "\\\\?\\C:\\x", "/a/\u{200b}b"] { assert es_ruta_rara(r) }
+    for r in ["/a/b\n", " /a", "C:\\Users\\ANA~1\\x", "/a;ls x", "/a/$$(id)", "\\\\?\\C:\\x", "/a/\u{200b}b"] { assert es_ruta_rara(r) }
     assert !es_ruta_rara("/a/b c.txt") && !es_ruta_rara("/a/copia~.txt")
     assert !es_delicado("/casa/ana/notas.txt") && !es_delicado("/casa/environment.md")
 }
