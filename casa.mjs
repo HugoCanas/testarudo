@@ -8,6 +8,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { setTimeout as pausa } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { actualiza, hayOtra } from './actualiza.mjs';
 import { abreFuera, AJUSTES, aparte, mata, MIO, SUYO, tira } from './ajustes.mjs';
 import { notifica, olvidalo, pasada, pendientes } from './avisame.mjs';
 import { DATOS, guardaDatos, misDatos, olvida, recordadas, traeLoViejo } from './cuentas.mjs';
@@ -51,7 +52,7 @@ const TIPOS = { '.html': 'text/html; charset=utf-8', '.jpg': 'image/jpeg', '.png
 /** La IA que trae el navegador (la de Chrome o la de Edge): la que piensa es la página, y aquí solo se le pasa la conversación. Es pequeña y no sabe pedir herramientas, así que se le explican. */
 const DEL_NAVEGADOR = (trae) => ({ trae, nombre: di`la IA de tu navegador`, modelo: 'navegador', url: 'http://localhost/navegador', casa: true, sinManos: true, sinOjos: true, memoria: 6000 });
 /** Abre la página. Lo demás se puede cambiar para probarla. */
-export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, papelera = join(suyo, 'papelera'), ias = lasQueHay, encarga = haz, buscaIa = buscaIA, bolsa = () => maletin({ quien: () => 'Testarudo', conVista: () => true, ia: buscaIa, enCasa: true }), cadaCuanto = 60000, alCerrar = () => {}, avisale = notifica, reloj: suReloj = { pon: ponReloj, quita: quitaReloj, puesto }, enWindows = ES_WINDOWS } = {}) {
+export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, papelera = join(suyo, 'papelera'), ias = lasQueHay, encarga = haz, buscaIa = buscaIA, bolsa = () => maletin({ quien: () => 'Testarudo', conVista: () => true, ia: buscaIa, enCasa: true }), cadaCuanto = 60000, alCerrar = () => {}, avisale = notifica, reloj: suReloj = { pon: ponReloj, quita: quitaReloj, puesto }, enWindows = ES_WINDOWS, alDia = { hayOtra, actualiza } } = {}) {
   try { traeLoViejo(join(suyo, 'mio')); } catch (e) { console.log(e.message); }
   const cola = []; let n = 0, lista = await hechos(suyo), falloMovil;
   const pieza = (await readFile(join(AQUI, 'casa.html'), 'utf8')).replace(/npx -y github:\S+ mcp|"npx", "args": \["-y", "github:[^"]+", "mcp"\]/g, (t) => (!AJUSTES.carpeta ? t : t[0] === '"' ? enHtml(`${JSON.stringify(process.execPath)}, "args": [${JSON.stringify(join(AQUI, 'entra.mjs'))}, "mcp"]`) : enHtml(`"${process.execPath}" "${join(AQUI, 'entra.mjs')}" mcp`))); // el que está instalado no necesita bajarse otro
@@ -108,7 +109,7 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
   let sinMovil, filaMovil = Promise.resolve(); const libre = async () => { while (turnos.at(-1)?.va) await pausa(300); };
   const delMovil = async (texto) => { await libre(); const t = { n: ++cuantas, yo: texto, partes: [], movil: true }; let van = 0; const salen = () => { const l = t.partes.slice(van); van = t.partes.length; return l; }; turnos.push(t); await conElMovil(texto, { dime: async (x) => { await enTurno(t, (senal) => conversa().c.pide(x, senal)); return salen(); }, contesta: async (a) => { const { h, fin } = await contesta(a); await fin; return [...(h.vista ? [{ vista: h.vista }] : h.texto ? [{ mal: h.texto }] : []), ...salen()]; }, sigueViva: (id) => habla?.c.espera === id }); };
   const oyeMovil = () => { sinMovil?.abort(); sinMovil = undefined; if (!elMovil()?.pide) return; sinMovil = new AbortController(); encargos((x) => { filaMovil = filaMovil.then(() => delMovil(x)).catch((e) => console.log(e.message)); }, { senal: sinMovil.signal }).catch((e) => console.log(e.message)); };
-  let suya; const s = servidor(async (q, r) => {
+  let suya, poniendo = false; const s = servidor(async (q, r) => {
     const da = (x, c = 200) => r.writeHead(c, { 'content-type': 'application/json' }).end(JSON.stringify(x)), mal = (fallo) => da({ fallo }, 400), yo = `127.0.0.1:${s.address().port}`;
     if (q.headers.host !== yo || (q.headers.origin && q.headers.origin !== `http://${yo}`)) return r.writeHead(403).end(); // solo esta página, no otra que esté abierta en el navegador
     const { pathname } = new URL(q.url, 'http://x'), reto = /^\/soy\/([\da-f]{32})$/.exec(pathname)?.[1]; if (reto) return r.end(firma(reto, s.address().port));
@@ -195,7 +196,11 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
     else if (ruta === '/para') { const t = cola.find((x) => x.n === a.n); if (t && !t.acaba && t.senal) { t.senal.abort(); if (t.r) { await (t.r.deja ?? t.r.cierra)?.(); cola.splice(cola.indexOf(t), 1); } } else if (t && !t.acaba) mata(t.h.pid); else if (t) cola.splice(cola.indexOf(t), 1); }
     else if (ruta === '/abre') { const hay = hecho && (await readdir(hecho.carpeta).catch(() => undefined)), pdf = hay?.find((x) => x.endsWith('.pdf')); if (!hay || (a.que === 'pdf' && !pdf)) return mal(di`Eso ya no está.`); abreFuera(a.que === 'pdf' ? join(hecho.carpeta, pdf) : hecho.carpeta); }
     else if (ruta === '/quita') { if (!hecho) return mal(di`Eso ya no está.`); await mkdir(papelera, { recursive: true }); await rename(hecho.carpeta, join(papelera, hecho.id.replace('/', '-'))); lista = await hechos(suyo); } // no se borra: se aparta
-    else if (ruta === '/cierra') { r.on('finish', () => { cierra(); alCerrar(); }); return da({}); }
+    else if (ruta === '/version') return da(await alDia.hayOtra());
+    else if (ruta === '/actualiza') { // solo la versión que se le acaba de enseñar
+      if (!/^[\da-f]{40}$/.test(a.sha ?? '')) return mal('?'); if (poniendo) return mal(di`Ya está en ello.`); if (turnos.at(-1)?.va || cola.some((t) => !t.acaba)) return mal(di`Estoy haciendo algo, y se quedaría a medias. Espera a que acabe, o páralo.`);
+      poniendo = true; try { return da(await alDia.actualiza({ sha: a.sha })); } catch (e) { return mal(e.message); } finally { poniendo = false; }
+    } else if (ruta === '/cierra') { r.on('finish', () => { cierra(); alCerrar(); }); return da({}); }
     else return r.writeHead(404).end();
     return da(estado());
   });

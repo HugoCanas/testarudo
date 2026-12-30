@@ -271,6 +271,16 @@ it('antes de que una foto salga del ordenador se pregunta en la página, una vez
     sabe = true; await p.reload(); await p.locator('.quien').waitFor(); await p.locator('.la-foto').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer }); await puesta.getByText('se le manda, como me dijiste').waitFor(); await puesta.getByRole('button', { name: 'No mandarle más fotos' }).waitFor(); assert.deepEqual(fallos, []);
   } finally { await n.close(); c.cierra(); }
 });
+it('desde la página se busca una versión nueva: dice de dónde viene, no hace nada sin el sí y, si falla, lo cuenta', async () => {
+  const sha = 'a'.repeat(40), pide = []; let hay = { estado: 'nueva', sha, pagina: 'https://github.com/x/y/tree/z', dice: 'Hay una versión del 3 de enero.\nLa saco de github.com/x/y.' }, falla = true;
+  const { c } = await conGuias([], { alDia: { hayOtra: async () => { pide.push('mira'); return hay; }, actualiza: async (x) => { pide.push(x); if (falla) throw new Error('No ha podido ser, y no he cambiado nada'); return { dice: 'Hecho. Cierra Testarudo y vuelve a abrirlo.' }; } } }), n = await lanza();
+  try {
+    const p = await n.newPage(); p.setDefaultTimeout(15000); await p.goto(c.url); await p.locator('.quien').waitFor(); assert.deepEqual(pide, [], 'no mira nada hasta que se lo piden'); const b = p.getByRole('button', { name: 'Buscar una versión nueva' }), d = p.getByRole('dialog'), si = d.getByRole('button', { name: 'Ponerla' });
+    await b.click(); await d.getByText('La saco de github.com/x/y.').waitFor(); await d.getByRole('button', { name: 'Cerrar' }).click(); await d.waitFor({ state: 'hidden' }); assert.deepEqual(pide.splice(0), ['mira']);
+    await b.click(); await si.click(); await d.getByRole('alert').getByText('no he cambiado nada').waitFor(); assert.deepEqual(pide.splice(0), ['mira', { sha }]); falla = false; await si.click(); await d.getByText('Hecho. Cierra Testarudo').waitFor(); assert.equal(await si.isVisible(), false); await d.getByRole('button', { name: 'Cerrar' }).click();
+    hay = { estado: 'privado', pagina: hay.pagina, dice: 'No puedo mirar si hay otra versión' }; await b.click(); await d.getByText('No puedo mirar').waitFor(); assert.equal(await si.isVisible(), false); assert.equal(await d.getByRole('link').getAttribute('href'), hay.pagina); pide.length = 0; assert.ok((await manda(c, 'actualiza', { sha: 'main; rm' })).fallo); assert.deepEqual(pide, []);
+  } finally { await n.close(); c.cierra(); }
+});
 it('se pone una foto eligiéndola, pegándola o arrastrándola: se dice quién la va a mirar, y si no puede, antes de pedirlo', async () => {
   const oye = [], ia = { nombre: 'Otra', modelo: 'ojitos:4b', url: 'http://localhost:1/v1', casa: true, memoria: 16000, ojos: true, trae: async (_, b) => { oye.push(b); return { estado: 200, texto: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'Pone <b>HOLA</b>.' } }] }) }; } }; let modelos = [{ id: 'ojitos:4b', manos: true, ojos: true }];
   const { c } = await conGuias([], { ias: async () => [{ nombre: 'Ollama', url: ia.url, modelos }], buscaIa: async () => ia }), n = await lanza(), fallos = [];

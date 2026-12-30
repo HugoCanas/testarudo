@@ -108,7 +108,9 @@ dialog label.marca{display:flex;gap:.6rem;align-items:start;font-weight:400}dial
 <p class="otra" id="solo" hidden><label><input type="checkbox" id="siempre"> {{Hacerlo también cuando Testarudo esté cerrado}}</label></p>
 <section id="marcha" hidden><h2 tabindex="-1">{{En marcha}}</h2><ul class="lista marcha"></ul></section>
 <section id="hechos" hidden><h2 tabindex="-1">{{Lo que ya has hecho}}</h2><ul class="lista"></ul><div><p class="otra"><button type="button" id="mios">{{Tus datos guardados}}</button></p><p class="mal" role="alert" hidden></p></div></section>
-<p class="otra" id="adios"><span>{{Puedes cerrar esta pestaña: Testarudo sigue en marcha, pendiente de lo que le has pedido.}}</span> <button type="button" id="cierra">{{Cerrar Testarudo}}</button></p>
+<p class="otra" id="adios"><span>{{Puedes cerrar esta pestaña: Testarudo sigue en marcha, pendiente de lo que le has pedido.}}</span> <button type="button" id="cierra">{{Cerrar Testarudo}}</button> <button type="button" id="busca-nueva">{{Buscar una versión nueva}}</button></p>
+<dialog id="d-nueva" aria-labelledby="t-nueva"><form method="dialog"><h2 id="t-nueva">{{Poner Testarudo al día}}</h2><p class="que" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></p><p class="ir" hidden><a target="_blank" rel="noreferrer">{{Abrir su página en GitHub}}</a></p>
+  <p class="mal" role="alert" hidden></p><div class="botones"><button class="si" hidden>{{Ponerla}}</button><button type="button" class="no">{{Cerrar}}</button></div></form></dialog>
 <p class="oido" id="dice" role="status"></p>
 </main><script type="module">
 /*DI*/
@@ -348,6 +350,15 @@ for (const d of document.querySelectorAll('dialog')) {
   d.querySelector('[type=file]')?.addEventListener('change', async (ev) => { const [f] = ev.target.files; if (f) d.querySelector('[name=aviso]').value = await f.text(); });
   d.addEventListener('submit', async (ev) => { ev.preventDefault(); const f = ev.target; if (await manda('haz', { que: f.dataset.que, ...Object.fromEntries([...f.elements].filter((e) => e.name).map((e) => [e.name, e.value])) }, d)) { d.close(); $('#marcha').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } });
 }
+/** Solo mira en GitHub cuando la persona lo pide, y no cambia nada hasta que dice que sí. */
+let nueva; $('#busca-nueva').addEventListener('click', async () => {
+  const d = $('#d-nueva'), que = d.querySelector('.que'), si = d.querySelector('.si'), ir = d.querySelector('.ir'); nueva = undefined; si.hidden = ir.hidden = true; que.textContent = di`Miro en GitHub si hay una versión más nueva…`; mal('', d); d.showModal(); const r = await trae('version', d, conDatos({})); if (!r) { que.textContent = ''; return; } if (!r.ok) { que.textContent = ''; mal(r.j.fallo, d); return; }
+  que.textContent = r.j.dice; nueva = r.j.estado === 'nueva' ? r.j : undefined; si.hidden = !nueva; ir.hidden = !['privado', 'suelta', 'nueva'].includes(r.j.estado); ir.querySelector('a').href = r.j.pagina; if (nueva) si.focus();
+});
+$('#d-nueva').addEventListener('submit', async (ev) => {
+  ev.preventDefault(); ev.stopImmediatePropagation(); const d = $('#d-nueva'), si = d.querySelector('.si'), que = d.querySelector('.que'); if (!nueva || si.disabled) return; si.disabled = true; mal('', d); que.textContent = di`La descargo y compruebo que arranca. Puede tardar unos minutos.`;
+  const r = await trae('actualiza', d, conDatos({ sha: nueva.sha })); si.disabled = false; if (r?.ok) { que.textContent = r.j.dice; si.hidden = true; d.querySelector('.no').focus(); } else { que.textContent = nueva.dice; if (r) mal(r.j.fallo, d); }
+});
 $('#cierra').addEventListener('click', async () => { if ($('.marcha .gira') && !confirm(di`Está haciendo algo, y se quedará a medias. ¿Lo cierro?`)) return; const r = await trae('cierra', undefined, conDatos({})); if (r?.ok) { clearTimeout(reloj); mira(); scrollTo({ top: 0 }); } });
 mira(); quien();
 </script></body></html>
