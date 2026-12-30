@@ -183,3 +183,23 @@ priv fn lo_que_cuesta(ollama: bool, j: std.json.Value) -> std.json.Value {
 priv fn en_milesimas(j: std.json.Value, k: str) -> std.json.Value {
     testarudo.js.de_decimal((testarudo.datos.numero_de(j, k) ?? 0.0) / 1000000.0)
 }
+
+/// Contesta siempre lo mismo.
+layer Fija(estado: u16, texto: str): Red {
+    fn pide(_url: str, _cuerpo: std.json.Value, _llave: str, _tope_ms: u64) -> Respuesta fails { testarudo.js.Fallo } {
+        Respuesta { estado, texto: texto.clone() }
+    }
+}
+
+test "si la IA se queja de lo mismo aunque ya no se le mande, no se repite para siempre" {
+    let ia = Ia.new(testarudo.datos.lee_json(r#"{"url":"http://127.0.0.1:1/v1","nombre":"X","modelo":"q"}"#) ?? .Null)
+    let m = testarudo.datos.en_lista(testarudo.datos.lee_json(r#"[{"role":"user","content":"hola"}]"#) ?? .Null)
+    let p = Peticion { mensajes: move m, herramientas: [], forma: .Null, tope: 10.0, suelta: 0.2 }
+    provide { Fija(400, "temperature no vale") } {
+        match try turno(mut ia, p) {
+            .Ok(_) => assert false,
+            .Err(testarudo.js.Fallo { mensaje }) => assert mensaje == "X: temperature no vale",
+        }
+    }
+    assert ia.quita == ["temperature"]
+}
