@@ -81,36 +81,49 @@ priv fn es_virama(c: u32) -> bool {
 
 priv fn es_arabe(c: u32) -> bool { c >= 0x620 && c <= 0x6ff }
 
-/// Hebreo, árabe y lo que se escribe de derecha a izquierda.
+/// Hebreo, árabe y lo demás que se escribe de derecha a izquierda. Los tramos de Unicode donde están.
+const AL_REVES: [(u32, u32); 5] = [(0x590, 0x8ff), (0xfb1d, 0xfdff), (0xfe70, 0xfeff), (0x10800, 0x10fff), (0x1e800, 0x1efff)]
+
 priv fn va_al_reves(c: u32) -> bool {
-    testarudo.js.es_letra(c) && ((c >= 0x590 && c <= 0x8ff) || (c >= 0xfb1d && c <= 0xfdff) || (c >= 0xfe70 && c <= 0xfeff))
+    for (desde, hasta) in AL_REVES { if c >= desde && c <= hasta { return testarudo.js.es_letra(c) } }
+    false
 }
 
-/// Un trozo que se lee de derecha a izquierda no puede llevar letras de las otras, y tiene que acabar en una de las
-/// suyas o en un número: si no, en pantalla saldría en otro orden. Como hace Node, los que empiezan por una letra de
-/// izquierda a derecha no se miran.
+/// Un trozo no puede mezclar letras que se leen a un lado y al otro: en pantalla saldría en otro orden, y es una forma
+/// de engañar.
 priv fn van_al_mismo_lado(s: str) -> bool {
-    for trozo in s.split(".") { if !es_trozo_seguido(trozo) { return false } }
+    for trozo in s.split(".") {
+        let letras: Vec<u32> = [c for c: u32 in trozo.chars() if !testarudo.js.es_marca(c)]
+        if hay_al_reves(letras) && !(if es_de_aqui(letras[0]) { es_seguido(letras) } else { es_seguido_al_reves(letras) }) {
+            return false
+        }
+    }
     true
 }
 
-priv fn es_trozo_seguido(trozo: str) -> bool {
-    let al_reves = false
-    let otras = false
-    let nuestras_cifras = false
-    let suyas_cifras = false
-    let acaba_bien = false
-    let primera = true
-    for c: u32 in trozo.chars() {
-        let suya = va_al_reves(c)
-        let de_aqui = testarudo.js.es_letra(c) && !suya
-        if primera && de_aqui { return true }
-        primera = false
-        al_reves = al_reves || suya
-        otras = otras || de_aqui
-        nuestras_cifras = nuestras_cifras || testarudo.js.es_cifra(c)
-        suyas_cifras = suyas_cifras || (c >= 0x660 && c <= 0x669)
-        if !testarudo.js.es_marca(c) { acaba_bien = suya || testarudo.js.es_numero(c) }
+/// Una letra que se lee de izquierda a derecha.
+priv fn es_de_aqui(c: u32) -> bool { testarudo.js.es_letra(c) && !va_al_reves(c) }
+
+/// Las cifras con las que se escriben los números en árabe.
+priv fn es_cifra_arabe(c: u32) -> bool { c >= 0x660 && c <= 0x669 }
+
+priv fn hay_al_reves(l: Vec<u32>) -> bool {
+    for c in l { if va_al_reves(c) || es_cifra_arabe(c) { return true } }
+    false
+}
+
+/// Si empieza por una letra de izquierda a derecha, las otras no valen. A Node se le escapa la última, y aquí igual.
+priv fn es_seguido(l: Vec<u32>) -> bool { !hay_al_reves(l.slice(0, l.len() - 1)) }
+
+/// Si no, no valen las de izquierda a derecha ni mezclar cifras, y tiene que acabar en letra o en número.
+priv fn es_seguido_al_reves(l: Vec<u32>) -> bool {
+    let nuestras = false
+    let arabes = false
+    for c in l {
+        if es_de_aqui(c) { return false }
+        nuestras = nuestras || testarudo.js.es_cifra(c)
+        arabes = arabes || es_cifra_arabe(c)
     }
-    !al_reves || (!otras && acaba_bien && !(nuestras_cifras && suyas_cifras))
+    let ultima = l[l.len() - 1]
+    (va_al_reves(ultima) || testarudo.js.es_numero(ultima)) && !(nuestras && arabes)
 }
