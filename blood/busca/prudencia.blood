@@ -45,5 +45,5 @@ priv fn es_del_ordenador(carpeta: str) -> bool {
     false
 }
 
-/// Si esa ruta está dentro de la carpeta, o es ella.
+/// Si esa ruta está dentro de la carpeta, o es ella. Solo mira cómo está escrita: los `..` y los enlaces se quitan antes.
 priv fn cuelga_de(ruta: str, carpeta: str) -> bool { ruta == carpeta || std.path.is_under_in(std.path.host_flavor(), ruta, carpeta) }

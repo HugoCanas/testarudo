@@ -1,0 +1,129 @@
+namespace testarudo.busca
+
+/// Lo que se saca de un archivo con ese nombre y ese contenido.
+priv fn de_archivo(nombre_: str, d: [u8]) -> Leido { lee_formato(formato_de(nombre_) ?? .Texto, std.bytes.Bytes.from_vec(d.to_vec())) }
+
+priv fn textos(l: Leido) -> str { std.text.join([x.texto.clone() for x in l.trozos], " / ") }
+
+test "las letras, estén guardadas como estén" {
+    let windows: [u8; 9] = ['a', 0xf1, 'o', ' ', '3', ' ', 0x80, '.', ' ']
+    assert textos(de_archivo("a.txt", windows)) == "año 3 €."
+    let dieciseis: [u8; 8] = [0xff, 0xfe, 'a', 0, 0xf1, 0, 'o', 0]
+    assert textos(de_archivo("a.txt", dieciseis)) == "año"
+    // Le falta la mitad de la última letra
+    assert textos(de_archivo("a.txt", dieciseis[..7])).starts_with("añ")
+    let basura: [u8; 12] = [0, 1, 2, 3, 0, 200, 0, 7, 8, 0, 14, 15]
+    assert de_archivo("a.txt", basura).falta != .Nada
+}
+
+test "de una web, lo que se ve" {
+    let l = de_archivo("a.html", "<title>Mi casa</title><script>no()</script><h1>Uno &amp; dos</h1><p>Hola<br>t&uacute;</p><table><tr><td>a<td>b</table>")
+    assert l.titulo == "Mi casa"
+    let t = textos(l)
+    assert t.contains("Uno & dos") && t.contains("tú") && t.contains("a | b") && !t.contains("no()")
+}
+
+test "una web cortada por cualquier sitio no hace caer al que lee" {
+    let t = "<!-- x --><title>a</title><p class=\"b>\">c &lt; d</p><script>1</script></"
+    for i in 0..t.len() + 1 { assert de_archivo("a.html", std.bytes.of_str(t)[..i]).trozos.len() <= 4 }
+}
+
+test "de un correo, quién, de qué y el texto" {
+    let t = "From: =?utf-8?Q?Jos=C3=A9?= <jose@a.test>\r\nSubject: =?iso-8859-1?B?TWHxYW5h?=\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nLlega ma=C3=B1ana a las=\r\n ocho.\r\n"
+    let l = de_archivo("a.eml", t)
+    assert l.titulo == "Mañana" && textos(l).contains("José") && textos(l).contains("Llega mañana a las ocho.")
+}
+
+test "las contraseñas se tapan" {
+    let t = textos(de_archivo("a.txt", "Usuario: ana\nContraseña: Gatito-77\nPIN: 4821"))
+    assert t.contains("ana") && t.contains("•••") && !t.contains("Gatito") && !t.contains("4821")
+    assert lleva_una_llave(de_archivo("a.txt", "-----BEGIN RSA PRIVATE KEY-----\nabc"))
+}
+
+test "dónde no se mira" {
+    assert no_se_entra("node_modules")
+    assert no_se_entra(".ssh")
+    assert !no_se_entra("Facturas")
+    assert es_secreto(".env")
+    assert es_secreto("id_rsa")
+    assert es_secreto("Mis contraseñas.docx")
+    assert es_secreto("llave.pem")
+    assert !es_secreto("garantia.txt")
+    assert es_del_ordenador("/")
+    assert es_del_ordenador("/etc")
+    assert !es_del_ordenador("/home/ana/Documentos")
+    assert cuelga_de("/casa/a/b.txt", "/casa/a")
+    assert !cuelga_de("/casa/ab.txt", "/casa/a")
+}
+
+/// Un índice con esos documentos, sin pasar por el disco.
+priv fn indice_de(docs: [(str, str)]) -> Indice needs { std.sys.Random } fails { std.sys.IoError } { Indice { partes: [una_parte_de(docs)?], cuando: 0 } }
+
+priv fn una_parte_de(docs: [(str, str)]) -> Parte needs { std.sys.Random } fails { std.sys.IoError } {
+    de_octetos(octetos_de(docs)?, 1) ?? fail std.sys.IoError { path: "", kind: .Invalid }
+}
+
+priv fn octetos_de(docs: [(str, str)]) -> std.bytes.Bytes needs { std.sys.Random } fails { std.sys.IoError } {
+    let t = taller_nuevo()?
+    let vacias = las_vacias()
+    for (ruta, texto) in docs {
+        let f = Ficha { ruta: ruta.clone(), len: 1, sello: -5, falta: .Nada, largo: 0, paginas_sin_leer: 2 }
+        apunta(mut t, vacias, f, de_archivo(ruta, texto), "/d")
+    }
+    en_octetos(t)
+}
+
+test "el índice se guarda, se abre y dice en qué documentos sale cada palabra" {
+    provide { std.sys.Host } {
+        let p = una_parte_de([("/d/uno.txt", "gato perro gato"), ("/d/Casa/dos.txt", "perros"), ("/d/tres.txt", "pez")])?
+        assert p.fichas.len() == 3 && p.fichas[1].ruta == "/d/Casa/dos.txt" && p.fichas[0].sello == -5 && p.fichas[0].paginas_sin_leer == 2
+        let sale: Vec<str> = []
+        cada_uno(la_lista_de(p, raiz_de("perro"))) { doc, veces, _ => sale.push("$doc:$veces") }
+        cada_uno(la_lista_de(p, raiz_de("gato"))) { doc, veces, _ => sale.push("$doc:$veces") }
+        cada_uno(la_lista_de(p, raiz_de("casa"))) { doc, _, donde => sale.push("$doc en $donde") }
+        assert std.text.join(sale, " ") == "0:1 1:1 0:2 1 en $EN_CARPETA"
+        assert la_lista_de(p, "zzz").is_empty()
+    }
+}
+
+test "un índice cortado o cambiado no se abre" {
+    provide { std.sys.Host } {
+        let b = octetos_de([("/d/uno.txt", "gato perro")])?
+        for i in 0..b.len() {
+            assert de_octetos(std.bytes.Bytes.from_vec(b.view_of()[..i].to_vec()), 1) is .None
+            let otro = b.view_of().to_vec()
+            otro[i] = otro[i] ^ 1
+            assert de_octetos(std.bytes.Bytes.from_vec(move otro), 1) is .None
+        }
+    }
+}
+
+/// El primero de los posibles, o nada.
+priv fn mejor(x: Indice, q: str) -> str {
+    let l = los_posibles(x, entiende(q, x, las_vacias()))
+    if l.is_empty() { "" } else { x.partes[0].fichas[l[0].doc].ruta.clone() }
+}
+
+test "se entiende la pregunta aunque esté mal escrita" {
+    provide { std.sys.Host } {
+        let x = indice_de([("/d/lavadora.txt", "La garantía de la lavadora"), ("/d/coche.txt", "El seguro del coche")])?
+        assert mejor(x, "¿dónde estaba lo de la GARANTIA de la labadora?") == "/d/lavadora.txt"
+        assert mejor(x, "los coches") == "/d/coche.txt" && mejor(x, "dromedario") == ""
+    }
+}
+
+test "una IA solo puede ser de este ordenador" {
+    assert es_de_aqui("http://127.0.0.1:11434/v1") && es_de_aqui("http://localhost:1234") && es_de_aqui("http://[::1]:80/v1")
+    for x in ["https://ia.test/v1", "http://127.0.0.1.ia.test:80", "http://127.0.0.1:80@ia.test/", "http://localhost.ia.test:1", "http://192.168.1.4:80", "http://127.0.0.1:/", ""] { assert !es_de_aqui(x) }
+}
+
+priv fn vale(dice: str) -> bool {
+    lo_que_vale_de(dice, "¿cuándo?", ["caldera.txt: Toca el 3 de octubre de 2027.", "otro.txt: Nada."], "ia") is .Dice { .. }
+}
+
+test "de lo que dice la IA solo vale lo que sale en las frases" {
+    assert vale(r#"{"esta":true,"respuesta":"El 3 de octubre de 2027","citas":[1]}"#)
+    assert vale("```json\n{\"esta\":true,\"respuesta\":\"En octubre\",\"citas\":[1,1]}\n```")
+    for x in [r#"{"esta":true,"respuesta":"El 4 de octubre","citas":[1]}"#, r#"{"esta":true,"respuesta":"El 3","citas":[2]}"#, r#"{"esta":true,"respuesta":"En octubre","citas":[]}"#, r#"{"esta":true,"respuesta":"En octubre","citas":[3]}"#, r#"{"esta":true,"respuesta":"","citas":[1]}"#, "}{", "", "sí"] { assert !vale(x) }
+    assert lo_que_vale_de(r#"{"esta":false}"#, "", [], "ia") is .NoEsta { .. }
+}

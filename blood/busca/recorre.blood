@@ -60,5 +60,5 @@ priv fn sello_de(s: std.sys.Stat) -> i64 { s.modified.ns ^ (s.changed.ns.wrappin
 priv fn abre_documento(ruta: str, carpetas: Vec<str>) -> std.bytes.Bytes needs { std.sys.Fs } fails { std.sys.IoError } {
     let donde = std.sys.Fs.resolve(std.path.parent(ruta) ?? "/")?
     if !carpetas.any({ c => cuelga_de(donde, c) }) { fail std.sys.IoError { kind: .Denied, path: ruta.clone() } }
-    std.sys.Fs.read_regular_bounded_nofollow(ruta, TOPE_ARCHIVO)?
+    std.sys.Fs.read_regular_bounded_nofollow(std.path.join(donde, std.path.file_name(ruta) ?? ""), TOPE_ARCHIVO)?
 }
