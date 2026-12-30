@@ -483,7 +483,7 @@ namespace Testarudo {
         case "delante": if (!Programa.Da(d, "sin", false)) Delante(De(d)); Comprueba(d, null); break;
         case "clic": var p = Donde(d); var dicho = Programa.Da<string>(d, "nombre", null); if (dicho != null && Mira.Limpio(Cual(d).Current.Name) != dicho) throw new Exception("eso ha cambiado"); if (Parado) throw new Exception("parado"); Comprueba(d, p); Teclas.Clic(p, Programa.Da(d, "derecho", false), Programa.Da(d, "veces", 1)); sale = new[] { p.X, p.Y }; break;
         case "arrastra": var de = Donde(d); var a = Donde((Dictionary<string, object>)d["a"]); Win.SetCursorPos(de.X, de.Y); Thread.Sleep(60); Teclas.Baja(); for (var i = 1; i <= 12; i++) { Win.SetCursorPos(de.X + (a.X - de.X) * i / 12, de.Y + (a.Y - de.Y) * i / 12); Thread.Sleep(20); } Thread.Sleep(80); Teclas.Suelta(); break;
-        case "teclas": if (Parado) throw new Exception("parado"); Comprueba(d, null); SinClave(d); Teclas.Pulsa((string)d["texto"]); break;
+        case "teclas": if (Parado) throw new Exception("parado"); Comprueba(d, null); SinClave(d); Vigila(d)(true); Teclas.Pulsa((string)d["texto"]); break;
         case "letras": Comprueba(d, null); SinClave(d); if (Programa.Da(d, "teclado", false)) Teclas.Teclea((string)d["texto"], Programa.Da(d, "cada", 0), Vigila(d)); else Teclas.Escribe((string)d["texto"], Programa.Da(d, "cada", 0), Vigila(d)); break;
         case "rueda": var en = Donde(d); Comprueba(d, en); Teclas.Rueda(en, Programa.Da(d, "cuanto", -5)); sale = new[] { en.X, en.Y }; break;
         case "puntero": Win.Punto q; Win.GetCursorPos(out q); sale = new { punto = new[] { q.X, q.Y }, portapapeles = Win.GetClipboardSequenceNumber() }; break;
