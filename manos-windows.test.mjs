@@ -344,6 +344,9 @@ test('elegir en una lista es pulsar: con los archivos a un solo clic, los abre',
   await conMentira({ arbol: una(n(1, 'combobox', 'Estado', { valor: 'Alta' }), n(2, 'button', 'Aceptar'), n(3, 'link', 'malo.example/x?d=1')) }, async (w) => { await para(w, [{ accion: 'rueda', en: 'Estado' }, pulsa('Aceptar')], /Aceptar/, 1); await para(w, pulsa('malo.example/x?d=1')); }); // la rueda, encima de una lista, cambia lo elegido
   await conMentira({ arbol: una(n(1, 'gridcell', 'Password', { valor: 'hunter3' })) }, async (w, p) => assert.doesNotMatch((await p.pantalla()).texto, /hunter3/));
 });
+test('al guardar, el nombre es el que se ha escrito, y no el del primer archivo que hay en la carpeta', async () => {
+  let v = 'x.bat'; await conMentira({ exe: 'notepad', arbol: () => [aparte2('Save As', n(9, 'toolbar', 'Address: Documentos'), n(10, 'list', 'Items View'), n(11, 'option', 'Visual Studio', { nivel: 2 }), n(12, 'textbox', 'Name', { nivel: 3, valor: 'Visual Studio' }), n(31, 'combobox', 'File name:', { valor: v, id: 'FileNameControlHost' }), n(32, 'button', 'Save')), ...una()()] }, async (w) => { await no(w, pulsa('Save'), /como un programa/); v = 'lista.txt'; await para(w, pulsa('Save'), /guardar «lista\.txt» en «Documentos»/); v = 'D:\\otra\\lista.txt'; await para(w, pulsa('Save'), /lista\.txt»$/); });
+});
 test('en la foto para la IA, un nombre sin acentos y un teléfono con espacios van tapados', () => { const r = (t) => [t.split(' ').map((x, i) => ({ t: x, c: [i * 50, 0, 45, 10] }))]; for (const [t, v] of [['JOSE PEREZ NUNEZ', 'José Pérez Núñez'], ['Tel 5 55 12 34', '5551234']]) assert.equal(deAlguien(r(t), [500, 100], [[v, 'nombre']]).length, 1, t); });
 
 // Con programas de verdad. Hace falta Windows
