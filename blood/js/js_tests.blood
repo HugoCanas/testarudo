@@ -62,3 +62,9 @@ test "sumar dias pasa de mes y de ano" {
     assert en_iso(momento_de(z, p)) == "2027-01-02T00:00:00.000Z"
     assert partes_de(z, 0).semana == 4
 }
+
+test "sin la u, un emoji cuenta por dos, como en JavaScript" {
+    assert !regla(r"^a[^.]{0,3}b$", "").prueba("a😀😀b")
+    assert regla(r"^a[^.]{0,4}b$", "").prueba("a😀😀b")
+    assert regla(r"^a..b$", "u").prueba("a😀😀b")
+}

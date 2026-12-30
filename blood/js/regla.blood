@@ -9,6 +9,8 @@ pub struct Regla {
     priv motor: regex.PcreMatcher
     /// Con la `i` y sin la `u`, JavaScript no junta algunas letras raras que Blood sí: se le esconden.
     priv esconde: bool
+    /// Sin la `u`, para JavaScript un emoji son dos letras: se le enseñan dos.
+    priv dobla: bool
 }
 
 /// Lo que se ha encontrado: de qué octeto a cuál, y lo mismo de cada grupo. El grupo 0 es todo.
@@ -38,7 +40,8 @@ pub fn regla_de_fuera(patron: str, banderas: str) -> Regla fails { Fallo } {
     let motor = try { regex.compile_pcre_with(traducido, regex.PcreOptions { case_insensitive: mayus })? } catch {
         regex.Refused { why, .. } => fail Fallo { mensaje: "Expresión mal escrita: $why" },
     }
-    Regla { motor, esconde: mayus && !banderas.contains("u") }
+    let sin_u = !banderas.contains("u")
+    Regla { motor, esconde: mayus && sin_u, dobla: sin_u && !tiene_dobles(patron) }
 }
 
 /// Las letras que en Unicode son la pareja de otra más corriente (`ſ` de `s`), y por cuál se cambian para que
@@ -48,13 +51,39 @@ priv fn escondidas(s: str) -> str {
     s.replace("ſ", "ƻ").replace("\u{212a}", "ℵ").replace("\u{212b}", "ℵ").replace("\u{2126}", "ℵ").replace("ẞ", "ℵ")
 }
 
+/// Si hay alguna letra de las que en JavaScript ocupan dos, como los emoji: son las de cuatro octetos.
+priv fn tiene_dobles(s: str) -> bool {
+    for c: u32 in s.chars() { if c > 0xffff { return true } }
+    false
+}
+
+/// Cada emoji, cambiado por dos letras que no existen y que juntas ocupan lo mismo: así `.{0,5}` cuenta como en
+/// JavaScript y nada cambia de sitio.
+priv fn doblada(s: str) -> str {
+    if !tiene_dobles(s) { return s.clone() }
+    let r = ""
+    for c: u32 in s.chars() { if c > 0xffff { r.push("\u{378}\u{379}") } else { pon_letra(mut r, c) } }
+    r
+}
+
+/// El principio de la letra en la que cae `at`. Solo se mueve si JavaScript habría partido un emoji por la mitad.
+priv fn en_letra(s: str, at: u64) -> u64 {
+    let i = at
+    while i < s.len() && !s.is_char_boundary(i) { i -= 1 }
+    i
+}
+
+priv fn en_letras(s: str, g: regex.Span) -> regex.Span { regex.Span { lo: en_letra(s, g.lo), hi: en_letra(s, g.hi) } }
+
 /// El primer sitio donde se cumple, empezando a mirar en el octeto `at`.
 pub fn Regla.busca_desde(r: Regla, s: str, at: u64) -> Option<Hallazgo> {
     let visto = if r.esconde { escondidas(s) } else { s.clone() }
+    if r.dobla { visto = doblada(visto) }
     match try r.motor.try_captures_at(visto, at) {
         .Ok(.Some(grupos)) => {
-            let todo = grupos[0] ?? regex.Span { lo: at, hi: at }
-            .Some(Hallazgo { desde: todo.lo, hasta: todo.hi, grupos: grupos.clone() })
+            let suyos: Vec<Option<regex.Span>> = [if g is .Some(x) { .Some(en_letras(s, x)) } else { .None } for g in grupos]
+            let todo = suyos[0] ?? regex.Span { lo: at, hi: at }
+            .Some(Hallazgo { desde: todo.lo, hasta: todo.hi, grupos: suyos })
         },
         .Ok(.None) => .None,
         .Err(_) => {
