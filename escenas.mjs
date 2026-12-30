@@ -53,7 +53,7 @@ export function escenario() {
 /** La guía con lo que se le ha cambiado al retocarla: textos, pasos que se quitan y trozos que se tapan. */
 export const conCambios = (g, x) => ({ ...g, titulo: x.titulo, que: x.que, ...(x.fallo && { fallo: { ...g.fallo, ...x.fallo } }), escenas: x.escenas.map((e) => ({ ...g.escenas[e.i], tapa: e.tapa, pasos: e.pasos.map((p) => ({ ...g.escenas[e.i].pasos[p.i], dicho: p.dicho, para: p.para })) })).filter((e) => e.pasos.length), final: { ...g.final, dicho: x.final.dicho, tapa: x.final.tapa } });
 
-const COMPRA = /compra|paga|pedido|encarg|reserv|contrat|publica|borr|elimin|buy|pay|order|checkout|book|publish|delete|remove|devu[eé]lv|devolver|refund|\bmerge|fusionar|go live|en directo|\bimport(ar?|ing)?\b/i, ENVIA = /confirm|acepta|guarda|env[ií]a|suscri|apunt|inscri|reg[ií]str|send|submit|save|subscribe|sign.?up|accept/i;
+const COMPRA = /compra|paga|pedido|encarg|reserv|contrat|publica|borr|elimin|buy|pay|order|checkout|book|publish|delete|remove/i, ENVIA = /confirm|acepta|guarda|env[ií]a|suscri|apunt|inscri|reg[ií]str|send|submit|save|subscribe|sign.?up|accept/i;
 /** Los pasos que compran, envían o borran algo. Entrar con la cuenta o buscar no cuentan. */
 export const pesan = (l) => l.flatMap(({ paso, envia }, k) => (envia && ['pulsa', 'doble'].includes(paso.accion) && (COMPRA.test(paso.en) || (ENVIA.test(paso.en) && !l.slice(Math.max(0, k - 2), k).some((x) => x.paso.dato === 'clave'))) ? [k] : []));
 /** Si ese control tiene pinta de comprar, enviar o borrar, aunque no se haya visto salir nada. */

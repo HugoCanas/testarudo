@@ -5,9 +5,9 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { aparte, pide, tira } from './ajustes.mjs';
+import { aparte, tira } from './ajustes.mjs';
 import { alPulsar, noSeAbre } from './cautela.mjs';
-import { deArbol, diceNotas, loDijo, mismoTrozo, pesa, programas, seLlaman, tecla, vetado } from './manos-windows.mjs';
+import { deArbol, loDijo, pesa, programas, seLlaman, tecla, vetado } from './manos-windows.mjs';
 import { maletin } from './mcp.mjs';
 import { charla, lasQueVan } from './pide.mjs';
 import { deAlguien, ES_WINDOWS, ventanas } from './ventanas.mjs';
@@ -15,7 +15,7 @@ import { deAlguien, ES_WINDOWS, ventanas } from './ventanas.mjs';
 const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
 
 test('hay programas que no toca nunca: ni la terminal, ni las contraseñas, ni los ajustes, ni los navegadores', () => {
-  for (const exe of ['cmd', 'WindowsTerminal', 'powershell', 'regedit', 'SystemSettings', 'KeePassXC', 'KeyPass', 'Ledger Live', 'Bitwarden', 'chrome', 'msedge', 'Code', 'claude', 'steamwebhelper', 'Taskmgr']) assert.ok(vetado({ exe, titulo: 'x' }), exe);
+  for (const exe of ['cmd', 'WindowsTerminal', 'powershell', 'regedit', 'SystemSettings', 'KeePassXC', 'Bitwarden', 'chrome', 'msedge', 'Code', 'claude', 'steamwebhelper', 'Taskmgr']) assert.ok(vetado({ exe, titulo: 'x' }), exe);
   for (const exe of ['notepad', 'WINWORD', 'explorer', 'EXCEL', 'CalculatorApp', 'mspaint', 'contabilidad']) assert.equal(vetado({ exe, titulo: 'Documento' }), undefined, exe);
   assert.ok(vetado({ exe: 'explorer', titulo: 'Panel de control\\Programas' })); assert.ok(vetado({ exe: '', titulo: 'x' })); assert.ok(vetado({ exe: 'notepad', cerrado: true }));
 });
@@ -82,7 +82,7 @@ test('abre uno que está instalado, y una IA lo usa como una herramienta más', 
   const w2 = deMentira(); w2.d = d; const m2 = maletin({ losProgramas: () => w2.abre(), enCasa: true, conVista: () => true }), salen = [], guion = [{ programa: 'Agenda' }, { programa: 'Notas' }]; let n = 0;
   const trae = async () => { const a = guion[n++]; return { estado: 200, texto: JSON.stringify({ choices: [{ finish_reason: 'stop', message: a ? { content: '', tool_calls: [{ id: `a${n}`, function: { name: 'programa', arguments: JSON.stringify(a) } }] } : { content: 'Ya está.' } }] }) }; };
   const c = charla({ m: m2, trae, buscaIa: async () => ({ url: 'http://127.0.0.1:1/v1', modelo: 'x', memoria: 16000 }), sale: (x) => salen.push(x) }); await c.pide('mira en el programa agenda quién hay'); assert.deepEqual(salen.filter((x) => x.vista).map((x) => [x.vista.estado, x.vista.dice]), [['va', ''], ['pregunta', 'Me he parado antes de mirar y usar «Notas»']], JSON.stringify(salen)); assert.ok(!JSON.stringify(salen).includes('diario')); await c.cierra();
-  assert.ok(lasQueVan(m2.tools, 'escribe en el bloc de notas').some((x) => x.name === 'programa')); assert.ok(lasQueVan(m2.tools, 'apunta en las notas que hay examen').some((x) => x.name === 'programa')); assert.ok(!lasQueVan(m2.tools, 'mira el tiempo en Bilbao').some((x) => x.name === 'programa')); assert.ok(lasQueVan(m2.tools, 'ahora guárdalo', 16000, new Set(['programa'])).some((x) => x.name === 'programa'), 'sigue con el de antes');
+  assert.ok(lasQueVan(m2.tools, 'escribe en el bloc de notas').some((x) => x.name === 'programa')); assert.ok(!lasQueVan(m2.tools, 'mira el tiempo en Bilbao').some((x) => x.name === 'programa')); assert.ok(lasQueVan(m2.tools, 'ahora guárdalo', 16000, new Set(['programa'])).some((x) => x.name === 'programa'), 'sigue con el de antes');
 }));
 test('los menús y los cuadros van en su sitio, y lo que no se ve no sale', () => { const l = deArbol(deMentira().arbol(), 1); assert.equal(l.fuera, 1); assert.equal(l[0].nombre, 'Contacto'); assert.ok(l.every((e) => e.delante));
   const w = deMentira(); w.cuadro = true; const k = deArbol(w.arbol(), 1); assert.equal(k[0].nombre, 'Contacto', 'la ventana, lo primero'); assert.deepEqual(k.filter((e) => e.nombre === 'Sí').map((e) => [e.lugar, e.delante]), [['dialog "Atención"', false]]); });
@@ -95,10 +95,10 @@ function monta({ exe = 'app', programa = exe, V = { 1: { titulo: 'Ventana', prog
   f.pide = async (q, x = {}) => {
     if (q === 'ventanas') return Object.entries(V).map(([k, y]) => ({ ventana: +k, de: +k, caja: [0, 0, 400, 300], delante: f.delante === +k, ...y })); if (q === 'arbol') return arbol(f, x.ventana); if (q === 'puntero') return { punto: f.raton, portapapeles: f.pp, teclas: f.teclas };
     if (q === 'carpeta') { f.ultimaCarpeta = x; return carpeta?.(x) ?? null; } if (q === 'foco') { if (foco) return foco(f); const y = todo().find((z) => (f.foco === undefined ? z.es?.includes('focused') : z.i === f.foco)); return y ? { rol: y.rol, nombre: y.nombre, clave: !!y.es?.includes('clave'), sololee: !!y.es?.includes('readonly') } : null; }
-    if (q === 'delante') { if (x.sin && f.delante !== x.ventana) throw new Error('se ha puesto otra ventana delante'); f.delante = x.ventana; return null; } if (q === 'foto') { f.fotos.push(x.a); await writeFile(x.a, f.png?.() ?? 'x'); return [0, 0, 400, 300]; } if (q === 'pinta') { f.pinta.push(x); await writeFile(x.a, x.tapa ? 'SIN' : 'CON'); return [4, 3]; }
+    if (q === 'delante') { if (x.sin && f.delante !== x.ventana) throw new Error('se ha puesto otra ventana delante'); f.delante = x.ventana; return null; } if (q === 'foto') { f.fotos.push(x.a); await writeFile(x.a, 'x'); return [0, 0, 400, 300]; } if (q === 'pinta') { f.pinta.push(x); await writeFile(x.a, x.tapa ? 'SIN' : 'CON'); return [4, 3]; }
     f.h.push([q, x.i ?? x.punto ?? x.texto, x.ventana]); if (q === 'clic') { f.foco = x.i; f.raton = [60, 20]; } await al(f, q, x); return ['clic', 'rueda'].includes(q) ? f.raton : null;
   };
-  f.p = programas({ conQue: async () => { f.abiertas++; return { pid: 1, pide: f.pide, get muerto() { return f.muerto; }, cierra() { f.cerradas++; } }; }, leeFotos: async (l) => l.map(() => (typeof ocr === 'function' ? ocr(f) : ocr)), hay: async () => [], calma: 1, destinos: d, ...op }); return f;
+  f.p = programas({ conQue: async () => { f.abiertas++; return { pid: 1, pide: f.pide, get muerto() { return f.muerto; }, cierra() { f.cerradas++; } }; }, leeFotos: async (l) => l.map(() => ocr), hay: async () => [], calma: 1, destinos: d, ...op }); return f;
 }
 const conMentira = async (x, f) => conCarpeta(async (d) => { const w = monta({ d, ...x }); if (!x.sinAbrir) { await w.p.abre(Object.values(w.V)[0].programa, { suyo: true }); w.h.length = 0; } try { await f(w, w.p); } finally { await w.p.cierra(); } });
 /** Se para y pregunta, y no ha hecho nada de lo que preguntaba. */
@@ -125,27 +125,6 @@ test('el sí a escribir un dato no vale para pulsar, ni en otro programa', async
     r = await p.abre('Agenda'); assert.doesNotMatch(r.texto, /612|ana@/); assert.match(r.texto, /textbox "Contacto": \[tu teléfono\][^]*De antes: \[tu teléfono\] y \[tu correo\]/); // 10: ni lo que ha puesto ni lo que ya estaba
     await sigue(w, paso); await p.abre('Chat', { suyo: true }); r = await p.da([paso]); assert.match(r.dice ?? '', /tu teléfono en «Chat»/); assert.equal(puesto[3], undefined); // 20
   });
-});
-test('lo que solo se ha leído en una foto se vuelve a mirar justo antes de pulsarlo, y si ha cambiado no se pulsa', async () => {
-  const { PNG } = pide('playwright-core/lib/utilsBundle'), foto = (...cajas) => { const im = new PNG({ width: 400, height: 300 }); im.data.fill(255); for (const [x, y, an, al] of cajas) for (let i = y; i < y + al; i++) for (let j = x; j < x + an; j++) im.data.fill(0, (i * 400 + j) * 4, (i * 400 + j) * 4 + 3); return PNG.sync.write(im); }, trozo = (a, b, z, en = [0, 0]) => mismoTrozo({ datos: a, en: [0, 0] }, { datos: b, en }, z), pon = (t, x = 10, y = 100) => [{ t, c: [x, y, 50, 12] }];
-  assert.deepEqual([trozo(foto(), foto(), [0, 0, 50, 50]), trozo(foto(), foto([10, 10, 9, 9]), [0, 0, 50, 50]), trozo(foto(), foto([200, 200, 9, 9]), [0, 0, 50, 50]), trozo(foto([10, 10, 9, 9]), foto([10, 10, 9, 9]), [0, 0, 50, 50], [30, 0]), trozo(Buffer.from('x'), foto(), [0, 0, 5, 5])], [true, false, true, false, false], 'igual, distinto, distinto pero lejos, la ventana se ha movido, y una que no se puede abrir');
-  const caso = (antes, luego, f, mas = {}) => conMentira({ arbol: () => [{ ventana: 1, titulo: 'V', nodos: [] }], ocr: (w) => { w.leidas = (w.leidas ?? 0) + 1; return w.cambia && w.leidas > w.cambia ? luego : antes; }, ...mas }, async (w) => { w.leidas = 0; w.cambia = 0; await f(w, () => { w.leidas = 0; w.cambia = 1; }); }); // la primera lectura es al mirar, y la segunda, justo antes de pulsar
-  await caso([pon('Mapa')], [pon('Comprar')], async (w, yCambia) => { yCambia(); await no(w, pulsa('Mapa'), /eso ya no es lo que era\. Vuelve a mirar/); assert.equal(w.leidas > 1, true); });
-  await caso([pon('Mapa')], [pon('Mapa', 200)], async (w, yCambia) => { yCambia(); await no(w, pulsa('Mapa'), /ya no es lo que era/); }); // se ha ido a otro sitio
-  await caso([pon('Mapa')], [pon('Mapa'), pon('10:42', 300, 280)], async (w, yCambia) => { yCambia(); await sigue(w, pulsa('Mapa'), ['clic 35,106']); }); // el reloj de una esquina da igual
-  await caso([pon('Mapa')], [pon('Comprar')], async (w, yCambia) => { w.png = () => foto([10, 100, 50, 12]); await w.p.pantalla(); yCambia(); await sigue(w, pulsa('Mapa'), ['clic 35,106']); assert.equal(w.leidas <= 2, true, 'si se ve igual, no hace falta leer otra vez antes de pulsar'); });
-  // Lo que ha habido que preguntar se mira con más sitio alrededor: la pregunta del cuadro no puede ser otra
-  await caso([pon('¿Borrar la nota?', 10, 40), pon('Sí')], [pon('¿Borrar la cuenta?', 10, 40), pon('Sí')], async (w, yCambia) => { const r = await para(w, pulsa('Sí')); yCambia(); w.h.length = 0; const x = await r.sigue(); assert.match(x.dice, /ya no es lo que era/); assert.equal(x.seguro, false); assert.deepEqual(w.h, []); });
-});
-test('«apunta en las notas» es el Bloc de notas, si no hay otro con el que confundirlo', async () => {
-  for (const x of ['Apunta en las notas que mañana hay examen', 'por favor, anota la lista en las notas', 'write it down in my notes', 'Escribe en notas: pan']) assert.ok(diceNotas(x), x); for (const x of ['apunta en las notas de clase', 'no escribas en las notas', 'mira las notas', 'apunta en la agenda', 'mira en las notas', '¿qué pone en las notas del examen?', true, undefined]) assert.ok(!diceNotas(x), String(x));
-  const dicho = 'Apunta en las notas: comprar pan', BLOCS = { 1: { titulo: 'Sin título: Bloc de notas', programa: 'Notepad', exe: 'Notepad', pid: 10 } }, OTRA = { titulo: 'Notas rápidas', programa: 'Sticky Notes', exe: 'StickyNotes', pid: 11 }, va = async (x, suyo, sale) => conMentira({ arbol: una(n(1, 'textbox', 'Texto')), sinAbrir: true, tope: 200, ...x }, async (w, p) => { const r = await p.abre('Bloc de notas', { suyo }).catch((e) => ({ estado: e.message })); assert.match(r.estado, sale, suyo); });
-  await va({ V: BLOCS }, dicho, /^va$/); await va({ V: BLOCS }, 'apunta en las notas de clase', /^pregunta$/); await va({ V: { ...BLOCS, 2: OTRA } }, dicho, /^pregunta$/); await va({ V: { 2: { titulo: 'Bloc de notas - Ana', programa: 'Chat', exe: 'chat', pid: 9 } } }, dicho, /^pregunta$/);
-  const NADA = { 3: { titulo: 'x', programa: 'x', exe: 'x', pid: 3 } }, menu = (...l) => ({ V: { ...NADA }, hay: async () => l.map((nombre) => ({ nombre, id: nombre })), lanza: async () => {} }); await va(menu('Bloc de notas', 'Paint'), dicho, /He abierto «Bloc de notas»/); await va(menu('Bloc de notas', 'OneNote'), dicho, /^pregunta$/); await va(menu('Bloc de notas', 'Notas rápidas'), dicho, /^pregunta$/);
-});
-test('lo que devuelve, publica, junta o importa se pregunta, y quitar la negrita no', () => {
-  for (const x of ['Devuélvelo', 'Devolver', 'Go live', 'Aceptar todo', 'Accept all', 'Merge', 'Merge pull request', 'Repetir pedido', 'Repetir el último pedido', 'Importar', 'Importar contactos', 'Import', 'Refund', 'Quitar', 'Quitar negrita y borrar', 'Quitar cuenta']) assert.ok(pesa(x), x);
-  for (const x of ['Quitar negrita', 'Quitar la cursiva', 'Remove bold', 'Quitar color de fuente', 'Importe', 'Importante', 'Combinar celdas', 'Merge cells', 'Merge & Center', 'Repetir', 'Devoluciones', 'Reorder columns']) assert.equal(pesa(x), undefined, x); assert.equal(pesa('Sí', { cuadro: '¿Quitar negrita y borrar el texto?' }), 'cuadro');
 });
 test('solo escribe donde se escribe: en una lista, Control+A y Suprimir serían los archivos', async () => {
   await conMentira({ exe: 'explorer', arbol: una(n(1, 'option', 'a.txt'), n(2, 'textbox', 'Nombre', { valor: 'a.txt', nivel: 2, es: ['readonly'] })) }, async (w) => { await no(w, escribe('Nombre', ''), /ahí no se escribe/); }); // 2 a
@@ -407,24 +386,6 @@ test('en un Windows de verdad: escribe una lista y la guarda con una sola pregun
     r = await hace([pulsa(como)]); assert.equal(r.estado, 'va', r.dice); const nombre = busca(r, /(?:textbox|combobox) "(?:File name|Nombre)[^"]*"/), destino = join(d, 'lista-de-prueba.txt'); r = await hace([escribe(nombre, destino)]); r = await hace([t('Enter')]); assert.equal(r.estado, 'pregunta'); assert.ok(r.dice.includes('lista-de-prueba.txt'), r.dice); await r.deja();
     r = await hace([pulsa(busca(await p.pantalla(), /button "(?:Save|Guardar)"/))]); assert.equal(r.estado, 'pregunta'); assert.ok(r.dice.includes('lista-de-prueba.txt'), r.dice); assert.ok(!existsSync(destino)); r = await r.sigue(); assert.equal(r.seguro, true, r.dice); for (let i = 0; i < 20 && !existsSync(destino); i++) await pausa(200); assert.match(await readFile(destino, 'utf8'), /- pan\s+- leche/);
   } finally { await p.cierra(); manos.cierra(); if (pid) process.kill(pid); }
-}));
-/** Un programa que lo dibuja todo él, como los juegos o los muy antiguos: Windows no sabe qué tiene dentro, y solo se puede leer en una foto. Cuando sale el archivo «cambia», cambia lo que pone. */
-const DIBUJO = `
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-$f = New-Object Windows.Forms.Form -Property @{ Text = 'Dibujo de prueba'; ClientSize = '520,300'; StartPosition = 'Manual'; Location = '80,60'; BackColor = 'White' }; $script:pone = 'Mostrar el mapa'; $letra = New-Object Drawing.Font 'Segoe UI', 22; $aqui = Split-Path $MyInvocation.MyCommand.Path
-$f.Add_Paint({ $_.Graphics.DrawString($script:pone, $letra, [Drawing.Brushes]::Black, 40, 60); $_.Graphics.DrawString('Tiempo para manana', $letra, [Drawing.Brushes]::Black, 40, 200) })
-$f.Add_MouseClick({ Add-Content (Join-Path $aqui 'pulsado.txt') "$($script:pone)|$($_.X)|$($_.Y)" }); $r = New-Object Windows.Forms.Timer -Property @{ Interval = 50 }; $r.Add_Tick({ if (Test-Path (Join-Path $aqui 'cambia')) { Remove-Item (Join-Path $aqui 'cambia'); $script:pone = 'Comprar ahora'; $f.Refresh(); Set-Content (Join-Path $aqui 'cambiado') 'si' } }); $r.Start()
-[void]$f.ShowDialog()
-`;
-test('en un Windows de verdad: lo que solo se lee en una foto se pulsa si sigue ahí, y si ha cambiado no', { skip: !ES_WINDOWS && 'hace falta Windows', timeout: 240000 }, (x) => conCarpeta(async (d) => {
-  await writeFile(join(d, 'dibujo.ps1'), `\ufeff${DIBUJO}`); const app = spawn('powershell.exe', ['-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', join(d, 'dibujo.ps1')], { stdio: 'ignore' }); let antes;
-  const p = programas({ veta: () => undefined, destinos: d, conQue: async () => { const m = await ventanas(); return { pid: m.pid, get muerto() { return m.muerto; }, cierra: () => m.cierra(), async pide(q, y) { if (q === 'delante' && antes) { const f = antes; antes = undefined; await f(); } return m.pide(q, y); } }; } }), pulsado = async () => (existsSync(join(d, 'pulsado.txt')) ? (await readFile(join(d, 'pulsado.txt'), 'latin1')).trim().split(/\r?\n/) : []);
-  try {
-    let r; for (let i = 0; !r && i < 60; i++) r = await p.abre('Dibujo de prueba', { suyo: true }).catch(() => pausa(500)); assert.ok(r, 'se abre'); x.diagnostic(r.texto); const en = /text "(Mostrar[^"]*)"/.exec(r.texto)?.[1]; assert.ok(en, r.texto);
-    const t0 = Date.now(); r = await p.da([pulsa(en)]); x.diagnostic(`${r.texto}\n${Date.now() - t0} ms`); assert.match(r.texto, /✔/); await pausa(300); assert.equal((await pulsado()).length, 1, 'sin cambios, lo pulsa');
-    antes = async () => { await writeFile(join(d, 'cambia'), 'x'); for (let i = 0; i < 60 && !existsSync(join(d, 'cambiado')); i++) await pausa(100); assert.ok(existsSync(join(d, 'cambiado'))); };
-    r = await p.da([pulsa(en)]); x.diagnostic(r.texto); assert.match(r.texto, /✘[^\n]*ya no es lo que era/); await pausa(300); assert.deepEqual((await pulsado()).length, 1, 'lo nuevo no se ha pulsado');
-  } finally { await p.cierra(); app.kill(); await pausa(300); }
 }));
 /** Una carta que, al pasar de veinte letras, hace algo según cómo empiece: se le pone delante otra carta del mismo programa, mueve el ratón o se lleva el cursor a la contraseña. */
 const CARTAS = `

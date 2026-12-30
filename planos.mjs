@@ -27,8 +27,8 @@ const dato = (t = '', k) => new RegExp(`\\b${k}\\s*[:=]\\s*(?:'([^']*)'|"([^"]*)
 const clase = (t) => t?.replace(/(::|\.)class$/, '').split('\\').at(-1);
 const serpiente = (t) => t.replace(/(?<=[a-z0-9])(?=[A-Z])/g, '_').toLowerCase(); // como nombra Symfony las columnas
 
-const PHP = { __proto__: null, int: 'int', bool: 'bool', float: 'double', array: 'json', string: 'varchar' }, JAVA = { __proto__: null, int: 'INTEGER', long: 'INTEGER', short: 'INTEGER', boolean: 'INTEGER', integer: 'INTEGER', string: 'TEXT', double: 'REAL', float: 'REAL', 'byte[]': 'BLOB' };
-const cifra = (t = '') => ({ __proto__: null, integer: 'int', string: 'varchar', boolean: 'bool', float: 'double' })[t] ?? t;
+const PHP = { int: 'int', bool: 'bool', float: 'double', array: 'json', string: 'varchar' }, JAVA = { int: 'INTEGER', long: 'INTEGER', short: 'INTEGER', boolean: 'INTEGER', integer: 'INTEGER', string: 'TEXT', double: 'REAL', float: 'REAL', 'byte[]': 'BLOB' };
+const cifra = (t = '') => ({ integer: 'int', string: 'varchar', boolean: 'bool', float: 'double' })[t] ?? t;
 function tipoPHP(c, suyo = '') {
   const t = cifra((dato(c, 'type') ?? '').replace(/^.*::/, '').toLowerCase().replace(/_(im)?mutable$/, '')) || PHP[suyo] || (/DateTime/.test(suyo) ? 'datetime' : 'varchar');
   return t === 'varchar' ? `varchar(${dato(c, 'length') ?? 255})` : t === 'decimal' ? `decimal(${dato(c, 'precision') ?? 10},${dato(c, 'scale') ?? 0})` : t;
@@ -70,17 +70,15 @@ export function tablas(archivos) {
     return cab ? [(/ORM\\/.test(cab) ? doctrine : room)(cab, l.filter(([n]) => n === 1).map(([, t]) => t), archivo)] : [];
   }).map((c) => [c.nombre, c]));
   const madre = (c) => clases.get(c.padre), clave = (c) => c.columnas.find((x) => x.clave) ?? (madre(c) && clave(madre(c))) ?? { nombre: 'id', tipo: 'int' };
-  /** De qué tipo es su clave. Si la toma de otra clase, el de aquella; `ya` son las que se han mirado, por si se la piden una a la otra. */
-  const tipoClave = (c, ya = []) => { const k = clave(c), o = !ya.includes(c) && clases.get(k.a); return o ? tipoClave(o, [...ya, c]) : k.tipo ?? 'int'; };
   const suTabla = (c) => (madre(c)?.junta ? suTabla(madre(c)) : c.tabla), copia = (c) => (madre(c)?.solo ? [...copia(madre(c)), ...madre(c).columnas] : []); // lo que hereda sin tener tabla propia
   const ajena = (c) => ({ tabla: suTabla(c), columna: clave(c).nombre }), l = [], cruces = [];
   for (const c of clases.values()) {
     if (c.solo) continue;
-    const suyas = [...copia(c), ...c.columnas].map(({ a, ...x }) => { const o = a && clases.get(a); return { nombre: x.nombre, tipo: o ? tipoClave(o) : x.tipo ?? 'int', ...(x.clave && { clave: true }), ...(x.nula && { nula: true }), ...(x.unica && { unica: true }), ...(o && { ajena: ajena(o) }) }; });
-    for (const { a, tabla } of c.cruces) if (clases.has(a)) cruces.push({ nombre: tabla, archivo: c.archivo, columnas: [c, clases.get(a)].map((x) => ({ nombre: `${serpiente(x.nombre)}_id`, tipo: tipoClave(x), clave: true, ajena: ajena(x) })) });
+    const suyas = [...copia(c), ...c.columnas].map(({ a, ...x }) => { const o = a && clases.get(a); return { nombre: x.nombre, tipo: o ? clave(o).tipo : x.tipo ?? 'int', ...(x.clave && { clave: true }), ...(x.nula && { nula: true }), ...(x.unica && { unica: true }), ...(o && { ajena: ajena(o) }) }; });
+    for (const { a, tabla } of c.cruces) if (clases.has(a)) cruces.push({ nombre: tabla, archivo: c.archivo, columnas: [c, clases.get(a)].map((x) => ({ nombre: `${serpiente(x.nombre)}_id`, tipo: clave(x).tipo, clave: true, ajena: ajena(x) })) });
     const m = madre(c);
     if (m && !m.solo && m.junta) { l.find((t) => t.nombre === suTabla(c))?.columnas.push(...suyas.map((x) => ({ ...x, nula: true }))); continue; }
-    const hereda = m && !m.solo ? [{ nombre: clave(m).nombre, tipo: tipoClave(m), clave: true, unica: true, ajena: ajena(m) }] : [];
+    const hereda = m && !m.solo ? [{ nombre: clave(m).nombre, tipo: clave(m).tipo, clave: true, unica: true, ajena: ajena(m) }] : [];
     l.push({ nombre: c.tabla, archivo: c.archivo, columnas: [...hereda, ...suyas] });
   }
   return [...l, ...cruces];

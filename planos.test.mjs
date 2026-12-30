@@ -81,19 +81,6 @@ test('saca las tablas de unas entidades de Doctrine, con lo que heredan y lo que
   assert.deepEqual(de('cliente_etiqueta').columnas.map((c) => [c.nombre, c.clave, c.ajena.tabla]), [['cliente_id', true, 'cliente'], ['etiqueta_id', true, 'etiqueta']]);
 });
 
-test('una clase que toma su clave de otra tiene tipo, y se puede dibujar', () => {
-  const E = (nombre, dentro) => [`src/Entity/${nombre}.php`, `<?php\n#[ORM\\Entity]\nclass ${nombre} { ${dentro} }`], ID = '#[ORM\\Id] ';
-  const l = tablas([E('Usuario', `${ID}#[ORM\\Column(type: 'guid')] private $id;`), E('Perfil', `${ID}#[ORM\\OneToOne] private Usuario $usuario;`), E('Foto', `${ID}#[ORM\\Column] private int $id; #[ORM\\ManyToOne] private Perfil $perfil;`)]);
-  assert.deepEqual(l[2].columnas[1], { nombre: 'perfil_id', tipo: 'guid', nula: true, ajena: { tabla: 'perfil', columna: 'usuario_id' } }); assert.match(dibuja(l), /^<svg/);
-  // Dos que se piden la clave una a la otra no se pueden crear, pero no se queda dando vueltas
-  const vueltas = tablas([E('A', `${ID}#[ORM\\OneToOne] private B $b;`), E('B', `${ID}#[ORM\\OneToOne] private A $a;`)]); assert.deepEqual(vueltas.map((t) => t.columnas[0].tipo), ['int', 'int']); assert.match(dibuja(vueltas), /^<svg/);
-});
-
-test('un tipo que se llama como algo que traen todos los objetos es un tipo más', () => {
-  const l = tablas([['A.php', "<?php\n#[ORM\\Entity]\nclass A { #[ORM\\Id] #[ORM\\Column(type: 'constructor')] private $id; #[ORM\\Column] private constructor $x; }"], ['B.java', '@Entity\npublic class B { @PrimaryKey public int id; public constructor c; }']]);
-  assert.deepEqual(l.map((t) => t.columnas.map((c) => c.tipo)), [['constructor', 'varchar(255)'], ['INTEGER', 'constructor']]);
-});
-
 test('y de unas clases de Room', () => {
   const l = tablas([['app/src/main/java/a/Animal.java', `package a;
 @Entity(tableName = "animales", foreignKeys = {@ForeignKey(entity = Raza.class, parentColumns = "id", childColumns = "raza_id", onDelete = ForeignKey.CASCADE)})

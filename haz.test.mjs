@@ -158,9 +158,3 @@ it('una web de fuera se abre con la caja de seguridad del navegador, y siguen ye
     cajas.length = 0; await (await haz(carpeta, { correo: 'ana@correo.example' }, { tope: 2500, sinVentana: true })).cierra?.(); assert.ok(cajas.length && cajas.every((x) => !x), 'lo de este ordenador, como siempre');
   } finally { chromium.launch = lanzaba; olvida(fuera); olvida(url); }
 });
-
-it('un dato de la persona que esta versión no conoce se pide por el nombre de su casilla, y la guía sigue valiendo', async () => {
-  const d = join(process.env.TESTARUDO_CARPETA, 'guias', 'talla'), g = { titulo: 'Pedir la camiseta', donde: url, escenas: [{ url, pasos: [{ dicho: 'En «Talla» escribe tu talla', paso: { accion: 'escribe', en: 'textbox "Talla"', dato: 'talla' } }] }], final: {} }; await mkdir(d, { recursive: true }); await writeFile(join(d, 'guia.json'), JSON.stringify(g));
-  assert.deepEqual(parametros(g).map((x) => [x.clave, x.dice, x.vale, x.dato]), [['talla', 'Lo que se escribe en «Talla»', undefined, undefined]]); assert.doesNotMatch(JSON.stringify(herramientaDe(g)), /undefined/); assert.ok(sabe([d]).length);
-  for (const v of [{}, { talla: ' ' }]) { const r = await deVerdad(d, v); assert.deepEqual(paso(r), ['falta', 'Falta «Talla»']); }
-});

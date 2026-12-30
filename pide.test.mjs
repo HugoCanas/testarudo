@@ -135,16 +135,6 @@ it('de lo que ha escrito otro, solo cuenta como dicho por la persona lo que se d
   try { await d.pide(`Mira ${u} y luego https://otra.example/hola`, undefined, undefined, `http://${u}/`); assert.deepEqual(idas, [u, 'https://otra.example/', `http://${u}/cita`]); assert.equal(contestan(oye).length, 3); } finally { await c.cierra(); await d.cierra(); }
 });
 
-it('a una IA de fuera, ninguna foto sin preguntar: ni la que se pone, ni la de lo que hay en la pantalla', async () => {
-  const foto = Buffer.from([0xff, 0xd8, 0xff, 1]), fotos = (oye) => oye.splice(0).filter((b) => JSON.stringify(b).includes('image_url')).length, mira = { name: 'mira', title: 'Mirar', description: 'Mira la pantalla', inputSchema: { type: 'object', properties: {} }, async haz() { return { texto: 'Hay un botón', foto }; } }, bolsa = { tools: [mira], cierra: async () => {} };
-  const abre = async (url, guion, contesta, f) => { const { ia, oye } = deGuion(...guion), sale = [], pregunta = [], c = charla({ m: bolsa, buscaIa: async () => ({ ...ia, url, casa: false, ojos: true }), sale: (x) => { if (!x.hace) sale.push(x); }, ...(contesta !== undefined && { preguntaFoto: async (de) => { pregunta.push(de); return contesta ?? undefined; } }) }); await f(c, { sale, pregunta, oye }); await c.cierra(); };
-  await abre('https://fuera-1.example/v1', ['Un perro.'], undefined, async (c, x) => { await c.pide('¿Qué es esto?', undefined, undefined, undefined, foto); assert.match(x.sale[0].mal, /No le he mandado la foto a la IA de fuera-1\.example/); assert.equal(x.oye.length, 0); });
-  await abre('https://fuera-1.example/v1', ['Un perro.', 'Grande.'], true, async (c, x) => { await c.pide('¿Qué es esto?', undefined, undefined, undefined, foto); await c.pide('¿Y cómo es de grande ese perro?'); assert.deepEqual([x.sale.map((y) => y.dice), x.pregunta, fotos(x.oye)], [['Un perro.', 'Grande.'], ['fuera-1.example'], 2]); });
-  // La de la pantalla: sin permiso sigue solo con lo que pone, y en ese turno no insiste
-  await abre('https://fuera-2.example/v1', [['mira', {}], ['mira', { otra: 1 }], 'Hay un botón.'], null, async (c, x) => { await c.pide('dime qué hay ahí ahora'); assert.deepEqual([x.sale.at(-1).dice, x.pregunta.length, fotos(x.oye)], ['Hay un botón.', 1, 0]); });
-  await abre('https://fuera-2.example/v1', [['mira', {}], 'Hay un botón.'], true, async (c, x) => { await c.pide('dime qué hay ahí ahora'); assert.deepEqual([x.pregunta.length, fotos(x.oye)], [1, 1]); });
-  await abre('http://localhost:1/v1', [['mira', {}], 'Hay un botón.'], false, async (c, x) => { await c.pide('dime qué hay ahí ahora'); assert.deepEqual([x.pregunta.length, fotos(x.oye)], [0, 1], 'la de este ordenador, sin preguntar'); });
-});
 it('con una foto: la mira la IA, lo que pone en ella no manda, y si no la puede ver lo dice', async () => {
   const foto = Buffer.from([0xff, 0xd8, 0xff, 1]), van = (b) => b.messages.map((x) => (Array.isArray(x.content) ? x.content.map((y) => y.type).join() : 'texto')), fio = [], m = maletin({ mirador: async (t, { foto: f }) => { fio.push([t, f]); throw new Error('mirado'); } });
   const abre = async (ia, f, otra = m) => { const sale = [], c = charla({ m: otra, buscaIa: async () => ia, sale: (x) => { if (!x.hace) sale.push(x); } }); try { await f(c, sale); } finally { await c.cierra(); } };

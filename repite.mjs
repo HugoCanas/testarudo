@@ -43,7 +43,7 @@ export async function halla(p, paso, tope = 8000) {
 const valor = (paso, datos) => {
   if (!paso.dato) return paso.texto ?? '';
   const v = datos[`TESTARUDO_${paso.dato.toUpperCase()}`] ?? DE_PRUEBA[paso.dato];
-  if (v === undefined) throw new Error(di`hace falta ${TUYO[paso.dato] ?? di`ese dato`}. Se le da en la variable ${`TESTARUDO_${paso.dato.toUpperCase()}`}`);
+  if (v === undefined) throw new Error(di`hace falta ${TUYO[paso.dato]}. Se le da en la variable ${`TESTARUDO_${paso.dato.toUpperCase()}`}`);
   return v;
 };
 async function haz(p, l, paso, datos) {

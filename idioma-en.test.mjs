@@ -38,8 +38,4 @@ test('En inglés, una web se revisa y se cuenta entera en inglés, y las opcione
     assert.match(t, /<html lang="en">/); assert.match(t, /The link “Opening hours”/); assert.doesNotMatch(t.replace(/<(style|script)[^]*?<\/\1>/g, ''), /[«»¿¡ñ]|\b(página|enlace|botón|portada|para que|está|cosas?)\b/i);
   } finally { await tira(d); }
 });
-test('el informe de ¿Me fío? dice en qué idioma está: si no, el lector de pantalla lo lee con otro acento', async () => {
-  const r = await promisify(execFile)(process.execPath, [fileURLToPath(new URL('entra.mjs', import.meta.url)), 'mefio', 'Your parcel is on hold: pay the 1.99 fee now', '--language=en']).catch((e) => e), f = /\S.*index\.html/.exec(r.stdout)?.[0].replace(/^.*?: /, '').trim(); assert.ok(f, r.stdout + r.stderr);
-  try { assert.match(await readFile(f, 'utf8'), /<html lang="en">/); } finally { await tira(dirname(f)); }
-});
 test('lo que recibe el traductor detrás no se pasa suelto a map: le llegaría el número del sitio', () => { for (const f of en('./', /\.mjs$/)) assert.doesNotMatch(lee(`./${f}`), /\.(flatM|m)ap\((manos\.)?(dicho|llamado|porque)\)/, f); });

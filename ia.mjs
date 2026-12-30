@@ -2,13 +2,11 @@
 // Habla con la IA que haya en el ordenador (Ollama, LM Studio, llama.cpp, Jan, Basalt…) y le deja usar un programa, turno a turno, hasta acabar un encargo. No hace falta Hermes.
 // testarudo ia            dice qué IA hay y si sirve
 // testarudo ia MODELO     usa esa a partir de ahora
-// testarudo ia --fotos=si | --fotos=no     si se le mandan fotos a la que has elegido, cuando no está en este ordenador
-import { createWriteStream, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { homedir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MIO } from './ajustes.mjs';
 import { deCasa, esDireccion } from './direcciones.mjs';
 import { di, IDIOMA } from './idioma.mjs';
 
@@ -229,17 +227,6 @@ export async function encarga(ia, texto, turnos, { registro, herramientas, usa, 
 
 /** Si a esta IA se le puede dar una foto. La que no se sabe, se prueba. */
 export const veFotos = (ia) => !!ia && !ia.sinOjos && ia.ojos !== false;
-const SUS_FOTOS = join(MIO, 'fotos-fuera.json'), leeFotos = () => { try { return JSON.parse(readFileSync(SUS_FOTOS, 'utf8')) ?? {}; } catch { return {}; } }, sitioIa = (url) => { const u = new URL(url); return `${u.origin}${u.pathname.replace(/\/+$/, '')}`; };
-/** Lo que dijo la persona de mandar fotos a esa IA: sí, no o nada todavía. A la de este ordenador, siempre: de aquí no salen. Vale para esa dirección y para ninguna otra. */
-export const fotosFuera = (url) => (deCasa(url) ? true : { si: true, no: false }[leeFotos()[sitioIa(url)]]);
-export const apuntaFotos = (url, si) => { mkdirSync(MIO, { recursive: true }); writeFileSync(SUS_FOTOS, JSON.stringify({ ...leeFotos(), [sitioIa(url)]: si ? 'si' : 'no' }, null, 1)); };
-export const PREGUNTA_FOTO = (de) => di`La IA de ${de} no está en este ordenador, y para seguir tengo que mandarle una foto. Puede ser la que has puesto o la de lo que se ve en la pantalla. ¿Se la mando? Me acuerdo de lo que digas, pero solo para esa dirección.`;
-export const SIN_FOTO = (de) => di`No le he mandado la foto a la IA de ${de}, porque no me has dicho que sí. Escribe tú lo que pone y te ayudo igual.`;
-export const CAMBIA_FOTO = () => di`Si cambias de idea: testarudo ia --fotos=si`;
-/** Si se le puede mandar una foto a esa IA. La primera vez se pregunta: `pregunta(de)` da sí, no o nada, si no hay quien conteste. Sin respuesta no se manda, ni se apunta. */
-export async function dejaFoto(ia, pregunta) { const ya = fotosFuera(ia.url); if (ya !== undefined) return ya; const v = await pregunta?.(new URL(ia.url).host); if (typeof v === 'boolean') apuntaFotos(ia.url, v); return v === true; }
-/** Esa pregunta, donde se pregunta con palabras: en la terminal, o en el programa de la IA. */
-export const conPalabras = (pregunta) => pregunta && (async (de) => ({ accept: true, decline: false }[(await pregunta({ message: PREGUNTA_FOTO(de), requestedSchema: { type: 'object', properties: {} } }))?.action]));
 /** Un examen corto: si sabe pedir una herramienta bien y si ve lo que hay en una foto. */
 export async function examina(ia, { trae, foto } = {}) {
   const herramientas = [{ name: 'usar', description: di`Hace esos pasos en la web, en orden.`, inputSchema: { type: 'object', required: ['pasos'], properties: { pasos: { type: 'array', items: { type: 'object', required: ['accion'], properties: { accion: { type: 'string', enum: ['pulsa', 'escribe'] }, en: { type: 'string' }, texto: { type: 'string' } } } } } } }], desde = Date.now();
@@ -254,10 +241,6 @@ if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[
   try {
     const hay = await lasQueHay(); for (const x of hay) console.log(`${x.nombre} (${x.url})\n${x.modelos.map((m) => `  ${m.id}${m.pesa ? `, ${(m.pesa / 1e9).toLocaleString(IDIOMA, { maximumFractionDigits: 1 })} GB` : ''}${m.encendido ? di`, encendido` : ''}${m.manos === false ? di`, no sabe usar herramientas` : ''}${m.ojos ? di`, ve fotos` : ''}`).join('\n')}\n`);
     if (/^hermes$/i.test(quiere)) { writeFileSync(SUYA, '{}'); console.log(di`A partir de ahora se usa Hermes, si está en este ordenador.`); process.exit(); }
-    const fotos = bandera('fotos'); if (fotos) {
-      const { url } = elegida(); if (!/^(s[ií]|yes|no)$/i.test(fotos)) throw new Error(di`Pon --fotos=si o --fotos=no.`); if (!url || deCasa(url)) { console.log(di`Tu IA está en este ordenador: las fotos no salen de aquí.`); process.exit(); }
-      apuntaFotos(url, !/^no$/i.test(fotos)); console.log(fotosFuera(url) ? di`Hecho: a la IA de ${new URL(url).host} le puedo mandar fotos.` : di`Hecho: a la IA de ${new URL(url).host} no le mando fotos.`); process.exit();
-    }
     const ia = await buscaIA({ ...(quiere && { modelo: quiere }) }); if (!ia) { console.log(NO_HAY()); process.exit(1); }
     if (quiere) { prefiere(ia.modelo, ia.url); console.log(di`A partir de ahora se usa ${ia.modelo}.`); }
     console.log(di`Probando ${ia.modelo} (${ia.nombre})…`);

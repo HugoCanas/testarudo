@@ -17,10 +17,6 @@ import { ofrecidas, queOfrece } from './paraia.mjs';
 /** Lo que se puede hacer: poco y claro, para que lo entienda también una IA pequeña. */
 export const PUEDE = ['pulsa', 'escribe', 'elige', 'tecla', 'rueda', 'atras', 'espera', 'usa'];
 const SIN_SITIO = new Set(['tecla', 'atras', 'espera']), BORRA = /borr|elimin|cancel|cerrar? .*(cuenta|sesi[oó]n)|dar(me|se)? de baja|delete|remove|unsubscribe|(close|cancel) .*account|(log|sign) ?out/i, COOKIES = /^(rechaz\S+( tod[oa]s?)?|(aceptar )?s[oó]lo (las )?(necesarias|esenciales)|(continuar|seguir) sin aceptar|denegar( tod[oa]s?)?|reject( all)?( cookies)?|decline( all)?|(only )?(necessary|essential)( cookies)?( only)?|deny( all)?)( (las |todas las )?cookies( opcionales)?)?$/i;
-/** Botones que hacen algo serio de una vez, sin haber escrito nada antes: repetir un pedido, devolverlo, salir en directo, juntar el código de otro o meter datos de fuera. */
-const DE_GOLPE = /(?<!\p{L})(devu[eé]lv|devolver|repetir (el |mi |este |[uú]ltimo )*(pedido|compra)|volver a (pedir|comprar)|reorder|order again|buy again|refund|go live|(emitir|salir|transmitir) en directo|merge(?! (cells|column))|fusionar|import(ar?)?(?!\p{L}))/iu;
-/** Lo que solo cambia cómo se ve un texto, y se deshace con otro clic: «Quitar negrita» no quita nada de la persona. */
-const DE_ESTILO = /(?<!\p{L})(negritas?|cursivas?|subrayados?|tachados?|sangr[ií]as?|vi[ñn]etas?|bold|italics?|underlin\w*|strikethrough|indent\w*|bullets?)"?$/iu;
 /** De quién es lo que hay que escribir: «[tu correo]» es el correo de la persona. */
 const datoDe = (texto) => { const [, pedido] = /^\s*\[(.+)\]\s*$/.exec(texto ?? '') ?? []; return pedido && Object.keys(TUYO).find((k) => TUYO[k].toLowerCase() === pedido.toLowerCase() || k === pedido.toLowerCase()); };
 /** Va dentro de la página: hace una de las cosas que ofrece la propia web, y da lo que conteste, como texto. */
@@ -33,7 +29,7 @@ const QUE_ES = (e) => {
   return { enlace: !!enlace && /^https?:/.test(enlace.href), busca: !!(e.closest('[role=search],search') || f?.matches('[role=search]') || f?.querySelector('input[type=search]')), manda: !!f && (!boton || ['submit', 'image'].includes(boton.type)), post: f?.method === 'post', cajas: f ? [...f.elements].filter((x) => x.matches(escrito)).length : 0 };
 };
 /** Si hacer eso compra, envía o borra algo. Buscar, pasar de página o quitar el aviso de las cookies, no. `lleva` es si ya se ha escrito o elegido algo: sin eso no hay nada que enviar. */
-export const pesaMucho = (nombre, { enlace, busca, manda, post, cajas }, lleva) => !/filtr|b[uú]squeda|search|cookie/i.test(nombre) && !DE_ESTILO.test(nombre) && (BORRA.test(nombre) || (!enlace && !busca && DE_GOLPE.test(nombre)) || (!enlace && !busca && lleva && (suenaA(nombre) || (manda && (post || cajas > 1)))));
+export const pesaMucho = (nombre, { enlace, busca, manda, post, cajas }, lleva) => !/filtr|b[uú]squeda|search|cookie/i.test(nombre) && (BORRA.test(nombre) || (!enlace && !busca && lleva && (suenaA(nombre) || (manda && (post || cajas > 1)))));
 
 /**
  * La web que hay abierta. `abre(donde)` va a esa dirección y `da(pasos)` hace cosas en ella. Las dos devuelven en qué ha quedado, como haz():

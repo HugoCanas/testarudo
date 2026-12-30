@@ -14,7 +14,6 @@ import { join } from 'node:path';
 import { setTimeout as pausa } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { guardaEntero, MIO } from './ajustes.mjs';
-import { urlDe } from './direcciones.mjs';
 import { di } from './idioma.mjs';
 import { enLetras } from './qr.mjs';
 
@@ -24,7 +23,7 @@ export const elMovil = () => { try { return JSON.parse(readFileSync(ARCHIVO(), '
 const guarda = async (m) => { await mkdir(MIO, { recursive: true, mode: 0o700 }); await guardaEntero(ARCHIVO(), JSON.stringify(m, null, 1), { mode: 0o600 }); return m; };
 /** Lo enciende, o cambia cómo está. Sin letras que se confundan y en grupos, por si hay que escribirlo a mano. */
 export async function enciende({ servidor, detalle, pide } = {}) {
-  const antes = elMovil(); let s = (servidor ?? antes?.servidor ?? 'https://ntfy.sh').trim().replace(/\/+$/, ''); if (!/^https?:\/\//.test(s)) s = `https://${s}`; if (!urlDe(s)) throw new Error(di`Esa dirección no está bien escrita.`);
+  const antes = elMovil(); let s = (servidor ?? antes?.servidor ?? 'https://ntfy.sh').trim().replace(/\/+$/, ''); if (!/^https?:\/\//.test(s)) s = `https://${s}`; if (!URL.canParse(s)) throw new Error(di`Esa dirección no está bien escrita.`);
   const nuevo = !antes || antes.servidor !== s, de = nuevo ? { servidor: s, canal: `testarudo-${[1, 2, 3, 4].map(() => azar(4)).join('-')}`, vuelta: `testarudo-r-${azar(24)}`, detalle: true, pide: false, desde: Math.floor(Date.now() / 1000) } : antes; // el canal por el que contesta es otro: así no le salen como avisos sus propias respuestas
   return guarda({ ...de, ...(detalle !== undefined && { detalle }), ...(pide !== undefined && { pide }), ...(pide && !antes?.pide && { desde: Math.floor(Date.now() / 1000) }) });
 }
