@@ -75,6 +75,17 @@ it('si la IA se equivoca o se contradice, no se apunta nada', { timeout: 240000 
   assert.deepEqual(loca.fallos, []); const x = loca.comprobado.find((y) => y.sospecha); assert.deepEqual([x.promesa, x.cumple, x.opina, x.sospecha], ['Cada entrada cuesta 8 €.', undefined, true, 'No me gusta'], 'lo que solo opina se cuenta aparte');
 });
 
+it('si a la IA se le olvida un dato, no es un fallo de la web', { timeout: 240000 }, async () => {
+  const html = `<p>La noche cuesta 30 € por persona.</p><label>Noches <input id="n" type="number"></label><label>Personas <input id="p" type="number"></label><button id="b">Calcular</button><p id="r" role="status"></p><script>b.onclick = () => { r.textContent = n.value > 0 && p.value > 0 ? 'Total: ' + n.value * p.value * 30 + ' €' : 'Pon por lo menos 1.'; };</script>`;
+  const r = await abre(html, [[/Total: ▢/, (q) => ({ 'Total: ▢ €': `30 * ${/Noches: (\d+)/.exec(q)?.[1] ?? 1}` })], [/¿Quién tiene razón/, { porque: '', razon: 'la persona' }]]);
+  assert.deepEqual(r.fallos, []);
+});
+
+it('una tarea hecha ya no está pendiente, y eso no hay que preguntárselo a la IA', { timeout: 240000 }, async () => {
+  const pone = (x) => x.replace("'Te quedan ' + l0.filter((x) => mal.includes('c') || !x.ya).length", "'Quedan ' + l0.filter((x) => mal.includes('c') || !x.ya).length + ' por hacer'"), mala = await abre(pone(tareas('c')), []);
+  assert.equal(mala.fallos.length, 1, mala.fallos.join('\n')); assert.match(mala.fallos[0], /Con una marcada, sigue poniendo «Quedan 3 por hacer»/); assert.deepEqual((await abre(pone(tareas()), [])).fallos, []);
+});
+
 it('una oferta no es una norma', { timeout: 240000 }, async () => {
   const r = await abre(entradas(), [[/Busca solo las frases/, { limites: [{ frase: 'Con 4 entradas o más, un 50 % de descuento.', casilla: 'Entradas', no_vale: '3', vale: '4' }] }], [/qué tiene que hacer la web/, { porque: '', tiene_que: 'no aceptarlo' }], [/¿Qué es esa frase/, { es: 'algo gratis o con descuento' }]]);
   assert.deepEqual(r.fallos, []); assert.ok(!r.comprobado.some((x) => /50 %/.test(x.promesa)), 'ni bien ni mal: no era un límite');
