@@ -82,7 +82,7 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
   const mirando = new Set(), miraYa = (cual) => { const van = pendientes().filter((a) => (cual ? a.id === cual : a.activa && a.proxima <= Date.now())); for (const a of van) { mirando.add(a.id); fallos.delete(a.id); } return van.length ? pasada({ cual, ia: buscaIa, avisale: avisaYa, enlace: (a) => a.donde ?? `http://127.0.0.1:${s.address()?.port}/#espera` }).catch((e) => { console.log(e.message); if (cual) fallos.set(cual, e.message); }).finally(() => { for (const a of van) mirando.delete(a.id); }) : undefined; };
   // Las rutinas, a su hora. Las que son una guía van a la cola, con su «¿lo hago?»: aquí sí hay quien conteste
   const haciendo = new Set(), hazYa = (cual) => { const van = rutinas().filter((x) => (cual ? x.id === cual : x.activa && x.proxima <= Date.now())); if (!van.length) return undefined; for (const x of van) fallos.delete(x.id); return tanda({ cual, ia: buscaIa, avisale: avisaYa, enlace: () => `http://127.0.0.1:${s.address()?.port}/#rutinas`, haga: async (x, mas) => { haciendo.add(x.id); try { const h = x.guia && lista.find((y) => y.carpeta === x.guia && y.haz); let ya; return await (h ? new Promise((ok) => { empiezaEncargo(h, x.valores ?? {}, false, undefined, (r) => { if (ya) apunta(x.id, r).catch(() => {}); ya = true; ok(r); }); }) : hazla(x, mas)); } finally { haciendo.delete(x.id); } } }).catch((e) => { console.log(e.message); if (cual) fallos.set(cual, e.message); }).finally(() => haciendo.delete(cual)); };
-  let tocando; const tic = setInterval(async () => { if (tocando || mirando.size || turnos.at(-1)?.va) return; tocando = true; await miraYa(); await hazYa(); tocando = false; }, cadaCuanto); let siempre = await suReloj.puesto().catch(() => false); if (siempre) suReloj.pon().catch(() => {}); // por si ha cambiado de sitio
+  let poniendo = false, tocando; const tic = setInterval(async () => { if (poniendo || tocando || mirando.size || turnos.at(-1)?.va) return; tocando = true; await miraYa(); await hazYa(); tocando = false; }, cadaCuanto); let siempre = await suReloj.puesto().catch(() => false); if (siempre) suReloj.pon().catch(() => {}); // por si ha cambiado de sitio
   const turnos = [], fotos = new Map(); let habla, corta, cuantas = 0, delNavegador = false;
   const sale = ({ dice, hace, mal: no, vista: v, falta, duda, texto, fotos: sinFotos }) => {
     const t = turnos.at(-1); if (!t) return; if (hace) { t.hace = hace; return; } const u = t.partes.at(-1);
@@ -109,7 +109,7 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
   let sinMovil, filaMovil = Promise.resolve(); const libre = async () => { while (turnos.at(-1)?.va) await pausa(300); };
   const delMovil = async (texto) => { await libre(); const t = { n: ++cuantas, yo: texto, partes: [], movil: true }; let van = 0; const salen = () => { const l = t.partes.slice(van); van = t.partes.length; return l; }; turnos.push(t); await conElMovil(texto, { dime: async (x) => { await enTurno(t, (senal) => conversa().c.pide(x, senal)); return salen(); }, contesta: async (a) => { const { h, fin } = await contesta(a); await fin; return [...(h.vista ? [{ vista: h.vista }] : h.texto ? [{ mal: h.texto }] : []), ...salen()]; }, sigueViva: (id) => habla?.c.espera === id }); };
   const oyeMovil = () => { sinMovil?.abort(); sinMovil = undefined; if (!elMovil()?.pide) return; sinMovil = new AbortController(); encargos((x) => { filaMovil = filaMovil.then(() => delMovil(x)).catch((e) => console.log(e.message)); }, { senal: sinMovil.signal }).catch((e) => console.log(e.message)); };
-  let suya, poniendo = false; const s = servidor(async (q, r) => {
+  let suya, ofrecida; const s = servidor(async (q, r) => {
     const da = (x, c = 200) => r.writeHead(c, { 'content-type': 'application/json' }).end(JSON.stringify(x)), mal = (fallo) => da({ fallo }, 400), yo = `127.0.0.1:${s.address().port}`;
     if (q.headers.host !== yo || (q.headers.origin && q.headers.origin !== `http://${yo}`)) return r.writeHead(403).end(); // solo esta página, no otra que esté abierta en el navegador
     const { pathname } = new URL(q.url, 'http://x'), reto = /^\/soy\/([\da-f]{32})$/.exec(pathname)?.[1]; if (reto) return r.end(firma(reto, s.address().port));
@@ -136,7 +136,7 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
     if (q.method !== 'POST' || !/^application\/json/.test(q.headers['content-type'] ?? '')) return r.writeHead(405).end();
     const trozos = []; for await (const x of q) trozos.push(x);
     let a; try { a = JSON.parse(Buffer.concat(trozos).toString() || '{}'); } catch { return mal('?'); } if (a === null) return mal('?'); // «null» también es un JSON bien escrito
-    const hecho = lista.find((x) => x.id === a.id);
+    const hecho = lista.find((x) => x.id === a.id); if (poniendo && ['/pide', '/usa', '/haz', '/hazlo', '/sigue', '/espera', '/rutina', '/quita', '/mios'].includes(ruta)) return mal(di`Me estoy poniendo al día. Espera un momento a que acabe.`); // lo que se guardara ahora podría quedarse en la versión de antes
     if (ruta === '/pide') {
       const texto = String(a.texto ?? '').trim().slice(0, 20000), foto = typeof a.foto === 'string' ? Buffer.from(a.foto.slice(0, 11e6), 'base64') : undefined;
       if (foto?.length > 8e6) return mal(di`Esa foto es demasiado grande.`); if (foto && !/^(ffd8ff|89504e47)/.test(foto.toString('hex', 0, 4))) return mal(di`No puedo abrir eso como una foto. Prueba con una captura de pantalla, o con un JPG o un PNG.`);
@@ -196,9 +196,9 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
     else if (ruta === '/para') { const t = cola.find((x) => x.n === a.n); if (t && !t.acaba && t.senal) { t.senal.abort(); if (t.r) { await (t.r.deja ?? t.r.cierra)?.(); cola.splice(cola.indexOf(t), 1); } } else if (t && !t.acaba) mata(t.h.pid); else if (t) cola.splice(cola.indexOf(t), 1); }
     else if (ruta === '/abre') { const hay = hecho && (await readdir(hecho.carpeta).catch(() => undefined)), pdf = hay?.find((x) => x.endsWith('.pdf')); if (!hay || (a.que === 'pdf' && !pdf)) return mal(di`Eso ya no está.`); abreFuera(a.que === 'pdf' ? join(hecho.carpeta, pdf) : hecho.carpeta); }
     else if (ruta === '/quita') { if (!hecho) return mal(di`Eso ya no está.`); await mkdir(papelera, { recursive: true }); await rename(hecho.carpeta, join(papelera, hecho.id.replace('/', '-'))); lista = await hechos(suyo); } // no se borra: se aparta
-    else if (ruta === '/version') return da(await alDia.hayOtra());
+    else if (ruta === '/version') { const x = await alDia.hayOtra(); ofrecida = x.sha; return da(x); }
     else if (ruta === '/actualiza') { // solo la versión que se le acaba de enseñar
-      if (!/^[\da-f]{40}$/.test(a.sha ?? '')) return mal('?'); if (poniendo) return mal(di`Ya está en ello.`); if (turnos.at(-1)?.va || cola.some((t) => !t.acaba)) return mal(di`Estoy haciendo algo, y se quedaría a medias. Espera a que acabe, o páralo.`);
+      if (!/^[\da-f]{40}$/.test(a.sha ?? '') || a.sha !== ofrecida) return mal('?'); if (poniendo) return mal(di`Ya está en ello.`); if (turnos.at(-1)?.va || mirando.size || haciendo.size || cola.some((t) => !t.acaba)) return mal(di`Estoy haciendo algo, y se quedaría a medias. Espera a que acabe, o páralo.`);
       poniendo = true; try { return da(await alDia.actualiza({ sha: a.sha })); } catch (e) { return mal(e.message); } finally { poniendo = false; }
     } else if (ruta === '/cierra') { r.on('finish', () => { cierra(); alCerrar(); }); return da({}); }
     else return r.writeHead(404).end();
