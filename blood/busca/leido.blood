@@ -140,7 +140,7 @@ priv fn guarda_secreto(antes: [u8]) -> bool {
     false
 }
 
-priv fn Porque.codigo(p: Porque) -> u8 {
+priv fn codigo_de(p: Porque) -> u8 {
     match p { .Nada => 0, .Grande => 1, .Roto => 2, .ConLlave => 3, .SinTexto => 4, .LetrasRaras => 5, .NoSeLeerlo => 6, .SinPermiso => 7, .SeCuelga => 8 }
 }
 

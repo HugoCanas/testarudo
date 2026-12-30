@@ -1,0 +1,56 @@
+/// En qué idioma se habla: español o inglés. Cada frase va escrita dos veces, una al lado de la otra.
+namespace testarudo.busca
+
+@derive(Copy, Eq, Show)
+pub enum Idioma { Es, En }
+
+/// Lo que se dice en el idioma de la persona.
+priv fn di(i: Idioma, es: str, en: str) -> str { if i is .En { en.clone() } else { es.clone() } }
+
+/// El idioma que quiere decir `es_ES.UTF-8`, `en`, `ca`… Si no dice nada, español.
+priv fn idioma_de(t: str) -> Idioma {
+    let dos: str = testarudo.js.minusculas(testarudo.js.corta(t, 0, 2))
+    match dos {
+        "" | "c" | "c." | "po" | "es" | "ca" | "gl" | "eu" => .Es,
+        _ => .En,
+    }
+}
+
+/// El que se pide en TESTARUDO_IDIOMA, como en el resto de Testarudo, o el del ordenador.
+priv fn idioma_de_aqui() -> Idioma needs { std.sys.Env } {
+    for cual in ["TESTARUDO_IDIOMA", "LC_ALL", "LC_MESSAGES", "LANG"] {
+        if std.sys.Env.var_non_empty(cual) is .Some(t) { return idioma_de(t) }
+    }
+    .Es
+}
+
+/// Dónde está, para ir a mirarlo.
+priv fn sitio_dicho(i: Idioma, l: Lugar) -> str {
+    match l {
+        .Entero => "",
+        .Linea(n) => di(i, "línea $n", "line $n"),
+        .Parrafo(n) => di(i, "párrafo $n", "paragraph $n"),
+        .Fila(n) => di(i, "fila $n", "row $n"),
+        .Pagina(n) => di(i, "página $n", "page $n"),
+    }
+}
+
+/// Por qué no se ha leído, o no del todo.
+priv fn porque_dicho(i: Idioma, p: Porque) -> str {
+    match p {
+        .Nada => "",
+        .Grande => di(i, "es muy grande y solo se ha leído el principio, o nada", "it is too big, so only the start was read, or nothing"),
+        .Roto => di(i, "está estropeado o cortado, o no es lo que dice su nombre", "it is damaged or cut short, or it is not what its name says"),
+        .ConLlave => di(i, "está protegido con contraseña, o lleva una clave dentro", "it is protected with a password, or has a private key inside"),
+        .SinTexto => di(i, "no tiene texto: puede ser una foto o un escaneo", "it has no text: it may be a photo or a scan"),
+        .LetrasRaras => di(i, "sus letras están guardadas de una forma que no se puede leer bien", "its letters are stored in a way that cannot be read reliably"),
+        .NoSeLeerlo => di(i, "todavía no sé leer ese tipo de archivo", "I cannot read this kind of file yet"),
+        .SinPermiso => di(i, "el ordenador no deja abrirlo", "the computer does not allow opening it"),
+        .SeCuelga => di(i, "hacía caer al programa o tardaba demasiado", "it crashed the program or took too long"),
+    }
+}
+
+test "el idioma sale de lo que dice el ordenador" {
+    assert idioma_de("es_ES.UTF-8") == .Es && idioma_de("ca") == .Es && idioma_de("C.UTF-8") == .Es
+    assert idioma_de("en_GB.UTF-8") == .En && idioma_de("fr") == .En && idioma_de("") == .Es && idioma_de("ñ") == .En
+}

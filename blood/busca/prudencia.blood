@@ -1,0 +1,49 @@
+/// Lo que no se abre: contraseñas, llaves, y las carpetas de los programas y del propio ordenador.
+namespace testarudo.busca
+
+/// Carpetas de programas: dentro no hay papeles de nadie.
+const DE_PROGRAMAS: [str; 12] = ["node_modules", "bower_components", "__pycache__", "venv", "site-packages", "appdata", "application data", "$$recycle.bin", "system volume information", "lost+found", "target", "vendor"]
+
+/// Las del ordenador. No se dejan añadir, ni ellas ni lo que tengan dentro.
+const DEL_ORDENADOR: [str; 17] = ["/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/proc", "/run", "/sbin", "/sys", "/usr", "/var/lib", "/system", "/library", "c:/windows", "c:/program files", "c:/program files (x86)"]
+
+/// Archivos que son una llave por cómo acaban.
+const LLAVES: [str; 19] = [".env", ".pem", ".p12", ".pfx", ".key", ".jks", ".keystore", ".kdb", ".kdbx", ".ovpn", ".asc", ".gpg", ".ppk", ".crt", ".cer", ".wallet", ".agilekeychain", ".opvault", ".psafe3"]
+
+/// Y los que llevan una de estas palabras en el nombre, llano: «Mis contraseñas.docx».
+const DE_SECRETOS: [str; 17] = ["contrasena", "contrasenas", "contrasenya", "contrasenyes", "password", "passwords", "passwd", "claves", "credenciales", "credentials", "credential", "secrets", "secret", "id rsa", "id ed 25519", "wallet", "htpasswd"]
+
+/// Si esa carpeta se pasa por alto.
+priv fn no_se_entra(nombre_: str) -> bool {
+    nombre_.starts_with(".") || esta_en(DE_PROGRAMAS, std.text.ascii_lower_str(nombre_))
+}
+
+/// Si ese archivo tiene pinta de guardar contraseñas o llaves. Ni se abre.
+priv fn es_secreto(nombre_: str) -> bool {
+    let bajo = std.text.ascii_lower_str(nombre_)
+    if bajo.starts_with(".") || bajo.contains(".env.") { return true }
+    for l in LLAVES { if bajo.ends_with(l) { return true } }
+    let palabras = " ${llano(nombre_)} "
+    for s in DE_SECRETOS { if palabras.contains(" $s ") { return true } }
+    for s in ["codigos de recuperacion", "recovery codes", "backup codes", "frase semilla", "seed phrase", "clave privada", "private key"] {
+        if palabras.contains(" $s") { return true }
+    }
+    false
+}
+
+/// Una llave pegada dentro de un texto corriente: tampoco se guarda.
+priv fn lleva_una_llave(l: Leido) -> bool {
+    for t in l.trozos { if t.texto.contains("PRIVATE KEY-----") || t.texto.contains("PRIVATE KEY BLOCK") { return true } }
+    false
+}
+
+/// Si esa carpeta es del ordenador, o el disco entero.
+priv fn es_del_ordenador(carpeta: str) -> bool {
+    let c = std.text.ascii_lower_str(carpeta.replace("\\", "/"))
+    if c == "/" || c.is_empty() || (c.len() <= 3 && c.byte(c.len() - 1) != 0 && c.contains(":")) { return true }
+    for x in DEL_ORDENADOR { if c == x || c.starts_with("$x/") { return true } }
+    false
+}
+
+/// Si esa ruta está dentro de la carpeta, o es ella.
+priv fn cuelga_de(ruta: str, carpeta: str) -> bool { ruta == carpeta || std.path.is_under_in(std.path.host_flavor(), ruta, carpeta) }

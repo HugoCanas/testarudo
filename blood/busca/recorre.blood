@@ -1,0 +1,64 @@
+/// Pasar por las carpetas elegidas y apuntar qué documentos hay, sin abrirlos.
+namespace testarudo.busca
+
+/// Un documento que está en el disco. El sello cambia cuando cambia el archivo.
+priv struct Hallado { ruta: str, formato: Formato, len: u64, sello: i64 }
+
+priv struct Paseo {
+    hallados: Vec<Hallado>,
+    /// Carpetas en las que no se ha podido entrar: lo que se sabía de ellas se queda como estaba.
+    cerradas: Vec<str>,
+    /// Los que se han pasado por alto por llevar contraseñas o llaves.
+    secretos: u64,
+    lleno: bool,
+}
+
+/// Carpetas dentro de carpetas, y archivos en total.
+const TOPE_HONDO: u64 = 64
+const TOPE_DOCUMENTOS: u64 = 500_000
+
+/// Mira una carpeta y todo lo que cuelga de ella. Los enlaces no se siguen: podrían llevar a cualquier parte.
+priv fn pasea(raiz: str, mia: str, mut p: Paseo) needs { std.sys.Fs } {
+    let faltan: Vec<(str, u64)> = [(raiz.clone(), 0)]
+    while !faltan.is_empty() {
+        let (carpeta, hondo) = faltan.pop() ?? return
+        // Donde se guarda el índice no hay nada que buscar
+        if carpeta == mia { continue }
+        let dentro = try std.sys.Fs.list(carpeta)
+        let .Ok(l) = dentro else {
+            p.cerradas.push(carpeta.clone())
+            continue
+        }
+        for e in l {
+            let ruta = std.path.join(carpeta, e.name)
+            if e.kind is .Dir {
+                if hondo < TOPE_HONDO && !e.hidden && !no_se_entra(e.name) { faltan.push((ruta, hondo + 1)) }
+            } else if e.kind is .File && !e.hidden {
+                // Los que Office deja al lado mientras se escribe
+                if e.name.starts_with("~$$") || e.name.starts_with(".") { continue }
+                if es_secreto(e.name) {
+                    p.secretos += 1
+                    continue
+                }
+                let .Some(formato) = formato_de(e.name) else { continue }
+                if p.hallados.len() >= TOPE_DOCUMENTOS {
+                    p.lleno = true
+                    return
+                }
+                let .Ok(s) = try std.sys.Fs.lstat(ruta) else { continue }
+                if s.kind is .File { p.hallados.push(Hallado { ruta, formato, len: s.len, sello: sello_de(s) }) }
+            }
+        }
+    }
+}
+
+/// Cuándo cambió, y cuándo cambió cualquier cosa suya: así se nota aunque alguien le vuelva a poner la fecha de antes.
+priv fn sello_de(s: std.sys.Stat) -> i64 { s.modified.ns ^ (s.changed.ns.wrapping_mul(31)) }
+
+/// Lee un documento de los que ya están en el índice, y solo si sigue siendo un archivo corriente dentro de las carpetas
+/// elegidas. Si entre medias lo han cambiado por un enlace a otra parte, no se abre.
+priv fn abre_documento(ruta: str, carpetas: Vec<str>) -> std.bytes.Bytes needs { std.sys.Fs } fails { std.sys.IoError } {
+    let donde = std.sys.Fs.resolve(std.path.parent(ruta) ?? "/")?
+    if !carpetas.any({ c => cuelga_de(donde, c) }) { fail std.sys.IoError { kind: .Denied, path: ruta.clone() } }
+    std.sys.Fs.read_regular_bounded_nofollow(ruta, TOPE_ARCHIVO)?
+}

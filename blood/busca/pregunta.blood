@@ -1,0 +1,157 @@
+/// Lo que se pregunta: qué palabras cuentan, cuánto vale cada una y con cuáles otras se puede decir lo mismo.
+namespace testarudo.busca
+
+/// Qué clase de respuesta se espera.
+@derive(Copy, Eq, Show)
+priv enum Quiere { Nada, Cuando, Cuanto, Telefono, Hora }
+
+/// Una manera de decir una palabra, y cuánto se parece: 1 es la misma.
+priv struct Variante { raiz: str, peso: f64 }
+
+priv struct Termino {
+    /// Como la ha escrito la persona, ya llana.
+    forma: str,
+    variantes: Vec<Variante>,
+    /// Lo que vale: una palabra que sale en todos los documentos no ayuda a encontrar ninguno.
+    vale: f64,
+    /// Si está en algún documento, ella o una que se le parezca.
+    esta: bool,
+}
+
+priv struct Pregunta { terminos: Vec<Termino>, quiere: Quiere, total: f64 }
+
+/// Una pregunta más larga que esto se corta.
+const TOPE_TERMINOS: u64 = 24
+
+/// Cuántos documentos hay que valgan.
+priv fn cuantos_hay(x: Indice) -> u64 {
+    let n: u64 = 0
+    for p in x.partes { for b in p.bajas { if !b { n += 1 } } }
+    n
+}
+
+priv fn en_cuantos(x: Indice, raiz: str) -> u64 {
+    let n: u64 = 0
+    for p in x.partes { cada_uno(la_lista_de(p, raiz), { _, _, _ => n += 1 }) }
+    n
+}
+
+/// La fórmula de siempre (BM25): cuantos menos documentos la tienen, más vale.
+priv fn lo_que_vale(total: u64, con_ella: u64) -> f64 {
+    std.f64.ln(1.0 + (total.to_f64() - con_ella.to_f64() + 0.5).max(0.5) / (con_ella.to_f64() + 0.5))
+}
+
+priv fn entiende(pregunta: str, x: Indice, vacias: Set<str>) -> Pregunta {
+    let llana_ = llano(pregunta)
+    let formas: Vec<str> = []
+    // Si todo son palabras vacías, se buscan ellas: «¿quién soy yo?»
+    for con_todas in [false, true] {
+        if !formas.is_empty() { break }
+        for p in llana_.split(" ") {
+            let vale = !p.is_empty() && (es_cifra(p.byte(0)) || (p.len() > 1 && (con_todas || !vacias.contains(p))))
+            if vale && formas.len() < TOPE_TERMINOS && !formas.contains(p) { formas.push(p.clone()) }
+        }
+    }
+    let total = cuantos_hay(x)
+    let r = Pregunta { terminos: [], quiere: que_quiere(llana_), total: 0.0 }
+    for f in formas {
+        let t = un_termino(f, x, total)
+        // Dos palabras con la misma raíz cuentan una vez
+        if r.terminos.any({ o => o.variantes[0].raiz == t.variantes[0].raiz }) { continue }
+        r.total += t.vale
+        r.terminos.push(t)
+    }
+    r
+}
+
+priv fn un_termino(forma: str, x: Indice, total: u64) -> Termino {
+    let raiz = raiz_de(forma)
+    let n = en_cuantos(x, raiz)
+    let r = Termino { forma: forma.clone(), variantes: [Variante { raiz: raiz.clone(), peso: 1.0 }], vale: lo_que_vale(total, n), esta: n > 0 }
+    for p in las_parecidas(raiz) {
+        let m = en_cuantos(x, p)
+        if m == 0 { continue }
+        r.variantes.push(Variante { raiz: p.clone(), peso: 0.6 })
+        r.esta = true
+        // Si la gente lo pregunta de una manera y los papeles lo dicen de otra, lo que cuenta es lo de los papeles
+        if n == 0 { r.vale = r.vale.min(lo_que_vale(total, m) + 1.0) }
+    }
+    if n == 0 {
+        for (p, lejos, m) in las_que_suenan(x, raiz) {
+            r.variantes.push(Variante { raiz: p.clone(), peso: if lejos == 1 { 0.8 } else { 0.6 } })
+            if !r.esta { r.vale = lo_que_vale(total, m) }
+            r.esta = true
+        }
+    }
+    r
+}
+
+/// Las palabras de los documentos que se escriben casi igual: una letra de más, de menos, cambiada o en otro orden.
+priv fn las_que_suenan(x: Indice, raiz: str) -> Vec<(str, u64, u64)> {
+    let r: Vec<(str, u64, u64)> = []
+    if raiz.len() < 4 || es_cifra(raiz.byte(0)) { return r }
+    let tope: u64 = if raiz.len() >= 7 { 2 } else { 1 }
+    for p in x.partes {
+        for i in 0..p.palabras.len() {
+            let (w, _) = la_palabra(p, i)
+            if w.len() + tope < raiz.len() || w.len() > raiz.len() + tope || w.len() < 3 { continue }
+            let s = std.text.from_utf8_lossy(w)
+            let lejos = std.text.damerau_levenshtein(raiz, s, tope) ?? continue
+            if !r.any({ y => y.0 == s }) { r.push((s.clone(), lejos, en_cuantos(x, s))) }
+        }
+    }
+    // Primero las más cercanas, y entre ellas, las que más salen
+    r.sort_by { a, b => if a.1 != b.1 { a.1.cmp(b.1) } else { b.2.cmp(a.2) } }
+    let mejor = if r.is_empty() { 0 } else { r[0].1 }
+    r.retain { y => y.1 == mejor }
+    r.truncate(6)
+    r
+}
+
+priv fn que_quiere(llana_: str) -> Quiere {
+    let l = " $llana_ "
+    for t in [" telefono", " phone", " llamar ", " call "] { if l.contains(t) { return .Telefono } }
+    for t in [" que hora", " what time", " horario", " opening hours"] { if l.contains(t) { return .Hora } }
+    for t in [" cuando ", " when ", " que dia", " que fecha", " hasta que", " what day", " what date", " caduca", " vence", " expire"] { if l.contains(t) { return .Cuando } }
+    for t in [" cuanto ", " cuanta ", " cuantos ", " cuantas ", " how much", " how many", " que precio", " cuesta ", " importe "] { if l.contains(t) { return .Cuanto } }
+    .Nada
+}
+
+const MESES: [str; 12] = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+const MONTHS: [str; 11] = ["january", "february", "march", "april", "june", "july", "august", "september", "october", "november", "december"]
+
+/// Si en ese texto hay algo de lo que se pide: una fecha, un número con euros, un teléfono…
+priv fn lo_trae(q: Quiere, texto: str) -> bool {
+    if q is .Nada { return false }
+    let b: [u8] = texto
+    let cifras: u64 = 0
+    let seguidas: u64 = 0
+    let ano = false
+    let hora = false
+    let barra = false
+    for i in 0..b.len() {
+        if es_cifra(b[i]) {
+            cifras += 1
+            seguidas += 1
+            continue
+        }
+        if seguidas == 4 && (b[i - 4] == '1' || b[i - 4] == '2') { ano = true }
+        if seguidas > 0 && seguidas <= 2 && i + 1 < b.len() && es_cifra(b[i + 1]) {
+            if b[i] == ':' { hora = true }
+            if b[i] == '/' || b[i] == '-' { barra = true }
+        }
+        seguidas = 0
+    }
+    if cifras == 0 { return false }
+    let l = " ${llano(texto)} "
+    match q {
+        .Cuando => ano || barra || MESES.any({ m => l.contains(" $m ") }) || MONTHS.any({ m => l.contains(" $m ") }),
+        .Cuanto => true,
+        .Telefono => cifras >= 9,
+        .Hora => hora || l.contains(" horas ") || l.contains(" las ") || l.contains(" am ") || l.contains(" pm "),
+        .Nada => false,
+    }
+}
+
+/// Si además lleva la moneda: «429 €» contesta mejor a «cuánto» que «8 kg».
+priv fn trae_dinero(texto: str) -> bool { texto.contains("€") || texto.contains("euro") || texto.contains("£") || texto.contains("$$") }
