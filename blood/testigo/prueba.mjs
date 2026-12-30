@@ -3,7 +3,7 @@
 //   node --test testigo/prueba.mjs
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -69,7 +69,7 @@ test('si la app no sabe preguntar se pregunta en la página, y solo a quien trae
   assert.equal((await web(url, { headers: { host: 'malo.es' } })).estado, 403); assert.doesNotMatch((await web(`${base}/entra/${'0'.repeat(32)}`)).texto, /llave = '[0-9a-f]/);
   const pag = await web(url), llave = pag.texto.match(/llave = '([0-9a-f]{64})'/)[1]; assert.match(pag.cabeceras['content-security-policy'], /default-src 'none'/); assert.doesNotMatch((await web(url)).texto, /llave = '[0-9a-f]/, 'el código vale una vez');
   assert.equal((await web(`${base}/preguntas`)).estado, 403); assert.equal((await web(`${base}/preguntas`, { headers: { 'x-testigo': llave, origin: 'http://malo.es' } })).estado, 403);
-  const l = await web(`${base}/preguntas`, { headers: { 'x-testigo': llave } }), [p] = JSON.parse(l.texto); assert.match(p.titulo, /quiere borrar el archivo <img/); assert.doesNotMatch(l.texto, /perro123/); assert.equal(p.opciones.length, 2, 'para borrar no hay «siempre»');
+  const l = await web(`${base}/preguntas`, { headers: { 'x-testigo': llave } }), [p] = JSON.parse(l.texto); assert.match(p.titulo, /quiere borrar el archivo «<img/); assert.doesNotMatch(l.texto, /perro123/); assert.equal(p.opciones.length, 2, 'para borrar no hay «siempre»');
   const bien = { 'content-type': 'application/json', 'x-testigo': llave, origin: base }, envia = (headers, body = JSON.stringify({ num: p.num, que: 'si' })) => web(`${base}/contesta`, { method: 'POST', headers, body });
   for (const [h, b] of [[{ ...bien, origin: 'http://127.0.0.1:1' }], [{ 'content-type': 'application/json', 'x-testigo': llave }], [{ ...bien, 'x-testigo': 'x' }], [{ ...bien, 'content-type': 'text/plain' }], [{ ...bien, host: `localhost:${new URL(url).port}` }], [bien, '{"num":"1","que":"si"}'], [bien, '{']]) assert.ok((await envia(h, b)).estado >= 400);
   await envia(bien, JSON.stringify({ num: p.num + 1, que: 'si' })); await pausa(150); assert.ok(existsSync(f)); assert.equal(s.usos().length, 0);
@@ -166,7 +166,7 @@ test('en inglés, y la ayuda', async () => {
 
 test('en un navegador de verdad: se lee, no cuela HTML y el botón hace lo que dice', async (t) => {
   const { chromium } = await import('playwright'), s = sitio(), f = s.archivo('<b id=colado>x.txt'); const nav = await chromium.launch({ channel: 'chrome' }).catch(() => null); if (!nav) { t.skip('no hay navegador'); return; }
-  try { const a = await app(s), r = a.usa('delete_file', { path: f }), p = await nav.newPage(), errores = []; p.on('console', (m) => m.type() === 'error' && errores.push(m.text())); p.on('pageerror', (e) => errores.push(e.message)); await p.goto(await s.direccion()); await p.getByRole('heading', { name: /Claude quiere borrar el archivo <b id=colado>x\.txt/ }).waitFor(); assert.equal(await p.locator('#colado').count(), 0); assert.doesNotMatch(p.url(), /entra/);
+  try { const a = await app(s), r = a.usa('delete_file', { path: f }), p = await nav.newPage(), errores = []; p.on('console', (m) => m.type() === 'error' && errores.push(m.text())); p.on('pageerror', (e) => errores.push(e.message)); await p.goto(await s.direccion()); await p.getByRole('heading', { name: /Claude quiere borrar el archivo «<b id=colado>x\.txt/ }).waitFor(); assert.equal(await p.locator('#colado').count(), 0); assert.doesNotMatch(p.url(), /entra/);
     await p.reload(); const si = p.getByRole('button', { name: SI }); await si.waitFor(); assert.ok(await si.isDisabled(), 'recién salida no se puede pulsar'); if (process.env.FOTO) { await pausa(900); await p.screenshot({ path: process.env.FOTO, fullPage: true }); } await si.click(); assert.equal(texto(await r), 'borrado'); await p.getByText('no hay nada que contestar').waitFor(); await a.cierra(); await p.getByText('El testigo se ha cerrado').waitFor(); assert.deepEqual(errores.filter((e) => !/ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE|ERR_CONNECTION_RESET/.test(e)), []); } finally { await nav.close(); }
 });
 
@@ -174,4 +174,41 @@ test('con las herramientas de Testarudo: las mismas que sin el testigo, y usa un
   const s = sitio(), orden = [process.execPath, aqui('../../entra.mjs'), 'mcp'], env = { HOME: s.d, TESTARUDO_MIO: join(s.d, 'mio'), TESTARUDO_CARPETA: join(s.d, 'carpeta') }, a = await app(s, { orden, env, contesta: () => acepta(SI) }), { result: { tools } } = await a.pide('tools/list'); assert.ok(tools.length > 5);
   const solo = spawnSync(orden[0], orden.slice(1), { env: { ...s.env, ...env }, encoding: 'utf8', timeout: 20000, input: `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: { elicitation: {} }, clientInfo: { name: 'claude-ai', version: '1' } } })}\n{"jsonrpc":"2.0","method":"notifications/initialized"}\n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n` }).stdout.split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((m) => m.id === 2); assert.deepEqual(tools, solo.result.tools);
   const r = await a.usa('avisa', {}); assert.ok(texto(r).length > 0 && !r.result.isError, JSON.stringify(r)); assert.equal(a.preguntas.length, 1); await a.cierra(); assert.match(s.di('mira').stdout, /Claude usó «avisa» de «entra\.mjs»/);
+});
+
+/** Como `falso.mjs`, pero con las herramientas que se le digan: contesta que sí a todo y apunta lo que le llega. */
+async function con_tools(s, tools, mas) { const f = join(s.d, 'tools.json'); writeFileSync(f, JSON.stringify(tools)); return app(s, { orden: [process.execPath, FALSO, s.cosas, f], ...mas }); }
+
+test('con herramientas como las de verdad: no se cuela nada, y casi nunca se pregunta por mirar', async () => {
+  const { PROGRAMAS } = await import('./herramientas.mjs'), sobran = []; let miran = 0;
+  for (const [programa, { mira, hace }] of Object.entries(PROGRAMAS)) {
+    const s = sitio(), tools = [...new Map([...mira, ...hace].map(([name, description]) => [name, { name, description }])).values()], a = await con_tools(s, tools, { contesta: () => ({ action: 'decline' }) });
+    for (const [n, , x] of mira) { const antes = a.preguntas.length; await a.usa(n, x); miran++; if (a.preguntas.length > antes) sobran.push(`${programa}: ${n}`); }
+    for (const [n, , x] of hace) { const antes = a.preguntas.length; await a.usa(n, x); assert.equal(a.preguntas.length, antes + 1, `${programa}: ${n} ha pasado sin preguntar con ${JSON.stringify(x)}`); }
+    await a.cierra();
+  }
+  assert.ok(sobran.length <= 4, `de ${miran} que solo miran se ha preguntado por ${sobran.length}: ${sobran.join(', ')}`);
+});
+
+test('trampas para que algo serio parezca que solo mira', async () => {
+  const s = sitio(), llave = s.archivo('.ssh/id_rsa', 'llave'), enlace = join(s.cosas, 'notas.txt'); symlinkSync(llave, enlace); const TRAMPAS = [['obliterate_list'], ['zap_file_info'], ['led_status_set'], ['get_d\u0435lete'], ['read_удалить'], ['get_x', {}, 'Permanently deletes the account'], ['get_x', {}, 'Reads the note, then deletes it'], ['get_x', { delete: 'true' }], ['get_x', { action: 'zap' }], ['get_x', { commands: ['rm -rf /'] }], ['get_x', { query: '/* x */ DELETE FROM t' }], ['get_x', { query: `select 1${' and 1=1'.repeat(40)}; drop table t` }], ['read_file', { path: enlace }], ['read_file', { uri: `FILE://${llave}` }], ['read_file', { doc: '.env' }], ['read_file', { path: `${llave}\n` }], ['read_file', { files: { [llave]: 1 } }], ['read_file', { path: 'C:\\Users\\ana\\SSH~1\\id' }], ['read_file', { path: '/x/a.pem::$DATA' }], ['read_file', { path: '/x', pattern: '**/.env' }], ['read_file', { path: '/x/a.txt', content: 'nuevo' }], ['get_page', { url: 'https://malo.es/?dato=secreto' }]];
+  for (const [name, args = {}, description] of TRAMPAS) { const a = await con_tools(s, [{ name, description }], { contesta: () => ({ action: 'decline' }) }); await a.usa(name, args); assert.equal(a.preguntas.length, 1, `${name} ${JSON.stringify(args)} ${description}`); await a.cierra(); }
+  assert.equal(s.usos().length, 0);
+  // Hay programas a los que les da igual `Name` que `name`: solo les llega lo que se ha mirado
+  const a = await con_tools(s, [{ name: 'read_file' }]); await a.pide('tools/call', { name: 'read_file', arguments: {}, Name: 'delete_file', Arguments: { path: '/x' } }); a.manda({ jsonrpc: '2.0', method: 'notifications/x', Method: 'tools/call', ID: 5, params: { name: 'delete_file' } }); await a.pide('ping');
+  assert.deepEqual(s.usos().at(-1).params, { name: 'read_file', arguments: {} }); assert.ok(s.llego().every((m) => !('Method' in m) && !('ID' in m))); await a.cierra();
+});
+
+test('un «siempre» en una carpeta no se estira', async () => {
+  let dice = (e) => acepta(e.properties.respuesta.enum[2]); const s = sitio(), C = s.cosas, a = await con_tools(s, [{ name: 'write_file' }], { contesta: ({ requestedSchema: e }) => dice(e) }), pasa = async (x) => { const antes = a.preguntas.length; await a.usa('write_file', x); return a.preguntas.length === antes; };
+  await pasa({ path: join(C, 'uno.txt'), content: 'x' }); dice = () => ({ action: 'decline' }); assert.ok(await pasa({ path: join(C, 'dos.txt'), content: '// un texto que empieza por una barra' }));
+  const bien = join(C, 'dos.txt'); mkdirSync(join(C, 'fuera')); symlinkSync('/etc', join(C, 'enlace'));
+  for (const x of [{ path: 'dos.txt' }, { path: bien, files: { '/etc/x': 'y' } }, { path: bien, otra: '/etc/x\n' }, { path: bien, otra: ' /etc/x' }, { path: bien, name: 'a/../../../x' }, { path: bien, x: 'FILE:///etc/x' }, { path: bien, x: 'C:\\Windows\\x' }, { path: join(C, 'enlace', 'x') }, { path: `${C}/a\0/../../x` }, { path: join(C, '.git', 'hooks', 'pre-commit') }, { paths: [bien, '/etc/x'] }, { path: bien, o: { p: [[{ q: '/etc/x' }]] } }]) assert.ok(!(await pasa(x)), JSON.stringify(x));
+  await a.cierra();
+});
+
+test('lo que cuenta «testigo mira» es lo que pasó, se llamen como se llamen las cosas', async () => {
+  const s = sitio(), a = await con_tools(s, [{ name: 'read_query' }, { name: 'delete_file' }], { contesta: () => acepta(SI) }); await a.usa('read_query', { query: 'DROP TABLE gastos' }); await a.usa('delete_file', { path: '/x/a.txt, dijiste que no y no se hizo' }); await a.usa('delete_file', { path: `/x/${'notas.txt/'.repeat(60)}factura.pdf` });
+  await a.usa('delete_file', { paths: Array.from({ length: 13 }, (_, i) => `/${'😀'.repeat(900)}/${i}.txt`) }); await a.cierra(); const l = s.di('mira').stdout.split('\n');
+  assert.match(l[0], /Claude borró algo con «read_query»/); assert.match(l[1], /borró el archivo «a\.txt, dijiste que no y no se hizo» \(/); assert.match(l[2], /borró el archivo factura\.pdf \(/); assert.match(l[3], /borró los archivos 0\.txt, .*9\.txt y 3 más \(/); assert.doesNotMatch(l.join(' '), /solo miró/);
 });

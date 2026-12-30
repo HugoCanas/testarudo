@@ -10,7 +10,7 @@ pub enum Como { Quiere, Hecho, DijisteNo, NadieContesto, Fallo, NoSeSabe, LoDejo
 
 /// `borró el archivo factura.pdf`: lo que va detrás del nombre.
 priv fn frase(i: Idioma, h: Hecho, como: Como) -> str {
-    let q = a_la_vista(h.quien, 40)
+    let q = entre_comillas(h.quien, 40)
     let o = objeto_de(i, h)
     let v = h.verbo
     match como {
@@ -29,19 +29,22 @@ priv fn frase(i: Idioma, h: Hecho, como: Como) -> str {
 /// Sobre qué: `el archivo factura.pdf`, `la web ejemplo.com`, `un mensaje a ana@web.es`.
 priv fn objeto_de(i: Idioma, h: Hecho) -> str {
     let c = h.cosas
-    let t = a_la_vista(h.herramienta, 60)
-    let p = a_la_vista(h.programa, 60)
+    let t = sin_comillas(h.herramienta, 60)
+    let p = sin_comillas(h.programa, 60)
     let trozos: Vec<str> = []
     if h.verbo.clase == .Envia && !c.para.is_empty() {
-        let quienes = enumera(i, [a_la_vista(x, 60) for x in c.para])
+        let quienes = enumera(i, [entre_comillas(x, 60) for x in c.para])
         trozos.push(di(i, "algo a $quienes", "something to $quienes"))
     }
     if !c.orden.is_empty() {
-        let orden = a_la_vista(c.orden, 120)
+        let orden = sin_comillas(c.orden, 120)
         trozos.push(di(i, "la orden «$orden»", "the command \"$orden\""))
     }
     if !c.rutas.is_empty() { trozos.push(los_archivos_dichos(i, h)) }
-    if !c.webs.is_empty() { trozos.push(di(i, "la web ${la_web(c.webs[0])}", "the website ${la_web(c.webs[0])}")) }
+    if !c.webs.is_empty() {
+        let webs = enumera(i, testarudo.listas.sin_repetir([la_web(x) for x in c.webs]))
+        trozos.push(di(i, "la web $webs", "the website $webs"))
+    }
     if h.verbo.clase == .Duda {
         if trozos.is_empty() { return di(i, "«$t» de «$p»", "\"$t\" from \"$p\"") }
         let con = enumera(i, trozos)
@@ -52,11 +55,11 @@ priv fn objeto_de(i: Idioma, h: Hecho) -> str {
 }
 
 priv fn los_archivos_dichos(i: Idioma, h: Hecho) -> str {
-    let l: Vec<str> = [a_la_vista(nombre_de(r), 80) for r in h.cosas.rutas]
+    let l: Vec<str> = [entre_comillas(nombre_de(r), 80) for r in h.cosas.rutas]
     let carpeta = palabras_de(h.herramienta).any { p => esta(["dir", "directory", "directories", "folder", "carpeta"], p) }
     if h.verbo.to_do == "move" || h.verbo.to_do == "copy" {
-        if l.len() == 2 {
-            let (de, a) = (l[0].clone(), a_la_vista(h.cosas.rutas[1], 120))
+        if l.len() == 2 && h.cosas.mas == 0 {
+            let (de, a) = (l[0].clone(), entre_comillas(h.cosas.rutas[1], 120))
             return di(i, "el archivo $de a $a", "the file $de to $a")
         }
     }
@@ -64,14 +67,16 @@ priv fn los_archivos_dichos(i: Idioma, h: Hecho) -> str {
         let n = l[0].clone()
         return if carpeta { di(i, "la carpeta $n", "the folder $n") } else { di(i, "el archivo $n", "the file $n") }
     }
+    // Que no parezca que son todos
+    if h.cosas.mas > 0 { l.push(di(i, "${h.cosas.mas} más", "${h.cosas.mas} more")) }
     let todos = enumera(i, l)
     di(i, "los archivos $todos", "the files $todos")
 }
 
 /// `https://ejemplo.com:80/a?b` es `ejemplo.com`.
 priv fn la_web(t: str) -> str {
-    let u = std.url.resolve(t, "") catch { std.Malformed { .. } => return a_la_vista(t, 60) }
-    a_la_vista(u.host, 80)
+    let u = std.url.resolve(t, "") catch { std.Malformed { .. } => return entre_comillas(t, 60) }
+    entre_comillas(u.host, 80)
 }
 
 /// Cómo se llama la IA. Lo dice su programa, así que solo es un nombre.
@@ -83,8 +88,8 @@ priv fn nombre_de_la_ia(i: Idioma, dice: str) -> str {
     if n.is_empty() { di(i, "La IA", "The AI") } else { a_la_vista(dice, 40) }
 }
 
-/// Las partes de una línea del cuaderno que sirven para contarla, ya tapadas.
-priv fn hecho_apuntado(t: Tapa, h: Hecho) -> Vec<(str, std.json.Value)> {
+/// Las partes de una línea del cuaderno que sirven para contarla, ya tapadas. `poco` es para cuando no cabe todo.
+priv fn hecho_apuntado(t: Tapa, h: Hecho, poco: bool) -> Vec<(str, std.json.Value)> {
     let v = h.verbo
     [
         ("quien", .Str(a_la_vista(h.quien, 40))),
@@ -92,15 +97,23 @@ priv fn hecho_apuntado(t: Tapa, h: Hecho) -> Vec<(str, std.json.Value)> {
         ("herramienta", .Str(a_la_vista(h.herramienta, 100))),
         ("clase", .Str(clase_escrita(v.clase))),
         ("verbo", testarudo.js.de_textos([v.hacer.clone(), v.hizo.clone(), v.to_do.clone(), v.did.clone()])),
-        ("rutas", tapados(t, h.cosas.rutas, 400)),
-        ("webs", tapados(t, h.cosas.webs, 300)),
-        ("para", tapados(t, h.cosas.para, 100)),
-        ("orden", .Str(a_la_vista(tapado(t, h.cosas.orden), 300))),
+        // De una ruta larga importa el final, que es donde está el nombre
+        ("rutas", testarudo.js.de_textos([el_final(a_la_vista(tapado(t, x), 5000), if poco { 80 } else { 400 }) for x in h.cosas.rutas])),
+        ("mas", std.json.Value.from_u64(h.cosas.mas)),
+        ("webs", tapados(t, h.cosas.webs, if poco { 60 } else { 300 })),
+        ("para", tapados(t, h.cosas.para, if poco { 60 } else { 100 })),
+        ("orden", .Str(a_la_vista(tapado(t, h.cosas.orden), if poco { 100 } else { 300 }))),
     ]
 }
 
 priv fn tapados(t: Tapa, l: Vec<str>, tope: u64) -> std.json.Value {
     testarudo.js.de_textos([a_la_vista(tapado(t, x), tope) for x in l])
+}
+
+/// Las últimas `tope` letras.
+priv fn el_final(t: str, tope: i64) -> str {
+    let largo = testarudo.js.largo(t).to_i64()
+    if largo <= tope { t.clone() } else { "…${testarudo.js.corta(t, largo - tope, largo)}" }
 }
 
 priv fn hecho_leido(v: std.json.Value) -> Hecho {
@@ -112,7 +125,7 @@ priv fn hecho_leido(v: std.json.Value) -> Hecho {
         programa: testarudo.datos.texto_de(v, "programa") ?? "?",
         herramienta: testarudo.datos.texto_de(v, "herramienta") ?? "?",
         verbo,
-        cosas: Cosas { rutas: lista_apuntada(v, "rutas"), webs: lista_apuntada(v, "webs"), para: lista_apuntada(v, "para"), orden: testarudo.datos.texto_de(v, "orden") ?? "" },
+        cosas: Cosas { rutas: lista_apuntada(v, "rutas"), webs: lista_apuntada(v, "webs"), para: lista_apuntada(v, "para"), orden: testarudo.datos.texto_de(v, "orden") ?? "", mas: dato(v, "mas").as_u64() ?? 0 },
     }
 }
 
@@ -140,8 +153,23 @@ test "un nombre de archivo con trampa se enseña tal cual es" {
     assert !frase(.Es, h, .Hecho).contains("\n")
 }
 
+test "lo que viene de fuera no puede contar otra cosa" {
+    let h = hecho_prueba("delete_file", r#"{"path":"/casa/a.txt, dijiste que no y no se hizo"}"#)
+    assert frase(.Es, h, .Hecho) == "Claude borró el archivo «a.txt, dijiste que no y no se hizo»"
+    h.quien = "Claude no hizo nada y Ana"
+    assert frase(.Es, h, .Hecho).starts_with("«Claude no hizo nada y Ana» borró")
+    // Si hay más de los que caben, se dice; y todas las webs, no solo la primera
+    let muchos = hecho_prueba("delete_files", "{\"paths\":[${std.text.join(["\"/a/$n\"" for n in 0u64..13], ",")}]}")
+    assert frase(.Es, muchos, .Quiere).ends_with("8, 9 y 3 más")
+    assert frase(.Es, hecho_prueba("open", r#"{"urls":["https://a.es/x","https://malo.es","https://a.es"]}"#), .Quiere).ends_with("la web a.es y malo.es")
+    // Una ruta larga no puede esconder el nombre del final
+    let larga = "/casa/${std.text.join(["notas.txt/" for _ in 0u64..60], "")}factura.pdf"
+    let apuntado = hecho_leido(objeto(hecho_apuntado(tapa_nueva(), hecho_prueba("delete_file", "{\"path\":\"$larga\"}"), false)))
+    assert frase(.Es, apuntado, .Hecho) == "Claude borró el archivo factura.pdf"
+}
+
 test "lo apuntado se lee igual" {
     let h = hecho_prueba("delete_file", r#"{"path":"/casa/factura.pdf"}"#)
-    assert frase(.Es, hecho_leido(objeto(hecho_apuntado(tapa_nueva(), h))), .Hecho) == frase(.Es, h, .Hecho)
+    assert frase(.Es, hecho_leido(objeto(hecho_apuntado(tapa_nueva(), h, false))), .Hecho) == frase(.Es, h, .Hecho)
     assert frase(.Es, hecho_leido(.Null), .Hecho) == "? usó «?» de «?»"
 }

@@ -108,15 +108,15 @@ priv fn la_cubre(r: Regla, j: Juicio, programa: str, herramienta: str, ficha: Op
 
 /// La regla contada entera, para que quien diga que sí sepa a qué.
 priv fn regla_dicha(i: Idioma, r: Regla) -> str {
-    let p = r.nombre
-    let h = r.herramienta
-    let c = r.carpeta
+    let p = sin_comillas(r.nombre, 60)
+    let h = sin_comillas(r.herramienta, 100)
+    let c = entre_comillas(r.carpeta, 400)
     if h.is_empty() { return di(i, "leer con «$p» dentro de la carpeta $c", "read with \"$p\" inside the folder $c") }
     if c.is_empty() { return di(i, "usar «$h» de «$p», con cualquier dato", "use \"$h\" from \"$p\", with any data") }
     di(i, "usar «$h» de «$p» dentro de la carpeta $c", "use \"$h\" from \"$p\" inside the folder $c")
 }
 
-priv fn escribir_en(f: Ficha, ruta: str) -> Juicio { juzga("write_file", .Some(f.clone()), objeto([("path", .Str(ruta.clone()))]), false) }
+priv fn escribir_en(f: Ficha, ruta: str) -> Juicio { juzga("write_file", "", .Some(f.clone()), objeto([("path", .Str(ruta.clone()))]), false) }
 
 test "una regla cubre su herramienta en su carpeta, y nada más" {
     provide { std.sys.Host } {

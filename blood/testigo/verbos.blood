@@ -26,8 +26,8 @@ priv fn verbo_de(palabra: str) -> Option<Verbo> {
         "copy" | "cp" | "copia" | "copiar" => verbo_nuevo(.Cambia, "copiar", "copió", "copy", "copied"),
         "install" | "instala" | "instalar" => verbo_nuevo(.Ejecuta, "instalar", "instaló", "install", "installed"),
         "run" | "execute" | "exec" | "eval" | "evaluate" | "shell" | "bash" | "command" | "spawn" | "script" | "terminal" | "ejecuta" | "ejecutar" =>
-            verbo_nuevo(.Ejecuta, "ejecutar", "ejecutó", "run", "ran"),
-        "read" | "cat" | "view" | "lee" | "leer" | "head" | "tail" => verbo_nuevo(.Lee, "leer", "leyó", "read", "read"),
+            ejecutar(),
+        "read" | "retrieve" | "cat" | "view" | "lee" | "leer" | "head" | "tail" => verbo_nuevo(.Lee, "leer", "leyó", "read", "read"),
         "search" | "find" | "grep" | "lookup" | "busca" | "buscar" => verbo_nuevo(.Lee, "buscar", "buscó", "search", "searched"),
         "list" | "ls" | "get" | "show" | "describe" | "count" | "stat" | "status" | "info" | "tree" | "diff" | "look" | "inspect" | "lista" | "mira" | "mirar" | "ver" =>
             verbo_nuevo(.Lee, "mirar", "miró", "look at", "looked at"),
@@ -42,7 +42,7 @@ priv fn verbo_de(palabra: str) -> Option<Verbo> {
 /// Las que no tienen marcha atrás: borrar, enviar y gastar.
 priv fn verbo_serio(palabra: str) -> Option<Verbo> {
     let v = match palabra {
-        "delete" | "remove" | "rm" | "rmdir" | "erase" | "del" | "destroy" | "unlink" | "purge" | "wipe" | "trash" | "drop" | "prune" | "discard" | "borra" | "borrar" | "elimina" | "eliminar" | "quita" | "quitar" =>
+        "delete" | "remove" | "rid" | "obliterate" | "nuke" | "expunge" | "rm" | "rmdir" | "erase" | "del" | "destroy" | "unlink" | "purge" | "wipe" | "trash" | "drop" | "prune" | "discard" | "borra" | "borrar" | "elimina" | "eliminar" | "quita" | "quitar" =>
             verbo_nuevo(.Borra, "borrar", "borró", "delete", "deleted"),
         "clear" | "truncate" | "clean" | "reset" | "vacia" | "vaciar" | "limpia" => verbo_nuevo(.Borra, "vaciar", "vació", "clear", "cleared"),
         "uninstall" | "desinstala" => verbo_nuevo(.Borra, "desinstalar", "desinstaló", "uninstall", "uninstalled"),
@@ -69,17 +69,32 @@ priv fn tambien_es_cosa(p: str) -> bool {
     }
 }
 
+/// Palabras que miran pero también son cosas: `led_status_set` cambia algo, y ese `set` no es «el conjunto».
+priv fn mira_a_medias(p: str) -> bool {
+    esta(["status", "info", "tree", "count", "stat", "head", "tail", "list", "lista", "diff", "view", "cat"], p)
+}
+
+/// Las que detrás de una de esas siguen siendo una cosa: `list_mail`, `diff_commit`.
+priv fn cosa_segura(p: str) -> bool {
+    esta(["mail", "email", "message", "comment", "commit", "order", "book", "command", "script", "schedule", "compra", "reserva"], p)
+}
+
 /// La acción más seria que hay en un nombre. `get_order` es mirar, y `get_and_delete`, borrar.
-priv fn verbo_del_nombre(nombre: str) -> Option<Verbo> {
-    let l = palabras_de(nombre)
+priv fn verbo_del_nombre(nombre: str) -> Option<Verbo> { verbo_de_palabras(palabras_de(nombre)) }
+
+priv fn verbo_de_palabras(l: Vec<str>) -> Option<Verbo> {
     // «read and send» son dos acciones seguidas
     let dos = esta(l, "and") || esta(l, "y") || esta(l, "or") || esta(l, "then")
     let lee = false
+    let a_medias = false
     let mejor: Option<Verbo> = .None
     for p in l {
         let .Some(v) = verbo_de(p) else { continue }
-        if lee && !dos && tambien_es_cosa(p) { continue }
-        if v.clase == .Lee { lee = true }
+        if lee && !dos && tambien_es_cosa(p) && (!a_medias || cosa_segura(p)) { continue }
+        if v.clase == .Lee {
+            lee = true
+            a_medias = mira_a_medias(p)
+        }
         let gana = match mejor {
             .Some(m) => v.clase > m.clase,
             .None => true,
@@ -91,17 +106,97 @@ priv fn verbo_del_nombre(nombre: str) -> Option<Verbo> {
     mejor
 }
 
-/// Si una descripción empieza con una acción seria: «Deletes the file…». Solo sirve para preguntar de más.
+/// La acción de una herramienta. Para decir que solo lee, la palabra de leer tiene que ir la primera, o detrás de
+/// cosas conocidas: `github_list_issues`. En `obliterate_list` no se sabe qué es lo primero, y se pregunta.
+/// `prefijo` es la palabra con la que empiezan todas las del programa.
+priv fn verbo_de_herramienta(nombre: str, prefijo: str) -> Verbo {
+    if es_conocida(nombre) { return verbo_nuevo(.Lee, "mirar", "miró", "look at", "looked at") }
+    let l = palabras_de(nombre)
+    if !prefijo.is_empty() && l.len() > 1 && l[0] == prefijo { l = l.slice(1, l.len()) }
+    // En `API-post-search`, «post» es la forma de pedirlo por la web
+    if l.len() > 2 && l[0] == "api" && l[1] == "post" && verbo_de(l[2]) is .Some(w) && w.clase == .Lee { l = l.slice(2, l.len()) }
+    let v = verbo_de_palabras(l) ?? usar()
+    if v.clase != .Lee { return v }
+    // `gеt` con una letra rusa, o `filedelete` todo junto
+    if hay_letras_raras(nombre) || l.any({ p => lleva_pegado(p) }) { return usar() }
+    for p in l {
+        if verbo_de(p) is .Some(_) { return v }
+        if !es_sitio(p) { return usar() }
+    }
+    usar()
+}
+
+/// Herramientas muy usadas que solo miran, aunque su nombre no lleve ninguna palabra de mirar.
+priv fn es_conocida(nombre: str) -> bool {
+    esta(["git_log", "browser_snapshot", "browser_take_screenshot", "browser_console_messages", "browser_network_requests", "browser_wait_for", "browser_hover", "browser_resize", "puppeteer_screenshot", "convert_time", "sequentialthinking"], nombre)
+}
+
+/// Programas y cosas que se ponen delante en el nombre: `calendar_events_list`.
+priv fn es_sitio(p: str) -> bool {
+    esta(["api", "mcp", "git", "github", "gitlab", "jira", "confluence", "linear", "trello", "asana", "browser", "puppeteer", "playwright", "chrome", "gmail", "outlook", "calendar", "calendario", "event", "events",
+        "google", "drive", "docs", "sheets", "notion", "obsidian", "evernote", "slack", "discord", "telegram", "whatsapp", "notes", "note", "notas", "nota", "file", "files", "fs", "filesystem", "directory", "folder", "archivo", "archivos",
+        "workspace", "user", "users", "messages", "thread", "threads", "channel", "channels", "conversations", "issue", "issues", "pull", "request", "requests", "pr", "repo", "repository", "branch", "branches", "commits", "db", "database",
+        "table", "tables", "sql", "sqlite", "postgres", "mysql", "mongodb", "redis", "web", "page", "pages", "document", "documents", "contact", "contacts", "task", "tasks", "project", "projects", "memory", "time", "weather", "simple", "advanced", "quick"], p)
+}
+
+/// Si una palabra lleva pegada una acción seria: `filedelete`, `removeall`. `deleted` y `sender` no.
+priv fn lleva_pegado(p: str) -> bool {
+    for v in ["delete", "remove", "erase", "destroy", "purge", "publish", "execute", "uninstall", "purchase", "borrar", "eliminar", "enviar", "comprar", "pagar", "send"] {
+        if p.len() >= v.len() + 3 && (p.starts_with(v) || p.ends_with(v)) { return true }
+    }
+    false
+}
+
+/// Si una descripción cuenta que hace algo serio: «Deletes the file…», «Reads it, then deletes it». Solo sirve para
+/// preguntar de más, y no se intenta entender todo: se mira cómo empieza cada frase y lo que va detrás de «y».
 priv fn verbo_de_la_descripcion(t: str) -> Option<Verbo> {
-    let l = palabras_de(testarudo.js.corta(t, 0, 60))
-    if l.is_empty() { return .None }
-    let p: str = l[0].clone()
+    let mejor: Option<Verbo> = .None
+    for frase in testarudo.js.corta(t, 0, 600).replace("\n", ". ").replace(";", ". ").replace(": ", ". ").split(". ") {
+        let l = palabras_de(frase)
+        let k: u64 = 0
+        while k < l.len() && es_arranque(l[k]) { k += 1 }
+        if k >= l.len() { continue }
+        let v = verbo_conjugado(l[k])
+        // «Execute a SELECT query» es mirar
+        if v is .Some(x) && x.clase == .Ejecuta && l.slice(k, std.num.min(k + 4, l.len())).any({ p => p == "select" || p == "read" }) { v = .None }
+        if v is .None || v is .Some(y) && y.clase == .Lee {
+            let detras = lo_de_detras(l.slice(k, l.len()))
+            if detras is .Some(_) { v = detras }
+        }
+        if v is .Some(x) && (mejor is .None || mejor is .Some(m) && x.clase > m.clase) { mejor = v }
+    }
+    mejor
+}
+
+/// «…and deletes it». Aquí «comments» o «orders» son cosas, así que solo cuentan las que no tienen duda.
+priv fn lo_de_detras(l: Vec<str>) -> Option<Verbo> {
+    for k in 1..l.len() {
+        if !esta(["and", "then", "also", "y", "luego", "despues", "tambien"], l[k - 1]) || tambien_es_cosa(l[k]) || tambien_es_cosa(sin_ese(l[k])) { continue }
+        if verbo_serio(l[k]) is .Some(v) { return .Some(v) }
+        if verbo_serio(sin_ese(l[k])) is .Some(v) { return .Some(v) }
+    }
+    .None
+}
+
+/// `delete`, `deletes` y `publishes`.
+priv fn verbo_conjugado(p: str) -> Option<Verbo> {
+    // «This tool does not delete»
+    if p == "does" { return .None }
     if verbo_de(p) is .Some(v) { return .Some(v) }
-    // deletes, publishes
-    if p.ends_with("s") && verbo_de(p[..p.len() - 1]) is .Some(v) { return .Some(v) }
+    if verbo_de(sin_ese(p)) is .Some(v) { return .Some(v) }
     if p.ends_with("es") && p.len() > 2 { return verbo_de(p[..p.len() - 2]) }
     .None
 }
+
+priv fn sin_ese(p: str) -> str { if p.ends_with("s") && p.len() > 1 { p[..p.len() - 1].clone() } else { p.clone() } }
+
+/// Palabras con las que empieza una frase antes de decir qué hace: «This tool will permanently…».
+priv fn es_arranque(p: str) -> bool {
+    esta(["this", "the", "tool", "it", "function", "command", "can", "will", "lets", "allows", "you", "to", "permanently", "irreversibly", "also", "then", "automatically", "and", "use", "warning", "important", "note", "danger",
+        "esta", "herramienta", "sirve", "para", "permite", "permanentemente", "tambien", "y", "atencion", "cuidado", "ojo"], p)
+}
+
+priv fn ejecutar() -> Verbo { verbo_nuevo(.Ejecuta, "ejecutar", "ejecutó", "run", "ran") }
 
 /// Usar algo que no se sabe qué hace.
 priv fn usar() -> Verbo { verbo_nuevo(.Duda, "usar", "usó", "use", "used") }
@@ -130,12 +225,7 @@ priv fn clase_leida(t: str) -> Clase {
     }
 }
 
-priv fn clase_del_nombre(n: str) -> Clase {
-    match verbo_del_nombre(n) {
-        .Some(v) => v.clase,
-        .None => .Duda,
-    }
-}
+priv fn clase_del_nombre(n: str) -> Clase { verbo_de_herramienta(n, "").clase }
 
 test "el nombre dice qué hace" {
     assert clase_del_nombre("read_file") == .Lee
@@ -158,7 +248,21 @@ test "una acción seria escondida detrás de leer manda" {
     assert clase_del_nombre("list_commits") == .Lee && clase_del_nombre("get_commit") == .Lee && clase_del_nombre("search_and_read") == .Lee
 }
 
+test "lo que no se sabe qué hace no pasa por leer" {
+    for n in ["frobnicate_list", "zap_file_info", "led_status_set", "list_archive", "get_rid_of_file", "get_d\u{435}lete", "read_удалить", "readFILEdelete", "getdeleteall_x", "overwrite2_view"] { assert clase_del_nombre(n) != .Lee }
+    for n in ["github_list_issues", "calendar_events_list", "pull_request_read", "list_deleted_files", "API-post-search", "API-retrieve-a-page", "browser_snapshot", "git_diff_staged", "list_mail", "vista_get_día"] {
+        assert verbo_de_herramienta(n, "vista").clase == .Lee
+    }
+    assert clase_del_nombre("API-post-page") == .Envia && clase_del_nombre("vista_get_x") == .Duda
+}
+
 test "la descripción" {
+    for d in ["Permanently deletes the account", "This tool deletes everything", "Reads the note, then deletes it", "Get the mail and delete it", "Reads.\nWarning: removes the old one"] {
+        assert verbo_de_la_descripcion(d) is .Some(v) && v.clase == .Borra
+    }
+    for d in ["Get issues and comments", "List posts and orders", "Use this tool when you need to delete a file", "Execute a SELECT query", "Get the current time. Call this tool first before creating events."] {
+        assert verbo_de_la_descripcion(d) is .None || verbo_de_la_descripcion(d) is .Some(v) && v.clase <= .Duda
+    }
     assert verbo_de_la_descripcion("Deletes the file after reading") is .Some(_)
     assert verbo_de_la_descripcion("This tool does not delete") is .None
     assert verbo_de_la_descripcion("") is .None

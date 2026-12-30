@@ -62,7 +62,7 @@ priv fn un_aviso(mut t: Testigo, v: std.json.Value, metodo: str) needs { Apuntes
         raro(mut t, "la app pidió algo sin esperar respuesta: ${a_la_vista(metodo, 60)}")
         return
     }
-    if metodo == "notifications/cancelled" { deja_de_esperar(mut t, dato(dato(v, "params"), "requestId"), v) } else { t.al_servidor.push(v.encode()) }
+    if metodo == "notifications/cancelled" { deja_de_esperar(mut t, dato(dato(v, "params"), "requestId"), solo_lo_conocido(mut t, v, metodo)) } else { t.al_servidor.push(solo_lo_conocido(mut t, v, metodo).encode()) }
 }
 
 /// La app ya no quiere esa petición. Si estaba esperando a la persona, no se llega a hacer.
@@ -94,10 +94,27 @@ priv fn una_respuesta(mut t: Testigo, v: std.json.Value, id: std.json.Value) nee
         let quedan = t.suyas.slice(0, k)
         for x in t.suyas.slice(k + 1, t.suyas.len()) { quedan.push(x.clone()) }
         t.suyas = quedan
-        t.al_servidor.push(v.encode())
+        t.al_servidor.push(solo_lo_conocido(mut t, v, "").encode())
     } else {
         raro(mut t, "la app contestó a algo que nadie le había preguntado")
     }
+}
+
+/// El mensaje con lo que MCP dice que lleva, y nada más. Hay programas que leen `Name` como `name`: con los dos, aquí
+/// se vería «read_file» y allí se haría «delete_file».
+priv fn solo_lo_conocido(mut t: Testigo, v: std.json.Value, metodo: str) -> std.json.Value needs { Apuntes } {
+    let r = con_solo(v, ["jsonrpc", "id", "method", "params", "result", "error"])
+    let datos = dato(r, "params")
+    if datos.is_object() {
+        let caben: Vec<str> = match metodo {
+            "tools/call" => ["name", "arguments", "_meta", "task", "requestState", "inputResponses"],
+            "resources/read" => ["uri", "_meta", "requestState", "inputResponses"],
+            _ => [],
+        }
+        if !caben.is_empty() { r = con_dato(r, "params", .Some(con_solo(datos, caben))) }
+    }
+    if cuantos(r) != cuantos(v) || cuantos(dato(r, "params")) != cuantos(datos) { raro(mut t, "la app mandó datos que no son de MCP, y se han quitado") }
+    r
 }
 
 /// Los pasos de la conversación entre la app y el programa, que no hacen nada fuera.
@@ -117,6 +134,7 @@ priv fn una_peticion(mut t: Testigo, v: std.json.Value, id: std.json.Value, meto
         responde(mut t, lote, linea_de_error(id, MAL_PEDIDO, "Duplicate request id or too many requests"))
         return
     }
+    let v = solo_lo_conocido(mut t, v, metodo)
     let datos = dato(v, "params")
     quien_habla(mut t, metodo, datos)
     t.cuenta += 1
@@ -126,7 +144,7 @@ priv fn una_peticion(mut t: Testigo, v: std.json.Value, id: std.json.Value, meto
     }
     if metodo == "tools/call" { una_herramienta(mut t, move x, datos) } else if metodo == "resources/read" {
         // Leer un documento del programa es leer, pero puede ser uno de un sitio delicado
-        let ficha = Ficha { solo_lee: .None, rompe: false, dice: "", huella: "resources/read" }
+        let ficha = Ficha { solo_lee: .None, rompe: false, titulo: "", dice: "", huella: "resources/read" }
         mira_y_decide(mut t, move x, "read_resource", .Some(ficha), objeto([("uri", dato(datos, "uri"))]))
     } else if es_de_tramite(metodo) {
         let _ = anota(t, "otro", [("p", std.json.Value.from_u64(x.num)), ("metodo", .Str(metodo.clone()))], false)
@@ -169,7 +187,7 @@ priv fn una_herramienta(mut t: Testigo, move x: Viva, datos: std.json.Value) nee
         return
     }
     if !marca.is_empty() && ya_aprobada(mut t, x.mensaje, marca) {
-        x.hecho = .Some(el_hecho(t, nombre, juzga(nombre, .None, args, false)))
+        x.hecho = .Some(el_hecho(t, nombre, juzga(nombre, t.prefijo, .None, args, false)))
         if anota(t, "sigue", apunte_de(t, x, args), true) { manda(mut t, move x) } else { niega(mut t, x, no_puedo_apuntar(t)) }
         return
     }
@@ -197,8 +215,16 @@ priv fn el_hecho(t: Testigo, nombre: str, j: Juicio) -> Hecho {
 
 /// Lo que se apunta de una petición.
 priv fn apunte_de(t: Testigo, x: Viva, datos: std.json.Value) -> Vec<(str, std.json.Value)> {
-    let l: Vec<(str, std.json.Value)> = [("p", std.json.Value.from_u64(x.num)), ("metodo", .Str(a_la_vista(x.metodo, 60)))]
-    if x.hecho is .Some(h) { l.append_move(hecho_apuntado(t.tapa, h)) }
+    let cabeza: Vec<(str, std.json.Value)> = [("p", std.json.Value.from_u64(x.num)), ("metodo", .Str(a_la_vista(x.metodo, 60)))]
+    let l = cabeza.clone()
+    if x.hecho is .Some(h) {
+        l.append_move(hecho_apuntado(t.tapa, h, false))
+        // Con muchas rutas largas la línea no cabría en el cuaderno, y no se sabría ni qué se hizo
+        if objeto(l.clone()).encode().len() > 8000 {
+            l = cabeza.clone()
+            l.append_move(hecho_apuntado(t.tapa, h, true))
+        }
+    }
     let d = datos_tapados(t.tapa, datos, 300, t.a.idioma)
     // Con muchos datos se guarda menos de cada uno
     if d.encode().len() > 4000 { d = datos_tapados(t.tapa, datos, 40, t.a.idioma) }
@@ -212,20 +238,20 @@ priv fn no_puedo_apuntar(t: Testigo) -> str {
         "It was not done: the witness cannot write it down in its record, and it lets nothing through without doing so. Check that there is room on the disk.")
 }
 
-/// Si toca la carpeta del testigo: con sus reglas y su cuaderno no se juega.
-priv fn toca_lo_mio(carpeta: str, rutas: Vec<str>) -> bool needs { std.sys.Env, std.sys.Fs } {
-    if rutas.is_empty() { return false }
-    let mia = ruta_de_verdad(carpeta) ?? return false
+/// Adónde llevan las rutas de verdad: un enlace que se llame `notas.txt` puede acabar en las llaves de la persona.
+/// Y con la carpeta del testigo, donde están sus reglas y su cuaderno, no se juega.
+priv fn lleva_a_lo_delicado(carpeta: str, rutas: Vec<str>) -> bool needs { std.sys.Env, std.sys.Fs } {
+    let mia = ruta_de_verdad(carpeta) ?? ""
     for r in rutas {
-        if ruta_de_verdad(r) is .Some(x) && dentro_de(mia, x) { return true }
+        if ruta_de_verdad(r) is .Some(x) && (es_delicado(x) || dentro_de(mia, x)) { return true }
     }
     false
 }
 
 /// Lo mira, lo apunta, y lo manda o lo pregunta. Siempre se apunta antes de mandarlo.
 priv fn mira_y_decide(mut t: Testigo, move x: Viva, nombre: str, ficha: Option<Ficha>, datos: std.json.Value) needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } {
-    let j = juzga(nombre, ficha, datos, t.a.todo)
-    if !j.motivos.contains(.SitioDelicado) && toca_lo_mio(t.a.carpeta, j.rutas) { j.motivos.push(.SitioDelicado) }
+    let j = juzga(nombre, t.prefijo, ficha, datos, t.a.todo)
+    if !j.motivos.contains(.SitioDelicado) && !j.motivos.contains(.RutaRara) && lleva_a_lo_delicado(t.a.carpeta, j.rutas) { j.motivos.push(.SitioDelicado) }
     x.hecho = .Some(el_hecho(t, nombre, j))
     let pregunta = hay_que_preguntar(j)
     let apunte = apunte_de(t, x, datos)

@@ -35,7 +35,10 @@ priv fn uno_del_servidor(mut t: Testigo, v: std.json.Value, linea: str) needs { 
     }
     if v.get_view("id") is .Some(_) { pide_el_programa(mut t, id, metodo, linea) } else if metodo.starts_with(EMPIEZAN_ASI) {
         // Si cambian las herramientas, lo que se sabía de ellas ya no vale hasta que se vuelvan a pedir
-        if metodo == "notifications/tools/list_changed" { t.fichas.clear() }
+        if metodo == "notifications/tools/list_changed" {
+            t.fichas.clear()
+            t.prefijo = ""
+        }
         t.al_cliente.push(linea.clone())
     } else {
         raro(mut t, "el programa mandó un aviso que no existe")
@@ -78,10 +81,23 @@ priv fn llega_respuesta(mut t: Testigo, v: std.json.Value, id: std.json.Value, l
 
 /// Lo que cuenta el programa de sus herramientas.
 priv fn aprende_herramientas(mut t: Testigo, r: std.json.Value) {
+    let nuevas: Vec<str> = []
     for x in testarudo.datos.lista_de(r, "tools") {
-        if t.fichas.len() >= 5000 { return }
-        if dato(x, "name").as_str() is .Some(n) { t.fichas.insert(n, ficha_de(x)) }
+        if t.fichas.len() >= 5000 { break }
+        if dato(x, "name").as_str() is .Some(n) {
+            nuevas.push(n.clone())
+            t.fichas.insert(n, ficha_de(x))
+        }
     }
+    if !nuevas.is_empty() { t.prefijo = prefijo_de(nuevas) }
+}
+
+/// La primera palabra, si es la misma en todas y no dice qué hacen. Con una o dos no se puede saber.
+priv fn prefijo_de(nombres: Vec<str>) -> str {
+    if nombres.len() < 3 { return "" }
+    let primera = palabras_de(nombres[0])
+    if primera.is_empty() || verbo_de(primera[0]) is .Some(_) { return "" }
+    if nombres.all({ n => palabras_de(n).len() > 1 && palabras_de(n)[0] == primera[0] }) { primera[0].clone() } else { "" }
 }
 
 /// Cómo acabó, según el programa, y el principio de lo que dijo si hizo algo.

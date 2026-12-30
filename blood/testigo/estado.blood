@@ -63,6 +63,8 @@ pub struct Testigo {
     pub quien: str,
     pub app_pregunta: bool,
     pub fichas: std.SecureMap<str, Ficha>,
+    /// La palabra con la que empiezan todas las herramientas, como `obsidian`. Vacía si no hay ninguna.
+    pub prefijo: str,
     pub vivas: Vec<Viva>,
     pub lotes: Vec<Lote>,
     pub siguen: Vec<Sigue>,
@@ -87,7 +89,7 @@ const MUCHOS_RAROS: u64 = 200
 priv fn testigo_nuevo(move a: Ajustes) -> Testigo needs { std.sys.Random } fails { std.sys.IoError } {
     let quien = di(a.idioma, "La IA", "The AI")
     Testigo {
-        a: move a, tapa: tapa_nueva(), quien, app_pregunta: false, fichas: std.SecureMap.new()?,
+        a: move a, tapa: tapa_nueva(), quien, app_pregunta: false, fichas: std.SecureMap.new()?, prefijo: "",
         vivas: [], lotes: [], siguen: [], suyas: [], cuenta: 0, raros: 0, al_cliente: [], al_servidor: [],
     }
 }
