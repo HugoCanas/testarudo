@@ -14,13 +14,13 @@ const POWERSHELL = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'Wi
 const abre = (f) => spawn(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', fileURLToPath(new URL(`windows/${f}`, import.meta.url))], { windowsHide: true });
 
 /**
- * Los arranca. `pide(que, datos)` espera la respuesta: `ventanas`, `arbol`, `clic`, `letras`, `teclas`, `foto`… `manda` no espera nada.
+ * Los arranca. `pide(que, datos)` espera la respuesta: `ventanas`, `arbol`, `clic`, `letras`, `teclas`, `foto`… `manda` no espera nada. Un programa colgado no contesta nunca: pasado el `tope`, se cierran y queda dicho en `muerto`.
  * Lo que cuenta por su cuenta (cada paso que da la persona, los botones de la ventanita) va a `oye`.
  */
-export async function ventanas({ oye = () => {} } = {}) {
-  if (!ES_WINDOWS) throw new Error(di`Esto solo funciona en Windows.`);
-  const p = abre('ventanas.ps1'), espera = new Map(); let n = 0, queja = '', muerto, listo, mal;
-  const vivo = new Promise((ok, no) => { listo = ok; mal = no; }), acaba = (e) => { muerto ??= e; mal(muerto); for (const x of espera.values()) x.mal(muerto); espera.clear(); };
+export async function ventanas({ oye = () => {}, tope = 20000, arranca } = {}) {
+  if (!ES_WINDOWS && !arranca) throw new Error(di`Esto solo funciona en Windows.`);
+  const p = arranca?.() ?? abre('ventanas.ps1'), espera = new Map(); let n = 0, queja = '', muerto, listo, mal;
+  const vivo = new Promise((ok, no) => { listo = ok; mal = no; }), acaba = (e) => { if (muerto) return; muerto = e; mal(muerto); for (const x of espera.values()) x.mal(muerto); espera.clear(); };
   p.stderr.setEncoding('utf8').on('data', (d) => { queja = (queja + d).slice(-3000); });
   p.on('error', acaba).on('exit', () => acaba(new Error(di`Windows no me ha dejado mirar los programas: ${queja.trim().split('\n').slice(0, 4).join(' ') || '?'}`))); p.stdin.on('error', () => {});
   createInterface({ input: p.stdout }).on('line', (l) => {
@@ -31,7 +31,11 @@ export async function ventanas({ oye = () => {} } = {}) {
   });
   const manda = (que, x) => { if (!muerto) p.stdin.write(`${JSON.stringify({ que, ...x })}\n`); };
   await vivo;
-  return { pid: p.pid, manda, pide: (que, x) => new Promise((ok, no) => { if (muerto) return no(muerto); espera.set(++n, { ok, mal: no }); return manda(que, { id: n, ...x }); }), cierra: () => p.stdin.end() };
+  const pide = (que, x) => new Promise((ok, no) => {
+    if (muerto) return no(muerto); const id = ++n, reloj = setTimeout(() => { acaba(new Error(di`Ese programa no contesta. Puede que se haya quedado colgado.`)); p.kill(); }, tope + (x?.texto?.length ?? 0) * 40); // escribir un texto largo lleva su tiempo
+    espera.set(id, { ok: (v) => { clearTimeout(reloj); ok(v); }, mal: (e) => { clearTimeout(reloj); no(e); } }); return manda(que, { id, ...x });
+  });
+  return { pid: p.pid, manda, pide, get muerto() { return !!muerto; }, cierra() { manda('para'); p.stdin.end(); const reloj = setTimeout(() => p.kill(), 2000); reloj.unref?.(); p.on('exit', () => clearTimeout(reloj)); } };
 }
 
 /** Lo que se lee en cada foto, sin internet: por cada ruta, sus renglones, y en cada uno sus palabras, { t, c: [x, y, ancho, alto] }. Si Windows no tiene con qué leer, listas vacías. */
