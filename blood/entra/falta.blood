@@ -1,0 +1,41 @@
+/// Quien descarga el ZIP y lo abre por dentro se queda con media carpeta. Antes de abrir una herramienta se mira si
+/// están todos los archivos que usa, para decirlo con palabras. Es `leFaltan`, de actualiza.mjs.
+namespace testarudo.entra
+
+const SIEMPRE: [str; 3] = ["package.json", "package-lock.json", "casa.html"]
+
+/// Los archivos que le faltan a esa carpeta para abrir los de `desde`: sigue lo que cada uno pide a los demás.
+pub fn le_faltan(carpeta: str, desde: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
+    let pide = testarudo.js.regla(r#"^(?:import|export) (?:[^'"\n]*from )?'\.\/([\w./-]+\.mjs)';?"#, "m")
+    let vistos: Vec<str> = []
+    let faltan: Vec<str> = []
+    // Los que quedan por mirar. Se saca siempre el último, así que se meten al revés
+    let quedan = al_reves(desde)
+    while (try quedan.pop()) is .Ok(f) {
+        if vistos.contains(f) { continue }
+        vistos.push(f.clone())
+        match testarudo.datos.lee_texto(testarudo.datos.dentro_de(carpeta, f)) {
+            .Some(t) => quedan.append_move(al_reves([h.grupo(t, 1) ?? "" for h in pide.todas(t)])),
+            .None => faltan.push(f),
+        }
+    }
+    for f in SIEMPRE {
+        if !testarudo.datos.existe(testarudo.datos.dentro_de(carpeta, f)) { faltan.push(f.clone()) }
+    }
+    faltan
+}
+
+priv fn al_reves(l: Vec<str>) -> Vec<str> {
+    let r = l.clone()
+    r.reverse()
+    r
+}
+
+/// Cómo se le dice a la persona.
+pub fn dice_que_falta(h: testarudo.idioma.Habla, faltan: Vec<str>) -> str {
+    let tres = std.text.join([x.clone() for x in faltan.slice(0, std.num.min(faltan.len(), 3))], ", ")
+    h.di(
+        "A esta carpeta de Testarudo le faltan archivos ({0}). Descarga el ZIP otra vez y extráelo entero, sin abrirlo por dentro.",
+        [tres],
+    )
+}

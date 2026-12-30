@@ -159,6 +159,14 @@ pub fn todas(h: testarudo.idioma.Habla) -> Vec<Orden> {
             ),
         },
         Orden {
+            nombres: ["actualiza", "actualizar", "update"],
+            archivo: "actualiza.mjs",
+            como: "${h.dice("actualiza")} [${h.dice("CARPETA")}]",
+            dice: h.dice(
+                "Mira si hay una versión más nueva de Testarudo y, si le dices que sí, la pone. Dice de dónde viene, tus datos no se tocan y, si falla, se queda la que tenías",
+            ),
+        },
+        Orden {
             nombres: ["taller", "workshop"],
             archivo: "taller.mjs",
             como: h.dice("taller"),

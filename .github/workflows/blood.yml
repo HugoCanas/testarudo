@@ -7,6 +7,7 @@ on:
       - 'blood/**'
       - '.github/workflows/blood.yml'
       - 'package-lock.json'
+      - 'actualiza.mjs' # de aquí sale qué archivos le faltan a una copia
       - 'ajustes.mjs'
       - 'apuntes.mjs'
       - 'apuntes.test.mjs'

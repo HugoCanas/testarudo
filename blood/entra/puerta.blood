@@ -28,7 +28,14 @@ priv fn atiende(args: Vec<str>) -> u8
             std.sys.Stdio.write_out("${texto}\n")?
             codigo
         },
-        .Abre { archivo, args: suyos } => abre_con_node(std.path.join(carpeta, archivo), suyos)?,
+        .Abre { archivo, args: suyos } => {
+            let faltan = le_faltan(carpeta, ["entra.mjs", archivo.clone()])
+            if !faltan.is_empty() {
+                std.sys.Stdio.write_out("${dice_que_falta(h, faltan)}\n")?
+                return 1
+            }
+            abre_con_node(std.path.join(carpeta, archivo), suyos)?
+        },
     }
 }
 

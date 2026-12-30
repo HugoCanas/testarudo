@@ -5,6 +5,15 @@ namespace testarudo.entra
 pub fn llama(f: str, a: std.json.Value) -> Option<std.json.Value>
     needs { std.sys.Fs }
     fails { testarudo.js.MalPedido } {
+    if f == "entra.leFaltan" {
+        let desde = testarudo.datos.textos_de(a.at_view(1) ?? .Null)
+        return .Some(testarudo.js.de_textos(le_faltan(testarudo.js.texto_en(a, 0)?, desde)))
+    }
+    if f == "entra.diceFalta" {
+        let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
+        let faltan = le_faltan(testarudo.js.texto_en(a, 1)?, ["entra.mjs", testarudo.js.texto_en(a, 2)?])
+        return .Some(testarudo.js.de_texto("${dice_que_falta(h, faltan)}\n"))
+    }
     if f != "entra.hace" { return .None }
     let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
     let args = [v.as_str() ?? "" for v in testarudo.ficha.elementos(a.at_view(1) ?? .Null)]

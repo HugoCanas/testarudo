@@ -48,10 +48,11 @@ priv fn abre(archivo: str, args: Vec<str>) -> Hace {
 }
 
 /// Las opciones están en español; quien habla inglés las puede escribir en el suyo.
-const OPCIONES: [(str, str); 16] = [
+const OPCIONES: [(str, str); 17] = [
     ("language", "idioma"), ("lang", "idioma"), ("yes", "si"), ("always", "siempre"), ("only-open", "solo-abierto"),
     ("on-github", "en-github"), ("where", "donde"), ("send", "envia"), ("forget", "olvida"), ("email", "correo"),
     ("ai", "ia"), ("sure", "seguro"), ("no-ai", "sin-ia"), ("pages", "paginas"), ("strict", "exige"), ("open", "abre"),
+    ("close", "cierra"),
 ]
 
 /// `--yes` es `--si`, y `--pages=3`, `--paginas=3`. En «haz» cada guía pone las suyas, y ahí solo se cambian
