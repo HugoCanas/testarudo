@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import { calcula, cuadra, fichas, guiada, señala } from './promesas.mjs';
 import { informe } from './informe.mjs';
 import { cuaderno, sesion, web } from './testarudo.mjs';
@@ -36,6 +36,8 @@ it('encuentra las casillas con su botón, y distingue dos controles iguales', ()
   assert.deepEqual(fichas(l).map((f) => [f.cajas.map((x) => señala(l, x)), f.boton?.nombre]), [[['textbox "Qué"', 'textbox #2'], 'Añadir']]); assert.deepEqual([señala(l, l[7]), señala(l, l[8])], ['button "Quitar" #1', 'button "Quitar" #2']);
 });
 
+// Cada caso tiene su web y su navegador, y casi todo es esperar a que la página se quede quieta: de tres en tres se tarda la tercera parte
+describe('una vuelta entera, con un navegador de verdad', { concurrency: 3 }, () => {
 it('con una web bien hecha no apunta nada, y dice qué promesas cumple', { timeout: 240000 }, async () => {
   const r = await abre(libros(), [[/Copias en total: ▢|Títulos: ▢/, (q) => ({ porque: '', cuenta: /Títulos: ▢/.test(q) ? '1 + 1 + 1' : '2 + 3 + 4' })]]);
   assert.deepEqual([r.fallos, r.no], [[], []]); for (const x of [/añade cada cosa/, /se va esa, y no otra/, /también cambia/, /Se guardan en este navegador/, /no vuelve/, /Busca por el título/, /Ordenar por título/, /Ordenar por copias/, /Vaciar la lista/, /cuenta/, /negativa/]) assert.ok(r.si.some((y) => x.test(y)), `${x}\n${r.si.join('\n')}`);
@@ -101,4 +103,5 @@ it('con una IA pequeña la prueba va guiada, y el informe dice también lo que v
   const ia = { url: 'http://127.0.0.1:1/v1', nombre: 'de mentira', modelo: 'mentira:4b', casa: true, memoria: 16384, trae: async (_, b) => ({ estado: 200, texto: JSON.stringify({ choices: [{ message: { content: /es un fallo/.test(b.messages.at(-1).content) ? '{"porque":"","es_fallo":true}' : '{}' }, finish_reason: 'stop' }] }) }) }, dice = [];
   const s = await sesion(d, undefined, (x) => dice.push(x), { sesiones: join(raiz, 'sesiones'), quien: { quien: 'mentira:4b', ia } }); try { assert.deepEqual([s.vueltas, s.hechas, s.corte, s.c.fallos.length], [1, 1, '', 1], dice.join('\n')); assert.ok(dice.some((x) => /^Vuelta 1 de 1: Vuelta guiada/.test(x)) && dice.some((x) => /cosas comprobadas, \d+ van bien, 1 no/.test(x)), dice.join('\n')); await informe(s); } finally { s.cierra(); }
   const pagina = await readFile(join(s.destino, 'index.html'), 'utf8'), datos = JSON.parse(await readFile(join(s.destino, 'sesion.json'), 'utf8')); assert.match(pagina, /<h2>Lo que va bien<\/h2>[^]*cantidad negativa/); assert.ok(datos.comprobado.some((x) => x.cumple === false) && datos.comprobado.some((x) => x.cumple));
+});
 });
