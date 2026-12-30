@@ -1,0 +1,18 @@
+/// Lo básico de leer un proyecto. Que sea igual que codigo.mjs lo mira iguales.mjs.
+namespace testarudo.codigo
+
+test "no deja salir de la carpeta del proyecto" {
+    let p = Proyecto { raiz: "/casa/tienda", generadas: [] }
+    assert (try p.suyo("src/App.tsx")) is .Ok(a) && a.corto == "src/App.tsx"
+    assert (try p.suyo("../otra/App.tsx")) is .Err(_)
+    assert (try p.suyo("node_modules/x.js")) is .Err(_)
+}
+
+test "las claves de Google no salen" {
+    assert sin_claves("clave=AIza${"a".repeat(30)};") == "clave=AIza…;"
+}
+
+test "una clase de CSS no es una clave" {
+    assert secretos("class=\"sk-boton-grande-de-la-portada\"").is_empty()
+    assert secretos("sk-aB3${"x".repeat(20)}").len() == 1
+}
