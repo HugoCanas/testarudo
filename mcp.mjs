@@ -81,6 +81,9 @@ async function guiaDe(donde, pasos, { titulo, que = '', textos = [], final, hast
   } finally { await nav.close(); }
 }
 
+/** Una guía guardada, con lo que dice cada paso en `dichos`. Si está estropeada, nada. */
+const leida = (d) => { try { const g = JSON.parse(readFileSync(join(d, 'guia.json'), 'utf8')); return { ...g, dichos: g.escenas.flatMap((e) => e.pasos.map((x) => x.dicho)) }; } catch { return undefined; } };
+
 /** Lo que se le ofrece a la IA, y lo que hay abierto mientras hablan. `quien` dice cómo se llama esa IA; `conVista`, si su programa enseña pantallas dentro del chat, y `enCasa`, si es la propia página de Testarudo. */
 export function maletin({ de = '', quien = () => di`tu IA`, conVista = () => false, hazlo = ensena, revision = revisa, mirador = mefio, encarga = hazEncargo, ia, deFuera = (u) => !deCasa(u), enCasa = false, avisale = notifica, losProgramas = ES_WINDOWS && abreProgramas } = {}) {
   let casa, c, empieza, abriendo, suWeb, suyosDe;
@@ -102,7 +105,7 @@ export function maletin({ de = '', quien = () => di`tu IA`, conVista = () => fal
   const hay = async () => { if (!c && de) await (abriendo ??= abre(cual(de)).finally(() => { abriendo = undefined; })); if (!c) throw new Error(di`Primero hay que abrir una web, con «abre».`); return c; };
   // Lo que no se dice, un programa que siga el protocolo lo toma por lo peor: aquí se dice todo. ACTUA es lo que puede enviar, borrar o cambiar algo de la persona; AÑADE, lo que solo deja algo nuevo
   const [usar, apuntar] = cuaderno('').herramientas, FUERA = { openWorldHint: true }, SEGURA = { readOnlyHint: true, ...FUERA }, AÑADE = { readOnlyHint: false, destructiveHint: false, ...FUERA }, ACTUA = { readOnlyHint: false, destructiveHint: true, ...FUERA }, AQUI = { openWorldHint: false };
-  const guia = (x) => { const l = misGuias(), d = existsSync(join(String(x ?? ''), 'guia.json')) ? resolve(x) : l.find((g) => basename(g) === x) ?? l.find((g) => x && basename(g).includes(x)), titulos = l.map((g) => JSON.parse(readFileSync(join(g, 'guia.json'), 'utf8')).titulo), k = d || !x ? -1 : parecida(titulos, String(x)); if (!d && k < 0) throw new Error(`${di`No hay ninguna guía que se llame así.`} ${l.length ? `${di`Las que hay`}: ${l.map((g, i) => `${titulos[i]} (${basename(g)})`).join(', ')}` : di`Todavía no hay ninguna.`}`); return d ?? l[k]; };
+  const guia = (x) => { const l = misGuias(), d = existsSync(join(String(x ?? ''), 'guia.json')) ? resolve(x) : l.find((g) => basename(g) === x) ?? l.find((g) => x && basename(g).includes(x)), titulos = l.map((g) => leida(g)?.titulo ?? basename(g)), k = d || !x ? -1 : parecida(titulos, String(x)); if (!d && k < 0) throw new Error(`${di`No hay ninguna guía que se llame así.`} ${l.length ? `${di`Las que hay`}: ${l.map((g, i) => `${titulos[i]} (${basename(g)})`).join(', ')}` : di`Todavía no hay ninguna.`}`); return d ?? l[k]; };
 
   /** La guía, para verla dentro del chat. */
   const laVista = ({ html }) => { const d = dirname(html); return conVista() ? vistaGuia(d, sabe([d]).length > 0) : undefined; };
@@ -344,12 +347,12 @@ export function atiende(entra, sale, { plazo = 45000, fresco = 120000, version =
     'prompts/list': () => ({ prompts: PROMPTS.map(({ dice, ...p }) => p), ttlMs: 3600000, cacheScope: 'private' }),
     'prompts/get': ({ name, arguments: a = {} }) => { const p = PROMPTS.find((x) => x.name === name); if (!p) throw falla(-32602, di`No existe ${name}`); return { description: p.description, messages: [{ role: 'user', content: { type: 'text', text: p.dice(a) } }] }; },
     // Las guías se pueden leer también como documentos: para preguntarle a la IA cómo se hacía aquello
-    'resources/list': () => ({ resources: [...(enseña(cliente) ? [{ uri: VISTA, name: 'vista', title: 'Testarudo', mimeType: MIME, _meta: UI }] : []), ...guias().map((d) => { const g = JSON.parse(readFileSync(join(d, 'guia.json'), 'utf8')); return { uri: `${DE_GUIA}${encodeURIComponent(basename(d))}`, name: basename(d), title: g.titulo, description: di`Guía de ${g.escenas.flatMap((e) => e.pasos).length} pasos`, mimeType: 'text/markdown' }; })], ttlMs: 0, cacheScope: 'private' }),
+    'resources/list': () => ({ resources: [...(enseña(cliente) ? [{ uri: VISTA, name: 'vista', title: 'Testarudo', mimeType: MIME, _meta: UI }] : []), ...guias().flatMap((d) => { const g = leida(d); return g ? [{ uri: `${DE_GUIA}${encodeURIComponent(basename(d))}`, name: basename(d), title: g.titulo, description: di`Guía de ${g.dichos.length} pasos`, mimeType: 'text/markdown' }] : []; })], ttlMs: 0, cacheScope: 'private' }),
     'resources/templates/list': () => ({ resourceTemplates: [], ttlMs: 3600000, cacheScope: 'private' }),
     'resources/read': ({ uri }) => {
       if (uri === VISTA) return { contents: [{ uri, mimeType: MIME, text: vista(), _meta: UI }], ttlMs: 3600000, cacheScope: 'private' };
-      const d = String(uri).startsWith(DE_GUIA) && guias().find((x) => basename(x) === decodeURIComponent(String(uri).slice(DE_GUIA.length))); if (!d) throw falla(-32602, di`Eso ya no está.`);
-      const g = JSON.parse(readFileSync(join(d, 'guia.json'), 'utf8')); return { contents: [{ uri, mimeType: 'text/markdown', text: `# ${g.titulo}\n\n${[g.donde && di`Empieza en ${g.donde}.`, g.que].filter(Boolean).join(' ')}\n\n${g.escenas.flatMap((e) => e.pasos).map((x, i) => `${i + 1}. ${x.dicho}`).join('\n')}\n\n${g.final?.dicho ?? ''}\n` }], ttlMs: 0, cacheScope: 'private' };
+      const d = String(uri).startsWith(DE_GUIA) && guias().find((x) => basename(x) === decodeURIComponent(String(uri).slice(DE_GUIA.length))), g = d && leida(d); if (!g) throw falla(-32602, di`Eso ya no está.`);
+      return { contents: [{ uri, mimeType: 'text/markdown', text: `# ${g.titulo}\n\n${[g.donde && di`Empieza en ${g.donde}.`, g.que].filter(Boolean).join(' ')}\n\n${g.dichos.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n${g.final?.dicho ?? ''}\n` }], ttlMs: 0, cacheScope: 'private' };
     },
     /** Se queda abierta, y por ella se avisa de que hay herramientas nuevas. No contesta hasta que se acaba. */
     'subscriptions/listen': ({ notifications: q = {} }, { id }) => new Promise((ok) => { const suyas = q.toolsListChanged ? { toolsListChanged: true } : {}; oyen.nueva = true; oyen.set(id, { tools: !!q.toolsListChanged, ok }); manda({ method: 'notifications/subscriptions/acknowledged', params: { _meta: { [`${M}subscriptionId`]: id }, notifications: suyas } }); }),
