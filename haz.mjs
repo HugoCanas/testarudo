@@ -268,8 +268,8 @@ export async function haz(carpeta, valores = {}, mas = {}) {
 }
 
 const leeGuia = (d) => JSON.parse(readFileSync(join(d, 'guia.json'), 'utf8')), web = (g) => (g.donde ? g.donde.replace(/^https?:\/\/(www\.)?|\/$/g, '') : basename(g.carpeta ?? ''));
-/** Las guías que se pueden hacer: { carpeta, g }. De las que se llaman igual, la última. */
-export function sabe(carpetas = misGuias()) { const vistas = new Set(); return carpetas.flatMap((carpeta) => { try { const g = leeGuia(carpeta), k = `${liso(g.titulo)}|${web(g)}`; if (g.programas || vistas.has(k) || !(g.donde || (g.carpeta && existsSync(g.carpeta)))) return []; vistas.add(k); return [{ carpeta, g }]; } catch { return []; } }); }
+/** Las guías que se pueden hacer: { carpeta, g }. De las que se llaman igual, la última. Una estropeada no cuenta: dejaría a la IA sin todas las demás. */
+export function sabe(carpetas = misGuias()) { const vistas = new Set(); return carpetas.flatMap((carpeta) => { try { const g = leeGuia(carpeta), k = `${liso(g.titulo)}|${web(g)}`; if (g.programas || vistas.has(k) || !(g.donde || (g.carpeta && existsSync(g.carpeta)))) return []; herramientaDe(g); vistas.add(k); return [{ carpeta, g }]; } catch { return []; } }); }
 /** La que se llama así, aunque no se diga entera. También vale su carpeta. */
 export function laQueSeLlama(x, l = sabe()) {
   const d = String(x ?? '').trim(), [suya] = d && existsSync(d) ? guiasDe(resolve(d)) : []; if (suya) return { carpeta: suya, g: leeGuia(suya) };

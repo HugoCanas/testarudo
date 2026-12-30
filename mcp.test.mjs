@@ -103,6 +103,17 @@ it('lo que la persona enseñó una vez es una herramienta más: la IA la usa con
   } finally { await x.cierra(); await y.cierra(); }
 });
 
+it('una guía estropeada no deja sin herramientas a la IA: esa no sale, y lo demás sigue', async () => {
+  const g = join(process.env.TESTARUDO_CARPETA, 'guias'), pon = async (n, x) => { await mkdir(join(g, n), { recursive: true }); await writeFile(join(g, n, 'guia.json'), typeof x === 'string' ? x : JSON.stringify(x)); }, buena = { titulo: 'Ver el tiempo', donde: 'https://a.es/', escenas: [{ url: 'https://a.es/', pasos: [{ dicho: 'Pulsa «Hoy»', paso: { accion: 'pulsa', en: 'button "Hoy"' } }] }], final: {} }, x = conecta(), malas = ['mala-sin-paso', 'mala-a-medias', 'mala-sin-escenas', 'mala-vacia'];
+  await pon('ver-el-tiempo', buena); await pon(malas[0], { titulo: 'Sin paso', donde: 'https://a.es/', escenas: [{ pasos: [{ dicho: 'Pulsa «Hoy»' }] }] }); await pon(malas[1], '{"titulo":"A med'); await pon(malas[2], { titulo: 'Sin escenas', donde: 'https://a.es/' }); await pon(malas[3], 'null');
+  try {
+    await x.saluda(); const { result: { tools } } = await x.pide('tools/list'), de = tools.map((t) => t.name); assert.ok(de.includes('haz_ver_el_tiempo') && de.includes('abre')); assert.ok(!de.some((n) => /^haz_(sin|a_med)/.test(n)));
+    assert.equal(await x.usa('avisa', {}).then((r) => r.mal ?? false), false); const no = await x.usa('repite', { guia: 'comprar pan' }); assert.match(no.texto, /^No se ha podido: No hay ninguna guía que se llame así\.[^]*Ver el tiempo \(ver-el-tiempo\)/);
+    const { result: { resources: l } } = await x.pide('resources/list'), nombres = l.map((r) => r.name); assert.ok(nombres.includes('ver-el-tiempo') && nombres.includes('mala-sin-paso'), 'la que solo tiene sus textos se puede leer'); assert.ok(!malas.slice(1).some((n) => nombres.includes(n)));
+    assert.match((await x.pide('resources/read', { uri: 'testarudo://guia/ver-el-tiempo' })).result.contents[0].text, /1\. Pulsa «Hoy»/); assert.match((await x.pide('resources/read', { uri: 'testarudo://guia/mala-a-medias' })).error.message, /Eso ya no está/);
+  } finally { await x.cierra(); await Promise.all(['ver-el-tiempo', ...malas].map((n) => rm(join(g, n), { recursive: true }))); }
+});
+
 it('arranca como lo arranca la IA: por su salida solo van mensajes, y se cierra cuando ella se va', async () => {
   const d = await mkdtemp(join(tmpdir(), 'mcp-sitio-')), h = spawn(process.execPath, [fileURLToPath(new URL('entra.mjs', import.meta.url)), 'mcp', await tienda(true)], { cwd: d, stdio: ['pipe', 'pipe', 'pipe'] }), x = ia(h.stdin, h.stdout), fin = new Promise((ok) => h.on('close', ok));
   const hola = await x.saluda(); assert.equal(hola.serverInfo.name, 'testarudo'); assert.match((await x.usa('usar', { pasos: [{ accion: 'pulsa', en: 'Vaciar la cesta' }] })).texto, /La cesta está vacía/, 'con la web puesta al arrancar no hace falta abrirla');
