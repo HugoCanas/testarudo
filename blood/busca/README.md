@@ -117,7 +117,7 @@ Con 207 documentos inventados y 96 preguntas escritas antes de ajustar nada. La 
 
 De siete preguntas sobre algo que no estaba, reconoció las siete. Pero en tres que sí estaban dijo que no lo encontraba, y en dos de ellas enseñó aparte lo que se parecía. Los documentos y las preguntas son de la misma mano, y los archivos tienen nombres claros: con tus papeles puede ir peor.
 
-Con 10.000 archivos (29 MB) en un ordenador compartido con otros trabajos: unos 9 a 13 segundos la primera vez, una décima ponerlo al día sin cambios, 25 MB de memoria, 6,4 MB de índice y unas dos centésimas por pregunta.
+Con 10.000 archivos (29 MB) en un ordenador compartido con otros trabajos: entre 9 y 16 segundos la primera vez, una décima ponerlo al día sin cambios, 25 MB de memoria, 6,4 MB de índice y unas cuatro centésimas por pregunta.
 
 Busca palabras y las que son de su familia; no entiende el significado. Si preguntas por algo con palabras que no se parecen a las del papel, puede no salir.
 
