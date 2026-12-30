@@ -1,4 +1,4 @@
-name: Sistemas
+name: Windows
 on: { push: { branches: [prueba-windows] } }
 permissions: { contents: read }
 concurrency: { group: windows, cancel-in-progress: true }
@@ -7,22 +7,17 @@ jobs:
     runs-on: ${{ matrix.en }}
     timeout-minutes: 30
     strategy: { fail-fast: false, matrix: { en: [windows-2025, windows-2022] } }
-    env: { TESTARUDO_IDIOMA: es }
+    env: { TESTARUDO_IDIOMA: es, TESTARUDO_FOTOS: sale }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm }
       - run: npm ci --ignore-scripts
-      - run: mkdir sale
-      - name: Prueba
+      - name: Manos
+        shell: bash
+        run: node --test --test-concurrency=1 --test-reporter=spec manos-windows.test.mjs
+      - name: Grabadora
+        if: always()
         continue-on-error: true
         shell: bash
-        run: node --test --test-concurrency=1 --test-reporter=spec instala.test.mjs
-      - name: Ventanas
-        continue-on-error: true
-        shell: powershell
-        run: .\fotos.ps1
-      - name: Fotos
-        shell: pwsh
-        run: |
-          foreach ($f in Get-ChildItem sale -File) { "FOTO $($f.Name)"; $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName)); for ($i = 0; $i -lt $b.Length; $i += 2000) { "B64 " + $b.Substring($i, [Math]::Min(2000, $b.Length - $i)) }; "FIN" }
+        run: node --test --test-concurrency=1 --test-reporter=spec ventanas.test.mjs

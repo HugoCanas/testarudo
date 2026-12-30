@@ -1,15 +1,18 @@
 // node --test vistazo.test.mjs
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it as prueba } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { pide } from './ajustes.mjs';
 import { secretos } from './codigo.mjs';
 import { sirve } from './manos-web.mjs';
-import { aQuien, claveDe, direccionDe, enDatos, resumen, revisa, sonVarias, vetos, vistazo } from './vistazo.mjs';
+import { aQuien, claveDe, deCasa, direccionDe, enDatos, resumen, revisa, sonVarias, vetos, vistazo } from './vistazo.mjs';
 
 const van = [], it = (...a) => van.push(a); // se apuntan aquí y al final se hacen de dos en dos, que casi todo es esperar al navegador
 
@@ -81,6 +84,16 @@ it('se acuerda de la otra vez: dice qué se ha arreglado y qué es nuevo, y se l
   assert.match(resumen({ ...datos, nombre: '<b>x' }), /^## &#60;b&#62;x: Hay 1 cosa rota\n\n<details open><summary><b>✘ Se leen cosas/);
 });
 
+it('si la otra vez se miró en el otro idioma, lo de siempre no sale como nuevo, y lo arreglado se cuenta en el de ahora', async () => {
+  const d = await mkdtemp(join(tmpdir(), 'idiomas-')), web = join(d, 'mi-web'), pon = (t) => writeFile(join(web, 'index.html'), `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Vite App</title></head><body style="font:18px sans-serif"><h1>Tienda</h1><p>${FRASE}</p><button class="x"></button><p style="color:#bbb">Casi no se lee</p><ul><div>Mal puesto</div></ul><div style="width:1500px">Ancha</div>
+<form action="#"><h2>Escríbenos</h2><label>Correo <input type="email" name="c"></label><button>Mandar</button></form><img src="no.png" width="90" height="90"><button onclick="noHay()">Pagar</button><footer>© 2019 Tienda</footer><script>otraCosa.sale()</script>${t}</body></html>`);
+  await mkdir(web); await pon('<a href="/no.html">Rebajas</a>'); const mira = async (idioma) => { const { stdout } = await promisify(execFile)(process.execPath, [fileURLToPath(new URL('vistazo.mjs', import.meta.url)), web, '--json', `--idioma=${idioma}`], { env: { ...process.env, TESTARUDO_CARPETA: d }, maxBuffer: 1e8 }), datos = JSON.parse(stdout), f = join(datos.pagina, '..', 'vistazo.json'), j = JSON.parse(await readFile(f, 'utf8')); return { f, j, nuevas: j.salen.filter((x) => x.nuevo).map((x) => `${x.tipo} ${x.quien} ${x.dice}`) }; };
+  const a = await mira('en'); assert.ok(new Set(a.j.salen.map((x) => x.tipo)).size > 9, [...new Set(a.j.salen.map((x) => x.tipo))].join()); assert.match(JSON.stringify(a.j.salen), /The link “Rebajas”/i);
+  // Una memoria de antes no decía en qué idioma estaba, ni la regla de axe
+  await writeFile(a.f, JSON.stringify({ ...a.j, idioma: undefined, salen: a.j.salen.map(({ otro, regla, ...x }) => x) })); const b = await mira('es'); assert.deepEqual([b.nuevas, b.j.antes.arreglado], [[], []]);
+  await pon('<p>Precio: undefined €</p>'); const c = await mira('en'); assert.deepEqual(c.nuevas.map((x) => x.split(' ')[0]), ['relleno']); assert.equal(c.j.antes.arreglado.length, 1); assert.match(c.j.antes.arreglado[0].quien, /^the link “Rebajas”$/i); assert.doesNotMatch(c.j.antes.arreglado[0].dice, /no existe/);
+});
+
 it('de una web que está bien no dice nada, aunque lleve cosas que lo parecen', async () => {
   const cabeza = (t) => `<!doctype html><html lang="es"><head>${CABEZA}<title>${t}</title><meta name="description" content="Pan de leña"><meta property="og:image" content="/foto.png"><link rel="icon" href="${FOTO}"></head><body style="font:18px/1.5 sans-serif">`;
   const { titulo, avisos, j } = await mira({
@@ -104,14 +117,14 @@ addEventListener('click', (e) => { const a = e.target.closest('a'); if (a) { e.p
 
 it('en una web publicada solo mira: no envía nada, no entra donde no debe y avisa si depende de tu ordenador', async () => {
   const pedidas = [], PAGINA = `<!doctype html><html lang="es"><head>${CABEZA}<meta name="robots" content="noindex"><title>Notas</title></head><body><h1>Notas</h1><p>${FRASE}</p><a href="/privado/a">Privado</a><a href="/cerrar-sesion">Cerrar sesión</a><a href="/falla">Falla</a><a href="http://localhost:5173/admin">Panel</a>
-<button onclick="fetch('/borra', { method: 'POST' })">Borrar todo</button><form method="post" action="/enviar"><button>Enviar</button></form><script>fetch('http://localhost:9/api').catch(() => {});</script></body></html>`;
+<button onclick="fetch('/borra', { method: 'POST' })">Borrar todo</button><form method="post" action="/enviar"><button>Enviar</button></form><script>for (const x of ['localhost:9/api', 'localhost.:9/a', 'datos.localhost:9/b', '0.0.0.0:9/c', '[::1]:9/d']) fetch('http://' + x).catch(() => {});</script></body></html>`;
   const casa = createServer((q, r) => { pedidas.push(`${q.method} ${q.url}`); if (q.url === '/robots.txt') return r.writeHead(200, { 'content-type': 'text/plain' }).end('User-agent: *\nDisallow: /privado/'); r.writeHead(q.url === '/' ? 200 : 500, { 'content-type': 'text/html' }).end(q.url === '/' ? PAGINA : ''); });
   await new Promise((ok) => casa.listen(0, '127.0.0.1', ok));
   try {
     const destino = join(await mkdtemp(join(tmpdir(), 'testarudo-')), 'sale'); await vistazo({ donde: `http://127.0.0.1:${casa.address().port}/`, destino, avisa: () => {}, pulsa: true, publica: true });
     const j = JSON.parse(await readFile(join(destino, 'vistazo.json'), 'utf8')), de = (tipo) => j.salen.filter((x) => x.tipo === tipo).map((x) => [x.quien, x.dice].filter(Boolean).join(' | '));
     assert.deepEqual(pedidas.filter((x) => !x.startsWith('GET ') || /privado|sesion/.test(x)), [], 'nada enviado, ni páginas vetadas, ni la de salir');
-    assert.deepEqual([de('local').sort(), de('pagina'), de('noindex').length, de('insegura').length, de('nada')], [['el enlace «Panel» | http://localhost:5173/admin', 'http://localhost:9/api'], ['el enlace «Falla» | /falla el servidor falla (500)'], 1, 1, []], 'lo que no ha podido enviar no es culpa suya');
+    assert.deepEqual([de('local').sort(), de('pagina'), de('noindex').length, de('insegura').length, de('nada')], [['el enlace «Panel» | http://localhost:5173/admin', 'http://0.0.0.0:9/c', 'http://[::1]:9/d', 'http://datos.localhost:9/b', 'http://localhost.:9/a', 'http://localhost:9/api'], ['el enlace «Falla» | /falla el servidor falla (500)'], 1, 1, []], 'lo que no ha podido enviar no es culpa suya');
   } finally { casa.close(); casa.closeAllConnections(); }
 });
 
@@ -136,6 +149,12 @@ it('una web de fuera se abre con la caja de seguridad del navegador, y salen sus
   const s = createServer((q, r) => r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<!doctype html><html lang="es"><head>${CABEZA}<title>Tienda</title></head><body><h1>Tienda</h1><p>${FRASE}</p></body></html>`)); await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); });
   const { chromium } = pide('playwright'), lanzaba = chromium.launch, cajas = [], destino = await mkdtemp(join(tmpdir(), 'fuera-')); chromium.launch = (o) => { const fuera = !!o.chromiumSandbox; if (fuera) cajas.push(fuera); return lanzaba.call(chromium, { ...o, ...(o.args && { proxy: undefined, args: [...o.args, '--no-proxy-server', `--host-resolver-rules=MAP tienda.example 127.0.0.1:${s.address().port}`] }) }); };
   try { await vistazo({ donde: 'http://tienda.example/', destino, avisa: () => {} }); assert.ok(cajas.length > 0); for (const f of ['pc.jpg', 'movil.jpg']) assert.ok((await readFile(join(destino, f))).length > 3000); } finally { chromium.launch = lanzaba; s.close(); s.closeAllConnections(); }
+});
+
+it('sabe qué direcciones son de este ordenador, se escriban como se escriban, y no confunde las que se le parecen', () => {
+  for (const x of ['localhost', 'localhost.', 'LOCALHOST:5173', 'mi-web.localhost', 'mi-web.localhost.', '127.0.0.1', '127.0.0.1.', '127.1', '127.8.8.8', '0.0.0.0', '0', '[::1]', '[::]', '[0:0:0:0:0:0:0:1]', '[::ffff:127.0.0.1]']) assert.equal(deCasa(`http://${x}/`), true, x);
+  for (const x of ['localhost.top', 'milocalhost', 'localhost.com.', '127.0.0.1.pagos.top', '128.0.0.1', '192.168.1.1', '10.0.0.1', '[::2]', '[::ffff:8.8.8.8]', '[fd00::1]', 'mi-web.com']) assert.equal(deCasa(`http://${x}/`), false, x);
+  assert.deepEqual(['mi-web.localhost:3000/a', '0.0.0.0:3000', 'localhost.top'].map(direccionDe), ['http://mi-web.localhost:3000/a', 'http://0.0.0.0:3000/', 'https://localhost.top/']);
 });
 
 describe('Vistazo', { concurrency: 2 }, () => { for (const x of van) prueba(...x); });

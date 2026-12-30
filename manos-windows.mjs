@@ -9,44 +9,14 @@ import { TUYO } from './ensena.mjs';
 import { apodo, DE_ELLA, tapador } from './haz.mjs';
 import { di, LENGUA } from './idioma.mjs';
 import { dicho } from './manos-web.mjs';
+import { alPulsar, alTeclear, esCaja, esDocumento, EXPLORADOR, liso, noSeAbre, PRESTADA, SUENA_A_CLAVE, tecla, vetado } from './cautela.mjs';
 import { cambios, corta, firma, llamado, localiza, resumen } from './pantalla.mjs';
 import { deAlguien, instalados, lee, ventanas } from './ventanas.mjs';
 
+export { pesa, tecla, vetado } from './cautela.mjs';
 export const PUEDE_AQUI = ['pulsa', 'doble', 'escribe', 'elige', 'tecla', 'rueda', 'espera'];
-const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); }), liso = (t = '') => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
 const datoDe = (texto) => { const [, pedido] = /^\s*\[(.+)\]\s*$/.exec(texto ?? '') ?? []; return pedido && Object.keys(TUYO).find((k) => TUYO[k].toLowerCase() === pedido.toLowerCase() || k === pedido.toLowerCase()); };
-
-// Lo que no toca nunca. `exe` es el nombre de su archivo, que no cambia con el idioma
-const NAVEGADORES = /^(chrome|msedge|msedgewebview2|firefox|brave|opera|opera_gx|vivaldi|iexplore|arc|chromium|comet|tor|zen|librewolf|waterfox|duckduckgo)$/i, DE_CLAVES = /^(keepass\w*|1password\w*|bitwarden|lastpass\w*|dashlane|nordpass|proton ?pass|enpass|authy.*)$/i,
-  DE_MANDAR = /^(cmd|powershell(_ise)?|pwsh|windowsterminal|wt|openconsole|conhost|wsl\w*|bash|sh|mintty|putty|ubuntu\w*|debian|kali|warp|alacritty|wezterm.*|tabby|hyper|cmder|conemu\w*|regedit|mmc|taskmgr|perfmon|msconfig|procexp\w*|procmon\w*|msiexec|systemsettings|systemsettingsadminflows|control|rundll32|securityhealth\w*|sechealthui|credentialuibroker|consent|logonui|mstsc|anydesk|teamviewer\w*|rustdesk|vmconnect|vmware\w*|virtualbox\w*)$/i,
-  DE_IA = /^(code( - insiders)?|cursor|windsurf|devenv|idea64|pycharm64|webstorm64|studio64|antigravity|zed|claude|chatgpt|codex|copilot|lm studio|ollama( app)?|jan|hermes\w*|msty)$/i, JUEGOS = /^(steam\w*|epicgameslauncher|riotclient\w*|leagueclient\w*|valorant\w*|battle\.net|eadesktop|eaapp|origin|ubisoft\w*|upc|galaxyclient|robloxplayer\w*|fortnite\w*)$/i, AJUSTES = /^(configuraci[oó]n|settings|(seguridad de windows|windows security)|(todos los elementos del )?panel de control|(all )?control panel)(?!\p{L})/iu;
-/** Por qué ese programa no se toca, o nada si se puede. */
-export function vetado({ exe = '', titulo = '', cerrado, pid }) {
-  if (cerrado) return di`está abierto como administrador, y Windows no deja`; if (pid === process.pid || pid === process.ppid) return di`es el programa desde el que me hablas`; if (!exe) return di`Windows no me dice qué programa es`;
-  if (NAVEGADORES.test(exe)) return di`es un navegador: para las webs está «navega», que usa uno aparte y sin tus cuentas`; if (DE_CLAVES.test(exe)) return di`guarda contraseñas`;
-  if (DE_MANDAR.test(exe) || AJUSTES.test(titulo)) return di`desde ahí se puede cambiar cualquier cosa del ordenador`; if (DE_IA.test(exe)) return di`desde ahí se le dan órdenes a una IA o al ordenador`; if (JUEGOS.test(exe)) return di`en los juegos en línea no se admiten programas`; return undefined;
-}
-/** Los del menú Inicio que no se abren, aunque se pidan: ahí también hay desinstaladores y consolas. */
-const NO_ABRE = /desinstal|uninstall|s[ií]mbolo del sistema|command prompt|powershell|terminal|consola|console|ejecutar|^run$|registro|registry|administrador|administrative|manager|configuraci[oó]n|^settings$|panel de control|control panel|\bwsl\b|ubuntu|repair|reparar|prompt/iu;
-
-// Lo que pesa: qué hay que preguntar antes
-const P = String.raw`(?<!\p{L})`, F = String.raw`(?!\p{L})`, BORRA = new RegExp(`${P}(borr|elimin|suprim|vaci|descart|quitar|desinstal|formatear|restablec|sobres?crib|reemplaz|delete|remove|discard|empty|erase|uninstall|overwrite|replace|reset|wipe|(don['’]?t|no) (save|guard)|cancelar (la |el |mi )?(cita|pedido|reserva|suscrip)|(cerrar|sign|log) ?(sesi[oó]n|out))`, 'iu'),
-  MANDA = new RegExp(`${P}(compra|pag(a|ar|o)${F}|pedid|encarg|reserv|contrat|public|confirm|env[ií]|mandar${F}|respond|reenv|compart|imprim|llamar${F}|firmar${F}|transfer|instal|permit|habilit|buy|pay${F}|order${F}|checkout|book${F}|publish|send|submit|post${F}|reply|forward|share|print|call${F}|sign${F}|allow|enable|grant)`, 'iu'), GUARDA = new RegExp(`${P}(guard|save${F})`, 'iu'), PEGA = new RegExp(`${P}(pegar|paste)`, 'iu'), CIERRA = /^(cerrar|close|salir|exit|quit)(?!\p{L})/iu,
-  DELICADO = /reemplaz|sobres?crib|elimin|borr|perder|permanent|guardar|cambios|seguro|replace|overwrit|delet|lose|lost|permanent|save|changes|are you sure|unsaved/iu, NADA = /^(cancelar|cancel|atr[aá]s|back|volver)$/iu, EDITORES = /^(notepad|wordpad|winword|excel|powerpnt|onenote|soffice(\.bin)?|swriter|scalc|notepad\+\+|obsidian|write)$/i;
-/**
- * Por qué hay que preguntar antes de pulsar eso, o nada. `cuadro` es lo que pone el cuadro en el que está, si está en uno: «Sí» solo quiere decir algo sabiendo la pregunta.
- * `lleva` es si ya se ha escrito algo; `guardado`, si la persona ya ha dicho que sí a guardar en esta ventana, y `nuestro`, si el programa lo ha abierto Testarudo.
- */
-export function pesa(nombre, { cuadro = '', lleva, guardado, nuestro } = {}) {
-  const n = nombre.trim(); if (cuadro && NADA.test(n)) return undefined; if (BORRA.test(n)) return 'borra'; if (MANDA.test(n)) return 'manda';
-  if (cuadro && DELICADO.test(cuadro) && !(guardado && GUARDA.test(n))) return 'cuadro'; if (GUARDA.test(n)) return guardado ? undefined : 'guarda'; if (CIERRA.test(n)) return nuestro && !lleva ? undefined : 'cierra'; return !/[\p{L}\p{N}]/u.test(n) && lleva ? 'nose' : undefined;
-}
-/** Pulsar en ellos solo los elige o pone el cursor. */
-const SIN_PESO = new Set(['textbox', 'combobox', 'spinbutton', 'treeitem', 'gridcell', 'columnheader', 'slider']);
-const TECLAS = { ctrl: 'Control', control: 'Control', mayus: 'Shift', shift: 'Shift', alt: 'Alt', intro: 'Enter', enter: 'Enter', return: 'Enter', espacio: 'Space', space: 'Space', suprimir: 'Delete', supr: 'Delete', delete: 'Delete', retroceso: 'Backspace', backspace: 'Backspace', esc: 'Escape', escape: 'Escape', tabulador: 'Tab', tab: 'Tab', izquierda: 'ArrowLeft', derecha: 'ArrowRight', arriba: 'ArrowUp', abajo: 'ArrowDown', arrowleft: 'ArrowLeft', arrowright: 'ArrowRight', arrowup: 'ArrowUp', arrowdown: 'ArrowDown', inicio: 'Home', home: 'Home', fin: 'End', end: 'End', repag: 'PageUp', pageup: 'PageUp', avpag: 'PageDown', pagedown: 'PageDown' },
-  SUELTAS = /^(Shift\+)?(Enter|Escape|Tab|Arrow\w+|Home|End|PageUp|PageDown|Backspace|Delete|Space|F[1-9]|F1[0-2])$/, JUNTAS = /^Control\+([ABCFIKNSUVXYZ]|Home|End)$/;
-/** La tecla, como la entiende Windows. Solo las que se sabe qué hacen: con las demás se podría abrir cualquier cosa sin ver qué se pulsa. */
-export function tecla(t = '') { const k = t.split('+').map((x) => TECLAS[liso(x).replaceAll(' ', '')] ?? x.trim().toUpperCase()).join('+'); return SUELTAS.test(k) || JUNTAS.test(k) ? k : undefined; }
 
 /** Lo que hay en la ventana, como una pantalla de pantalla.mjs. Los cuadros y menús que se le han abierto encima van detrás, cada uno en su sitio. Lo que está fuera de la vista no se cuenta. */
 export function deArbol(sueltos, principal) {
@@ -54,11 +24,12 @@ export function deArbol(sueltos, principal) {
   const l = [], suya = sueltos.findIndex((x) => x.ventana === principal), trozos = suya < 0 ? sueltos : [sueltos[suya], ...sueltos.toSpliced(suya, 1)], titulos = trozos.map((x) => x.titulo); let fuera = 0;
   for (const [i, { ventana, titulo = '', nodos }] of trozos.entries()) {
     const k = principal === undefined ? i : ventana !== principal; let salta = Infinity; // un cuadro sale también dentro de la ventana de la que cuelga: con una vez basta
-    const menu = !titulo, lugar = k ? (menu ? 'menu' : `dialog "${corta(titulo, 60)}"`) : ''; if (k) l.push({ nivel: 0, rol: menu ? 'menu' : 'dialog', nombre: titulo, estado: [], valor: '', lugar: '', pista: '', ventana });
-    for (const n of nodos) {
+    const menu = !titulo, lugar = k ? (menu ? 'menu' : `dialog "${corta(titulo, 60)}"`) : ''; if (k) l.push({ nivel: 0, rol: menu ? 'menu' : 'dialog', nombre: titulo, estado: [], valor: '', lugar: '', pista: '', ventana }); const dentro = [];
+    for (const [j, n] of nodos.entries()) {
+      dentro.length = n.nivel ?? 0; const yo = `${i}:${j}`, padres = dentro.filter(Boolean); dentro.push(yo);
       if (n.nivel > salta) continue; salta = Infinity; if (n.nivel && n.rol === 'dialog' && n.nombre && titulos.some((t, j) => j !== i && t === n.nombre)) { salta = n.nivel; continue; }
       if (!n.nivel) continue; const es = n.es ?? [], rol = n.rol || (n.nombre && !n.nombre.endsWith(titulo || '\0') && 'group'); if (!rol) continue; if (es.includes('fuera') && !es.includes('focused')) { fuera++; continue; }
-      l.push({ nivel: n.nivel - (k ? 0 : 1), rol, nombre: n.nombre ?? '', estado: es.filter((x) => !['fuera', 'clave'].includes(x)), valor: n.valor && n.valor !== n.nombre ? n.valor : '', lugar, pista: n.pista && n.pista !== n.nombre ? n.pista : '', id: n.id, i: n.i, caja: n.caja, ventana, clave: es.includes('clave'), delante: !k });
+      l.push({ nivel: n.nivel - (k ? 0 : 1), rol, nombre: n.nombre ?? '', estado: es.filter((x) => !['fuera', 'clave', 'plegado'].includes(x)), valor: n.valor && n.valor !== n.nombre ? n.valor : '', lugar, pista: n.pista && n.pista !== n.nombre ? n.pista : '', id: n.id, i: n.i, caja: n.caja, ventana, clave: es.includes('clave'), abre: es.includes('plegado') || es.includes('expanded'), delante: !k, yo, dentro: padres });
     }
   }
   return Object.assign(l, { fuera });
@@ -68,10 +39,13 @@ export function deLetras(renglones, [x0, y0], ventana) {
   const l = []; for (const r of renglones) { let u; for (const { t, c: [x, y, w, h] } of r) { if (u && x - u.x2 < h * 0.9) { u.nombre += ` ${t}`; u.x2 = x + w; } else l.push(u = { nivel: 0, rol: 'text', nombre: t, estado: [], valor: '', lugar: '', pista: '', ventana, x, y, h, x2: x + w }); } }
   return l.map(({ x, y, h, x2, ...e }) => ({ ...e, punto: [Math.round(x0 + (x + x2) / 2), Math.round(y0 + y + h / 2)], caja: [x0 + x, y0 + y, x0 + x2, y0 + y + h] }));
 }
+const sinArticulo = (t) => liso(t).replace(/^((el|la|los|las|un|una|mi|the|my|a|programa|program|app|aplicacion|ventana|window|de|del) )+/, ''), nota = (t, ...qs) => { const x = liso(t); return !x ? 0 : qs.includes(x) ? 3 : qs.some((q) => q && ` ${x} `.includes(` ${q} `)) ? 2 : 0; };
 /** De una lista, las que mejor responden a ese nombre. */
 export function seLlaman(l, pedido, nombres) {
-  const todo = liso(pedido), q = todo.replace(/^((el|la|los|las|un|una|mi|the|my|a|programa|program|app|aplicacion|ventana|window|de|del) )+/, ''); if (!q) return []; const nota = (t) => { const x = liso(t); return !x ? 0 : x === q || x === todo ? 3 : ` ${x} `.includes(` ${q} `) ? 2 : 0; }, con = l.map((x) => [x, Math.max(...nombres(x).map(nota))]), mejor = Math.max(1, ...con.map(([, n]) => n)); return con.filter(([, n]) => n === mejor).map(([x]) => x);
+  const q = sinArticulo(pedido); if (!q) return []; const con = l.map((x) => [x, Math.max(...nombres(x).map((t) => nota(t, q, liso(pedido))))]), mejor = Math.max(1, ...con.map(([, n]) => n)); return con.filter(([, n]) => n === mejor).map(([x]) => x);
 }
+/** Si la persona ha dicho ese nombre, y no para decir que no: «no abras Notas» no es pedirlo. */
+export const loDijo = (nombre, texto) => { const q = liso(nombre); return !!q && String(texto).split(/[.;:!?\n]+/).some((f) => { const x = ` ${liso(f)} `, i = x.indexOf(` ${q} `); return i >= 0 && !/ (no|sin|nunca|ni|jamas|excepto|salvo|menos|not|don t|dont|never|without|except)( \S+){0,3} $/.test(x.slice(0, i + 1)); }); };
 const abreInstalado = ({ id }) => new Promise((ok, no) => { const p = spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'explorer.exe'), [`shell:AppsFolder\\${id}`], { detached: true, stdio: 'ignore' }); p.on('error', no).on('spawn', () => { p.unref(); ok(); }); });
 
 /**
@@ -82,28 +56,35 @@ const abreInstalado = ({ id }) => new Promise((ok, no) => { const p = spawn(join
  * El ratón y el teclado son los de verdad: si la persona mueve el ratón a medias, para.
  */
 export function programas({ conQue = ventanas, leeFotos = lee, hay = instalados, lanza = abreInstalado, veta = vetado, avisa = () => {}, cabe = 6000, destinos = guardaEn('encargos'), quieto = 600000, tope = 20000, calma = 250 } = {}) {
-  let m, w, reloj, dados = [], puestos = new Map(), mios = {}, nuestro = false, guardado = false, ultimo, copiado, tmp;
-  const dejados = new Set(), permitidos = new Set(), tiene = () => ({ ...misDatos(), ...mios }), tapa = (t) => tapador([...puestos].map(([k, v]) => [v, k]))(t);
-  const cierra = async () => { clearTimeout(reloj); const x = m, d = tmp; m = w = tmp = undefined; dejados.clear(); permitidos.clear(); x?.cierra(); if (d) await tira(d); }, descansa = () => { clearTimeout(reloj); reloj = setTimeout(cierra, quieto); reloj.unref?.(); };
-  const manos = async () => { m ??= await conQue(); descansa(); return m; }, nombra = (x) => x.programa || x.titulo, lista = async () => (await (await manos()).pide('ventanas', { guardadas: true })).filter((x) => x.titulo && x.de === x.ventana), buenas = async () => (await lista()).filter((x) => !veta(x));
-  const SIN_ABRIR = () => di`Primero hay que decir qué programa, en «programa».`;
+  let m, w, reloj, vez = 0, dados = [], mios = {}, nuestro = false, raton, copiado, previas = new Set(), menu; // `vez` cambia al cerrar: lo que estaba a medias lo ve y para
+  const dejados = new Set(), permitidos = new Set(), claves = new Set(), escrito = new Map(), tiene = () => ({ ...misDatos(), ...mios }), tapa = (t) => tapaDatos(t, tiene()), destapa = (t) => Object.entries(tiene()).reduce((s, [k, v]) => s.replaceAll(`[${TUYO[k]}]`, () => v), t);
+  const parado = () => Object.assign(new Error(di`Parado.`), { parado: true }), una = (f) => { let ya; return async (x) => { if (ya) throw new Error(di`Eso ya está contestado.`); ya = true; return f(x); }; };
+  const cierra = async () => { clearTimeout(reloj); const x = m; vez++; m = w = undefined; dados = []; for (const y of [dejados, permitidos, claves, escrito, previas]) y.clear(); await x?.cierra(); }, descansa = () => { clearTimeout(reloj); reloj = setTimeout(cierra, quieto); reloj.unref?.(); };
+  const manos = async () => { if (m?.muerto) m = undefined; if (!m) { const v = vez, x = await conQue(); if (v !== vez) { x.cierra(); throw parado(); } m ??= x; } descansa(); return m; }, pide = async (que, x) => { if (!m) throw parado(); descansa(); return m.pide(que, x); };
+  const lista = async () => (await pide('ventanas', { guardadas: true })).filter((x) => x.titulo && x.de === x.ventana), nombra = (x) => x.programa || x.exe, buenas = async () => (await lista()).filter((x) => !veta(x) && !PRESTADA.test(nombra(x))); // el título no se dice: puede llevar el correo de alguien
+  const SIN_ABRIR = () => di`Primero hay que decir qué programa, en «programa».`, CERRADA = () => new Error(di`Esa ventana se ha cerrado.`), COPIADO = () => new Error(di`lo que hay copiado es de la persona, y no lo pego: escríbelo`), DE_CLAVE = () => new Error(di`las contraseñas las escribe la persona`);
+  /** Una carpeta para las fotos, que dura lo que se tarda en leerlas: van sin tapar. */
+  const conSitio = async (f) => { const d = aparte('programa'); await mkdir(d, { recursive: true }); try { return await f(d); } finally { await tira(d); } };
 
-  /** Lo que se ve ahora, cuando deja de cambiar. Si el programa ha abierto otra ventana suya y se ha puesto en ella, sigue ahí. */
+  /** Lo que se ve ahora, cuando deja de cambiar. Si el programa ha abierto otra ventana suya y se ha puesto en ella, sigue ahí; en una que ya estaba no, que puede ser otro documento. */
   async function mira() {
-    const todas = await lista(), ahora = todas.find((x) => x.delante); if (ahora && ahora.ventana !== w.ventana && ahora.pid === w.pid && ahora.exe === w.exe) { w = ahora; guardado = false; } const yo = todas.find((x) => x.ventana === w.ventana); if (!yo) return undefined; w = yo;
-    const no = veta(w); if (no) { const n = nombra(w); w = undefined; throw new Error(di`«${n}» no lo toco: ${no}.`); }
-    let antes, l = []; for (const t = Date.now(); Date.now() - t < 6000; await pausa(calma)) { l = deArbol(await m.pide('arbol', { ventana: w.ventana }), w.ventana); const f = firma(l); if (f === antes && l.length) break; antes = f; }
-    if (l.filter((e) => e.nombre && !/^(minimi[sz]ar|maximi[sz]ar|cerrar|minimi[sz]e|maximi[sz]e|close|restore|restaurar|sistema|system)$/i.test(e.nombre)).length < 4) { const a = join(await sitio(), 'letras.png'), c = await m.pide('foto', { ventana: w.ventana, a }), [r = []] = await leeFotos([a]); l.push(...deLetras(r, c, w.ventana)); }
+    const todas = await lista(), ahora = todas.find((x) => x.delante); if (!w) throw parado(); if (ahora && ahora.ventana !== w.ventana && !previas.has(ahora.ventana) && ahora.pid === w.pid && ahora.exe === w.exe) w = ahora; const yo = todas.find((x) => x.ventana === w.ventana); if (!yo) return undefined; w = yo;
+    const ruta = EXPLORADOR.test(w.exe) ? (await pide('carpeta', { ventana: w.ventana }).catch(() => undefined))?.ruta : '', no = veta({ ...yo, ruta: ruta ?? '' }); if (no) { const n = nombra(yo); w = undefined; throw new Error(di`«${n}» no lo toco: ${no}.`); }
+    let antes, l = []; for (const t = Date.now(); Date.now() - t < 6000; await pausa(calma)) { l = deArbol(await pide('arbol', { ventana: yo.ventana }), yo.ventana); const f = firma(l); if (f === antes && l.length) break; antes = f; }
+    if (l.filter((e) => e.nombre && !/^(minimi[sz]ar|maximi[sz]ar|cerrar|minimi[sz]e|maximi[sz]e|close|restore|restaurar|sistema|system)$/i.test(e.nombre)).length < 4) await conSitio(async (d) => { const a = join(d, 'letras.png'), c = await pide('foto', { ventana: yo.ventana, a }), [r = []] = await leeFotos([a]); l.push(...deLetras(r, c, yo.ventana)); });
+    // Una casilla que ha sido de contraseña lo sigue siendo, aunque ahora enseñe lo que lleva
+    const cual = (e) => `${e.ventana}|${e.id || e.nombre || e.caja}`; for (const e of l) if (e.clave) claves.add(cual(e)); for (const e of l) if (esCaja(e) || e.rol === 'textbox') { if (claves.has(cual(e)) || /contrase|password/i.test(e.nombre)) e.clave = true; if (e.clave || SUENA_A_CLAVE.test(e.nombre)) Object.assign(e, { valor: '', oculta: true }); }
     return l;
   }
-  const sitio = async () => { tmp ??= aparte('programa'); await mkdir(tmp, { recursive: true }); return tmp; };
-  /** Dos fotos: `foto`, para la persona, con un recuadro en `aqui`; y `fotoSin`, para una IA, sin sus datos. Si no se ha podido leer lo que pone, la IA se queda sin foto. */
+  /** Dos fotos: `foto`, para la persona, con un recuadro en `aqui`; y `fotoSin`, para una IA, sin sus datos ni sus contraseñas. Si no se ha podido leer lo que pone, la IA se queda sin foto. */
   async function retrata(aqui, l = []) {
     try {
-      const d = await sitio(), ventana = aqui?.ventana ?? l.findLast((e) => e.rol === 'dialog' && e.lugar === '' && e.ventana !== w.ventana && e.i === undefined)?.ventana ?? w.ventana, a = join(d, 'todo.png'), [x, y, x2, y2] = await m.pide('foto', { ventana, a }), k = aqui?.caja;
-      await m.pide('pinta', { de: a, a: join(d, 'foto.jpg'), marca: k ? [[k[0] - x, k[1] - y, k[2] - k[0], k[3] - k[1]]] : [] }); const foto = await readFile(join(d, 'foto.jpg')), [r = []] = await leeFotos([a]); if (!r.length) return { foto };
-      const an = x2 - x, al = y2 - y, tapas = deAlguien(r, [an, al], Object.entries(tiene()).map(([c, v]) => [String(v), c])).map(([p, q, b, h]) => [(p * an) / 100, (q * al) / 100, (b * an) / 100, (h * al) / 100].map(Math.round)); await m.pide('pinta', { de: a, a: join(d, 'sin.jpg'), tapa: tapas }); return { foto, fotoSin: await readFile(join(d, 'sin.jpg')) };
-    } catch { return {}; } finally { if (tmp) await tira(tmp); tmp = undefined; }
+      return await conSitio(async (d) => {
+        const ventana = aqui?.ventana ?? l.findLast((e) => e.rol === 'dialog' && e.lugar === '' && e.ventana !== w.ventana && e.i === undefined)?.ventana ?? w.ventana, a = join(d, 'todo.png'), [x, y, x2, y2] = await pide('foto', { ventana, a }), suya = (k) => [k[0] - x, k[1] - y, k[2] - k[0], k[3] - k[1]], k = aqui?.caja;
+        await pide('pinta', { de: a, a: join(d, 'foto.jpg'), marca: k ? [suya(k)] : [] }); const foto = await readFile(join(d, 'foto.jpg')), [r = []] = await leeFotos([a]); if (!r.length) return { foto };
+        const an = x2 - x, al = y2 - y, tapas = deAlguien(r, [an, al], Object.entries(tiene()).map(([c, v]) => [String(v), c])).map(([p, q, b, h]) => [(p * an) / 100, (q * al) / 100, (b * an) / 100, (h * al) / 100].map(Math.round)); await pide('pinta', { de: a, a: join(d, 'sin.jpg'), tapa: [...tapas, ...l.filter((e) => e.oculta && e.caja).map((e) => suya(e.caja))] }); return { foto, fotoSin: await readFile(join(d, 'sin.jpg')) };
+      });
+    } catch { return {}; }
   }
   const pantalla = (l) => `${di`Ahora estás en el programa`}: ${nombra(w)} (${di`«${corta(tapa(w.titulo), 90)}»`})\n${tapa(corta(resumen(l), cabe))}${l.fuera ? `\n(${di`Hay más cosas que ahora no se ven: con «rueda» se baja`})` : ''}`;
   const lleva = () => { const x = new Map(); for (const { paso, dato, ventana } of dados) if (['escribe', 'elige'].includes(paso.accion) && ventana === w?.ventana) x.set(paso.en, { nombre: llamado(paso.en, di).replace(/^[«“]|[»”]$/g, ''), valor: dato ? tiene()[dato] : paso.texto, ...(dato && { tapado: TUYO[dato] }) }); return [...x.values()]; };
@@ -111,82 +92,114 @@ export function programas({ conQue = ventanas, leeFotos = lee, hay = instalados,
   const va = async (l, contado, conFoto, entera) => ({ ...base(), estado: 'va', pasos: contado.map((t) => tapa(t.split('\n')[0].replace(/:$/, ''))), texto: tapa([contado.join('\n'), entera ? pantalla(l) : ''].filter(Boolean).join('\n\n')), ...(conFoto && (await retrata(undefined, l))) });
   async function apunta(x) { if (!x.foto) return x; const d = join(destinos, `${apodo(x.titulo || 'programa', 30).replaceAll('_', '-')}-${hoy()}-${String(Date.now() % 60000).padStart(5, '0')}`); await mkdir(d, { recursive: true }); x.destino = d; x.ruta = join(d, 'foto.jpg'); await writeFile(x.ruta, x.foto); await writeFile(join(d, 'encargo.json'), JSON.stringify({ titulo: x.titulo, estado: 'hecho', seguro: x.seguro, dice: tapa(x.dice), cuando: new Date().toISOString(), valores: Object.fromEntries(x.pide.filter((q) => !q.tapado).map((q) => [q.nombre, q.valor])), archivos: [], foto: basename(x.ruta) }, null, 1)); return x; }
 
-  /** Se pone con esa ventana, y cuenta lo que hay. */
-  async function entra(x, { conFoto, mio = false }) { w = x; nuestro = mio; guardado = false; dados = []; puestos = new Map(); copiado = ultimo = undefined; await m.pide('delante', { ventana: w.ventana }); const l = await mira(); if (!l) throw new Error(di`Esa ventana se ha cerrado.`); return va(l, [], conFoto, true); }
+  /** Se pone con esa ventana, y cuenta lo que hay. Lo que ya se había escrito en ella no se olvida: sigue ahí, sin enviar. */
+  async function entra(x, { conFoto, mio = false }) {
+    nuestro = mio || (nuestro && x.ventana === w?.ventana); w = x; previas = new Set((await lista()).map((y) => y.ventana)); try { await pide('delante', { ventana: w.ventana }); } catch (e) { throw new Error(LO_QUE_DICE(e.message)); }
+    const l = await mira(); if (!l) { w = undefined; throw CERRADA(); } if (!PRESTADA.test(w.exe)) dejados.add(w.exe); return va(l, [], conFoto, true);
+  }
+  /** Si la persona ha nombrado ese programa. Que salga en su título no basta: «Chat con Ana» no es lo que pide quien dice «el teléfono de Ana». */
+  async function nombrado(x, pedido, suyo) {
+    if (typeof suyo !== 'string') return suyo === true; const q = sinArticulo(pedido), suyos = [x.programa, x.exe].filter((t) => t && !PRESTADA.test(t));
+    if (loDijo(x.titulo, suyo) || suyos.some((t) => loDijo(t, suyo) || (nota(t, q) && loDijo(q, suyo)))) return true; const cola = x.titulo.split(/ [-–—] |: /).at(-1); if (!nota(cola, q) || !loDijo(q, suyo)) return false;
+    menu ??= await hay(); return menu.some((a) => liso(a.nombre) === liso(cola)); // «Sin título: Bloc de notas»: lo del final es un programa del menú Inicio
+  }
   const yo = {
     get abierta() { return !!w; }, get programa() { return w && nombra(w); }, get dados() { return dados.map(({ paso, dato }) => ({ paso, dato })); }, cierra,
-    /** `suyo` es que lo ha nombrado la persona: entonces no hace falta preguntarle si se puede mirar. */
+    /** `suyo` es lo que ha dicho la persona, con sus palabras: si ahí ha nombrado el programa, no hace falta preguntarle si se puede mirar. Con `true`, se da por nombrado. */
     async abre(pedido, { conFoto, suyo = false } = {}) {
-      const todas = await lista(), nombres = (x) => [x.programa, x.titulo, x.exe], l = seLlaman(todas, pedido, nombres), bien = l.filter((x) => !veta(x));
+      await manos(); const todas = await lista(), nombres = (x) => [x.programa, x.titulo, x.exe], l = seLlaman(todas, pedido, nombres), bien = l.filter((x) => !veta(x));
       if (bien.length) {
-        const cuales = bien.length > 1 ? (bien.find((x) => liso(x.titulo) === liso(pedido)) ? bien.filter((x) => liso(x.titulo) === liso(pedido)) : bien) : bien, otras = new Set(cuales.map((x) => x.titulo)), [x] = cuales; if (otras.size > 1 && !suyo && !dejados.has(x.exe)) return pregunta(x, () => yo.abre(pedido, { conFoto, suyo }));
-        if (otras.size > 1) throw new Error(`${di`Hay varias ventanas así. Di cuál, con su título entero`}:\n${[...otras].slice(0, 15).map((t) => `- ${t}`).join('\n')}`);
-        return suyo || dejados.has(x.exe) ? (dejados.add(x.exe), entra(x, { conFoto })) : pregunta(x, () => entra(x, { conFoto }));
+        const cuales = bien.length > 1 ? (bien.find((x) => liso(x.titulo) === liso(pedido)) ? bien.filter((x) => liso(x.titulo) === liso(pedido)) : bien) : bien, otras = new Set(cuales.map((x) => x.titulo)), [x] = cuales; let si = true; for (const y of cuales) si &&= dejados.has(y.exe) || (await nombrado(y, pedido, suyo));
+        if (!si) return pregunta(x, (y) => (otras.size > 1 ? yo.abre(pedido, { conFoto, suyo }) : entra(y, { conFoto })), pedido);
+        if (otras.size > 1) throw new Error(tapa(`${di`Hay varias ventanas así. Di cuál, con su título entero`}:\n${[...otras].slice(0, 15).map((t) => `- ${t}`).join('\n')}`)); return entra(x, { conFoto });
       }
       if (l.length) throw new Error(di`«${nombra(l[0])}» no lo toco: ${veta(l[0])}.`);
-      const apps = seLlaman(await hay(), pedido, (x) => [x.nombre]), [a] = apps; if (!a) { const abiertos = [...new Set((await buenas()).map(nombra))]; throw new Error(`${di`No veo ningún programa que se llame «${pedido}», ni abierto ni instalado.`}${abiertos.length ? ` ${di`Abiertos hay`}: ${abiertos.join(', ')}` : ''}`); }
-      if (apps.length > 1) throw new Error(`${di`Hay varios programas así. Di cuál`}:\n${apps.slice(0, 15).map((x) => `- ${x.nombre}`).join('\n')}`); if (NO_ABRE.test(a.nombre)) throw new Error(di`«${a.nombre}» no lo abro: ${di`desde ahí se puede cambiar cualquier cosa del ordenador`}.`);
+      menu = await hay(); const apps = seLlaman(menu, pedido, (x) => [x.nombre]), [a] = apps; if (!a) { const abiertos = [...new Set((await buenas()).map(nombra))]; throw new Error(`${di`No veo ningún programa que se llame «${pedido}», ni abierto ni instalado.`}${abiertos.length ? ` ${di`Abiertos hay`}: ${abiertos.join(', ')}` : ''}`); }
+      if (apps.length > 1) throw new Error(`${di`Hay varios programas así. Di cuál`}:\n${apps.slice(0, 15).map((x) => `- ${x.nombre}`).join('\n')}`); const no = noSeAbre(a); if (no) throw new Error(di`«${a.nombre}» no lo abro: ${no}.`);
       const arranca = async () => {
-        avisa(di`Abro ${a.nombre}`); const antes = new Set((await lista()).map((x) => x.ventana)); await lanza(a);
-        for (const t = Date.now(); Date.now() - t < tope; await pausa(300)) { const nuevas = (await lista()).filter((x) => !antes.has(x.ventana)), x = seLlaman(nuevas, a.nombre, nombres)[0] ?? (Date.now() - t > tope / 4 ? nuevas.find((y) => y.delante) : undefined); if (!x) continue; const no = veta(x); if (no) throw new Error(di`«${nombra(x)}» no lo toco: ${no}.`); dejados.add(x.exe); await pausa(calma); return entra(x, { conFoto, mio: true }); }
+        await manos(); avisa(di`Abro ${a.nombre}`); const antes = new Set((await lista()).map((x) => x.ventana)); await lanza(a);
+        for (const t = Date.now(); Date.now() - t < tope; await pausa(300)) {
+          const nuevas = (await lista()).filter((x) => !antes.has(x.ventana)), suya = seLlaman(nuevas, a.nombre, nombres)[0], x = suya ?? (Date.now() - t > tope / 4 ? nuevas.find((y) => y.delante) : undefined); if (!x) continue; const mal = veta(x); if (mal) throw new Error(di`«${nombra(x)}» no lo toco: ${mal}.`);
+          if (!suya) return pregunta(x, (y) => entra(y, { conFoto })); await pausa(calma); return entra(x, { conFoto, mio: true }); // una que no se llama así puede haberla abierto ella mientras tanto
+        }
         throw new Error(di`He abierto «${a.nombre}», pero no veo su ventana. Puede que esté tardando, o que ya estuviera abierto.`);
       };
-      return suyo ? arranca() : { ...base(), estado: 'pregunta', titulo: a.nombre, sitio: a.nombre, pide: [], texto: '', dice: di`Me he parado antes de abrir «${a.nombre}» para usarlo`, sigue: arranca, deja: dejado };
+      return suyo === true || (typeof suyo === 'string' && (loDijo(a.nombre, suyo) || loDijo(sinArticulo(pedido), suyo))) ? arranca() : { ...base(), estado: 'pregunta', titulo: a.nombre, sitio: a.nombre, pide: [], texto: '', dice: di`Me he parado antes de abrir «${a.nombre}» para usarlo`, sigue: una(arranca), deja: dejado };
     },
-    /** Hace esos pasos, uno detrás de otro. Si uno no se puede dar, para ahí y dice por qué. */
-    async da(pasos, { desde = 0, vale = false, contado = [], conFoto } = {}) {
-      if (!w) throw new Error(SIN_ABRIR()); await manos(); let l = await mira(), cerrada = !l; ultimo = undefined; if (cerrada) { w = undefined; throw new Error(di`Esa ventana se ha cerrado.`); } const titulo0 = w.titulo, ventana0 = w.ventana;
+    /** Hace esos pasos, uno detrás de otro. Si uno no se puede dar, para ahí y dice por qué. `vale` son las marcas de lo que la persona ha dicho que sí: cada una es de una cosa concreta, y se gasta. */
+    async da(pasos, { desde = 0, vale, contado = [], conFoto } = {}) {
+      if (!w) throw new Error(SIN_ABRIR()); const mia = vez, sigo = () => { if (vez !== mia) throw parado(); }, haz = async (que, x) => { sigo(); const r = await pide(que, x); sigo(); return r; };
+      await manos(); previas = new Set((await lista()).map((x) => x.ventana)); let l = await mira(), cerrada = !l; sigo(); if (cerrada) { w = undefined; throw CERRADA(); } const titulo0 = w.titulo, ventana0 = w.ventana, dichas = [...(vale ?? [])]; raton = (await haz('puntero')).punto;
       for (const [i, crudo] of pasos.entries()) {
-        if (i < desde) continue; const paso = { ...crudo }, seguro = vale && i === desde; if (!PUEDE_AQUI.includes(paso.accion)) throw new Error(di`No sé hacer «${paso.accion}». Lo que sé: ${PUEDE_AQUI.join(', ')}`);
-        const dato = datoDe(paso.texto), digo = () => dicho({ ...paso, ...(dato && { texto: `[${TUYO[dato]}]` }) }, di), sigue = async (x = {}) => { Object.assign(mios, x.datos); return yo.da(pasos, { desde: i, vale: !x.datos, contado, conFoto }); };
-        const para = async (dice, e) => ({ ...base(), estado: 'pregunta', dice, texto: tapa(contado.join('\n')), sigue, deja: dejado, ...(await retrata(e, l)) }); if (dato && DE_ELLA.has(dato)) throw new Error(di`Eso solo lo puede escribir la persona.`);
-        if (dato && !tiene()[dato]) return { ...base(), estado: 'falta', falta: [{ clave: dato, nombre: TUYO[dato], dato }], dice: di`Falta ${new Intl.ListFormat(LENGUA).format([TUYO[dato]])}`, sigue, deja: dejado, ...(await retrata(undefined, l)) };
-        if (dato && !permitidos.has(dato)) { if (!seguro) return para(di`Me he parado antes de escribir ${TUYO[dato]} en «${nombra(w)}»`); permitidos.add(dato); }
+        if (i < desde) continue; if (i > desde) dichas.length = 0; const paso = { ...crudo }; if (!PUEDE_AQUI.includes(paso.accion)) throw new Error(di`No sé hacer «${paso.accion}». Lo que sé: ${PUEDE_AQUI.join(', ')}`); if (paso.en) paso.en = destapa(paso.en);
+        const dato = paso.accion === 'escribe' ? datoDe(paso.texto) : undefined, digo = () => dicho({ ...paso, ...(dato && { texto: `[${TUYO[dato]}]` }) }, di), sigue = (marca) => una(async (x = {}) => { Object.assign(mios, x.datos); return yo.da(pasos, { desde: i, vale: x.datos ? undefined : [...(i === desde ? vale ?? [] : []), marca], contado, conFoto }); });
+        if (dato && DE_ELLA.has(dato)) throw new Error(di`Eso solo lo puede escribir la persona.`); if (dato && !tiene()[dato]) return { ...base(), estado: 'falta', falta: [{ clave: dato, nombre: TUYO[dato], dato }], dice: di`Falta ${new Intl.ListFormat(LENGUA).format([TUYO[dato]])}`, sigue: sigue(), deja: dejado, ...(await retrata(undefined, l)) };
         let falla; const antes = l, v = { ventana: w.ventana };
         try {
-          let e; if (paso.accion !== 'espera' && paso.accion !== 'tecla' && (paso.en || paso.accion !== 'rueda')) {
+          let e, k, lista0; if (paso.accion !== 'espera' && paso.accion !== 'tecla' && (paso.en || paso.accion !== 'rueda')) {
             if (!paso.en && paso.accion === 'escribe') { const cajas = l.filter((x) => x.rol === 'textbox' && !x.clave), sola = cajas.length === 1 ? cajas[0] : cajas.find((x) => x.estado.includes('focused')); if (sola?.nombre) paso.en = `textbox "${sola.nombre}"`; } // donde está el cursor, o la única que hay
-            if (!paso.en) throw new Error(di`falta decir dónde, en «en»`); for (let k = 0; !e; k++) { const r = localiza(paso.en, l, paso.accion === 'doble' ? 'pulsa' : paso.accion); e = r.e ?? l.filter((x) => x.nombre && liso(x.nombre) === liso(r.nombre ?? ''))[(r.n ?? 1) - 1]; if (!e && k > 3) throw r.nada; if (!e) { await pausa(300); l = (await mira()) ?? []; } }
+            if (!paso.en) throw new Error(di`falta decir dónde, en «en»`); for (let n = 0; !e; n++) { const r = localiza(paso.en, l, paso.accion === 'doble' ? 'pulsa' : paso.accion); e = r.e ?? l.filter((x) => x.nombre && liso(x.nombre) === liso(r.nombre ?? ''))[(r.n ?? 1) - 1]; if (!e && n > 3) throw r.nada; if (!e) { await pausa(300); l = (await mira()) ?? []; sigo(); } }
             if (e.estado.includes('disabled')) throw new Error(di`no se puede: está desactivado`); if (!e.caja && !e.punto) throw new Error(di`no se puede: no se ve en la pantalla`); if (e.nombre) paso.en = `${e.rol} "${e.nombre}"${/#\d+\s*$/.exec(paso.en)?.[0] ?? ''}`;
           }
           if (paso.accion === 'elige' && !paso.texto?.trim() && ['menuitem', 'option', 'tab', 'radio', 'button', 'treeitem', 'checkbox'].includes(e.rol)) paso.accion = 'pulsa'; // «elige Guardar como», en un menú, es pulsarlo
-          const cuadroDe = (x) => { const suyas = x && x.ventana !== w.ventana ? l.filter((y) => y.ventana === x.ventana) : []; return suyas.some((y) => ['textbox', 'combobox'].includes(y.rol)) ? '' : suyas.map((y) => `${y.nombre} ${y.valor}`).join(' '); }, /* el de «Guardar como» no pregunta nada: tiene casillas */ alGuardar = guardado && l.some((x) => x.ventana !== w.ventana && x.rol === 'button' && GUARDA.test(x.nombre)), hayCuadro = l.findLast((x) => x.rol === 'dialog' && x.ventana !== w.ventana), enFoco = l.findLast((x) => x.estado.includes('focused')), editor = EDITORES.test(w.exe) && (e ?? enFoco)?.delante !== false, con = { lleva: dados.some((x) => x.paso.accion === 'escribe'), guardado, nuestro };
-          const quien = e && llamado(paso.en), PORQUE = { nose: di`no sé qué hace, porque no tiene nombre` }; let que, k;
-          if (['pulsa', 'doble'].includes(paso.accion)) { que = SIN_PESO.has(e.rol) ? undefined : pesa(e.nombre, { ...con, cuadro: cuadroDe(e) }); if (paso.accion === 'doble' && /^explorer$/i.test(w.exe)) que ??= 'abre'; if (PEGA.test(e.nombre) && copiado === undefined) throw new Error(di`lo que hay copiado es de la persona, y no lo pego: escríbelo`); }
-          if (paso.accion === 'elige') que = pesa(paso.texto ?? '', { ...con, lleva: false });
-          if (paso.accion === 'tecla') {
-            if (!paso.texto?.trim()) throw new Error(di`falta decir qué tecla, en «texto»`); k = tecla(paso.texto); if (!k) throw new Error(di`esa tecla no la pulso. Busca el botón o el menú que hace lo mismo`); const enBoton = enFoco && !['textbox', 'combobox', 'spinbutton'].includes(enFoco.rol) ? enFoco : undefined;
-            if (k === 'Control+V' && (copiado === undefined || (await m.pide('puntero')).portapapeles !== copiado)) throw new Error(di`lo que hay copiado es de la persona, y no lo pego: escríbelo`);
-            if (/Enter$|Space$/.test(k)) que = (enBoton && pesa(enBoton.nombre, { ...con, cuadro: cuadroDe(enBoton) })) || (/Enter$/.test(k) && ((hayCuadro && DELICADO.test(cuadroDe(hayCuadro)) && 'cuadro') || (con.lleva && !editor && !alGuardar && !/busc|search|filtr/i.test(enFoco?.nombre ?? '') && 'manda') || (/^explorer$/i.test(w.exe) && 'abre'))) || undefined;
-            else if (/^(Shift\+)?Delete$/.test(k)) que = enFoco && enFoco.rol === 'textbox' ? undefined : 'borra'; else if (k === 'Control+S') que = guardado ? undefined : 'guarda';
+          const ctx = () => ({ l, exe: w.exe, nuestro, lleva: (x) => (x === undefined ? escrito.has(v.ventana) : !!escrito.get(v.ventana)?.has(x)) }), PORQUE = { nose: paso.accion === 'tecla' ? di`no sé dónde está el cursor` : di`no sé qué hace, porque no tiene nombre`, abre: di`puede poner en marcha un programa`, mueve: di`cambia de sitio tus archivos` };
+          /** Se para si lo que se va a hacer pesa y la persona no ha dicho que sí a esto mismo: la misma cosa, en la misma ventana, con lo mismo escrito y la misma pregunta. */
+          const permiso = async ({ que, no, pega, cuadro = '', archivos }, x, dice) => {
+            if (no) throw new Error(no === 'clave' ? di`eso enseñaría una contraseña, y no lo pulso` : di`ahí no guardo: Windows lo abriría como un programa. Que lo guarde la persona`); if (pega && (copiado === undefined || (await haz('puntero')).portapapeles !== copiado)) throw COPIADO(); if (!que) return;
+            const marca = JSON.stringify([w.ventana, w.exe, w.titulo, paso.accion, que, k, x && [x.rol, x.nombre, x.id, x.pista, x.lugar], cuadro, archivos, paso.texto, l.filter((y) => esCaja(y) && !y.oculta).map((y) => [y.nombre, y.valor])]), n = dichas.indexOf(marca); if (n >= 0) { dichas.splice(n, 1); return; }
+            const porque = que.split('+').map((q) => PORQUE[q]).find(Boolean), frase = archivos?.nombre ? (archivos.carpeta ? di`Me he parado antes de guardar «${archivos.nombre}» en «${archivos.carpeta}»` : di`Me he parado antes de guardar «${archivos.nombre}»`) : dice; throw { para: `${dichas.length ? `${di`Lo que había ha cambiado, así que lo pregunto otra vez`}. ` : ''}${frase}${porque ? `: ${porque}` : ''}`, x: x?.caja ? x : undefined, marca };
+          };
+          const quieta = async () => { const [x, y] = (await haz('puntero')).punto; if (Math.hypot(x - raton[0], y - raton[1]) > 40) throw new Error(di`la persona ha movido el ratón, así que he parado. Pregúntale si sigues`); };
+          const listo = async () => { if (!lista0) avisa(tapa(digo())); await haz('delante', { ...v, sin: !!lista0 || i > desde }); lista0 = true; await quieta(); }; // solo se pone delante al empezar: si la persona cambia de programa a medias, no se le quita
+          const clic = async (x, veces = 1) => { await quieta(); raton = await haz('clic', { ...v, ...(x.punto ? { punto: x.punto } : { i: x.i, nombre: x.nombre }), veces }); await pausa(calma); }, conCopia = async (copia, f) => { const p0 = copia && (await haz('puntero')).portapapeles; await f(); if (!copia) return; await pausa(calma); const p1 = (await haz('puntero')).portapapeles; if (p1 !== p0) copiado = p1; };
+          const esCarpeta = async (x) => EXPLORADOR.test(w.exe) && (await haz('carpeta', { ...v, ...(x && { nombre: x.nombre }) }).catch(() => undefined))?.es === true, quien = e && llamado(paso.en);
+          if (['pulsa', 'doble'].includes(paso.accion)) { const doble = paso.accion === 'doble', q = alPulsar(e, { ...ctx(), doble }), q2 = q.que === 'abre' && (await esCarpeta(doble ? e : undefined)) ? alPulsar(e, { ...ctx(), doble, carpeta: true }) : q; await permiso(q2, e, di`Me he parado antes de pulsar ${quien}`); await listo(); await conCopia(q2.copia, () => clic(e, doble ? 2 : 1)); }
+          else if (paso.accion === 'espera') { for (const t = Date.now(), n = Math.min(20, Number.parseFloat(paso.texto) || 1) * 1000; Date.now() - t < n; sigo()) await pausa(Math.min(200, n)); }
+          else if (paso.accion === 'rueda') { await listo(); raton = await haz('rueda', { ...v, ...(e?.punto ? { punto: e.punto } : e ? { i: e.i } : { punto: [Math.round((w.caja[0] + w.caja[2]) / 2), Math.round((w.caja[1] + w.caja[3]) / 2)] }), cuanto: /arriba|up/i.test(paso.texto ?? '') ? 5 : -5 }); }
+          else if (paso.accion === 'tecla') {
+            if (!paso.texto?.trim()) throw new Error(di`falta decir qué tecla, en «texto»`); k = tecla(paso.texto); if (!k) throw new Error(di`esa tecla no la pulso. Busca el botón o el menú que hace lo mismo`); if (k === 'Control+V' && copiado === undefined) throw COPIADO(); await listo();
+            // Dónde está el cursor justo ahora, y no cuando se miró
+            const f = await haz('foco', v), mismo = (x) => x.rol === f.rol && liso(x.nombre) === liso(f.nombre), visto = l.findLast((x) => x.estado.includes('focused')), foco = !f || (!f.rol && !f.nombre) ? visto : visto && mismo(visto) ? visto : l.find(mismo) ?? { estado: [], valor: '', ...f }; if (f?.clave) throw DE_CLAVE();
+            let q = alTeclear(k, foco, ctx()); if (q.que === 'abre' && foco && (await esCarpeta(foco))) q = alTeclear(k, foco, { ...ctx(), carpeta: true }); await permiso(q, foco, di`Me he parado antes de pulsar la tecla ${k}${q.que === 'manda' ? di`, que puede enviar lo escrito` : ''}`); await conCopia(q.copia, () => haz('teclas', { ...v, texto: k }));
+          } else if (paso.accion === 'elige') {
+            if (paso.texto === undefined) throw new Error(di`falta decir qué se elige, en «texto»`); const texto = liso(destapa(paso.texto)), deLista = ['list', 'tree', 'tablist', 'grid', 'table', 'menubar', 'menu', 'toolbar'].includes(e.rol); if (!deLista && !e.abre && !['combobox', 'spinbutton', 'menuitem'].includes(e.rol)) throw new Error(di`ahí no hay nada que elegir. Si es un botón, púlsalo`);
+            const busca = () => { const s = l.filter((x) => x.yo !== e.yo && ['option', 'menuitem', 'radio', 'text', 'treeitem', 'tab'].includes(x.rol) && (x.caja || x.punto) && liso(x.nombre) === texto); return s.find((x) => x.dentro?.includes(e.yo) || (x.ventana !== w.ventana && x.ventana !== e.ventana)) ?? (deLista ? undefined : s[0]); }; let o = deLista || e.estado.includes('expanded') ? busca() : undefined;
+            if (!o && !deLista) { await permiso(alPulsar(e, ctx()), e, di`Me he parado antes de pulsar ${quien}`); await listo(); await clic(e); for (let n = 0; !o && n < 8; n++) { l = (await mira()) ?? []; sigo(); o = busca(); } if (!o) await haz('teclas', { ...v, texto: 'Escape' }).catch(() => {}); } if (!o) throw new Error(di`no veo esa opción`);
+            const q = alPulsar(o, ctx()); await permiso(q, o, di`Me he parado antes de elegir «${o.nombre}»`); await listo(); await conCopia(q.copia, () => clic(o));
+          } else {
+            if (paso.texto === undefined) throw new Error(di`falta decir qué se escribe, en «texto»`); if (e.clave) throw DE_CLAVE(); const letrero = e.rol === 'text', celda = e.rol === 'gridcell'; if (!esCaja(e) && !letrero && !celda) throw new Error(di`ahí no se escribe`);
+            const doc = esDocumento(e, w.exe), varios = /[\r\n]/.test(e.valor), largo = esCaja(e) && (doc || varios || e.valor.length > 200), saltos = !dato && /[\n\t]/.test(paso.texto); if (saltos && !doc && !varios) throw new Error(di`ahí solo cabe un renglón: sin saltos ni tabuladores`);
+            if (largo && !dato && paso.texto.trim().length > 3 && e.valor.replace(/\s+/g, ' ').trim().endsWith(paso.texto.replace(/\s+/g, ' ').trim())) throw new Error(di`eso ya está escrito ahí`); // una IA pequeña lo repite si se le atasca lo siguiente
+            const t = dato ? tiene()[dato] : paso.texto, q = letrero ? alPulsar(e, ctx()) : {}, pd = `${w.exe}|${dato}`, porque = [letrero ? q.que ?? 'nose' : saltos && !doc ? 'manda' : celda && !t ? 'borra' : '', dato && !permitidos.has(pd) ? 'dato' : ''].filter(Boolean).join('+'); await permiso({ ...q, que: porque || undefined }, e, porque.endsWith('dato') ? di`Me he parado antes de escribir ${TUYO[dato]} en «${nombra(w)}»` : di`Me he parado antes de escribir en ${quien}`);
+            if (dato) permitidos.add(pd); await listo(); await clic(e); const f = await haz('foco', v); if (f?.clave) throw DE_CLAVE(); const caja = esCaja({ ...f }), enCelda = celda && f?.rol === 'gridcell'; if (!caja && !enCelda && (!letrero || !t)) throw new Error(di`el cursor no se ha quedado en una casilla, así que no he escrito`); // con Control+A y Suprimir, en una lista se borrarían los archivos
+            escrito.set(v.ventana, (escrito.get(v.ventana) ?? new Set()).add(e.ventana)); if (caja && !celda) await haz('teclas', { ...v, texto: largo ? 'Control+End' : 'Control+A' }); const delante = !largo || !e.valor || /\s$/.test(e.valor) ? '' : doc ? '\n' : ' ';
+            if (t) await haz('letras', { ...v, texto: `${doc && largo && e.valor && !/\n$/.test(e.valor) ? '\n' : delante}${t}`, cada: 5, casilla: caja }); else if (!largo) await haz('teclas', { ...v, texto: 'Delete' });
           }
-          if (que && !seguro) return await para(paso.accion === 'tecla' ? di`Me he parado antes de pulsar la tecla ${k}${que === 'manda' ? di`, que puede enviar lo escrito` : ''}` : `${paso.accion === 'elige' ? di`Me he parado antes de elegir «${paso.texto}»` : di`Me he parado antes de pulsar ${quien}`}${PORQUE[que] ? `: ${PORQUE[que]}` : ''}`, e ?? enFoco); if (que === 'guarda') guardado = true;
-          if (paso.accion === 'escribe') { if (paso.texto === undefined) throw new Error(di`falta decir qué se escribe, en «texto»`); if (e.clave) throw new Error(di`las contraseñas las escribe la persona`); if (!['textbox', 'combobox', 'spinbutton', 'text', 'gridcell'].includes(e.rol)) throw new Error(di`ahí no se escribe`); }
-          const largo = paso.accion === 'escribe' && ((editor && !/^excel$|^scalc$/i.test(w.exe)) || /[\r\n]/.test(e.valor) || e.valor.length > 200); if (paso.accion === 'escribe' && !dato && /[\n\t]/.test(paso.texto) && !largo) throw new Error(di`ahí solo cabe un renglón: sin saltos ni tabuladores`);
-          if (largo && !dato && paso.texto.trim().length > 3 && e.valor.replace(/\s+/g, ' ').trim().endsWith(paso.texto.replace(/\s+/g, ' ').trim())) throw new Error(di`eso ya está escrito ahí`); // una IA pequeña lo repite si se le atasca lo siguiente
-          avisa(tapa(digo())); await m.pide('delante', v);
-          if (ultimo) { const { punto: [x, y] } = await m.pide('puntero'); if (Math.hypot(x - ultimo[0], y - ultimo[1]) > 40) throw new Error(di`la persona ha movido el ratón, así que he parado. Pregúntale si sigues`); }
-          const clic = async (x, veces = 1) => { ultimo = await m.pide('clic', { ...v, ...(x.punto ? { punto: x.punto } : { i: x.i }), veces }); await pausa(calma); };
-          if (paso.accion === 'pulsa') await clic(e); else if (paso.accion === 'doble') await clic(e, 2); else if (paso.accion === 'espera') await pausa(Math.min(20, Number.parseFloat(paso.texto) || 1) * 1000);
-          else if (paso.accion === 'rueda') ultimo = await m.pide('rueda', { ...v, ...(e?.punto ? { punto: e.punto } : e ? { i: e.i } : { punto: [Math.round((w.caja[0] + w.caja[2]) / 2), Math.round((w.caja[1] + w.caja[3]) / 2)] }), cuanto: /arriba|up/i.test(paso.texto ?? '') ? 5 : -5 });
-          else if (paso.accion === 'tecla') { const p0 = /^Control\+[CX]$/.test(k) && (await m.pide('puntero')).portapapeles; await m.pide('teclas', { ...v, texto: k }); if (p0 !== false) { await pausa(calma); const p1 = (await m.pide('puntero')).portapapeles; copiado = p1 === p0 ? undefined : p1; } }
-          else if (paso.accion === 'elige') { if (paso.texto === undefined) throw new Error(di`falta decir qué se elige, en «texto»`); await clic(e); let o; for (let n = 0; !o && n < 8; n++) { l = (await mira()) ?? []; o = l.find((x) => ['option', 'menuitem', 'radio', 'text'].includes(x.rol) && liso(x.nombre) === liso(paso.texto)); } if (!o) { await m.pide('teclas', { ...v, texto: 'Escape' }).catch(() => {}); throw new Error(di`no veo esa opción`); } await clic(o); }
-          else { const suyo = dato && tiene()[dato]; await clic(e); await m.pide('teclas', { ...v, texto: largo ? 'Control+End' : 'Control+A' }); const t = suyo || paso.texto; if (suyo) puestos.set(dato, suyo); if (t) await m.pide('letras', { ...v, texto: `${largo && e.valor && !/\n$/.test(e.valor) ? '\n' : ''}${t}`, cada: 5 }); else if (!largo) await m.pide('teclas', { ...v, texto: 'Delete' }); }
           await pausa(calma);
-        } catch (x) { falla = LO_QUE_DICE(x.message); }
-        const w0 = w; l = await mira(); if (!l) { cerrada = true; contado.push(`${falla ? '✘' : '✔'} ${digo()}: ${falla ?? di`la ventana se ha cerrado`}`); w = w0; break; } if (falla) { contado.push(`✘ ${digo()}: ${falla}`); break; }
+        } catch (x) { if (x.para) return { ...base(), estado: 'pregunta', dice: x.para, texto: tapa(contado.join('\n')), sigue: sigue(x.marca), deja: dejado, ...(await retrata(x.x, l)) }; if (x.parado) throw x; falla = LO_QUE_DICE(x.message); }
+        sigo(); const w0 = w; l = await mira(); sigo(); if (!l) { cerrada = true; contado.push(`${falla ? '✘' : '✔'} ${digo()}: ${falla ?? di`la ventana se ha cerrado`}`); w = w0; break; } if (falla) { contado.push(`✘ ${digo()}: ${falla}`); break; }
         dados.push({ paso, dato, ventana: v.ventana }); const otra = w.ventana !== v.ventana, c0 = otra ? [] : cambios(antes, l), apagado = c0.filter((x) => /\[disabled\]/.test(x)), c = apagado.length > 5 ? c0.filter((x) => !apagado.includes(x)) : c0; /* con un cuadro delante se apaga todo lo de detrás: no es noticia */ contado.push(`✔ ${digo()}${otra ? `: ${di`se abre otra ventana`}` : c.length ? `:\n${c.slice(0, 25).map((x) => `   ${x.replace(/(?<=: )vacío(?= → )|(?<= → )vacío$/, () => di`vacío`)}`).join('\n')}` : `: ${di`no cambia nada`}`}`);
+        if (otra) break; // lo que queda se pensó para la de antes
         const fuera = (await lista()).find((x) => x.delante && x.ventana !== w.ventana); if (fuera) { contado.push(di`Ahora tiene delante otro programa. Si hay que seguir en él, dilo en «programa».`); break; }
       }
       const mal = contado.at(-1)?.startsWith('✘'), x = { ...(await va(l ?? [], contado, false, !cerrada && (w.ventana !== ventana0 || w.titulo !== titulo0 || mal || !contado.at(-1)?.includes('\n')))) };
       if (vale) { const r = await apunta({ ...x, estado: 'hecho', seguro: !mal, dice: mal ? tapa(contado.at(-1)).slice(2) : di`Hecho`, ...(!cerrada && (await retrata(undefined, l))) }); if (cerrada) w = undefined; return r; }
       if (cerrada) { w = undefined; return x; } return conFoto ? { ...x, ...(await retrata(undefined, l)) } : x;
     },
-    async pantalla(conFoto) { if (!w) { const l = [...new Set((await buenas()).map(nombra))]; throw new Error(`${SIN_ABRIR()} ${l.length ? `${di`Abiertos hay`}: ${l.join(', ')}. ` : ''}${di`También puedo abrir los que están instalados.`}`); } await manos(); const l = await mira(); if (!l) { w = undefined; throw new Error(di`Esa ventana se ha cerrado.`); } return va(l, [], conFoto, true); },
+    async pantalla(conFoto) { await manos(); if (!w) { const l = [...new Set((await buenas()).map(nombra))]; throw new Error(`${SIN_ABRIR()} ${l.length ? `${di`Abiertos hay`}: ${l.join(', ')}. ` : ''}${di`También puedo abrir los que están instalados.`}`); } const l = await mira(); if (!l) { w = undefined; throw CERRADA(); } return va(l, [], conFoto, true); },
   };
-  /** La primera vez que se va a mirar un programa que ella no ha nombrado. La IA todavía no ve nada de él, ni la foto. */
-  const pregunta = (x, sigue) => ({ ...base(), titulo: nombra(x), sitio: nombra(x), pide: [], texto: '', estado: 'pregunta', dice: di`Me he parado antes de mirar y usar «${nombra(x)}»`, sigue: async () => { dejados.add(x.exe); return sigue(); }, deja: dejado });
+  /** La primera vez que se va a mirar un programa que ella no ha nombrado. La IA todavía no ve nada de él, ni la foto. Si no se sabe cómo se llama, se dice como lo ha pedido la IA. */
+  function pregunta(x, sigue, pedido) {
+    const n = PRESTADA.test(nombra(x)) ? pedido ?? di`una aplicación de Windows` : nombra(x);
+    return { ...base(), titulo: n, sitio: n, pide: [], texto: '', estado: 'pregunta', dice: di`Me he parado antes de mirar y usar «${n}»`, sigue: una(async () => { await manos(); const y = (await lista()).find((z) => z.ventana === x.ventana && (z.exe === x.exe || PRESTADA.test(x.exe) || PRESTADA.test(z.exe))); if (!y) throw CERRADA(); if (!PRESTADA.test(x.exe)) dejados.add(x.exe); return sigue(y); }), deja: dejado };
+  }
   return yo;
 }
+/** El texto sin nada de la persona: ni lo que ha escrito Testarudo ni lo que ya ponía en la ventana. Un teléfono se reconoce aunque lleve espacios. */
+function tapaDatos(t = '', datos = {}) {
+  const l = Object.entries(datos).map(([k, v]) => [k, String(v).trim()]).filter(([k, v]) => v.length > 2 && TUYO[k]).sort((a, b) => b[1].length - a[1].length), fijo = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (const [k, v] of l) { const cifras = v.replace(/[\s.-]/g, ''), n = /^\+?\d{4,}$/.test(cifras) && cifras.replace(/^\+\d\d(?=\d{9}$)/, ''); t = t.replace(n ? new RegExp(`(?<!\\d)(?:\\+\\d{2}[ .-]?)?${[...n].map(fijo).join('[ .-]?')}(?!\\d)`, 'gu') : v.length > 5 ? new RegExp(fijo(v), 'giu') : new RegExp(`(?<![\\p{L}\\d])${fijo(v)}(?![\\p{L}\\d])`, 'gu'), `[${TUYO[k]}]`); }
+  return tapador([])(t);
+}
 /** Lo que se queja windows/ventanas.cs, en el idioma de la persona. */
-const LO_QUE_DICE = (t) => ({ 'se ha puesto otra ventana delante': di`se ha puesto otra ventana delante, así que he parado`, 'ahí va una contraseña': di`las contraseñas las escribe la persona`, 'esa ventana ya no está': di`la ventana se ha cerrado`, 'no está a la vista': di`no se puede: no se ve en la pantalla` })[t] ?? t;
+const LO_QUE_DICE = (t) => ({ 'se ha puesto otra ventana delante': di`se ha puesto otra ventana delante, así que he parado`, 'ahí va una contraseña': di`las contraseñas las escribe la persona`, 'esa ventana ya no está': di`la ventana se ha cerrado`, 'no está a la vista': di`no se puede: no se ve en la pantalla`, 'se ha movido el ratón': di`la persona ha movido el ratón, así que he parado. Pregúntale si sigues`, 'eso ha cambiado': di`eso ya no es lo que era. Vuelve a mirar`, 'el cursor se ha ido': di`el cursor se ha ido de la casilla, así que he parado a medias`, 'parado': di`Parado.` })[t] ?? t;

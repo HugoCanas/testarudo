@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer, get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -215,6 +215,63 @@ it('mientras trabaja, la lista se puede usar: no se cierra «Más», no se pierd
     await mas.click(); await p.locator('h1').click(); assert.equal(await fila.locator('details').evaluate((e) => e.open), false);
     // Al quitar una, el foco no se pierde
     await mas.focus(); await p.keyboard.press('Enter'); await fila.getByRole('button', { name: 'Quitar de la lista' }).focus(); await p.keyboard.press('Enter'); await fila.waitFor({ state: 'detached' }); assert.equal(await foco(), 'Lo que ya has hecho');
+  } finally { await n.close(); c.cierra(); }
+});
+
+it('lo pendiente y las rutinas también se pueden usar mientras cambian: se queda el foco, lo abierto y lo ya leído', async () => {
+  const { nuevaRutina, quitaRutina } = await import('./rutinas.mjs'), { olvidalo } = await import('./avisame.mjs'), { x: r } = await nuevaRutina({ que: 'cuéntame algo', hora: '8:00' }), rutina = join(MIO, 'rutinas', r.id, 'rutina.json'), d = (id) => join(MIO, 'pendientes', id, 'aviso.json');
+  const cambia = async (f, x) => { await writeFile(`${f}.t`, JSON.stringify({ ...JSON.parse(await readFile(f, 'utf8')), ...x })); await rename(`${f}.t`, f); };
+  for (const id of ['b1', 'b2']) { await mkdir(join(d(id), '..'), { recursive: true }); await writeFile(d(id), JSON.stringify({ id, titulo: `El parque ${id}`, cuando: 'ponga «Abierto»', donde: 'http://127.0.0.1:9/', regla: { tipo: 'sale', texto: 'Abierto' }, cada: 60, hecha: new Date().toISOString(), activa: true, fallos: 0, veces: [], vio: 'Todavía no', miro: new Date(Date.now() - 6e5).toISOString(), proxima: Date.now() + 9e8 })); }
+  await cambia(rutina, { ultima: { cuando: new Date().toISOString(), estado: 'hecho', dice: 'Hoy hace **sol**' } });
+  const { c } = await conGuias([], { avisale: async () => {}, buscaIa: async () => undefined }), n = await lanza();
+  try {
+    const p = await n.newPage(); await p.goto(c.url); const uno = p.locator('#espera li', { hasText: 'El parque b1' }), dos = p.locator('#espera li', { hasText: 'El parque b2' }), suya = p.locator('#rutinas li'), foco = () => p.evaluate(() => document.activeElement.textContent); await uno.waitFor(); await suya.getByText('sol').waitFor();
+    // Una avisa de un fallo; la otra cambia: ni se vuelve a poner lo que ya estaba, ni se vuelve a leer
+    await uno.getByRole('button', { name: 'Mirar ahora' }).focus(); await p.evaluate(() => { window.puesto = []; new MutationObserver((l) => { for (const m of l) for (const x of m.addedNodes) if (x.nodeType === 1) window.puesto.push(x.outerHTML.slice(0, 80)); }).observe(document.querySelector('main'), { childList: true, subtree: true }); for (const x of document.querySelectorAll('#espera li, #rutinas li')) x.laDeAntes = true; });
+    await suya.getByText('Lo último').click(); assert.equal(await suya.locator('details').evaluate((e) => e.open), false); await uno.getByRole('button', { name: 'Ya no hace falta' }).focus();
+    await cambia(d('b2'), { vio: 'Todavía cerrado' }); await cambia(d('b1'), { vio: 'Cerrado por obras' }); await cambia(rutina, { activa: false }); await uno.getByText('Ahora: Cerrado por obras (hace 10 minutos)').waitFor({ timeout: 15000 }); await dos.getByText('Todavía cerrado').waitFor(); await suya.getByText('Terminada').waitFor({ timeout: 15000 });
+    assert.equal(await foco(), 'Ya no hace falta'); assert.equal(await suya.locator('details').evaluate((e) => e.open), false, 'lo que ha cerrado se queda cerrado'); assert.deepEqual(await p.evaluate(() => window.puesto), []); assert.equal(await p.evaluate(() => [...document.querySelectorAll('#espera li, #rutinas li')].every((x) => x.laDeAntes)), true);
+    // Si la rutina vuelve a contar algo, eso sí se abre
+    await cambia(rutina, { ultima: { cuando: new Date(Date.now() + 1000).toISOString(), estado: 'hecho', dice: 'Hoy llueve' } }); await suya.getByText('Hoy llueve').waitFor({ timeout: 15000 });
+    // El tiempo que hace se pone al día solo, aunque no haya cambiado nada más
+    await p.evaluate(() => { const de = Date.now; Date.now = () => de() + 5 * 60000; }); await uno.getByText('hace 15 minutos').waitFor({ timeout: 15000 });
+    // Mientras mira, el botón no suelta el foco, y al quitar una el foco va al título
+    const mira = uno.getByRole('button', { name: 'Mirar ahora' }); await mira.focus(); await p.keyboard.press('Enter'); await uno.getByText('No he podido mirarlo').waitFor({ timeout: 30000 }); assert.equal(await foco(), 'Mirar ahora'); assert.equal(await mira.isEnabled(), true);
+    await uno.getByRole('button', { name: 'Ya no hace falta' }).focus(); await p.keyboard.press('Enter'); await uno.waitFor({ state: 'detached' }); assert.equal(await foco(), 'Pendiente de');
+  } finally { await n.close(); c.cierra(); await olvidalo('b1'); await olvidalo('b2'); await quitaRutina(r.id); }
+});
+
+it('lo de manejar un programa se ofrece en Windows y con una IA, que es donde se puede', async () => {
+  const una = async () => [{ nombre: 'Ollama', url: 'http://localhost:11434/v1', modelos: [{ id: 'qwen3.5:4b', manos: true }] }], n = await lanza();
+  try {
+    for (const [enWindows, ias, sale] of [[true, una, 1], [false, una, 0], [true, async () => [], 0]]) {
+      const { c } = await conGuias([], { enWindows, ias, buscaIa: async () => undefined }), p = await n.newPage();
+      try { await p.goto(c.url); await p.locator('.quien').waitFor(); await p.locator('.ejemplos button').first().waitFor(); await p.waitForTimeout(300); const b = p.getByRole('button', { name: /^Abre el Bloc de notas/ }); assert.equal(await b.count(), sale); assert.equal(await p.locator('.ejemplos button').count(), 5); if (sale) { await b.click(); assert.match(await p.getByLabel('Lo que necesitas').inputValue(), /^Abre el Bloc de notas y apunta/); } } finally { await p.close(); c.cierra(); }
+    }
+  } finally { await n.close(); }
+});
+
+it('se pone una foto eligiéndola, pegándola o arrastrándola: se dice quién la va a mirar, y si no puede, antes de pedirlo', async () => {
+  const oye = [], ia = { nombre: 'Otra', modelo: 'ojitos:4b', url: 'http://localhost:1/v1', casa: true, memoria: 16000, ojos: true, trae: async (_, b) => { oye.push(b); return { estado: 200, texto: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'Pone <b>HOLA</b>.' } }] }) }; } }; let modelos = [{ id: 'ojitos:4b', manos: true, ojos: true }];
+  const { c } = await conGuias([], { ias: async () => [{ nombre: 'Ollama', url: ia.url, modelos }], buscaIa: async () => ia }), n = await lanza(), fallos = [];
+  try {
+    const p = await n.newPage(); p.setDefaultTimeout(15000); p.on('pageerror', (e) => fallos.push(e.message)); let elige; p.on('filechooser', (x) => { elige = x; }); await p.goto(c.url); await p.locator('.quien').waitFor(); const caja = p.getByLabel('Lo que necesitas'), puesta = p.locator('.puesta'), foco = () => p.evaluate(() => document.activeElement.textContent.trim() || document.activeElement.name), pinta = (w, h) => p.evaluate(([w2, h2]) => { const x = document.createElement('canvas'); x.width = w2; x.height = h2; const t = x.getContext('2d'); t.fillStyle = '#fff'; t.fillRect(0, 0, w2, h2); t.fillStyle = '#000'; t.font = '80px sans-serif'; t.fillText('HOLA', 20, 100); return x.toDataURL('image/png').split(',')[1]; }, [w, h]).then((x) => Buffer.from(x, 'base64'));
+    // Elegirla, solo con el teclado. Se hace pequeña y va como JPG
+    const boton = p.getByRole('button', { name: 'Añadir una foto' }); await boton.focus(); await p.keyboard.press('Enter'); await (await espera(() => elige)).setFiles({ name: 'a.png', mimeType: 'image/png', buffer: await pinta(4000, 1000) }); await puesta.waitFor(); await puesta.getByText('no sale de aquí').waitFor(); assert.match(await p.locator('#dice').textContent(), /^Foto añadida\. La mira la IA de tu ordenador/); assert.equal(await foco(), 'donde');
+    await p.keyboard.press('Enter'); await p.getByRole('alert').getByText('Escribe qué quieres saber de la foto.').waitFor(); assert.equal(oye.length, 0); await p.getByRole('button', { name: '¿Qué pone aquí?' }).click(); assert.equal(await caja.inputValue(), '¿Qué pone aquí?'); await p.keyboard.press('Enter');
+    await p.getByText('Pone <b>HOLA</b>.').waitFor(); const { url } = oye[0].messages[1].content[0].image_url; assert.match(url, /^data:image\/jpeg;base64,\/9j\//); const suya = p.getByRole('img', { name: 'La foto que has puesto' }); assert.equal(await suya.evaluate((e) => e.decode().then(() => `${e.naturalWidth}x${e.naturalHeight}`)), '2880x720'); assert.equal(await puesta.isVisible(), false); assert.equal(await caja.inputValue(), '');
+    const foto = await suya.evaluate((e) => e.src); await p.getByRole('button', { name: 'Empezar otra cosa' }).click(); await suya.waitFor({ state: 'detached' }); assert.equal((await fetch(foto)).status, 404, 'al empezar otra cosa ya no está');
+    // Pegarla. Si con ella viene texto, como al copiar de Word, vale el texto
+    const suelta = (que, conTexto) => p.evaluate(async ([q, t, b]) => { const f = new File([Uint8Array.from(atob(b), (x) => x.charCodeAt(0))], 'a.png', { type: 'image/png' }), l = new DataTransfer(); l.items.add(f); if (t) l.setData('text/plain', 'hola'); const e = q === 'paste' ? new ClipboardEvent('paste', { clipboardData: l, bubbles: true, cancelable: true }) : new DragEvent(q, { dataTransfer: l, bubbles: true, cancelable: true }); document.querySelector('textarea').dispatchEvent(e); return e.defaultPrevented; }, [que, conTexto, chica]), chica = (await pinta(300, 200)).toString('base64');
+    assert.equal(await suelta('paste', true), false); await p.waitForTimeout(300); assert.equal(await puesta.isVisible(), false); assert.equal(await suelta('paste'), true); await puesta.waitFor(); await p.getByRole('button', { name: 'Quitar la foto' }).click(); assert.equal(await puesta.isVisible(), false); assert.equal(await foco(), 'Añadir una foto'); assert.equal(await p.locator('#dice').textContent(), 'Foto quitada.');
+    // Arrastrarla. Lo que no es una foto no se pone, ni se va la página a él
+    assert.equal(await suelta('dragover'), true); assert.equal(await p.locator('form.cae').count(), 1); assert.equal(await suelta('drop'), true); await puesta.waitFor(); assert.equal(await p.locator('form.cae').count(), 0); await p.getByRole('button', { name: 'Quitar la foto' }).click();
+    await p.locator('.la-foto').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('no es una foto') }); await p.getByRole('alert').getByText('No puedo abrir eso como una foto').waitFor(); assert.equal(await puesta.isVisible(), false);
+    // La que hay no ve fotos: se dice al ponerla, no se manda nada y no se pierde lo escrito. Si hay otra que sí, se ofrece
+    modelos = [{ id: 'ciega:9b', manos: true, ojos: false }]; await p.reload(); await p.getByText('ciega:9b').waitFor(); oye.length = 0; await suelta('paste'); await puesta.getByText('ciega:9b no ve fotos').waitFor(); await caja.fill('¿Qué es esto?'); await p.keyboard.press('Enter'); await p.getByRole('alert').getByText('No lo he pedido, porque esta IA no ve la foto').waitFor(); assert.equal(await caja.inputValue(), '¿Qué es esto?'); assert.equal(oye.length, 0); assert.equal(await puesta.isVisible(), true); assert.equal(await p.getByRole('button', { name: /que sí las ve/ }).count(), 0);
+    modelos = [{ ...modelos[0], encendido: true }, { id: 'ojitos:4b', manos: true, ojos: true }]; await p.reload(); await p.locator('.quien').waitFor(); await suelta('paste'); let pide; await p.route('**/ia', async (r) => { pide = r.request().postDataJSON(); modelos = [modelos[1]]; await r.fulfill({ json: await (await fetch(`${c.url}estado`)).json() }); }); await p.getByRole('button', { name: 'Usar ojitos:4b, que sí las ve' }).click(); await puesta.getByText('no sale de aquí').waitFor(); assert.deepEqual(pide, { modelo: 'ojitos:4b' }); assert.equal(await foco(), 'donde'); // aquí no se guarda de verdad: es la de quien hace la prueba
+    // Y sin pasar por la página, tampoco se cuela cualquier cosa
+    const manda2 = (foto2) => manda(c, 'pide', { texto: 'mira', foto: Buffer.from(foto2).toString('base64') }); assert.match((await manda2('<svg onload=alert(1)>')).fallo, /No puedo abrir eso como una foto/); assert.match((await manda2(Buffer.alloc(8.1e6, 0xff))).fallo, /demasiado grande/); assert.deepEqual(fallos, []);
   } finally { await n.close(); c.cierra(); }
 });
 

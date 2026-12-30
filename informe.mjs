@@ -139,6 +139,11 @@ const NADIE = ({ funciones, usadas, faltan }) => {
   if (!faltan.length) return `Nada: las ${funciones} funciones tuyas que hay en ella se han ejecutado al menos una vez.`;
   return `${[sueltas && `De las ${funciones} funciones tuyas que se han cargado, ${sueltas === 1 ? 'una no se ha ejecutado' : `${sueltas} no se han ejecutado`} ni una vez`, enteros && `${enteros === 1 ? 'un archivo no se ha llegado' : `${enteros} archivos no se han llegado`} ni a cargar`].filter(Boolean).join(', y ').replace(/^u/, 'U')}. O Testarudo no ha llegado hasta ahí, y entonces de eso no puede decir nada, o ya no lo usa nadie y sobra.`;
 };
+/** Lo que se ha comprobado promesa a promesa: lo que va bien, lo que solo le parece a la IA y lo que no se ha podido saber. Lo que falla ya sale arriba, con su vídeo. */
+function PROMESAS(l = []) {
+  const suelto = (x) => seguro(x.promesa.replace(/[.:]$/, '')), pon = (titulo, dice, cuales) => (cuales.length ? `<section><h2>${titulo}</h2><p>${dice}</p><ul class="fuera">${cuales.map((x) => `<li>${suelto(x)}${x.sospecha ? `. <b>Le parece que:</b> ${seguro(x.sospecha)}` : ''}</li>`).join('')}</ul></section>` : ''), bien = l.filter((x) => x.cumple), mirar = l.filter((x) => x.cumple === undefined);
+  return `${pon('Lo que va bien', 'Lo ha probado y ha salido lo que tenía que salir.', bien.filter((x) => !x.opina))}${pon('Lo que parece que va bien', 'Esto no se puede medir: es lo que opina la IA después de probarlo.', bien.filter((x) => x.opina))}${pon('Míralo tú', 'La IA cree que aquí puede fallar algo, pero no está demostrado y se equivoca a menudo.', mirar.filter((x) => x.sospecha))}${pon('Lo que no ha podido saber', 'Lo ha intentado y no ha quedado claro.', mirar.filter((x) => !x.sospecha))}`;
+}
 /** Escribe index.html con lo que dice sesion.json. */
 export async function pinta(destino) {
   const s = JSON.parse(await readFile(join(destino, 'sesion.json'), 'utf8')), fallos = s.fallos.filter((f) => !f.descartado), fuera = s.fallos.filter((f) => f.descartado);
@@ -149,6 +154,7 @@ ${s.corte ? `<p><b>Está incompleto:</b> solo acabó ${s.hechas} de las ${s.vuel
 ${fallos.length ? `<ol class="indice">${fallos.map((f, i) => `<li><a href="#fallo-${i + 1}"><span>${i + 1}</span><span>${seguro(f.titulo)}</span></a></li>`).join('')}</ol>` : ''}</div></header>
 <main>${fallos.map((f, i) => FALLO(f, i, basename(destino))).join('')}
 ${fuera.length ? `<section><h2>Descartado al revisarlo</h2><p>También apuntó esto, pero no es un fallo.</p><ul class="fuera">${fuera.map((f) => `<li><b>${seguro(f.titulo)}</b> ${seguro(f.descartado)}</li>`).join('')}</ul></section>` : ''}
+${PROMESAS(s.comprobado)}
 <section><h2>Por dónde ha pasado</h2><p>Cada punto azul es un sitio donde ha pulsado o escrito. Las flechas dicen desde qué pantalla llegó a cada una.</p>${mapa(s.zonas, s.cosa)}</section>
 <section><h2>Lo que no ha tocado</h2><p>${s.faltan.length ? 'Estos controles los ha visto pero no los ha usado, así que de ellos no puede decir nada.' : 'Nada: ha usado todos los controles que ha visto.'}</p>${s.faltan.length ? `<ul class="sueltos">${s.faltan.slice(0, 60).map((t) => `<li>${seguro(t.replace(/^\w+ "(.*)"$/s, '$1') || t)}</li>`).join('')}</ul>` : ''}</section>${s.codigo ? `
 <section><h2>El código que no se ha ejecutado</h2><p>${NADIE(s.codigo)}</p>${s.codigo.faltan.length ? `<ul class="lineas">${s.codigo.faltan.slice(0, 40).map((x) => `<li><span>${seguro(x.archivo)}${x.entero ? '' : `:${x.linea}`}</span>${x.entero ? '<span>El archivo entero: no se ha llegado a cargar.</span>' : `<code>${seguro(x.codigo)}</code>`}</li>`).join('')}</ul>${s.codigo.faltan.length > 40 ? `<p>Y ${s.codigo.faltan.length - 40} más, en sesion.json.</p>` : ''}` : ''}</section>` : ''}</main>
@@ -166,12 +172,12 @@ document.querySelectorAll('video').forEach((v) => vigia.observe(v));
 </script>`));
 }
 
-export async function informe({ c, destino, nombre, carpeta, donde, minutos, vueltas, hechas, corte, tiempos, codigo, quien }) {
+export async function informe({ c, destino, nombre, carpeta, donde, minutos, vueltas, hechas, corte, tiempos, codigo, quien, comprobado }) {
   await mkdir(destino, { recursive: true });
   const fallos = [], era = await readFile(join(destino, 'sesion.json'), 'utf8').then(JSON.parse, () => ({ fallos: [] })), marca = (f) => { const { descartado } = era.fallos.find((x) => x.titulo === f.titulo) ?? {}; return descartado ? { descartado } : {}; }; // si se ha seguido otro día, lo que ya habías descartado sigue descartado
   for (let i = 0; i < c.fallos.length; i += 3) fallos.push(...(await Promise.all(c.fallos.slice(i, i + 3).map(async (f, k) => { const archivo = `fallo-${i + k + 1}`; await writeFile(join(destino, `${archivo}.png`), f.foto); return { titulo: f.titulo, promesa: f.promesa, esperado: f.esperado, obtenido: f.obtenido, archivo, pasos: f.hechos.map((h) => h.paso), frases: f.hechos.map((h) => c.manos.dicho(h.paso)), ...(esDireccion(carpeta ?? '') && { como: c.como?.(f) }), ...marca(f), ...(await c.manos.graba(donde, f, destino, archivo)) }; }))));
   const zonas = await Promise.all([...c.zonas].slice(0, 14).map(async ([z, { foto, toques, desde, pasos }], i) => { await writeFile(join(destino, `zona-${i + 1}.jpg`), foto); const { width: w, height: h } = jpegjs.decode(foto); return { z, desde, pasos, toques, w, h }; }));
-  await writeFile(join(destino, 'sesion.json'), JSON.stringify({ nombre, carpeta, quien, cosa: c.manos.COSA.la, acaba: new Date().toISOString(), minutos, vueltas, hechas, corte, tiempos, pasadas: c.pasadas.length, pasos: c.pasadas.reduce((s, p) => s + p.hechos.length, 0), faltan: c.sinTocar(), codigo, fallos, zonas }, null, 1));
+  await writeFile(join(destino, 'sesion.json'), JSON.stringify({ nombre, carpeta, quien, cosa: c.manos.COSA.la, acaba: new Date().toISOString(), minutos, vueltas, hechas, corte, tiempos, pasadas: c.pasadas.length, pasos: c.pasadas.reduce((s, p) => s + p.hechos.length, 0), faltan: c.sinTocar(), codigo, ...(comprobado?.length && { comprobado }), fallos, zonas }, null, 1));
   await pinta(destino);
   return fallos;
 }

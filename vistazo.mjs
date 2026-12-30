@@ -11,7 +11,7 @@ import { secretos } from './codigo.mjs';
 import { ayudas, falsos, recoge, sobra } from './dentro.mjs';
 import { claveDe, deCasa, direccionDe, esDireccion } from './direcciones.mjs';
 import { DICHO, ENVIA, envia, losQueHay, probables } from './formularios.mjs';
-import { di, IDIOMA, LENGUA, LENGUA_WEB } from './idioma.mjs';
+import { di, enDos, IDIOMA, LENGUA, LENGUA_WEB } from './idioma.mjs';
 import { cuantos, MIRADO, pintaVistazo, seguro } from './informe.mjs';
 import { deAxe, deLoLeido, deSiMisma, NO_TOCAR, nombra, sinTitulo, vetos } from './juzga.mjs';
 import { prepara } from './manos-web.mjs';
@@ -47,18 +47,18 @@ async function esVerdad(e, tipo) {
   return tipo !== 'tapado' || (!!encima && !e.contains(encima) && !encima.contains(e));
 }
 
-/** Para saber si algo ya salía la otra vez. Las cifras no cuentan: «sobran 12 px» y «sobran 14 px» son lo mismo. */
-const quees = (x) => [x.tipo, x.tipo === 'foco' ? '' : x.quien ?? '', x.tipo === 'foco' ? '' : sinCifras(x.dice ?? ''), x.pagina].join('|');
-/** Marca lo que es nuevo desde la otra vez y devuelve lo que ya no sale. Solo se compara lo que se miró las dos veces. */
-export function compara(antes, { salen, paginas, pulsados, conAxe }) {
-  const AL_PULSAR = ['nada', 'pulsar', 'tapado'], DE_AXE = ['contraste', 'oscuro', 'dedo', 'alt', 'nombre', 'accesible', 'zoom', 'lengua'], igual = (t) => antes.tipos.includes(t) && (!AL_PULSAR.includes(t) || (antes.pulsados && pulsados)) && (!DE_AXE.includes(t) || (antes.conAxe && conAxe)), ya = new Set(antes.salen.map(quees)), ahora = new Set(salen.map(quees)), [vistas, estaban] = [paginas, antes.paginas].map((l) => new Set(l.map((x) => x.pagina)));
-  for (const x of salen) if (igual(x.tipo) && estaban.has(x.pagina) && !ya.has(quees(x))) x.nuevo = true;
-  return { cuando: antes.acaba, arreglado: [...new Map(antes.salen.filter((x) => igual(x.tipo) && vistas.has(x.pagina) && !ahora.has(quees(x))).map((x) => [quees(x), { tipo: x.tipo, quien: x.quien, dice: x.dice, pagina: x.pagina }])).values()] };
+/** Para saber si algo ya salía la otra vez. Las cifras no cuentan: «sobran 12 px» y «sobran 14 px» son lo mismo. Lo que dice axe-core lo dice él, en su idioma: ahí vale el nombre de su regla. */
+const quees = (x) => [x.tipo, x.tipo === 'foco' ? '' : x.quien ?? '', x.tipo === 'foco' ? '' : x.tipo === 'accesible' ? x.regla ?? '' : sinCifras(x.dice ?? '').replace(/#([.,]#)+/g, '#'), x.pagina].join('|');
+/** Marca lo que es nuevo desde la otra vez y devuelve lo que ya no sale. Solo se compara lo que se miró las dos veces. La otra vez se pudo guardar en el otro idioma: cada cosa se busca como se dice en los dos, con `enOtro`. */
+export function compara(antes, { salen, paginas, pulsados, conAxe }, enOtro = (x) => x) {
+  const AL_PULSAR = ['nada', 'pulsar', 'tapado'], DE_AXE = ['contraste', 'oscuro', 'dedo', 'alt', 'nombre', 'accesible', 'zoom', 'lengua'], igual = (t) => antes.tipos.includes(t) && (!AL_PULSAR.includes(t) || (antes.pulsados && pulsados)) && (!DE_AXE.includes(t) || (antes.conAxe && conAxe)), sinRegla = antes.salen.some((x) => x.tipo === 'accesible' && !x.regla), es = (x) => quees(sinRegla ? { ...x, regla: '' } : x), enLosDos = (x) => [es(x), es({ ...x, quien: enOtro(x.quien), dice: enOtro(x.dice) })], ya = new Set(antes.salen.map(es)), ahora = new Set(salen.flatMap(enLosDos)), deEste = (x) => (antes.idioma && antes.idioma !== IDIOMA && x.otro) || x, [vistas, estaban] = [paginas, antes.paginas].map((l) => new Set(l.map((x) => x.pagina)));
+  for (const x of salen) if (igual(x.tipo) && estaban.has(x.pagina) && !enLosDos(x).some((k) => ya.has(k))) x.nuevo = true;
+  return { cuando: antes.acaba, arreglado: [...new Map(antes.salen.filter((x) => igual(x.tipo) && vistas.has(x.pagina) && !ahora.has(es(x))).map((x) => [es(x), { tipo: x.tipo, quien: deEste(x).quien, dice: deEste(x).dice, pagina: x.pagina }])).values()] };
 }
 
 /** Mira la web de `donde` y deja en `destino` una página que lo cuenta. Con `pulsa` toca también cada botón. Si no es una `copia` hecha para esto, no envía nada ni sigue los enlaces al pulsarlos: podría haber datos de verdad detrás. `varias` dice que es una carpeta con varias páginas, y no una app que las pinta todas desde la misma. Con `publica` hace como si no estuviera en este ordenador. `antes` es lo que dejó guardado la otra vez, para decir qué ha cambiado. Si se corta con `senal`, cierra sus navegadores y no pide nada más. */
 export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, publica, antes, carpeta, avisado = aQuien, avisa = console.log, tope = TOPE, plazo = 45000, senal }) {
-  const t0 = Date.now(), salen = [], paginas = [], enlaces = new Map(), pesos = new Map(), codigos = new Map(), fotos = {}, retratos = new Set(), fallan = new Map(), noLlegan = new Set(), formularios = new Map(), paraIa = { herramientas: [], formularios: [] }; // los del pie salen en todas las páginas: basta con probarlos una vez
+  const { di, enOtro } = enDos(), t0 = Date.now(), salen = [], paginas = [], enlaces = new Map(), pesos = new Map(), codigos = new Map(), fotos = {}, retratos = new Set(), fallan = new Map(), noLlegan = new Set(), formularios = new Map(), paraIa = { herramientas: [], formularios: [] }; // los del pie salen en todas las páginas: basta con probarlos una vez
   let inicio = new URL(donde).href, casa, casera;
   const corto = (u) => { const x = new URL(u, inicio); if (x.origin !== casa) return corta(x.href, 90); try { return decodeURIComponent(x.pathname + x.search + (x.hash.startsWith('#/') ? x.hash : '')); } catch { return x.pathname; } }, sale = (tipo, x) => { salen.push({ tipo, ...x, ...(x.quien && { quien: nombra(x.quien, di) }) }); return salen.at(-1); }, noVa = (texto) => Object.assign(new Error(texto), { portada: true });
   await mkdir(destino, { recursive: true });
@@ -232,7 +232,7 @@ export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, pu
     // Los enlaces que no se han abierto: se pregunta si están, sin abrirlos. Solo cuenta como roto lo que falla dos veces
     const vistasYa = new Set(paginas.map((x) => sinIndice(x.url))), sigue = [...enlaces.keys()].filter((u) => !vistasYa.has(sinIndice(u)) && !fallan.has(u) && !NO_TOCAR.test(u) && !new URL(u).hash.startsWith('#/')), dentro = sigue.filter((u) => new URL(u).origin === casa && !vetada(new URL(u).pathname + new URL(u).search)).slice(0, 80), fuera = sigue.filter((u) => new URL(u).origin !== casa).slice(0, 40);
     let sinRed; // sin Internet no se puede decir que otra web ya no exista
-    const pregunta = async (u) => { const r = await api.get(u, { timeout: 8000, maxRedirects: 8 }).catch((e) => ({ mal: /ENOTFOUND/.test(e.message) })); if (!r.status) return r.mal && !(sinRed ??= await lookup('example.com').then(() => false, () => true)) ? di`esa dirección ya no existe` : ''; const n = r.status(); await r.dispose(); return [404, 410].includes(n) ? di`no existe (${n})` : n >= 500 && new URL(u).origin === casa ? di`el servidor falla (${n})` : ''; };
+    const pregunta = async (u) => { const r = await api.get(u, { timeout: 8000, maxRedirects: 8 }).catch((e) => ({ mal: /ENOTFOUND/.test(e.message) && !deCasa(u) /* mi-web.localhost solo lo encuentra el navegador */ })); if (!r.status) return r.mal && !(sinRed ??= await lookup('example.com').then(() => false, () => true)) ? di`esa dirección ya no existe` : ''; const n = r.status(); await r.dispose(); return [404, 410].includes(n) ? di`no existe (${n})` : n >= 500 && new URL(u).origin === casa ? di`el servidor falla (${n})` : ''; };
     if (sigue.length || fallan.size) avisa(di`Comprobar ${cuantos(dentro.length + fuera.length + fallan.size, di`enlace o archivo más`, di`enlaces y archivos más`)}…`);
     const porVer = [...dentro.map((u) => [u, 'pagina']), ...fuera.map((u) => [u, 'fuera']), ...[...fallan].map(([u, x]) => [u, x.tipo])];
     await Promise.all([1, 2, 3, 4, 5, 6].map(async () => { for (let x; (x = porVer.shift()); ) {
@@ -251,12 +251,12 @@ export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, pu
     paraIa.entra = quienEntra(robots); const fuera2 = paraIa.entra.filter((x) => !x.contesta).map((x) => x.ia); if (fuera2.length) sale('cerrada', { pagina: hola, dice: fuera2.join(', ') });
 
     // Los formularios se rellenan y se envían, pero de aquí no sale nada: solo se mira a dónde iban
-    const porProbar = [...formularios.values()].slice(0, 6), probados = []; if (porProbar.length) avisa(di`Rellenar ${cuantos(porProbar.length, di`formulario`, di`formularios`)}, sin que salga nada de este ordenador…`);
+    const porProbar = [...formularios.values()].slice(0, 6), probados = [], dichos = DICHO(di); if (porProbar.length) avisa(di`Rellenar ${cuantos(porProbar.length, di`formulario`, di`formularios`)}, sin que salga nada de este ordenador…`);
     await Promise.all([1, 2, 3].map(async () => { for (let y; (y = porProbar.shift()); ) {
       const { url, pagina, x } = y; let r = await envia(pc, url, x, { cuenta: avisado, estatica: varias || /\.github\.io$/.test(new URL(casa).hostname) }).catch(() => ({ que: 'no se ha podido' }));
       if (r.que === 'sale' && r.va && /\.(php|aspx?|cgi|pl|jsp)$/i.test(new URL(r.a).pathname) && (await pregunta(r.a))) r = { ...r, que: 'noexiste' };
       const quien = x.titulo ? di`el formulario «${x.titulo}»` : di`el formulario del botón «${x.boton.dice}»`; if (!/^(no se ha podido|el botón sigue)/.test(r.que)) probados.push(quien);
-      if (r.que === 'error') sale('pulsar', { pagina, quien: di`${quien}, al enviarlo relleno`, dice: r.dice, sel: x.sel }); else if (DICHO[r.que]) sale('formulario', { pagina, quien, dice: DICHO[r.que](r, x.boton.dice), sel: x.sel });
+      if (r.que === 'error') sale('pulsar', { pagina, quien: di`${quien}, al enviarlo relleno`, dice: r.dice, sel: x.sel }); else if (dichos[r.que]) sale('formulario', { pagina, quien, dice: dichos[r.que](r, x.boton.dice), sel: x.sel });
     } }));
 
     let pulsados; siguen();
@@ -287,8 +287,8 @@ export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, pu
         }
       } catch { /* sin foto también se entiende */ } finally { await p.close(); }
     }));
-    siguen(); const quedan = salen.filter((x) => !noCuentan.has(x)), otra = antes?.tipos && compara(antes, { salen: quedan, paginas, pulsados, conAxe: !!AXE });
-    await writeFile(join(destino, 'vistazo.json'), JSON.stringify({ nombre: nombre ?? claveDe(inicio), donde: nombre ? undefined : inicio, carpeta, tipos: MIRADO, antes: otra, paginas: paginas.map(({ url, pagina, titulo }) => ({ url: nombre ? pagina : url, pagina, titulo })), enlaces: enlaces.size, noLlegan: [...noLlegan], sinRed, paraIa, formularios: probados.length, salen: quedan.map(({ en, enMovil, ...x }) => ({ ...x, ...(x.html && { html: secretos(x.html).reduce((t, s) => t.replaceAll(s.clave, `${s.clave.slice(0, 6)}…`), x.html) }) })), pulsados, copia, conAxe: !!AXE, clave: paginas.some((x) => x.clave), segundos: Math.round((Date.now() - t0) / 1000), acaba: new Date().toISOString() }, null, 1));
+    siguen(); const quedan = salen.filter((x) => !noCuentan.has(x)), otra = antes?.tipos && compara(antes, { salen: quedan, paginas, pulsados, conAxe: !!AXE }, enOtro);
+    await writeFile(join(destino, 'vistazo.json'), JSON.stringify({ nombre: nombre ?? claveDe(inicio), donde: nombre ? undefined : inicio, carpeta, idioma: IDIOMA, tipos: MIRADO, antes: otra, paginas: paginas.map(({ url, pagina, titulo }) => ({ url: nombre ? pagina : url, pagina, titulo })), enlaces: enlaces.size, noLlegan: [...noLlegan], sinRed, paraIa, formularios: probados.length, salen: quedan.map(({ en, enMovil, ...x }) => ({ ...x, ...((enOtro(x.quien) !== x.quien || enOtro(x.dice) !== x.dice) && { otro: { quien: enOtro(x.quien), dice: enOtro(x.dice) } }), ...(x.html && { html: secretos(x.html).reduce((t, s) => t.replaceAll(s.clave, `${s.clave.slice(0, 6)}…`), x.html) }) })), pulsados, copia, conAxe: !!AXE, clave: paginas.some((x) => x.clave), segundos: Math.round((Date.now() - t0) / 1000), acaba: new Date().toISOString() }, null, 1));
   } catch (e) { siguen(); throw e; } finally { senal?.removeEventListener('abort', cierraTodo); await nav.close(); }
   return pintaVistazo(destino);
 }
