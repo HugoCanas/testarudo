@@ -1,0 +1,187 @@
+/// Lo que se le manda a la IA en cada turno, como lo quiere Ollama o como lo quieren los que hablan como OpenAI.
+namespace testarudo.ia
+
+/// La dirección y lo que va dentro. No depende de nada más que de lo que se le pasa.
+pub fn lo_que_se_manda(ia: Ia, p: Peticion) -> (str, std.json.Value) {
+    let van = los_mensajes(ia, p)
+    let url = ia.dato("url")
+    if ia.es_ollama() {
+        let raiz = match testarudo.datos.direccion(url) {
+            .Some(u) => "${u.scheme}://${testarudo.datos.sitio_con_puerto(u)}",
+            .None => "",
+        }
+        return ("$raiz/api/chat", sin_lo_quitado(ia, de_ollama(ia, p, van)))
+    }
+    ("$url/chat/completions", sin_lo_quitado(ia, de_openai(ia, p, van)))
+}
+
+priv fn sin_lo_quitado(ia: Ia, v: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if !ia.quita.contains(keys.get(i)) { testarudo.js.pon(mut o, keys.get(i), values.get(i).clone()) }
+        }
+    }
+    o.finish()
+}
+
+/// Los mensajes, sin fotos para las que no ven, y con las herramientas explicadas por escrito para las que no
+/// saben pedirlas.
+priv fn los_mensajes(ia: Ia, p: Peticion) -> Vec<std.json.Value> {
+    let l: Vec<std.json.Value> = []
+    for i in 0..p.mensajes.len() {
+        let m = p.mensajes[i].clone()
+        let texto = testarudo.datos.texto_de(m, "content") ?? ""
+        if ia.sin_ojos { m = sin_campo(m, "fotos") }
+        if ia.sin_manos {
+            if i == 0 && !p.herramientas.is_empty() { texto = "$texto${a_mano(p.herramientas)}" }
+            if es_de(m, "tool") {
+                texto = "Resultado de ${testarudo.datos.escrito_de(m, "name")}:\n$texto"
+                m = sin_campo(testarudo.datos.con_campo(m, "role", testarudo.js.de_texto("user")), "name")
+            } else {
+                m = sin_campo(m, "tool_calls")
+            }
+            m = testarudo.datos.con_campo(m, "content", testarudo.js.de_texto(texto))
+        }
+        l.push(m)
+    }
+    l
+}
+
+priv fn sin_campo(m: std.json.Value, k: str) -> std.json.Value { testarudo.datos.con_campo(m, k, testarudo.js.indefinido()) }
+
+/// Para las que no saben pedir herramientas, se les explica por escrito.
+priv fn a_mano(herramientas: Vec<std.json.Value>) -> str {
+    let l = ["- ${testarudo.datos.escrito_de(h, "name")}: ${testarudo.datos.escrito_de(h, "description")}\n  ${testarudo.datos.en_json(testarudo.datos.copia_de(h, "inputSchema"))}"
+        for h in herramientas]
+    let como = "Para usar una herramienta, contesta solo con esto, y espera al resultado:\n<tool_call>\n{\"name\": \"NOMBRE\", \"arguments\": {…}}\n</tool_call>"
+    "\n\n$como\n\nLas que hay:\n${std.text.join(l, "\n")}"
+}
+
+priv fn las_herramientas(ia: Ia, p: Peticion) -> std.json.Value {
+    if ia.sin_manos || p.herramientas.is_empty() { return testarudo.js.indefinido() }
+    let l: Vec<std.json.Value> = []
+    for h in p.herramientas {
+        let f = std.json.object()
+        testarudo.js.pon(mut f, "name", testarudo.datos.copia_de(h, "name"))
+        testarudo.js.pon(mut f, "description", testarudo.datos.copia_de(h, "description"))
+        testarudo.js.pon(mut f, "parameters", testarudo.datos.copia_de(h, "inputSchema"))
+        l.push(una_funcion(testarudo.js.indefinido(), f.finish()))
+    }
+    testarudo.js.de_lista(move l)
+}
+
+priv fn una_funcion(id: std.json.Value, f: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    if !testarudo.js.es_indefinido(id) { testarudo.js.pon(mut o, "id", id.clone()) }
+    testarudo.js.pon(mut o, "type", testarudo.js.de_texto("function"))
+    testarudo.js.pon(mut o, "function", f.clone())
+    o.finish()
+}
+
+priv fn de_ollama(ia: Ia, p: Peticion, van: Vec<std.json.Value>) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "model", testarudo.datos.copia_de(ia.datos, "modelo"))
+    testarudo.js.pon(mut o, "stream", testarudo.js.de_logico(false))
+    testarudo.js.pon(mut o, "think", testarudo.js.de_logico(testarudo.datos.cierto(ia.datos, "piensa")))
+    testarudo.js.pon(mut o, "keep_alive", testarudo.js.de_texto("30m"))
+    if !no_hay(p.forma) { testarudo.js.pon(mut o, "format", p.forma.clone()) }
+    testarudo.js.pon(mut o, "tools", las_herramientas(ia, p))
+    let x = std.json.object()
+    testarudo.js.pon(mut x, "num_ctx", testarudo.datos.copia_de(ia.datos, "memoria"))
+    testarudo.js.pon(mut x, "num_predict", testarudo.js.de_decimal(p.tope))
+    testarudo.js.pon(mut x, "temperature", testarudo.js.de_decimal(p.suelta))
+    testarudo.js.pon(mut o, "options", x.finish())
+    testarudo.js.pon(mut o, "messages", testarudo.js.de_lista([mensaje_de_ollama(m) for m in van]))
+    o.finish()
+}
+
+priv fn mensaje_de_ollama(m: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "role", testarudo.datos.copia_de(m, "role"))
+    testarudo.js.pon(mut o, "content", testarudo.datos.copia_de(m, "content"))
+    let fotos = testarudo.datos.lista_de(m, "fotos")
+    if !fotos.is_empty() { testarudo.js.pon(mut o, "images", testarudo.js.de_lista(move fotos)) }
+    if testarudo.datos.campo(m, "tool_calls") is .Some(l) {
+        let pide: Vec<std.json.Value> = []
+        for x in testarudo.datos.en_lista(l) {
+            let f = std.json.object()
+            testarudo.js.pon(mut f, "name", testarudo.datos.copia_de(x, "name"))
+            testarudo.js.pon(mut f, "arguments", testarudo.datos.copia_de(x, "arguments"))
+            pide.push(con_un_campo("function", f.finish()))
+        }
+        testarudo.js.pon(mut o, "tool_calls", testarudo.js.de_lista(move pide))
+    }
+    if es_de(m, "tool") { testarudo.js.pon(mut o, "tool_name", testarudo.datos.copia_de(m, "name")) }
+    o.finish()
+}
+
+priv fn de_openai(ia: Ia, p: Peticion, van: Vec<std.json.Value>) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "model", testarudo.datos.copia_de(ia.datos, "modelo"))
+    testarudo.js.pon(mut o, "stream", testarudo.js.de_logico(false))
+    testarudo.js.pon(mut o, "temperature", testarudo.js.de_decimal(p.suelta))
+    testarudo.js.pon(mut o, "max_tokens", testarudo.js.de_decimal(p.tope))
+    let tools = las_herramientas(ia, p)
+    if !testarudo.js.es_indefinido(tools) {
+        testarudo.js.pon(mut o, "tools", tools)
+        testarudo.js.pon(mut o, "tool_choice", testarudo.js.de_texto("auto"))
+    }
+    if !no_hay(p.forma) {
+        let e = std.json.object()
+        testarudo.js.pon(mut e, "name", testarudo.js.de_texto("respuesta"))
+        testarudo.js.pon(mut e, "strict", testarudo.js.de_logico(true))
+        testarudo.js.pon(mut e, "schema", p.forma.clone())
+        let f = std.json.object()
+        testarudo.js.pon(mut f, "type", testarudo.js.de_texto("json_schema"))
+        testarudo.js.pon(mut f, "json_schema", e.finish())
+        testarudo.js.pon(mut o, "response_format", f.finish())
+    }
+    if testarudo.datos.cierto(ia.datos, "casa") {
+        let piensa = testarudo.js.de_logico(testarudo.datos.cierto(ia.datos, "piensa"))
+        testarudo.js.pon(mut o, "chat_template_kwargs", con_un_campo("enable_thinking", piensa))
+    }
+    testarudo.js.pon(mut o, "messages", testarudo.js.de_lista([mensaje_de_openai(m) for m in van]))
+    o.finish()
+}
+
+priv fn mensaje_de_openai(m: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "role", testarudo.datos.copia_de(m, "role"))
+    testarudo.js.pon(mut o, "content", con_fotos(m))
+    if testarudo.datos.campo(m, "tool_calls") is .Some(l) {
+        let pide: Vec<std.json.Value> = []
+        for x in testarudo.datos.en_lista(l) {
+            let f = std.json.object()
+            testarudo.js.pon(mut f, "name", testarudo.datos.copia_de(x, "name"))
+            let con = testarudo.datos.en_json(testarudo.datos.copia_de(x, "arguments"))
+            testarudo.js.pon(mut f, "arguments", testarudo.js.de_texto(con))
+            pide.push(una_funcion(testarudo.datos.copia_de(x, "id"), f.finish()))
+        }
+        testarudo.js.pon(mut o, "tool_calls", testarudo.js.de_lista(move pide))
+    }
+    if es_de(m, "tool") {
+        testarudo.js.pon(mut o, "tool_call_id", testarudo.datos.copia_de(m, "id"))
+        testarudo.js.pon(mut o, "name", testarudo.datos.copia_de(m, "name"))
+    }
+    o.finish()
+}
+
+/// Con fotos, el contenido es una lista: primero las fotos y luego el texto.
+priv fn con_fotos(m: std.json.Value) -> std.json.Value {
+    let fotos = testarudo.datos.textos_de(testarudo.datos.copia_de(m, "fotos"))
+    if fotos.is_empty() { return testarudo.datos.copia_de(m, "content") }
+    let l: Vec<std.json.Value> = []
+    for f in fotos {
+        let tipo = if f.starts_with("/9j/") { "jpeg" } else { "png" }
+        let o = std.json.object()
+        testarudo.js.pon(mut o, "type", testarudo.js.de_texto("image_url"))
+        testarudo.js.pon(mut o, "image_url", con_un_campo("url", testarudo.js.de_texto("data:image/$tipo;base64,$f")))
+        l.push(o.finish())
+    }
+    let t = std.json.object()
+    testarudo.js.pon(mut t, "type", testarudo.js.de_texto("text"))
+    testarudo.js.pon(mut t, "text", testarudo.datos.copia_de(m, "content"))
+    l.push(t.finish())
+    testarudo.js.de_lista(move l)
+}

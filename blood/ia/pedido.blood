@@ -1,0 +1,262 @@
+/// Lo que una IA pequeña quiere hacer, aunque lo diga a su manera: se busca en su texto y se le da la forma que
+/// espera la herramienta.
+namespace testarudo.ia
+
+/// Una herramienta que quiere usar, y con qué.
+@derive(Eq, Show)
+pub struct Llamada { pub name: str, pub argumentos: std.json.Value }
+
+/// Si escribe lo que quiere hacer en vez de pedirlo, se busca en su texto. Cada familia lo escribe a su manera:
+/// se prueban todas, hasta que una dé algo.
+pub fn del_texto(t: str, nombres: Vec<str>) -> Vec<Llamada> {
+    let l = de_etiquetas(t, nombres)
+    for patron in [
+        r"<tool_call>\s*([\s\S]*?)(?:<\/tool_call>|$)",
+        r"\[TOOL_CALLS\]\s*(\[[\s\S]*)",
+        r"```(?:json|tool_call)?\s*([[{][\s\S]*?)```",
+        r#"(\{\s*["'](?:name|tool|function|herramienta)["'][\s\S]*)"#,
+    ] {
+        if !l.is_empty() { break }
+        for h in testarudo.js.regla(patron, "").todas(t) { mira(mut l, h.grupo(t, 1) ?? "", nombres) }
+    }
+    l
+}
+
+/// `<function=abre><parameter=donde>…</parameter></function>`
+priv fn de_etiquetas(t: str, nombres: Vec<str>) -> Vec<Llamada> {
+    let l: Vec<Llamada> = []
+    let cada = testarudo.js.regla(r"<parameter=([\w-]+)>\n?([\s\S]*?)\n?(?:<\/parameter>|(?=<parameter=)|$)", "")
+    for h in testarudo.js.regla(r"<function=([\w-]+)>([\s\S]*?)(?:<\/function>|$)", "").todas(t) {
+        let dentro = h.grupo(t, 2) ?? ""
+        let o = std.json.object()
+        for p in cada.todas(dentro) {
+            testarudo.js.pon(mut o, p.grupo(dentro, 1) ?? "", testarudo.js.de_texto(p.grupo(dentro, 2) ?? ""))
+        }
+        apunta(mut l, testarudo.js.de_texto(h.grupo(t, 1) ?? ""), testarudo.datos.como_js(o.finish()), nombres)
+    }
+    l
+}
+
+/// Lee un JSON, que puede ser una llamada o una lista de ellas. Si no se entiende, no era eso.
+priv fn mira(mut l: Vec<Llamada>, t: str, nombres: Vec<str>) {
+    let .Some(x) = (try flojo(t)).ok() else { return }
+    for y in una_o_varias(x) {
+        let f = testarudo.datos.copia_de(y, "function")
+        let nombre = el_primero([
+            testarudo.datos.copia_de(y, "name"),
+            testarudo.datos.copia_de(y, "tool"),
+            testarudo.datos.copia_de(f, "name"),
+            f.clone(),
+            testarudo.datos.copia_de(y, "herramienta"),
+        ])
+        let con = el_primero([
+            testarudo.datos.copia_de(y, "arguments"),
+            testarudo.datos.copia_de(y, "parameters"),
+            testarudo.datos.copia_de(y, "args"),
+            testarudo.datos.copia_de(y, "input"),
+            testarudo.datos.copia_de(f, "arguments"),
+            testarudo.datos.copia_de(y, "argumentos"),
+        ])
+        apunta(mut l, nombre, con, nombres)
+    }
+}
+
+/// `[x].flat()`
+priv fn una_o_varias(x: std.json.Value) -> Vec<std.json.Value> {
+    if x is .List { .. } { testarudo.datos.en_lista(x) } else { [x.clone()] }
+}
+
+/// `a ?? b ?? c`
+priv fn el_primero(l: Vec<std.json.Value>) -> std.json.Value {
+    for x in l {
+        if !no_hay(x) { return x.clone() }
+    }
+    testarudo.js.indefinido()
+}
+
+/// `x == null`
+priv fn no_hay(x: std.json.Value) -> bool { x.is_null() || testarudo.js.es_indefinido(x) }
+
+priv fn apunta(mut l: Vec<Llamada>, nombre: std.json.Value, con: std.json.Value, nombres: Vec<str>) {
+    let .Some(n) = nombre.as_str() else { return }
+    if !nombres.contains(n) { return }
+    let vacio = std.json.object()
+    l.push(Llamada { name: n, argumentos: if no_hay(con) { vacio.finish() } else { con.clone() } })
+}
+
+/// Cómo llaman otros a lo que aquí se llama de otra manera.
+priv fn de_otro(k: str) -> str {
+    match k {
+        "action" | "tipo" => "accion",
+        "target" | "element" | "selector" | "control" | "nombre" => "en",
+        "text" | "value" | "valor" | "key" => "texto",
+        _ => k.clone(),
+    }
+}
+
+priv fn la_accion(k: str) -> Option<str> {
+    let r: str = match k {
+        "click" | "clic" | "pulsar" | "tap" => "pulsa",
+        "press" => "tecla",
+        "type" | "fill" | "write" | "escribir" | "input" => "escribe",
+        "select" | "elegir" => "elige",
+        "hover" => "pasa",
+        "scroll" => "rueda",
+        "reload" | "recargar" => "recarga",
+        "back" | "atrás" => "atras",
+        "wait" | "esperar" => "espera",
+        "resize" => "ventana",
+        "dblclick" => "doble",
+        _ => return .None,
+    }
+    .Some(r)
+}
+
+/// Deja lo que ha pedido con la forma que espera la herramienta, si se entiende lo que quería. `forma` es su
+/// `inputSchema`.
+pub fn endereza(args: std.json.Value, forma: std.json.Value) -> std.json.Value {
+    let campos = testarudo.datos.copia_de(forma, "properties")
+    let con_pasos = testarudo.datos.cierto(campos, "pasos")
+    let a = args.clone()
+    if args.as_str() is .Some(t) { a = (try flojo(t)).ok() ?? testarudo.js.indefinido() }
+    if a is .List { .. } && con_pasos { a = con_un_campo("pasos", a) }
+    if !(a is .Object { .. }) && !(a is .List { .. }) { a = testarudo.js.indefinido() }
+    let dice_accion = testarudo.datos.cierto(a, "accion") || testarudo.datos.cierto(a, "action")
+    if con_pasos && !testarudo.datos.cierto(a, "pasos") && dice_accion {
+        a = con_un_campo("pasos", testarudo.js.de_lista([a.clone()]))
+    }
+    let o = std.json.object()
+    if campos is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if ajusta(testarudo.datos.copia_de(a, keys.get(i)), values.get(i)) is .Some(v) {
+                testarudo.js.pon(mut o, keys.get(i), v)
+            }
+        }
+    }
+    o.finish()
+}
+
+priv fn con_un_campo(k: str, v: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, k, v.clone())
+    o.finish()
+}
+
+/// Un valor con la forma `f`. Si no se puede, nada.
+priv fn ajusta(v: std.json.Value, f: std.json.Value) -> Option<std.json.Value> {
+    if no_hay(v) { return .None }
+    let tipo = testarudo.datos.texto_de(f, "type") ?? ""
+    match tipo {
+        "array" => .Some(una_lista(v, testarudo.datos.copia_de(f, "items"))),
+        "integer" | "number" => {
+            let n = como_numero(v)?
+            if n.is_finite() { .Some(testarudo.js.de_decimal(n)) } else { .None }
+        },
+        "boolean" => {
+            let si = testarudo.js.regla("^(true|si|sí|1)$", "i").prueba(testarudo.datos.escrito(v))
+            .Some(testarudo.js.de_logico(si))
+        },
+        "object" => un_objeto(v, f),
+        _ => .Some(testarudo.js.de_texto(como_texto(v))),
+    }
+}
+
+/// `Number(v)`: `true` es un 1 y `false` un 0.
+priv fn como_numero(v: std.json.Value) -> Option<f64> {
+    if v.as_bool() is .Some(si) { return .Some(if si { 1.0 } else { 0.0 }) }
+    numero_de(testarudo.datos.escrito(v))
+}
+
+/// `typeof v === 'object' ? JSON.stringify(v) : String(v)`
+priv fn como_texto(v: std.json.Value) -> str {
+    if v is .Object { .. } || v is .List { .. } { testarudo.datos.en_json(v) } else { testarudo.datos.escrito(v) }
+}
+
+/// Una lista, aunque venga escrita, en líneas o con puntos y comas.
+priv fn una_lista(v: std.json.Value, de: std.json.Value) -> std.json.Value {
+    let l = v.clone()
+    if v.as_str() is .Some(t) {
+        l = (try flojo(t)).ok() ?? en_lineas(t)
+    }
+    let r: Vec<std.json.Value> = []
+    for x in una_o_varias(l) {
+        if ajusta(x, de) is .Some(y) { r.push(y) }
+    }
+    testarudo.js.de_lista(move r)
+}
+
+priv fn en_lineas(t: str) -> std.json.Value {
+    let l: Vec<str> = []
+    for x in testarudo.js.regla(r"\n|;", "").parte(t) {
+        if !testarudo.js.recorta(x).is_empty() { l.push(x.clone()) }
+    }
+    testarudo.js.de_textos(l)
+}
+
+/// Un paso (`{ accion, en, texto }`) o cualquier otro objeto.
+priv fn un_objeto(v: std.json.Value, f: std.json.Value) -> Option<std.json.Value> {
+    let campos = testarudo.datos.copia_de(f, "properties")
+    let accion = testarudo.datos.copia_de(campos, "accion")
+    let valen = testarudo.datos.textos_de(testarudo.datos.copia_de(accion, "enum"))
+    let o = v.clone()
+    let t = testarudo.datos.escrito(v)
+    if testarudo.js.recorta_inicio(t).starts_with("{") { o = (try flojo(t)).ok() ?? o }
+    if o.as_str() is .Some(x) { o = paso_escrito(x, valen)? }
+    if !testarudo.datos.es_cierto(accion) || testarudo.js.es_indefinido(accion) {
+        return if o is .Object { .. } { .Some(o) } else { .None }
+    }
+    .Some(paso_en_orden(o, campos, valen))
+}
+
+/// Las acciones que no van a ningún sitio de la pantalla: lo que se dice es un texto.
+const CON_TEXTO: str = " tecla teclea espera ventana rueda reloj conexion ubicacion "
+
+/// «pulsa: Enviar», «escribe "Ana" en "Nombre"»
+priv fn paso_escrito(t: str, valen: Vec<str>) -> Option<std.json.Value> {
+    let h = testarudo.js.regla(r"^\s*[-\d.)\s]*(\S+)\s*:?\s*([\s\S]*)$", "").busca(t)?
+    let x = testarudo.js.minusculas(h.grupo(t, 1)?)
+    let accion = la_accion(x) ?? x
+    if !valen.contains(accion) { return .None }
+    let resto = h.grupo(t, 2) ?? ""
+    let limpio = resto.clone()
+    if testarudo.js.regla(r#"^["«'](.*)["»']$"#, "").busca(resto) is .Some(m) { limpio = m.grupo(resto, 1) ?? "" }
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "accion", testarudo.js.de_texto(accion))
+    if accion == "escribe" && testarudo.js.regla(r#"^["«'](.+?)["»'] en ["«']?(.+?)["»']?$"#, "").busca(resto) is .Some(m) {
+        testarudo.js.pon(mut o, "en", testarudo.js.de_texto(m.grupo(resto, 2) ?? ""))
+        testarudo.js.pon(mut o, "texto", testarudo.js.de_texto(m.grupo(resto, 1) ?? ""))
+        return .Some(o.finish())
+    }
+    if CON_TEXTO.contains(" $accion ") {
+        testarudo.js.pon(mut o, "texto", testarudo.js.de_texto(limpio))
+    } else if !limpio.is_empty() {
+        testarudo.js.pon(mut o, "en", testarudo.js.de_texto(limpio))
+    }
+    .Some(o.finish())
+}
+
+/// Con los nombres de aquí, y solo los campos que existen, como texto.
+priv fn paso_en_orden(o: std.json.Value, campos: std.json.Value, valen: Vec<str>) -> std.json.Value {
+    let r = std.json.object()
+    if o is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let k = keys.get(i).clone()
+            if !testarudo.datos.cierto(campos, k) { k = de_otro(k) }
+            testarudo.js.pon(mut r, k, values.get(i).clone())
+        }
+    }
+    let junto = testarudo.datos.como_js(r.finish())
+    let s = std.json.object()
+    if junto is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let x = values.get(i)
+            if !testarudo.datos.cierto(campos, keys.get(i)) || x.is_null() { continue }
+            let t = como_texto(x)
+            if keys.get(i) == "accion" && x.is_str() && !valen.contains(t) {
+                t = la_accion(testarudo.js.minusculas(t)) ?? t
+            }
+            testarudo.js.pon(mut s, keys.get(i), testarudo.js.de_texto(t))
+        }
+    }
+    s.finish()
+}

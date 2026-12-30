@@ -1,0 +1,92 @@
+/// Las funciones de ia/ que se comparan con las de JavaScript. Aquí no se habla con ninguna IA: contesta lo que
+/// trae cada caso.
+namespace testarudo.registro
+
+/// Va contestando lo que hay en `quedan`, y apunta lo que se le ha mandado.
+layer RedDePrueba(quedan: Vec<std.json.Value>): testarudo.ia.Red {
+    let vez: std.sync.Shared<std.sync.Mutex<u64>> = std.sync.Shared.new_mutex<u64>(0)
+
+    fn pide(_url: str, _cuerpo: std.json.Value) -> testarudo.ia.Respuesta fails { testarudo.js.Fallo } {
+        let i = std.sync.Shared.with_mutex(vez, { mut n =>
+            n += 1
+            n - 1
+        })
+        if i >= quedan.len() { fail testarudo.js.Fallo { mensaje: "se acabó" } }
+        testarudo.ia.Respuesta {
+            estado: testarudo.datos.entero_de(quedan[i], "estado").to_u16(),
+            texto: testarudo.datos.texto_de(quedan[i], "texto") ?? "",
+        }
+    }
+}
+
+priv fn de_ia(f: str, a: std.json.Value) -> Option<std.json.Value>
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    match f {
+        "ia.flojo" => .Some(testarudo.ia.flojo(testarudo.js.texto_en(a, 0)?)?),
+        "ia.leeJSON" => .Some(testarudo.ia.lee_json(testarudo.js.texto_en(a, 0)?) ?? testarudo.js.indefinido()),
+        "ia.delTexto" => {
+            let l: Vec<std.json.Value> = []
+            for x in testarudo.ia.del_texto(testarudo.js.texto_en(a, 0)?, testarudo.datos.textos_de(dato_en(a, 1))) {
+                let o = std.json.object()
+                testarudo.js.pon(mut o, "name", testarudo.js.de_texto(x.name))
+                testarudo.js.pon(mut o, "arguments", x.argumentos.clone())
+                l.push(o.finish())
+            }
+            .Some(testarudo.js.de_lista(move l))
+        },
+        "ia.endereza" => .Some(testarudo.ia.endereza(dato_en(a, 0), dato_en(a, 1))),
+        "ia.elige" => {
+            let l = testarudo.datos.en_lista(dato_en(a, 0))
+            .Some(testarudo.ia.elige(l, testarudo.js.decimal_en(a, 1)?) ?? testarudo.js.indefinido())
+        },
+        "ia.prepara" => .Some(testarudo.ia.prepara(dato_en(a, 0), testarudo.js.decimal_en(a, 1)?)),
+        "ia.encoge" => {
+            let l = testarudo.datos.en_lista(dato_en(a, 0))
+            let si = testarudo.ia.encoge(mut l, testarudo.js.decimal_en(a, 1)?, testarudo.js.texto_en(a, 2)?)
+            .Some(testarudo.js.de_lista([testarudo.js.de_logico(si), testarudo.js.de_lista(move l)]))
+        },
+        "ia.manda" => {
+            let ia = la_ia(dato_en(a, 0))
+            let (url, cuerpo) = testarudo.ia.lo_que_se_manda(ia, la_peticion(a))
+            .Some(testarudo.js.de_textos([url, testarudo.datos.en_json(cuerpo)]))
+        },
+        "ia.turno" => {
+            let ia = la_ia(dato_en(a, 0))
+            let quedan = testarudo.datos.en_lista(dato_en(a, 3))
+            let d = provide { RedDePrueba(quedan) } { testarudo.ia.turno(mut ia, la_peticion(a))? }
+            let o = std.json.object()
+            testarudo.js.pon(mut o, "dice", testarudo.js.de_texto(d.dice))
+            testarudo.js.pon(mut o, "llama", testarudo.js.de_lista([x.clone() for x in d.llama]))
+            testarudo.js.pon(mut o, "corta", testarudo.js.de_logico(d.corta))
+            testarudo.js.pon(mut o, "cuenta", d.cuenta.clone())
+            .Some(testarudo.js.de_lista([
+                o.finish(),
+                testarudo.js.de_logico(ia.sin_manos),
+                testarudo.js.de_logico(ia.sin_ojos),
+                testarudo.js.de_textos(ia.quita),
+            ]))
+        },
+        _ => .None,
+    }
+}
+
+priv fn la_ia(v: std.json.Value) -> testarudo.ia.Ia {
+    testarudo.ia.Ia {
+        datos: v.clone(),
+        sin_manos: testarudo.datos.cierto(v, "sinManos"),
+        sin_ojos: testarudo.datos.cierto(v, "sinOjos"),
+        quita: testarudo.datos.textos_de(testarudo.datos.copia_de(v, "quita")),
+    }
+}
+
+/// Los mensajes son el segundo argumento, y las herramientas y lo demás, el tercero.
+priv fn la_peticion(a: std.json.Value) -> testarudo.ia.Peticion {
+    let mas = dato_en(a, 2)
+    testarudo.ia.Peticion {
+        mensajes: testarudo.datos.en_lista(dato_en(a, 1)),
+        herramientas: testarudo.datos.lista_de(mas, "herramientas"),
+        forma: testarudo.datos.copia_de(mas, "forma"),
+        tope: testarudo.datos.numero_de(mas, "tope") ?? 3000.0,
+        suelta: testarudo.datos.numero_de(mas, "suelta") ?? 0.2,
+    }
+}
