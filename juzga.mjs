@@ -58,7 +58,7 @@ const DE_AXE = { 'color-contrast': 'contraste', 'image-alt': 'alt', 'role-img-al
 export function deAxe(regla, n, [quien, html] = [], di = TAL_CUAL) {
   const tipo = DE_AXE[regla.id] ?? 'accesible', d = regla.id === 'color-contrast' && n.any[0]?.data, sel = n.target.flat().at(-1);
   if (tipo === '' || !['critical', 'serious'].includes(regla.impact) || (d && !(d.contrastRatio < Number.parseFloat(d.expectedContrastRatio) * 0.9))) return undefined; // si casi llega, no se nota
-  return [tipo, { quien: /^html/.test(sel) ? undefined : quien || undefined, dice: d ? di`se lee a ${String(d.contrastRatio).replace('.', di`,`)} y hace falta ${String(d.expectedContrastRatio).replace(':1', '').replace('.', di`,`)}` : tipo === 'accesible' ? regla.help : undefined, html, sel }];
+  return [tipo, { quien: /^html/.test(sel) ? undefined : quien || undefined, dice: d ? di`se lee a ${String(d.contrastRatio).replace('.', di`,`)} y hace falta ${String(d.expectedContrastRatio).replace(':1', '').replace('.', di`,`)}` : tipo === 'accesible' ? regla.help : undefined, regla: tipo === 'accesible' ? regla.id : undefined, html, sel }];
 }
 /** Lo que se lee en ella y no tendría que estar, sus faltas y sus fotos. `corto` dice una dirección en pocas letras, y `pesa` lo que ocupa cada una. */
 export const deLoLeido = ({ sueltos, faltas, imagenes }, { corto, pesa, di = TAL_CUAL }) => [
@@ -95,8 +95,8 @@ export const nombra = (t, di = TAL_CUAL) => {
 /** Las frases que se buscan sin estar escritas en un di`…`: la prueba de en.mjs mira que estén todas. */
 export const SUELTAS = [...Object.values(VE).flatMap(([, ...l]) => l), ...SECRETAS.map(([de]) => de), ...NOMBRES.map((x) => `${x} «{0}»`), ...SIN_NOMBRE];
 
-/** Si esa dirección es de este mismo ordenador. */
-export const deCasa = (u) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(u).hostname);
+/** Si esa dirección es de este mismo ordenador. Vale con cualquier nombre que acabe en localhost, y con un punto detrás: el navegador los lleva todos aquí. 0.0.0.0 es lo que ponen muchos programas al arrancar. */
+export const deCasa = (u) => /^((.+\.)?localhost\.?|0\.0\.0\.0|127(\.\d+){3}|\[(::1?|::ffff:(0:0|7f[\da-f]{2}:[\da-f]{1,4}))\])$/.test(new URL(u).hostname);
 /** Direcciones que ni se abren ni se pulsan, por si hacen algo. */
 export const NO_TOCAR = /log.?out|sign.?out|salir|cerrar.?sesi|delete|remove|borrar|eliminar|unsubscribe|de.baja/i;
 /** Lo que pide robots.txt que no abran los programas, o el que se llame como `quien`: si le nombra, vale solo lo que dice de él. Gana la regla más larga. */
