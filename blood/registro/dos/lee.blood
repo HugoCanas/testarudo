@@ -1,0 +1,92 @@
+/// Cómo se leen los datos que manda iguales.mjs para este grupo. Lo que falta y lo que es `undefined` son lo mismo.
+namespace testarudo.registro.dos
+
+/// El valor de una clave, si está y no es `undefined`.
+priv fn campo(v: std.json.Value, clave: str) -> Option<view std.json.Value> {
+    match v.get_view(clave) {
+        .Some(x) => if testarudo.js.es_indefinido(x) { .None } else { .Some(x) },
+        .None => .None,
+    }
+}
+
+/// El texto de una clave, o nada.
+priv fn texto_o_nada(v: std.json.Value, clave: str) -> Option<str> {
+    match campo(v, clave) {
+        .Some(x) => x.as_str(),
+        .None => .None,
+    }
+}
+
+/// El texto de una clave, o vacío.
+priv fn texto(v: std.json.Value, clave: str) -> str { texto_o_nada(v, clave) ?? "" }
+
+/// Si una clave es `true`.
+priv fn es_cierto(v: std.json.Value, clave: str) -> bool {
+    match campo(v, clave) {
+        .Some(x) => x.as_bool() ?? false,
+        .None => false,
+    }
+}
+
+/// El número de una clave, o nada.
+priv fn numero_o_nada(v: std.json.Value, clave: str) -> Option<f64> {
+    match campo(v, clave) {
+        .Some(x) => x.as_f64(),
+        .None => .None,
+    }
+}
+
+/// El número entero de una clave, o nada.
+priv fn entero_o_nada(v: std.json.Value, clave: str) -> Option<i64> {
+    match campo(v, clave) {
+        .Some(x) => x.as_i64(),
+        .None => .None,
+    }
+}
+
+/// Los textos de una lista. Lo que no es un texto se salta.
+priv fn textos_de(v: std.json.Value) -> Vec<str> {
+    let l: Vec<str> = []
+    for i in 0..v.len() {
+        if v.at_view(i) is .Some(x) && x.as_str() is .Some(s) { l.push(s) }
+    }
+    l
+}
+
+/// Los textos de la lista de una clave, o nada si no está.
+priv fn textos_o_nada(v: std.json.Value, clave: str) -> Option<Vec<str>> {
+    match campo(v, clave) {
+        .Some(x) => .Some(textos_de(x)),
+        .None => .None,
+    }
+}
+
+/// Un texto que puede faltar, de vuelta.
+priv fn de_quiza(x: Option<str>) -> std.json.Value {
+    match x {
+        .Some(s) => testarudo.js.de_texto(s),
+        .None => testarudo.js.indefinido(),
+    }
+}
+
+/// El momento de un `Date`, que llega como `{"$$fecha": …}`.
+priv fn momento_en(a: std.json.Value, i: u64) -> i64 fails { testarudo.js.MalPedido } {
+    if a.at_view(i) is .Some(v) && v.get_view("$$fecha") is .Some(m) && m.as_i64() is .Some(n) { return n }
+    fail testarudo.js.MalPedido { que: "el argumento $i no es una fecha" }
+}
+
+/// La tabla de frases en otro idioma, que llega como un objeto. Sin ella, en español.
+priv fn idioma_en(a: std.json.Value, i: u64) -> testarudo.dicho.Idioma {
+    let idioma = testarudo.dicho.Idioma.tal_cual()
+    if testarudo.js.dado(a, i) is .Some(t) && t is .Object { keys, values } {
+        for k in 0..keys.len() { idioma.apunta(keys.get(k), values.get(k).as_str() ?? "") }
+    }
+    idioma
+}
+
+/// Los casos que vienen juntos en el primer argumento. Hacer las reglas de un módulo cuesta más que usarlas,
+/// así que se hacen una vez para toda la tanda, que es como se usarían de verdad.
+priv fn tanda(a: std.json.Value) -> Vec<std.json.Value> {
+    if testarudo.js.dado(a, 0) is .Some(l) && l is .List { items } { return Vec { items: items.clone() } }
+    []
+}

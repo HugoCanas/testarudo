@@ -1,0 +1,47 @@
+/// Las frases que ve la persona, en su idioma: lo que hace `traductor` en frases.mjs. El código las lleva en
+/// español y, si hay una tabla con otro idioma, se busca ahí.
+namespace testarudo.dicho
+
+/// Una tabla de frases: la española y cómo se dice en el otro idioma. Vacía, todo sale en español.
+pub struct Idioma { priv frases: Map<str, str> }
+
+/// El español, que es como están escritas.
+pub fn Idioma.tal_cual() -> Idioma { Idioma { frases: Map.new() } }
+
+/// Añade una frase a la tabla.
+pub fn Idioma.apunta(mut i: Idioma, espanola: str, otra: str) {
+    i.frases.insert(espanola.clone(), otra.clone())
+}
+
+/// Una frase sin huecos.
+pub fn Idioma.di(i: Idioma, frase: str) -> str { i.con(frase, []) }
+
+/// Una frase con huecos: `i.con("Pone {0}", ["2020"])`. En `{0}` va el primer valor; si falta uno, nada.
+pub fn Idioma.con(i: Idioma, frase: str, valores: Vec<str>) -> str {
+    let dicha = i.frases.get_cloned(frase) ?? frase.clone()
+    let sale = ""
+    let at: u64 = 0
+    while at < dicha.len() {
+        let llave = dicha.find_from("{", at) ?? dicha.len()
+        sale.push(dicha[at..llave])
+        if llave == dicha.len() { break }
+        match hueco(dicha, llave) {
+            .Some(cual) => {
+                if cual < valores.len() { sale.push(valores[cual]) }
+                at = llave + 3
+            },
+            .None => {
+                sale.push("{")
+                at = llave + 1
+            },
+        }
+    }
+    sale
+}
+
+/// Si en `at` hay un hueco como `{0}`, su número.
+priv fn hueco(s: str, at: u64) -> Option<u64> {
+    if at + 2 >= s.len() || s.byte(at + 2) != '}' { return .None }
+    let c = s.byte(at + 1)
+    if c >= '0' && c <= '9' { .Some((c - '0').to_u64()) } else { .None }
+}

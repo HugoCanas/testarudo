@@ -1,0 +1,15 @@
+/// Los ayudantes de dicho/, para compararlos con lo que hacen los .mjs.
+namespace testarudo.registro.dos
+
+pub fn de_dicho(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
+    match f {
+        "dicho.llano" => .Some(testarudo.js.de_texto(testarudo.dicho.llano(testarudo.js.texto_en(a, 0)?))),
+        "dicho.limpio" => .Some(testarudo.js.de_texto(testarudo.dicho.limpio(testarudo.js.texto_en(a, 0)?))),
+        "dicho.numeroDe" => .Some(testarudo.js.de_decimal(testarudo.dicho.numero_de(testarudo.js.texto_en(a, 0)?))),
+        "dicho.traductor" => {
+            let valores = textos_de(testarudo.js.dado(a, 2) ?? std.json.Value.Null)
+            .Some(testarudo.js.de_texto(idioma_en(a, 0).con(testarudo.js.texto_en(a, 1)?, valores)))
+        },
+        _ => .None,
+    }
+}
