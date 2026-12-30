@@ -1,0 +1,47 @@
+/// Las funciones de planos/ que se comparan con las de JavaScript.
+namespace testarudo.registro
+
+priv fn de_planos(f: str, a: std.json.Value) -> Option<std.json.Value>
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    match f {
+        "planos.tablas" => {
+            let l = testarudo.planos.tablas(los_archivos(dato_en(a, 0)))?
+            .Some(testarudo.js.de_lista([una_tabla(t) for t in l]))
+        },
+        _ => .None,
+    }
+}
+
+/// `[[ruta, texto], …]`
+priv fn los_archivos(v: std.json.Value) -> Vec<testarudo.planos.Archivo> {
+    [testarudo.planos.Archivo {
+        ruta: dato_en(x, 0).as_str() ?? "",
+        texto: dato_en(x, 1).as_str() ?? "",
+    } for x in testarudo.datos.en_lista(v)]
+}
+
+priv fn una_tabla(t: testarudo.planos.Tabla) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "nombre", testarudo.js.de_texto(t.nombre))
+    testarudo.js.pon(mut o, "archivo", testarudo.js.de_texto(t.archivo))
+    testarudo.js.pon(mut o, "columnas", testarudo.js.de_lista([una_columna(c) for c in t.columnas]))
+    o.finish()
+}
+
+/// Lo que es falso no sale. En las prestadas, `nula` va al final, que es donde la pone el JavaScript.
+priv fn una_columna(c: testarudo.planos.Columna) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "nombre", testarudo.js.de_texto(c.nombre))
+    testarudo.js.pon(mut o, "tipo", testarudo.datos.o_nada(c.tipo))
+    if c.clave { testarudo.js.pon(mut o, "clave", testarudo.js.de_logico(true)) }
+    if c.nula { testarudo.js.pon(mut o, "nula", testarudo.js.de_logico(true)) }
+    if c.unica { testarudo.js.pon(mut o, "unica", testarudo.js.de_logico(true)) }
+    if c.ajena is .Some(x) {
+        let suya = std.json.object()
+        testarudo.js.pon(mut suya, "tabla", testarudo.js.de_texto(x.tabla))
+        testarudo.js.pon(mut suya, "columna", testarudo.datos.o_nada(x.columna))
+        testarudo.js.pon(mut o, "ajena", suya.finish())
+    }
+    if c.prestada && !c.nula { testarudo.js.pon(mut o, "nula", testarudo.js.de_logico(true)) }
+    o.finish()
+}

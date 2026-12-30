@@ -1,0 +1,253 @@
+/// Las clases que son tablas de una base de datos: las de Doctrine (PHP) y las de Room (Java).
+namespace testarudo.planos
+
+/// Una clase leída. `solo` es que no tiene tabla propia, y `junta`, que sus hijas van en la suya.
+priv struct Clase {
+    nombre: str,
+    padre: Option<str>,
+    archivo: str,
+    tabla: str,
+    solo: bool,
+    junta: bool,
+    columnas: Vec<Campo>,
+    cruces: Vec<Cruce>,
+}
+
+/// Una columna de una clase. `a` es la clase a la que apunta, si apunta a otra.
+priv struct Campo {
+    nombre: str,
+    tipo: Option<str>,
+    clave: bool,
+    nula: bool,
+    unica: bool,
+    a: Option<str>,
+}
+
+/// Una tabla que solo une a esta clase con otra.
+priv struct Cruce { a: Option<str>, tabla: str }
+
+/// Una propiedad de una clase de PHP, con sus atributos delante.
+priv struct Propiedad { dice: str, tipo: Option<str>, nombre: str }
+
+priv fn sin_mas(que: str) -> testarudo.js.Fallo {
+    testarudo.js.Fallo { mensaje: "Cannot read properties of undefined (reading '$que')" }
+}
+
+const PROPIEDAD: str = r"(?:^|[\s\]])(?:private|protected|public)\s+(?:readonly\s+)?(?:\??([\w\\|]+)\s+)?\$(\w+)"
+
+priv fn propiedades(mut r: Reglas, campos: Vec<str>) -> Vec<Propiedad> {
+    let l: Vec<Propiedad> = []
+    let i = la_regla(mut r, PROPIEDAD, "")
+    for t in campos {
+        if r.hechas[i].busca(t) is .Some(h) {
+            l.push(Propiedad { dice: t.clone(), tipo: clase(h.grupo(t, 1)), nombre: h.grupo(t, 2) ?? "" })
+        }
+    }
+    l
+}
+
+/// Una entidad de Doctrine. `cab` es la declaración de la clase y `campos`, lo que tiene dentro.
+priv fn doctrine(mut r: Reglas, cab: str, campos: Vec<str>, archivo: str) -> Clase fails { testarudo.js.Fallo } {
+    let quien = r"class\s+(\w+)(\s+extends\s+\\?(?:\w+\\)*(\w+))?"
+    let nombre = saca(mut r, quien, "", cab, 1) ?? ""
+    let padre = saca(mut r, quien, "", cab, 3)
+    let columnas: Vec<Campo> = []
+    let cruces: Vec<Cruce> = []
+    for p in propiedades(mut r, campos) {
+        if columna_de(mut r, p, nombre)? is .Some(c) { columnas.push(c) }
+        if cruce_de(mut r, p, nombre)? is .Some(c) { cruces.push(c) }
+    }
+    let distingue = marca(mut r, cab, "DiscriminatorColumn")
+    if distingue is .Some(_) {
+        columnas.push(Campo {
+            nombre: dato(mut r, distingue, "name") ?? "dtype",
+            tipo: .Some(tipo_php(mut r, distingue, "")),
+            clave: false,
+            nula: false,
+            unica: false,
+            a: .None,
+        })
+    }
+    let en_tabla = marca(mut r, cab, "Table")
+    Clase {
+        tabla: dato(mut r, en_tabla, "name") ?? serpiente(nombre),
+        nombre,
+        padre,
+        archivo: archivo.clone(),
+        solo: marca(mut r, cab, "Entity") is .None,
+        junta: (marca(mut r, cab, "InheritanceType") ?? "").contains("SINGLE_TABLE"),
+        columnas,
+        cruces,
+    }
+}
+
+/// La columna de una propiedad, si tiene: normal, o la que apunta a otra tabla.
+priv fn columna_de(mut r: Reglas, p: Propiedad, de: str) -> Option<Campo> fails { testarudo.js.Fallo } {
+    let clave = marca(mut r, p.dice, "Id") is .Some(_)
+    let c = marca(mut r, p.dice, "Column")
+    if c is .None { return relacion(mut r, p, de, clave)? }
+    let dentro = c ?? ""
+    .Some(Campo {
+        nombre: dato(mut r, c, "name") ?? serpiente(p.nombre),
+        tipo: .Some(tipo_php(mut r, c, p.tipo ?? "")),
+        clave,
+        nula: encaja(mut r, r"nullable:\s*true", dentro),
+        unica: encaja(mut r, r"unique:\s*true", dentro),
+        a: .None,
+    })
+}
+
+/// La columna con la que una propiedad apunta a otra tabla.
+priv fn relacion(mut r: Reglas, p: Propiedad, de: str, clave: bool) -> Option<Campo> fails { testarudo.js.Fallo } {
+    let sale: Option<Campo> = .None
+    let con = marca(mut r, p.dice, "JoinColumn")
+    for tipo in ["ManyToOne", "OneToOne"] {
+        let suya = marca(mut r, p.dice, tipo)
+        if suya is .None || !(dato(mut r, suya, "mappedBy") ?? "").is_empty() { continue }
+        let dicha = clase(dato(mut r, suya, "targetEntity"))
+        let .Some(otra) = if dicha is .None { p.tipo.clone() } else { dicha } else { fail sin_mas("replace") }
+        if sale is .Some(_) { continue }
+        let nula = !encaja(mut r, r"nullable:\s*false", con ?? "")
+        sale = .Some(Campo {
+            nombre: dato(mut r, con, "name") ?? "${serpiente(p.nombre)}_id",
+            tipo: .None,
+            clave,
+            nula: nula && !clave,
+            unica: tipo == "OneToOne",
+            a: .Some(if otra == "self" || otra == "static" { de.clone() } else { otra }),
+        })
+    }
+    sale
+}
+
+/// La tabla que hace falta en medio cuando muchos de estos van con muchos de otros.
+priv fn cruce_de(mut r: Reglas, p: Propiedad, de: str) -> Option<Cruce> fails { testarudo.js.Fallo } {
+    let m = marca(mut r, p.dice, "ManyToMany")
+    if m is .None || !(dato(mut r, m, "mappedBy") ?? "").is_empty() { return .None }
+    let a = clase(dato(mut r, m, "targetEntity"))
+    let con = marca(mut r, p.dice, "JoinTable")
+    if dato(mut r, con, "name") is .Some(tabla) { return .Some(Cruce { a, tabla }) }
+    let .Some(otra) = a else { fail sin_mas("replace") }
+    let tabla = "${serpiente(de)}_${serpiente(otra)}"
+    .Some(Cruce { a: .Some(otra), tabla })
+}
+
+/// El tipo que le pone Doctrine a una columna. `suyo` es el de la propiedad de PHP.
+priv fn tipo_php(mut r: Reglas, c: Option<str>, suyo: str) -> str {
+    let entero = dato(mut r, c, "type") ?? ""
+    let i = la_regla(mut r, "^.*::", "") // de `Types::DECIMAL`, `DECIMAL`
+    let dicho = testarudo.js.minusculas(r.hechas[i].cambia_todo(entero, ""))
+    if dicho.ends_with("_immutable") {
+        dicho = dicho[..dicho.len() - 10].clone()
+    } else if dicho.ends_with("_mutable") {
+        dicho = dicho[..dicho.len() - 8].clone()
+    }
+    let t = match dicho {
+        "integer" => "int",
+        "string" => "varchar",
+        "boolean" => "bool",
+        "float" => "double",
+        "" => por_el_de_php(suyo),
+        _ => dicho.clone(),
+    }
+    if t == "varchar" { return "varchar(${dato(mut r, c, "length") ?? "255"})" }
+    if t == "decimal" {
+        let cifras = dato(mut r, c, "precision") ?? "10"
+        return "decimal($cifras,${dato(mut r, c, "scale") ?? "0"})"
+    }
+    t
+}
+
+priv fn por_el_de_php(suyo: str) -> str {
+    match suyo {
+        "int" | "bool" => suyo.clone(),
+        "float" => "double",
+        "array" => "json",
+        "string" => "varchar",
+        _ => if suyo.contains("DateTime") { "datetime" } else { "varchar" },
+    }
+}
+
+const VARIABLE: str = r"(?:^|[\s)])(?:(?:private|protected|public|final)\s+)*([\w[\]<>,.]+)\s+(\w+)\s*(?:=[\s\S]*)?$"
+
+/// Una entidad de Room, la base de datos de los móviles.
+priv fn room(mut r: Reglas, cab: str, campos: Vec<str>, archivo: str) -> Clase {
+    let nombre = saca(mut r, r"class\s+(\w+)", "", cab, 1) ?? ""
+    let juntas = saca(mut r, r"primaryKeys\s*=\s*\{([^}]*)\}", "", cab, 1) ?? ""
+    let ajenas = las_ajenas(mut r, cab)
+    let columnas: Vec<Campo> = []
+    for t in campos {
+        if campo_de_room(mut r, t, juntas, ajenas) is .Some(c) { columnas.push(c) }
+    }
+    let entidad = marca(mut r, cab, "Entity")
+    Clase {
+        tabla: dato(mut r, entidad, "tableName") ?? nombre.clone(),
+        nombre,
+        padre: .None,
+        archivo: archivo.clone(),
+        solo: false,
+        junta: false,
+        columnas,
+        cruces: [],
+    }
+}
+
+/// Una columna que apunta a otra clase.
+priv struct Ajena { columna: str, a: Option<str> }
+
+priv fn las_ajenas(mut r: Reglas, cab: str) -> Vec<Ajena> {
+    let i = la_regla(mut r, "@ForeignKey$PARENTESIS", "s")
+    let l: Vec<Ajena> = []
+    for h in r.hechas[i].todas(cab) {
+        let dentro = h.grupo(cab, 1)
+        if dato(mut r, dentro, "childColumns") is .Some(columna) {
+            l.push(Ajena { columna, a: clase(dato(mut r, dentro, "entity")) })
+        }
+    }
+    l
+}
+
+/// La última que se ha dicho de esa columna.
+priv fn a_donde(ajenas: Vec<Ajena>, columna: str) -> Option<str> {
+    let sale: Option<str> = .None
+    for x in ajenas {
+        if x.columna == columna { sale = x.a.clone() }
+    }
+    sale
+}
+
+priv fn campo_de_room(mut r: Reglas, t: str, juntas: str, ajenas: Vec<Ajena>) -> Option<Campo> {
+    let i = la_regla(mut r, VARIABLE, "")
+    let h = r.hechas[i].busca(t)?
+    if encaja(mut r, r"\bstatic\b|\btransient\b", t) || marca(mut r, t, "Ignore") is .Some(_) { return .None }
+    let tipo = h.grupo(t, 1) ?? ""
+    let info = marca(mut r, t, "ColumnInfo")
+    let nombre = dato(mut r, info, "name") ?? h.grupo(t, 2) ?? ""
+    let clave = marca(mut r, t, "PrimaryKey") is .Some(_) || juntas.contains("\"$nombre\"")
+    let con_algo = es_de_los_simples(tipo) || encaja(mut r, r"@(NonNull|NotNull)\b", t)
+    .Some(Campo {
+        a: a_donde(ajenas, nombre),
+        nombre,
+        tipo: .Some(tipo_java(tipo)),
+        clave,
+        nula: !clave && !con_algo,
+        unica: false,
+    })
+}
+
+priv fn es_de_los_simples(t: str) -> bool {
+    match t {
+        "int" | "long" | "short" | "boolean" | "double" | "float" => true,
+        _ => false,
+    }
+}
+
+priv fn tipo_java(t: str) -> str {
+    match testarudo.js.minusculas(t) {
+        "int" | "long" | "short" | "boolean" | "integer" => "INTEGER",
+        "string" => "TEXT",
+        "double" | "float" => "REAL",
+        "byte[]" => "BLOB",
+        _ => t.clone(),
+    }
+}
