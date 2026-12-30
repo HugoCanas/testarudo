@@ -1,0 +1,68 @@
+/// Los números y los precios que salen en una página. Es la parte de avisame.mjs que no abre ninguna.
+namespace testarudo.avisame
+
+/// Sin acentos, en minúsculas y con los espacios sencillos.
+priv fn liso(t: str) -> str {
+    testarudo.js.recorta(testarudo.js.cambia_espacios(testarudo.js.minusculas(testarudo.js.sin_marcas(t)), " "))
+}
+
+/// Las primeras `n` letras, y puntos suspensivos si había más.
+priv fn en_corto(t: str, n: i64) -> str {
+    if testarudo.js.largo(t).to_i64() <= n { return t.clone() }
+    "${testarudo.js.recorta_fin(testarudo.js.corta(t, 0, n))}…"
+}
+
+/// «1.299,90 €» es 1299.9, y «1,299.90» también.
+pub fn numero_de(t: str) -> Option<f64> {
+    let r = testarudo.js.regla(r"(?:(?<=^|[\s(:])([-−]))?\s?\d[\d.,'’\s\u00a0]*", "")
+    let h = r.busca(t)?
+    let s = solo_cifras(h.texto(t))
+    let x = (try std.num.parse_f64(con_punto(s))).ok()?
+    .Some(if h.grupo(t, 1) is .Some(_) { -x } else { x })
+}
+
+/// Las cifras, los puntos y las comas, sin los que haya al final.
+priv fn solo_cifras(t: str) -> str {
+    let s = ""
+    for c: u32 in t.chars() {
+        if testarudo.js.es_cifra(c) || c == '.' || c == ',' { testarudo.js.pon_letra(mut s, c) }
+    }
+    let n = s.len()
+    while n > 0 && (s.byte(n - 1) == '.' || s.byte(n - 1) == ',') { n -= 1 }
+    s[..n].clone()
+}
+
+/// El número con un solo punto, el de los decimales. Un punto con tres cifras detrás son los miles.
+priv fn con_punto(s: str) -> str {
+    let k = s.len()
+    while k > 0 && testarudo.js.es_cifra(s.byte(k - 1).to_u32()) { k -= 1 }
+    if k == 0 { return s.clone() }
+    let antes: str = s[..k - 1].clone()
+    let este = if s.byte(k - 1) == '.' { "." } else { "," }
+    let resto = antes.replace(este, "")
+    let son_miles = s.len() - k == 3 && !resto.contains(".") && !resto.contains(",")
+    let entero = antes.replace(".", "").replace(",", "")
+    if son_miles { "$entero${s[k..]}" } else { "$entero.${s[k..]}" }
+}
+
+/// Un precio de una página: cuánto es, si se entiende, y cómo lo pone.
+pub struct Precio { pub valor: Option<f64>, pub dice: str }
+
+/// El precio de verdad: el que dice la web para los buscadores (`suyo`), si también se ve; y si no, el más
+/// grande de los que se ven, que es el primero.
+pub fn precio_de(suyo: Option<str>, precios: Vec<str>) -> Option<Precio> {
+    let dicho: Option<f64> = if suyo is .Some(t) { el_dicho(t) } else { .None }
+    let igual = precios.find { t => numero_de(t) == dicho }
+    let t = igual ?? precios.get_cloned(0) ?? ""
+    if !t.is_empty() { return .Some(Precio { valor: numero_de(t), dice: en_corto(t, 40) }) }
+    if dicho is .None { return .None }
+    .Some(Precio { valor: dicho, dice: suyo.clone() ?? "" })
+}
+
+/// Lo que dice la web para los buscadores, que suele ir con un punto y sin miles: `1.500` es uno y medio.
+priv fn el_dicho(t: str) -> Option<f64> {
+    if testarudo.js.regla(r"^\d+([.,]\d{1,2})?$", "").prueba(t) {
+        return (try std.num.parse_f64(t.replace(",", "."))).ok()
+    }
+    numero_de(t)
+}
