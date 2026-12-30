@@ -1,17 +1,17 @@
 // «¿Me fío?»: que reconozca las trampas de siempre y, sobre todo, que no acuse a quien no ha hecho nada.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { aparte, lanza, pide, tira } from './ajustes.mjs';
 import { consejos, descifra, dominioDe, enlacesDe, esDentro, juicio, letraPequena, miraDireccion, miraMensaje, SIN_CASA, trucos } from './enganos.mjs';
-import { deEdad, edadDe, enTexto, entra, leeFoto, mefio, opina, paraFuera, sinTi } from './mefio.mjs';
 
-const D = aparte('mefio-prueba'); after(() => tira(D));
+const D = mkdtempSync(join(tmpdir(), 'mefio-prueba-')); process.env.TESTARUDO_CARPETA = D; // lo que se apunte aquí no se mezcla con lo de verdad
+const { lanza, pide, tira } = await import('./ajustes.mjs'), { deEdad, edadDe, enTexto, entra, leeFoto, mefio, opina, paraFuera, sinTi } = await import('./mefio.mjs'); after(() => tira(D));
 const deMensaje = (t) => juicio([...miraMensaje(t), ...enlacesDe(t).flatMap((u) => miraDireccion(u))]);
 
 test('Las direcciones: reconoce las que imitan a otra y deja en paz a las honradas', () => {
