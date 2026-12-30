@@ -57,6 +57,9 @@ priv fn una_herramienta(h: std.json.Value) -> mcp.Tool fails { mcp.Error } {
     }
 }
 
+/// Lo que pone en el documento de esa dirección.
+priv fn lo_que_pone(l: Vec<str>, uri: str) -> Option<str> needs { std.sys.Fs } { escrita(la_del_documento(l, uri)?) }
+
 /// Contesta a lo que ha pedido la IA. Los saludos y la lista de herramientas ya los contesta el paquete.
 priv fn contesta(mut s: mcp.Session, d: Donde, pasa: mcp.Event) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
     match pasa {
@@ -69,14 +72,12 @@ priv fn contesta(mut s: mcp.Session, d: Donde, pasa: mcp.Event) needs { std.sys.
             let _ = s.reply_tool(call.id, move r)
         },
         .ListResources { request } => {
-            let l = mis_guias(d)
-            let hasta = std.num.min(l.len(), 50)
-            let _ = s.reply_resources(request.id, mcp.Page<mcp.Resource> { items: [el_documento(l[i]) for i in 0..hasta] })
+            let _ = s.reply_resources(request.id, mcp.Page<mcp.Resource> { items: los_documentos(las_ultimas(d)) })
         },
         .ReadResource { request } => {
-            match la_del_documento(mis_guias(d), request.uri) {
-                .Some(g) => {
-                    let t: mcp.Resource.Contents = .Text { uri: request.uri.clone(), mime_type: .Some("text/markdown"), text: escrita(g) }
+            match lo_que_pone(las_ultimas(d), request.uri) {
+                .Some(texto) => {
+                    let t: mcp.Resource.Contents = .Text { uri: request.uri.clone(), mime_type: .Some("text/markdown"), text: texto }
                     let _ = s.reply_resource_contents(request.id, [t])
                 },
                 .None => {

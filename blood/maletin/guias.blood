@@ -39,6 +39,13 @@ priv fn cuando_se_hizo(d: str) -> i64 needs { std.sys.Fs } {
     }
 }
 
+/// Las cincuenta últimas, que son las que se dejan leer.
+pub fn las_ultimas(d: Donde) -> Vec<str> needs { std.sys.Fs } {
+    let l = mis_guias(d)
+    l.truncate(50)
+    l
+}
+
 /// La guía que se pide: su carpeta, su nombre o algo que se le parezca.
 pub fn la_guia(d: Donde, x: str) -> str needs { std.sys.Env, std.sys.Fs } fails { testarudo.js.Fallo } {
     if es_guia(x) { return testarudo.datos.resuelve(std.sys.Env.var("PWD") ?? "/", [x.clone()]) }
@@ -62,43 +69,66 @@ priv fn la_leida(d: str) -> std.json.Value needs { std.sys.Fs } {
     testarudo.datos.lee_datos(el_archivo(d)) ?? testarudo.js.indefinido()
 }
 
-priv fn titulo_de(d: str) -> str needs { std.sys.Fs } { testarudo.datos.escrito_de(la_leida(d), "titulo") }
-
-/// Los pasos de todas sus escenas, en orden.
-priv fn los_pasos(g: std.json.Value) -> Vec<str> {
-    let l: Vec<str> = []
-    for e in testarudo.datos.lista_de(g, "escenas") {
-        for p in testarudo.datos.lista_de(e, "pasos") { l.push(testarudo.datos.escrito_de(p, "dicho")) }
-    }
-    l
+/// Su título. Si no tiene o está estropeada, el nombre de su carpeta.
+priv fn titulo_de(d: str) -> str needs { std.sys.Fs } {
+    let g = la_leida(d)
+    if los_pasos(g) is .None || testarudo.datos.campo(g, "titulo") is .None { return testarudo.datos.nombre_de(d) }
+    testarudo.datos.escrito_de(g, "titulo")
 }
 
-/// La guía entera, para leerla.
-pub fn escrita(d: str) -> str needs { std.sys.Fs } {
+/// Los pasos de todas sus escenas, en orden. Si está estropeada, nada.
+priv fn los_pasos(g: std.json.Value) -> Option<Vec<str>> {
+    let l: Vec<str> = []
+    for e in lista_entera(g, "escenas")? {
+        for p in lista_entera(e, "pasos")? {
+            if p.is_null() { return .None }
+            l.push(testarudo.datos.escrito_de(p, "dicho"))
+        }
+    }
+    .Some(l)
+}
+
+/// Esa lista, si está y es una lista.
+priv fn lista_entera(v: std.json.Value, clave: str) -> Option<Vec<std.json.Value>> {
+    match testarudo.datos.copia_de(v, clave) {
+        .List { items } => .Some(Vec { items: items.clone() }),
+        _ => .None,
+    }
+}
+
+/// La guía entera, para leerla. Si está estropeada, nada.
+pub fn escrita(d: str) -> Option<str> needs { std.sys.Fs } {
     let g = la_leida(d)
+    let pasos = los_pasos(g)?
     let intro: Vec<str> = []
     if testarudo.datos.cierto(g, "donde") { intro.push("Empieza en ${testarudo.datos.escrito_de(g, "donde")}.") }
     if testarudo.datos.cierto(g, "que") { intro.push(testarudo.datos.escrito_de(g, "que")) }
-    let pasos = los_pasos(g)
     let lista = std.text.join(["${i + 1}. ${pasos[i]}" for i in 0..pasos.len()], "\n")
     let acaba = testarudo.datos.texto_de(testarudo.datos.copia_de(g, "final"), "dicho") ?? ""
-    "# ${testarudo.datos.escrito_de(g, "titulo")}\n\n${std.text.join(intro, " ")}\n\n$lista\n\n$acaba\n"
+    .Some("# ${testarudo.datos.escrito_de(g, "titulo")}\n\n${std.text.join(intro, " ")}\n\n$lista\n\n$acaba\n")
 }
 
 const DE_GUIA: str = "testarudo://guia/"
 
-/// Cómo sale en la lista de documentos.
-pub fn el_documento(d: str) -> mcp.Resource needs { std.sys.Fs } {
+/// Cómo salen en la lista de documentos. Las estropeadas no salen.
+pub fn los_documentos(l: Vec<str>) -> Vec<mcp.Resource> needs { std.sys.Fs } {
+    let r: Vec<mcp.Resource> = []
+    for d in l { if el_documento(d) is .Some(x) { r.push(x) } }
+    r
+}
+
+priv fn el_documento(d: str) -> Option<mcp.Resource> needs { std.sys.Fs } {
     let g = la_leida(d)
+    let pasos = los_pasos(g)?
     let uri = DE_GUIA.clone()
     std.enc.push_percent(mut uri, testarudo.datos.nombre_de(d), .Component)
-    mcp.Resource {
+    .Some(mcp.Resource {
         uri,
         name: testarudo.datos.nombre_de(d),
         title: testarudo.datos.texto_de(g, "titulo"),
-        description: .Some("Guía de ${los_pasos(g).len()} pasos"),
+        description: .Some("Guía de ${pasos.len()} pasos"),
         mime_type: .Some("text/markdown"),
-    }
+    })
 }
 
 /// Qué guía es, por la dirección que se le dio a la IA. Solo valen las que hay: con lo que venga ahí no se abre
