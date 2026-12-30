@@ -89,13 +89,9 @@ priv fn lee_csv(d: [u8]) -> Leido {
     let fila = csv.OwnedRecord.new()
     let linea: u64 = 1
     loop {
-        let hay = van.next_record(d, o, mut fila) catch {
-            _ => {
-                falta(mut l, .Roto)
-                .None
-            },
-        }
-        let .Some(f) = hay else { return l }
+        let hay = try van.next_record(d, o, mut fila)
+        if hay is .Err(_) { falta(mut l, .Roto) }
+        let .Ok(.Some(f)) = hay else { return l }
         let t = std.bytes.Bytes.new()
         for i in 0..fila.len() {
             let c = std.bytes.trim_ascii(fila.field(i))

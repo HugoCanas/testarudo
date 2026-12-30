@@ -2,6 +2,7 @@
 namespace testarudo.busca
 
 /// Un documento en el que puede estar, según el índice.
+@derive(Copy)
 priv struct Posible { parte: u64, doc: u64, nota: f64, cubre: f64 }
 
 /// Lo que se enseña: el archivo, la frase tal cual y dónde está.

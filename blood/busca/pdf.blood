@@ -28,7 +28,6 @@ priv struct Dibujo {
 }
 
 /// Cómo se está escribiendo en este momento.
-@derive(Copy)
 priv struct Pluma {
     papel: [f64; 6],
     fuente: Option<u64>,
@@ -209,7 +208,7 @@ priv fn sigue_ordenes(mut k: Lector, d: [u8], t: [u8], recursos: Option<pdf.ObjI
         }
         let baja: Option<(f64, f64)> = .None
         match std.text.from_utf8_lossy(t[a..std.num.min(b, a + 8)]) {
-            "q" => if guardadas.len() < 1000 { guardadas.push(g) },
+            "q" => if guardadas.len() < 1000 { guardadas.push(g.clone()) },
             "Q" => g = guardadas.pop() ?? g,
             "cm" => g.papel = por([num(pila, 0), num(pila, 1), num(pila, 2), num(pila, 3), num(pila, 4), num(pila, 5)], g.papel),
             "BT" => {

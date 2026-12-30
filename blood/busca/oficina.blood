@@ -3,6 +3,7 @@
 /// de otras se comen la memoria.
 namespace testarudo.busca
 
+@derive(Copy, Show)
 pub struct NoSeAbre { pub porque: Porque }
 
 /// Lo que se va juntando de un documento de texto.

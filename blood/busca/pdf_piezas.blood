@@ -1,6 +1,7 @@
 /// Las piezas de las que está hecha una página de un PDF: números, textos, nombres y órdenes, una detrás de otra.
 namespace testarudo.busca
 
+@derive(Copy)
 priv struct Vista { at: u64 }
 
 /// Los números dobles son de dónde a dónde está, en la página o, si es un texto, en la bolsa de textos.

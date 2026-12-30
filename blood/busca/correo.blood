@@ -105,7 +105,7 @@ priv fn de_base64(t: [u8]) -> std.bytes.Bytes {
     for b in t { if (b >= 'A' && b <= 'Z') || es_letra_llana(b) || es_cifra(b) || b == '+' || b == '/' { limpio.push(b) } }
     limpio.truncate(limpio.len() / 4 * 4 + (if limpio.len() % 4 == 1 { 0 } else { limpio.len() % 4 }))
     while limpio.len() % 4 != 0 { limpio.push('=') }
-    std.bytes.Bytes.from_vec(std.enc.base64_decode_vec(limpio, .Standard) catch { _ => [] })
+    std.bytes.Bytes.from_vec(std.enc.base64_decode_vec(limpio, .Standard) catch { std.Malformed { .. } => [] })
 }
 
 /// `text/plain; charset="utf-8"`: el valor de `charset`.

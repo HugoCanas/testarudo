@@ -48,7 +48,7 @@ priv fn queja(que: str, codigo: u8) -> u8 needs { std.sys.Stdio } {
 }
 
 priv fn la_orden(i: Idioma, args: Vec<str>) -> u8
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Threads }
+    needs { std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots }
     fails { std.sys.IoError, testarudo.js.Fallo } {
     if args.is_empty() || args[0] == "--help" || args[0] == "ayuda" || args[0] == "help" {
         std.sys.Stdio.write_out(di(i, AYUDA_ES, AYUDA_EN))?
@@ -58,15 +58,26 @@ priv fn la_orden(i: Idioma, args: Vec<str>) -> u8
     let que = if args.len() > 1 { args[1].clone() } else { "" }
     match args[0] {
         "añade" | "anade" | "add" if args.len() <= 2 => anade_carpeta(i, mia, que)?,
-        "pone-al-dia" | "pone-al-día" | "pon-al-dia" | "pon-al-día" | "update" if args.len() == 1 => al_dia(i, mia)?,
+        "pone-al-dia" | "pone-al-día" | "pon-al-dia" | "pon-al-día" | "update" if args.len() == 1 => al_dia(i, mia, false)?,
         "olvida" | "forget" if args.len() <= 2 => olvida(i, mia, que)?,
         "carpetas" | "folders" if args.len() == 1 => dice_carpetas(i, mia)?,
         "sin-leer" | "unread" if args.len() == 1 => dice_sin_leer(i, mia)?,
+        "mcp" if args.len() == 1 => sirve_a_la_ia(i, mia),
         "--trabaja" if args.len() == 1 => {
             dice_cambios(i, pon_al_dia(mia, std.sys.Stdio.is_tty(2))?)?
             0
         },
         _ => contesta(i, mia, args)?,
+    }
+}
+
+priv fn sirve_a_la_ia(i: Idioma, mia: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
+    try {
+        atiende_ia(i, mia)?
+        0
+    } catch {
+        mcp.Error { message, .. } => queja(message, 1),
+        mcp.stdio.Error { message, .. } => queja(message, 1),
     }
 }
 
@@ -83,7 +94,7 @@ priv fn mi_carpeta(i: Idioma) -> str needs { std.sys.Env, std.sys.Fs } fails { s
 }
 
 priv fn anade_carpeta(i: Idioma, mia: str, cual: str) -> u8
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } fails { std.sys.IoError, testarudo.js.Fallo } {
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     if cual.is_empty() { return queja(di(i, "di qué carpeta: busca añade Documentos", "say which folder: busca add Documents"), 2) }
     let c = std.sys.Fs.resolve(cual)?
     if !(std.sys.Fs.lstat(c)?.kind is .Dir) { return queja(di(i, "«$cual» no es una carpeta", "\"$cual\" is not a folder"), 2) }
@@ -92,18 +103,18 @@ priv fn anade_carpeta(i: Idioma, mia: str, cual: str) -> u8
     let l = las_carpetas(mia)
     if l.find({ x => cuelga_de(c, x) }) is .Some(x) {
         std.sys.Stdio.write_out(di(i, "Ya se buscaba ahí, porque está en «$x».\n", "It was already searched, because it is in \"$x\".\n"))?
-        return al_dia(i, mia)?
+        return al_dia(i, mia, false)?
     }
     // Si se añade la de fuera, la de dentro sobra
     l.retain { x => !cuelga_de(x, c) }
     l.push(c.clone())
     guarda_carpetas(mia, l)?
     std.sys.Stdio.write_out(di(i, "Leyendo lo que hay en «$c»…\n", "Reading what is in \"$c\"…\n"))?
-    al_dia(i, mia)?
+    al_dia(i, mia, false)?
 }
 
 priv fn olvida(i: Idioma, mia: str, cual: str) -> u8
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } fails { std.sys.IoError, testarudo.js.Fallo } {
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     let l = las_carpetas(mia)
     // La carpeta puede no estar ya en el disco
     let c = match try std.sys.Fs.resolve(cual) { .Ok(x) => x, .Err(_) => cual.clone() }
@@ -111,29 +122,29 @@ priv fn olvida(i: Idioma, mia: str, cual: str) -> u8
     l.retain { x => x != c }
     guarda_carpetas(mia, l)?
     std.sys.Stdio.write_out(di(i, "Olvidada: «$c». Tus archivos siguen donde estaban.\n", "Forgotten: \"$c\". Your files are still where they were.\n"))?
-    al_dia(i, mia)?
+    al_dia(i, mia, false)?
 }
 
 /// Pone al día en otro proceso. Un archivo puede venir hecho para hacer caer o colgar a quien lo abra: si pasa, cae
 /// ese proceso, se apunta cuál era y se sigue con los demás.
 const TARDA_MUCHO: u64 = 60_000_000_000
-priv fn al_dia(i: Idioma, mia: str) -> u8
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn al_dia(i: Idioma, mia: str, callado: bool) -> u8
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     let cerrojo = std.sys.Fs.try_lock_path(en_casa(mia, "cerrojo"))?
     let .Some(suyo) = cerrojo else { return queja(di(i, "ya se está poniendo al día en otra ventana", "it is already being updated in another window"), 1) }
-    let r = try trabaja_vigilado(i, mia)
+    let r = try trabaja_vigilado(i, mia, callado)
     std.sys.Fs.Lock.release(move suyo)
     r?
 }
 
-priv fn trabaja_vigilado(i: Idioma, mia: str) -> u8
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
-    let _ = try std.sys.Fs.remove(en_casa(mia, "mirando.txt")) // de otra vez que se apagara a la mitad
+priv fn trabaja_vigilado(i: Idioma, mia: str, callado: bool) -> u8
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let _ = quita_si_esta(en_casa(mia, "mirando.txt")) // de otra vez que se apagara a la mitad
     let yo = std.sys.Process.self_path()?
     for _ in 0..200 {
         let orden = std.sys.command(yo)
         orden.args = ["--trabaja"]
-        let hijo = std.sys.spawn_io(orden, std.sys.SpawnOptions { stdout: .Inherit, stderr: .Inherit, ..std.sys.SpawnOptions.piped() })?
+        let hijo = std.sys.spawn_io(orden, std.sys.SpawnOptions { stdout: if callado { .Null } else { .Inherit }, stderr: .Inherit, ..std.sys.SpawnOptions.piped() })?
         hijo.close_stdin()
         let acabo = espera_a(mia, mut hijo)
         hijo.abort() // si ya ha acabado, no hace nada
@@ -174,11 +185,12 @@ priv fn dice_cambios(i: Idioma, c: Cambios) needs { std.sys.Stdio } fails { std.
 
 priv fn dice_carpetas(i: Idioma, mia: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
     let l = las_carpetas(mia)
-    if l.is_empty() {
-        std.sys.Stdio.write_out(ninguna_carpeta(i))?
-        return 0
-    }
     let x = abre_indice(mia) ?? Indice { partes: [], cuando: 0 }
+    std.sys.Stdio.write_out(if l.is_empty() { ninguna_carpeta(i) } else { lo_que_hay(i, x, l) })?
+    0
+}
+
+priv fn lo_que_hay(i: Idioma, x: Indice, l: Vec<str>) -> str needs { std.sys.Env, std.sys.Fs } {
     let s = di(i, "Se busca en:\n", "Searching in:\n")
     for c in l {
         let n: u64 = 0
@@ -195,8 +207,7 @@ priv fn dice_carpetas(i: Idioma, mia: str) -> u8 needs { std.sys.Fs, std.sys.Env
         s.push("\n")
     }
     s.push(ultima_vez(i, x))
-    std.sys.Stdio.write_out(s)?
-    0
+    s
 }
 
 priv fn ninguna_carpeta(i: Idioma) -> str {
@@ -211,18 +222,25 @@ priv fn ultima_vez(i: Idioma, x: Indice) -> str needs { std.sys.Env, std.sys.Fs 
 }
 
 priv fn dice_sin_leer(i: Idioma, mia: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    let x = abre_indice(mia) ?? Indice { partes: [], cuando: 0 }
+    std.sys.Stdio.write_out(los_sin_leer(i, abre_indice(mia) ?? Indice { partes: [], cuando: 0 }, std.u64.MAX))?
+    0
+}
+
+/// Los que no se han podido leer, y por qué. Como mucho, tantos.
+priv fn los_sin_leer(i: Idioma, x: Indice, tope: u64) -> str {
     let s = ""
+    let n: u64 = 0
     for p in x.partes {
         for j in 0..p.fichas.len() {
             let f = p.fichas[j]
             if p.bajas[j] || f.falta == .Nada { continue }
-            s.push("${a_la_vista(f.ruta)}\n    ${como_quedo(i, f)}\n")
+            n += 1
+            if n <= tope { s.push("${a_la_vista(f.ruta)}\n    ${como_quedo(i, f)}\n") }
         }
     }
-    if s.is_empty() { s = di(i, "Se ha podido leer todo lo que se ha encontrado.\n", "Everything that was found could be read.\n") }
-    std.sys.Stdio.write_out(s)?
-    0
+    if n == 0 { return di(i, "Se ha podido leer todo lo que se ha encontrado.\n", "Everything that was found could be read.\n") }
+    if n > tope { s.push(di(i, "… y ${n - tope} más.\n", "… and ${n - tope} more.\n")) }
+    "${di(i, "No se han podido leer, o no del todo:\n", "Not read, or not fully:\n")}$s"
 }
 
 priv fn como_quedo(i: Idioma, f: Ficha) -> str {
@@ -234,13 +252,14 @@ priv fn como_quedo(i: Idioma, f: Ficha) -> str {
 
 /// Contesta a una pregunta.
 priv fn contesta(i: Idioma, mia: str, args: Vec<str>) -> u8
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } fails { std.sys.IoError, testarudo.js.Fallo } {
+    needs { std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots } fails { std.sys.IoError } {
     let palabras: Vec<str> = []
     let cuantas: u64 = 5
     let en_json = false
+    let con_ia = false
     let tal_cual = false
     for a in args {
-        if tal_cual { palabras.push(a.clone()) } else if a == "--" { tal_cual = true } else if a == "--json" { en_json = true } else if a.starts_with("--cuantas=") {
+        if tal_cual { palabras.push(a.clone()) } else if a == "--" { tal_cual = true } else if a == "--json" { en_json = true } else if a == "--ia" { con_ia = true } else if a.starts_with("--cuantas=") {
             cuantas = std.num.clamp(std.num.parse_u64(a[10..]) ?? 5, 1, 50)
         } else if a.starts_with("--") {
             return queja(di(i, "no conozco «$a». Para ver lo que hay: busca ayuda", "I do not know \"$a\". To see what there is: busca help"), 2)
@@ -252,8 +271,8 @@ priv fn contesta(i: Idioma, mia: str, args: Vec<str>) -> u8
     let x = match abre_indice(mia) {
         .Some(x) => x,
         .None => {
-            // Es de otra versión o está estropeado: se hace otra vez
-            let _ = al_dia(i, mia)?
+            // Es de otra versión o está estropeado: se hace otra vez, sin mezclar lo que se cuenta con la respuesta
+            let _ = al_dia(i, mia, true)?
             let .Some(otro) = abre_indice(mia) else { return queja(di(i, "no se ha podido hacer el índice", "the index could not be made"), 1) }
             otro
         },
@@ -261,6 +280,12 @@ priv fn contesta(i: Idioma, mia: str, args: Vec<str>) -> u8
     let p = entiende(pregunta, x, las_vacias())
     let l = encuentra(x, p, carpetas, cuantas)
     std.sys.Stdio.write_out(if en_json { aciertos_en_json(p, l).encode() } else { "${respuesta_dicha(i, p, l)}${ultima_vez(i, x)}" })?
+    if con_ia && !en_json && esta_claro(l) {
+        // Solo aquí se abre la red, y solo con este ordenador
+        let de_casa = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
+        let d = provide { http.DnsLookup, http.ClientFetch(de_casa), testarudo.ia.RedDeCasa } { lo_dice_la_ia(pregunta, las_citas(l)) }
+        std.sys.Stdio.write_out(lo_dicho(i, d))?
+    }
     if esta_claro(l) { 0 } else { 1 }
 }
 

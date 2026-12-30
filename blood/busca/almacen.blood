@@ -86,9 +86,14 @@ priv fn guarda_lista(mia: str, x: Indice) needs { std.sys.Fs } fails { std.sys.I
     let buenas = ["p-${p.numero}.idx" for p in x.partes]
     for f in testarudo.datos.hay_en(mia) {
         if f.starts_with("p-") && f.ends_with(".idx") && !buenas.contains(f) {
-            let _ = try std.sys.Fs.remove(en_casa(mia, f)) // si no se deja, se borra la próxima vez
+            let _ = quita_si_esta(en_casa(mia, f))
         }
     }
+}
+
+/// Borra uno de los nuestros y dice si ha podido. Si no estaba, o no se deja, no pasa nada: se borrará la próxima vez.
+priv fn quita_si_esta(f: str) -> bool needs { std.sys.Fs } {
+    match try std.sys.Fs.remove(f) { .Ok(_) => true, .Err(_) => false }
 }
 
 /// Escribe lo del taller como una parte más.
@@ -148,7 +153,7 @@ priv fn pon_al_dia(mia: str, avisa: bool) -> Cambios
     x.cuando = std.sys.Clock.wall().ns
     if conviene_juntar(x) { junta_partes(mia, mut x)? }
     guarda_lista(mia, x)?
-    let _ = try std.sys.Fs.remove(en_casa(mia, "mirando.txt")) // solo está si había algo que leer
+    let _ = quita_si_esta(en_casa(mia, "mirando.txt"))
     c
 }
 
