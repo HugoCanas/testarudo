@@ -34,6 +34,7 @@ export function* casos(a, cuantos) {
     ...aveces(0.2, () => ({ hasta: true })), ...aveces(0.1, () => ({ pestana: true })), ...aveces(0.1, () => ({ baja: elige(['informe.pdf', '', 'a «b».zip']) })), ...aveces(0.1, () => ({ mudo: true })),
   });
   for (const accion of [...ACCIONES, 'otra', '']) for (const i of ['es', 'en']) for (const nombre of ['Guardar', '', '😀']) yield ['frasea', i, { accion, en: `button "${nombre}"`, texto: 'hola' }];
+  for (const accion of [undefined, null, 0, 7, true, 'otra']) yield ['frasea', elige(['es', 'en']), { accion, en: 'button "Guardar"', intro: true }]; // de una guía cambiada a mano
   for (const accion of ACCIONES) for (const s of TEXTOS) yield ['frasea', elige(['es', 'en']), { accion, en: `button "${s}"`, texto: s, a: s }];
   for (const x of DE_FABRICA) for (const p of [{ accion: x }, { accion: 'escribe', dato: x }, { accion: 'tecla', texto: x }]) yield ['frasea', 'es', p];
   for (let i = 0; i < cuantos; i++) yield ['frasea', elige(['es', 'en']), paso(elige(ACCIONES))];

@@ -27,7 +27,7 @@ pub struct Paso {
 /// El paso como está guardado en una guía.
 pub fn Paso.de(o: testarudo.ficha.Ficha) -> Paso {
     Paso {
-        accion: o.texto("accion"),
+        accion: if o.cierto("accion") { testarudo.datos.escrito(o.tal_cual("accion")) } else { "" },
         en: o.texto("en"),
         letrero: o.texto("letrero"),
         texto: o.texto("texto"),
@@ -164,6 +164,7 @@ priv fn lo_que_se_hace(h: testarudo.idioma.Habla, p: Paso) -> str {
         "ve" => h.di("Entra en {0}", [sin_https(p.texto)]),
         "atras" => h.dice("Vuelve atrás"),
         "recarga" => h.dice("Recarga la página"),
+        "" => h.dice("Haz aquí un paso que no sé contar"),
         _ => p.accion.clone(),
     }
 }
@@ -184,7 +185,11 @@ priv fn segun(h: testarudo.idioma.Habla, donde: Control, que: str, con: str, sin
 
 /// Lo que se escribe, entre comillas; o «tu correo», si es de cada uno.
 priv fn lo_que_se_pone(h: testarudo.idioma.Habla, p: Paso) -> str {
-    if !p.dato.is_empty() { return tuyo(h, p.dato) }
+    if !p.dato.is_empty() {
+        let suyo = tuyo(h, p.dato)
+        // De una guía de otra versión, o cambiada a mano: un dato que no conoce no tiene nombre
+        return if suyo.is_empty() { h.dice("ese dato") } else { suyo }
+    }
     h.di("«{0}»", [testarudo.dicho.acorta(testarudo.js.recorta(testarudo.js.cambia_espacios(p.texto, " ")), 120)])
 }
 
