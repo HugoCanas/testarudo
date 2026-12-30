@@ -1,0 +1,218 @@
+/// Los dos lados del testigo: la app, que habla por la entrada y la salida, y el programa que se abre detrás.
+///
+/// Cada lado va en su propio hilo, porque leer se queda esperando. Lo que llega se deja en una cola y lo mira el
+/// centro, uno detrás de otro: así dos mensajes a la vez nunca se mezclan.
+namespace testarudo.testigo
+
+/// Un mensaje no puede ser más largo que esto.
+const TOPE_MENSAJE: u64 = 16_777_216
+/// Si uno de los lados no lee y se le juntan tantos octetos, se deja de leer del otro.
+const TOPE_COLA: u64 = 33_554_432
+const TROZO: u64 = 65_536
+const MS: u64 = 1_000_000
+/// Lo que se le da al programa para que acabe solo cuando la app se ha ido.
+const PARA_ACABAR_NS: u64 = 10_000_000_000
+
+/// Lo que le llega al centro.
+pub enum Llega {
+    DeLaApp { linea: Vec<u8> },
+    LargaDeLaApp,
+    SeFueLaApp,
+    DelPrograma { linea: Vec<u8> },
+    LargaDelPrograma,
+    /// El programa se ha cerrado, con ese número.
+    SeCerro { codigo: u8 },
+    NoArranca { porque: str },
+    DeLaPagina { num: u64, d: Decision },
+    /// No hay navegador con el que preguntar.
+    NoSeAbre,
+}
+
+/// Una cola hacia uno de los lados, y cuántos octetos hay en ella sin escribir. La tiene quien los escribe.
+pub linear struct Cola { pub lineas: std.sync.Channel<str>, pub pesa: std.sync.Shared<std.sync.Atomic<u64>> }
+
+/// La otra punta de la cola, por donde mete cosas el centro.
+pub linear struct Boca { pub mete: std.sync.Sink<str>, pub pesa: std.sync.Shared<std.sync.Atomic<u64>> }
+
+priv fn cola_nueva() -> Cola { Cola { lineas: std.sync.Channel.unbounded<str>(), pesa: std.sync.Shared.new_atomic<u64>(0) } }
+
+priv fn boca_de(c: Cola) -> Boca { Boca { mete: c.lineas.sink(), pesa: c.pesa.share() } }
+
+priv fn suelta_boca(move b: Boca) {
+    let Boca { mete, pesa } = move b
+    std.sync.Sink.release(move mete)
+    std.sync.Shared.release_atomic(move pesa)
+}
+
+priv fn mete(b: Boca, linea: str) {
+    let _ = b.pesa.with { p => p.fetch_add(linea.len() + 1, std.sync.Ordering.SeqCst) }
+    // Si ya no hay nadie al otro lado, se pierde
+    if b.mete.send("$linea\n") is .Err(_) { ya_no_pesa(b.pesa, linea.len() + 1) }
+}
+
+priv fn pesa(p: std.sync.Shared<std.sync.Atomic<u64>>) -> u64 { p.with { x => x.load(std.sync.Ordering.SeqCst) } }
+
+priv fn ya_no_pesa(p: std.sync.Shared<std.sync.Atomic<u64>>, n: u64) { let _ = p.with { x => x.fetch_sub(n, std.sync.Ordering.SeqCst) } }
+
+/// Parte en líneas lo que ha llegado y se lo da al centro.
+priv fn reparte(mut f: mcp.LineFramer, trozo: [u8], centro: std.sync.Sink<Llega>, de_la_app: bool) {
+    let linea = std.bytes.Bytes.new()
+    let at: u64 = 0
+    loop {
+        match f.feed(trozo[at..], mut linea) {
+            .Line(n) => {
+                at += n
+                una_linea(centro, linea.view_of(), de_la_app)
+            },
+            .TooLong(n) => {
+                at += n
+                una_larga(centro, de_la_app)
+            },
+            .NeedMore => return,
+        }
+    }
+}
+
+/// Lo que quedaba sin acabar en salto de línea cuando se cerró.
+priv fn reparte_el_final(mut f: mcp.LineFramer, centro: std.sync.Sink<Llega>, de_la_app: bool) {
+    let linea = std.bytes.Bytes.new()
+    match f.finish_into(mut linea) {
+        .Line => una_linea(centro, linea.view_of(), de_la_app),
+        .TooLong => una_larga(centro, de_la_app),
+        .Empty => {},
+    }
+}
+
+priv fn una_linea(centro: std.sync.Sink<Llega>, l: [u8], de_la_app: bool) {
+    let linea = l.to_vec()
+    let _ = centro.send(if de_la_app { .DeLaApp { linea } } else { .DelPrograma { linea } })
+}
+
+priv fn una_larga(centro: std.sync.Sink<Llega>, de_la_app: bool) {
+    let _ = centro.send(if de_la_app { .LargaDeLaApp } else { .LargaDelPrograma })
+}
+
+/// Lee lo que manda la app hasta que se va. `pesa` es la cola hacia el programa.
+priv fn oye_a_la_app(centro: std.sync.Sink<Llega>, cola: std.sync.Shared<std.sync.Atomic<u64>>) needs { std.sys.Stdio, std.sys.Clock } {
+    let f = mcp.LineFramer.new(TOPE_MENSAJE) catch { mcp.Error { .. } => return }
+    let b = std.bytes.Bytes.new()
+    loop {
+        while pesa(cola) > TOPE_COLA { std.sys.Clock.sleep(std.time.millis(10)) }
+        b.clear()
+        let n = std.sys.Stdio.read_in_max(mut b, TROZO) catch { std.sys.IoError { .. } => 0 }
+        if n == 0 { break }
+        reparte(mut f, b.view_of(), centro, true)
+    }
+    reparte_el_final(mut f, centro, true)
+    let _ = centro.send(.SeFueLaApp)
+}
+
+/// Escribe a la app lo que hay en su cola. Es lo único que sale por la salida del programa.
+priv fn habla_a_la_app(c: Cola, centro: std.sync.Sink<Llega>) needs { std.sys.Stdio } {
+    let rota = false
+    loop {
+        let l = c.lineas.recv() catch { std.sync.ChannelClosed { .. } => return }
+        if !rota {
+            std.sys.Stdio.write_out_no_sigpipe(l) catch {
+                std.sys.IoError { .. } => {
+                    rota = true
+                    let _ = centro.send(.SeFueLaApp)
+                },
+            }
+        }
+        ya_no_pesa(c.pesa, l.len())
+    }
+}
+
+/// Lo que se le está escribiendo al programa, y desde qué octeto falta.
+priv struct AMedias { texto: str, at: u64 }
+
+/// Abre el programa y lleva y trae sus mensajes hasta que se cierra. `cola` es lo que hay para él, y `hacia_la_app`,
+/// lo que pesa lo que la app aún no ha leído.
+priv fn lleva_el_programa(orden: Vec<str>, cola: Cola, hacia_la_app: std.sync.Shared<std.sync.Atomic<u64>>, centro: std.sync.Sink<Llega>) needs { std.sys.Clock, std.sys.Process } {
+    let c = std.sys.command(orden[0])
+    c.args = [x.clone() for x in orden[1..]]
+    // Lo que escriba en su salida de errores va donde iba sin el testigo
+    let como = std.sys.SpawnOptions { stderr: .Inherit, ..std.sys.SpawnOptions.piped() }
+    let p = std.sys.spawn_io(c, como) catch {
+        std.sys.IoError { kind, .. } => {
+            let _ = centro.send(.NoArranca { porque: kind.message() })
+            return
+        },
+    }
+    let codigo = conversa(mut p, cola, hacia_la_app, centro)
+    if codigo is .Some(n) {
+        let _ = try p.close_exit()
+        let _ = centro.send(.SeCerro { codigo: n })
+    } else {
+        p.abort()
+        let _ = centro.send(.SeCerro { codigo: 1 })
+    }
+}
+
+/// Con qué número acabó, o `.None` si hay que cerrarlo a la fuerza.
+priv fn conversa(mut p: std.sys.IoChild, cola: Cola, hacia_la_app: std.sync.Shared<std.sync.Atomic<u64>>, centro: std.sync.Sink<Llega>) -> Option<u8> needs { std.sys.Clock, std.sys.Process } {
+    let f = mcp.LineFramer.new(TOPE_MENSAJE) catch { mcp.Error { .. } => return .None }
+    let b = std.bytes.Bytes.new()
+    let va = AMedias { texto: "", at: 0 }
+    let cerrada = false
+    let limite: u64 = 0
+    let ultima = std.sys.Clock.now()
+    loop {
+        if !cerrada && !escribe_un_poco(mut p, mut va, cola, mut ultima) {
+            // Con la entrada cerrada, un programa de MCP acaba solo
+            p.close_stdin()
+            cerrada = true
+            limite = std.sys.Clock.now() + PARA_ACABAR_NS
+        }
+        let ahora = std.sys.Clock.now()
+        if cerrada && ahora > limite { return .None }
+        if pesa(hacia_la_app) > TOPE_COLA {
+            std.sys.Clock.sleep(std.time.millis(10))
+            continue
+        }
+        // Cuando hay movimiento se mira muy a menudo; si no, menos, para no gastar batería
+        let espera = if va.at < va.texto.len() { MS } else if ahora - ultima < 2000 * MS { 3 * MS } else { 40 * MS }
+        b.clear()
+        let n = p.read_stdout_within(mut b, espera) catch {
+            std.sys.IoError { kind, .. } => {
+                if kind is .TimedOut | .WouldBlock || kind.is_interrupted() { continue }
+                0
+            },
+        }
+        if n == 0 { break }
+        ultima = std.sys.Clock.now()
+        reparte(mut f, b.view_of(), centro, false)
+    }
+    reparte_el_final(mut f, centro, false)
+    match p.wait_within(2000 * MS) catch { std.sys.IoError { .. } => .None } {
+        .Some(.Code { code }) => .Some(code),
+        .Some(_) => .Some(1),
+        .None => .None,
+    }
+}
+
+/// Escribe lo que quepa sin esperar. Dice que no cuando ya no hay nada más que mandarle.
+priv fn escribe_un_poco(mut p: std.sys.IoChild, mut va: AMedias, cola: Cola, mut ultima: u64) -> bool needs { std.sys.Clock } {
+    loop {
+        if va.at >= va.texto.len() {
+            // Se mira antes si está cerrada: lo que se metió antes de cerrarla todavía sale
+            let cerrada = cola.lineas.is_closed()
+            let l = cola.lineas.try_recv().ok() ?? return !cerrada
+            va = AMedias { texto: l, at: 0 }
+        }
+        let quedan: [u8] = va.texto
+        let n = p.write_some(quedan[va.at..]) catch {
+            std.sys.IoError { kind, .. } => {
+                if kind is .WouldBlock || kind.is_interrupted() { return true }
+                // Ya no lee: lo demás no se le puede dar
+                ya_no_pesa(cola.pesa, va.texto.len() - va.at)
+                va.at = va.texto.len()
+                return false
+            },
+        }
+        va.at += n
+        ya_no_pesa(cola.pesa, n)
+        ultima = std.sys.Clock.now()
+    }
+}

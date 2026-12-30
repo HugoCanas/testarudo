@@ -1,0 +1,159 @@
+/// Los hilos del testigo: uno oye a la app, otro le habla, otro lleva el programa, otro sirve la página y otro
+/// abre el navegador. Cada uno recibe lo suyo, y al acabar lo suelta.
+namespace testarudo.testigo
+
+priv linear struct HiloEntrada { centro: std.sync.Sink<Llega>, pesa: std.sync.Shared<std.sync.Atomic<u64>> }
+priv linear struct HiloSalida { cola: Cola, centro: std.sync.Sink<Llega> }
+priv linear struct HiloPrograma { orden: Vec<str>, cola: Cola, app: std.sync.Shared<std.sync.Atomic<u64>>, centro: std.sync.Sink<Llega> }
+priv linear struct HiloAbre { orden: Vec<str>, direcciones: std.sync.Channel<str>, centro: std.sync.Sink<Llega> }
+priv linear struct HiloPagina { sitio: Sitio, oye: std.os.Fd }
+
+priv fn suelta_entrada(move h: HiloEntrada) {
+    let HiloEntrada { centro, pesa } = move h
+    std.sync.Sink.release(move centro)
+    std.sync.Shared.release_atomic(move pesa)
+}
+
+priv fn suelta_cola(move c: Cola) {
+    let Cola { lineas, pesa } = move c
+    std.sync.Channel.release(move lineas)
+    std.sync.Shared.release_atomic(move pesa)
+}
+
+priv fn suelta_salida(move h: HiloSalida) {
+    let HiloSalida { cola, centro } = move h
+    suelta_cola(move cola)
+    std.sync.Sink.release(move centro)
+}
+
+priv fn suelta_programa(move h: HiloPrograma) {
+    let HiloPrograma { cola, app, centro, .. } = move h
+    suelta_cola(move cola)
+    std.sync.Shared.release_atomic(move app)
+    std.sync.Sink.release(move centro)
+}
+
+priv fn suelta_abre(move h: HiloAbre) {
+    let HiloAbre { direcciones, centro, .. } = move h
+    std.sync.Channel.release(move direcciones)
+    std.sync.Sink.release(move centro)
+}
+
+priv fn suelta_pagina(move h: HiloPagina) needs { std.sys.Net } {
+    let HiloPagina { sitio, oye } = move h
+    let Sitio { tablon, centro, .. } = move sitio
+    std.sync.Shared.release_mutex(move tablon)
+    std.sync.Sink.release(move centro)
+    std.sys.Net.close_quiet(move oye)
+}
+
+/// Abre el navegador cada vez que se le da una dirección.
+priv fn abre_lo_que_llegue(h: HiloAbre) needs { std.sys.Process } {
+    loop {
+        let d = h.direcciones.recv() catch { std.sync.ChannelClosed { .. } => return }
+        let c = std.sys.command(h.orden[0])
+        c.args = [x.clone() for x in h.orden[1..]]
+        c.args.push(d)
+        if !abre_el_navegador(c) { let _ = h.centro.send(.NoSeAbre) }
+    }
+}
+
+/// Sirve la página hasta que se cierra el testigo. Si el servidor se rompe, no hay donde preguntar: es que no.
+priv fn sirve(h: HiloPagina) needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random } {
+    let como = http.ServeOptions { max_conns: 32 }
+    provide { Pagina(h.sitio) } {
+        let r: Option<()> = try http.serve_on(h.oye, como, { _ => .Continue })
+        if r is .None { let _ = h.sitio.centro.send(.NoSeAbre) }
+    }
+}
+
+/// Cada una de estas abre su hilo y dice si se ha podido.
+priv fn lanza_entrada(mut hilos: Vec<std.sys.Thread<()>>, move h: HiloEntrada) -> bool needs { std.sys.Clock, std.sys.Stdio, std.sys.Threads } {
+    let r = std.sys.Thread.spawn(move h, { move h =>
+        oye_a_la_app(h.centro, h.pesa)
+        suelta_entrada(move h)
+    })
+    match move r {
+        .Ok(x) => {
+            hilos.push_linear(move x)
+            true
+        },
+        .Err(x) => {
+            let std.sys.Thread.SpawnError { arg, .. } = move x
+            suelta_entrada(move arg)
+            false
+        },
+    }
+}
+
+priv fn lanza_salida(mut hilos: Vec<std.sys.Thread<()>>, move h: HiloSalida) -> bool needs { std.sys.Stdio, std.sys.Threads } {
+    let r = std.sys.Thread.spawn(move h, { move h =>
+        habla_a_la_app(h.cola, h.centro)
+        suelta_salida(move h)
+    })
+    match move r {
+        .Ok(x) => {
+            hilos.push_linear(move x)
+            true
+        },
+        .Err(x) => {
+            let std.sys.Thread.SpawnError { arg, .. } = move x
+            suelta_salida(move arg)
+            false
+        },
+    }
+}
+
+priv fn lanza_programa(mut hilos: Vec<std.sys.Thread<()>>, move h: HiloPrograma) -> bool needs { std.sys.Clock, std.sys.Process, std.sys.Threads } {
+    let r = std.sys.Thread.spawn(move h, { move h =>
+        lleva_el_programa(h.orden, h.cola, h.app, h.centro)
+        suelta_programa(move h)
+    })
+    match move r {
+        .Ok(x) => {
+            hilos.push_linear(move x)
+            true
+        },
+        .Err(x) => {
+            let std.sys.Thread.SpawnError { arg, .. } = move x
+            suelta_programa(move arg)
+            false
+        },
+    }
+}
+
+priv fn lanza_abre(mut hilos: Vec<std.sys.Thread<()>>, move h: HiloAbre) -> bool needs { std.sys.Process, std.sys.Threads } {
+    let r = std.sys.Thread.spawn(move h, { move h =>
+        abre_lo_que_llegue(h)
+        suelta_abre(move h)
+    })
+    match move r {
+        .Ok(x) => {
+            hilos.push_linear(move x)
+            true
+        },
+        .Err(x) => {
+            let std.sys.Thread.SpawnError { arg, .. } = move x
+            suelta_abre(move arg)
+            false
+        },
+    }
+}
+
+priv fn lanza_pagina(mut hilos: Vec<std.sys.Thread<()>>, move h: HiloPagina) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Threads } {
+    let r = std.sys.Thread.spawn(move h, { move h =>
+        sirve(h)
+        suelta_pagina(move h)
+    })
+    match move r {
+        .Ok(x) => {
+            hilos.push_linear(move x)
+            true
+        },
+        .Err(x) => {
+            let std.sys.Thread.SpawnError { arg, .. } = move x
+            suelta_pagina(move arg)
+            false
+        },
+    }
+}

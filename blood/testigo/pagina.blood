@@ -1,0 +1,202 @@
+/// La página en la que se pregunta cuando la app no sabe hacerlo. Solo se abre en este ordenador y solo desde el
+/// testigo: hace falta la llave, y las respuestas solo valen si salen de la propia página.
+namespace testarudo.testigo
+
+/// Lo que comparten el centro, que pone las preguntas, y la página, que las enseña.
+pub struct Tablon {
+    /// Las preguntas que esperan, ya en JSON.
+    pub preguntas: str,
+    /// La última vez que la página las pidió: así se sabe si está abierta.
+    pub visto: u64,
+    /// Con esto se entra. Vale una sola vez, porque al abrir el navegador cualquiera puede ver la dirección.
+    pub codigo: str,
+}
+
+pub linear struct Sitio {
+    pub llave: str,
+    pub puerto: u16,
+    pub idioma: Idioma,
+    pub tablon: std.sync.Shared<std.sync.Mutex<Tablon>>,
+    pub centro: std.sync.Sink<Llega>,
+}
+
+const HTML: str = "text/html; charset=utf-8"
+
+pub layer Pagina(sitio: view Sitio): http.App needs { std.sys.Clock, std.sys.Random } {
+    /// Las direcciones se miran en `handle`, después de ver de dónde viene la petición.
+    fn routes(mut _b: http.RouterBuilder) fails { http.RouteConflict } {}
+
+    fn handle(mut req: http.Request) -> http.Response {
+        contesta_pagina(sitio, req).with_header("cache-control", "no-store").with_header("x-content-type-options", "nosniff").with_header("referrer-policy", "no-referrer")
+    }
+}
+
+priv fn contesta_pagina(s: Sitio, req: http.Request) -> http.Response needs { std.sys.Clock, std.sys.Random } {
+    let yo = "127.0.0.1:${s.puerto}"
+    // Una web de fuera puede hacer que su nombre lleve a este ordenador, pero no cambiar esta cabecera
+    if req.header("host") != .Some(yo.clone()) { return http.Response.empty(403) }
+    let origen = req.header("origin") ?? ""
+    if !origen.is_empty() && origen != "http://$yo" { return http.Response.empty(403) }
+    let ruta = la_ruta(req)
+    if req.method() is .Get {
+        if ruta == "/" { return la_pagina(s.idioma, "") }
+        if ruta.starts_with("/entra/") { return entra(s, ruta[7..]) }
+        if ruta != "/preguntas" { return http.Response.empty(404) }
+        if !trae_la_llave(s, req) { return http.Response.empty(403) }
+        let ahora = std.sys.Clock.now()
+        let l = s.tablon.with_mutex { t =>
+            t.visto = ahora
+            t.preguntas.clone()
+        }
+        return http.Response.text(200, l).with_content_type("application/json")
+    }
+    if !(req.method() is .Post) || ruta != "/contesta" { return http.Response.empty(404) }
+    // Al enviar algo, el navegador siempre dice desde qué página: sin eso no vale
+    if origen.is_empty() || !trae_la_llave(s, req) || req.header("content-type") != .Some("application/json") { return http.Response.empty(403) }
+    match respuesta_de(std.text.from_utf8_lossy(req.body_bytes())) {
+        .Some(r) => {
+            let _ = s.centro.send(.DeLaPagina { num: r.0, d: r.1 })
+            http.Response.empty(204)
+        },
+        .None => http.Response.empty(400),
+    }
+}
+
+priv fn la_ruta(req: http.Request) -> str {
+    let r: [u8] = req.rx.view_of()
+    let t = req.head.target
+    std.text.from_utf8_lossy(r[t.off.to_u64()..t.off.to_u64() + t.len.to_u64()])
+}
+
+/// Se tarda lo mismo acierte o no, para que no se pueda ir adivinando.
+priv fn trae_la_llave(s: Sitio, req: http.Request) -> bool { std.crypto.ct_eq(req.header("x-testigo") ?? "", s.llave) }
+
+/// `{"num": 3, "que": "si"}`. Lo que no se entienda no cuenta.
+priv fn respuesta_de(t: str) -> Option<(u64, Decision)> {
+    let v = testarudo.datos.lee_json(t)?
+    let n = dato(v, "num").as_u64()?
+    let d: Decision = match dato(v, "que").as_str() ?? "" {
+        "no" => .No,
+        "si" => .Si,
+        "siempre" => .Siempre,
+        _ => return .None,
+    }
+    .Some((n, d))
+}
+
+/// Entrar con el código de un solo uso: la página se lleva la llave, y el código deja de valer.
+priv fn entra(s: Sitio, codigo: str) -> http.Response needs { std.sys.Random } {
+    let vale = s.tablon.with_mutex { t =>
+        let si = !t.codigo.is_empty() && std.crypto.ct_eq(t.codigo, codigo)
+        if si { t.codigo = "" }
+        si
+    }
+    if vale { la_pagina(s.idioma, s.llave) } else { la_pagina(s.idioma, "") }
+}
+
+/// La página, con la llave dentro o sin ella. Nada de lo que se enseña en ella va escrito aquí: lo pide después,
+/// y lo pone como texto, nunca como HTML.
+priv fn la_pagina(i: Idioma, llave: str) -> http.Response needs { std.sys.Random } {
+    let azar = std.sys.Random.bytes(16) catch { std.os.Errno { .. } => return http.Response.empty(500) }
+    let marca = std.enc.hex_str(azar)
+    let frases = testarudo.js.de_textos([
+        di(i, "Aquí no hay nada que contestar ahora mismo. Puedes dejar esta página abierta.", "There is nothing to answer right now. You can leave this page open."),
+        di(i, "Lo que manda", "What it sends"),
+        di(i, "El testigo se ha cerrado. Ya puedes cerrar esta página.", "The witness has closed. You can close this page."),
+        di(i, "Esta página solo se abre desde el testigo. Espera a que vuelva a preguntar.", "This page only opens from the witness. Wait until it asks again."),
+        di(i, "Si no contestas en unos minutos, será que no.", "If you do not answer in a few minutes, it counts as a no."),
+        di(i, "pregunta", "asks"),
+    ]).encode()
+    let t = PLANTILLA.replace("@LENGUA@", di(i, "es", "en")).replace("@TITULO@", di(i, "El testigo", "The witness"))
+        .replace("@EXPLICA@", di(i, "Una IA quiere hacer algo en tu ordenador. No se hará hasta que tú contestes.", "An AI wants to do something on your computer. It will not happen until you answer."))
+        .replace("@MARCA@", marca).replace("@FRASES@", frases).replace("@LLAVE@", llave)
+    http.Response.text(200, t).with_content_type(HTML)
+        .with_header("content-security-policy", "default-src 'none'; script-src 'nonce-$marca'; style-src 'nonce-$marca'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+}
+
+/// Las preguntas como las lee la página.
+priv fn preguntas_escritas(i: Idioma, l: Vec<Pregunta>) -> str {
+    testarudo.js.de_lista([objeto([
+        ("num", std.json.Value.from_u64(p.num)),
+        ("titulo", .Str(p.titulo.clone())),
+        ("motivos", testarudo.js.de_textos(p.motivos)),
+        ("datos", .Str(p.datos.clone())),
+        ("opciones", testarudo.js.de_textos(opciones(i, p))),
+    ]) for p in l]).encode()
+}
+
+/// La orden que abre el navegador en cada sistema. Detrás va la dirección.
+priv fn orden_de_abrir() -> Vec<str> needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("TESTIGO_NAVEGADOR") is .Some(suya) { return [suya] }
+    match std.os.target() {
+        .MacOs => ["open"],
+        .Windows => ["rundll32.exe", "url.dll,FileProtocolHandler"],
+        _ => ["xdg-open"],
+    }
+}
+
+/// Si el navegador se ha podido abrir. Hay navegadores que no acaban hasta que se cierran: eso también es que sí.
+priv fn abre_el_navegador(c: std.sys.Command) -> bool needs { std.sys.Process } {
+    let como = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+    let p = std.sys.spawn_io(c, como) catch { std.sys.IoError { .. } => return false }
+    let acabo = p.wait_within(5000 * MS) catch { std.sys.IoError { .. } => .None }
+    let suelto = p.detach()
+    if move suelto is .Err(e) {
+        let std.sys.IoDetachError { child, .. } = move e
+        child.abort()
+        return false
+    }
+    match acabo {
+        .Some(x) => x is .Code { code: 0 },
+        .None => true,
+    }
+}
+
+const PLANTILLA: str = r#"<!DOCTYPE html>
+<html lang="@LENGUA@"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>@TITULO@</title>
+<style nonce="@MARCA@">
+:root { color-scheme: light dark; --linea: light-dark(#8a8f98, #7d838c); --aviso: light-dark(#8a3b00, #ffb27a); --foco: light-dark(#0b57d0, #a8c7fa); }
+body { font: 1.1rem/1.5 system-ui, sans-serif; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; }
+article { border: 1px solid var(--linea); border-radius: .75rem; padding: 1rem 1.25rem; margin: 1.5rem 0; }
+h1 { font-size: 1.4rem; } h2 { font-size: 1.3rem; margin: 0 0 .5rem; overflow-wrap: anywhere; }
+.motivo { color: var(--aviso); font-weight: 600; margin: .25rem 0; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 18rem; overflow: auto; border: 1px solid var(--linea); border-radius: .5rem; padding: .75rem; font-size: .95rem; }
+button { font: inherit; display: block; width: 100%; text-align: start; padding: .75rem 1rem; margin: .5rem 0; min-height: 3rem; border-radius: .5rem; border: 1px solid var(--linea); background: Canvas; color: CanvasText; cursor: pointer; overflow-wrap: anywhere; }
+button:first-of-type { font-weight: 700; } button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 3px solid var(--foco); outline-offset: 2px; }
+</style></head><body><main><h1>@TITULO@</h1><p id="explica">@EXPLICA@</p><p id="estado" role="status"></p><div id="preguntas"></div></main>
+<script nonce="@MARCA@">
+const FRASES = @FRASES@, QUE = ['no', 'si', 'siempre'], caja = document.getElementById('preguntas'), estado = document.getElementById('estado'), titulo = document.title, puestas = new Map();
+let llave = '@LLAVE@', fallos = 0;
+// La llave se queda en esta pestaña, y en la dirección no se ve
+if (llave) { sessionStorage.llave = llave; history.replaceState(null, '', '/'); } else llave = sessionStorage.llave ?? '';
+const di = (t) => { if (estado.textContent !== t) estado.textContent = t; }, nuevo = (que, t, clase) => { const e = document.createElement(que); e.textContent = t; if (clase) e.className = clase; return e; };
+function pon(p) {
+  const a = document.createElement('article'), h = nuevo('h2', p.titulo), id = `p${p.num}`, botones = p.opciones.map((t, i) => { const b = nuevo('button', t); b.type = 'button'; b.disabled = true; b.setAttribute('aria-describedby', id); b.onclick = () => contesta(p.num, QUE[i], botones); return b; });
+  h.id = id; a.setAttribute('aria-labelledby', id); a.append(h, ...p.motivos.map((m) => nuevo('p', m, 'motivo')), nuevo('p', `${FRASES[1]}:`), nuevo('pre', p.datos), ...botones, nuevo('p', FRASES[4])); a.querySelector('pre').tabIndex = 0;
+  // Un momento sin poder pulsar: así no se contesta sin querer a una pregunta que acaba de aparecer
+  setTimeout(() => { for (const b of botones) b.disabled = false; }, 700); caja.append(a); puestas.set(p.num, a);
+}
+async function contesta(num, que, botones) {
+  for (const b of botones) b.disabled = true;
+  const r = await fetch('/contesta', { method: 'POST', headers: { 'content-type': 'application/json', 'x-testigo': llave }, body: JSON.stringify({ num, que }) }).catch(() => null);
+  if (!r?.ok) for (const b of botones) b.disabled = false; else mira();
+}
+async function mira() {
+  const r = await fetch('/preguntas', { headers: { 'x-testigo': llave } }).catch(() => null);
+  if (!r) { if (++fallos > 2) { caja.replaceChildren(); puestas.clear(); document.title = titulo; di(FRASES[2]); } return; }
+  fallos = 0; if (!r.ok) { di(FRASES[3]); return; }
+  const l = await r.json(), estan = new Set(l.map((p) => p.num));
+  for (const [n, a] of puestas) if (!estan.has(n)) { a.remove(); puestas.delete(n); }
+  for (const p of l) if (!puestas.has(p.num)) pon(p);
+  di(l.length ? '' : FRASES[0]); document.title = l.length ? `(${l.length}) ${titulo} ${FRASES[5]}` : titulo;
+}
+if (llave) { mira(); setInterval(mira, 1000); } else { document.getElementById('explica').hidden = true; di(FRASES[3]); }
+</script></body></html>
+"#
+
+test "las respuestas de la página: lo que no se entiende no cuenta" {
+    assert respuesta_de(r#"{"num":3,"que":"si"}"#) == .Some((3, Decision.Si))
+    assert respuesta_de(r#"{"num":3,"que":"no"}"#) == .Some((3, Decision.No))
+    for mala in ["", "{}", "[]", r#"{"num":-1,"que":"si"}"#, r#"{"num":"3","que":"si"}"#, r#"{"num":3}"#, r#"{"num":3,"que":"SI"}"#] { assert respuesta_de(mala) is .None }
+}
