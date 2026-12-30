@@ -16,6 +16,10 @@ jobs:
       - name: Manos
         shell: bash
         run: node --test --test-concurrency=1 --test-reporter=spec manos-windows.test.mjs
+      - name: Instala
+        if: always()
+        shell: bash
+        run: node --test --test-concurrency=1 --test-reporter=spec instala.test.mjs actualiza.test.mjs
       - name: Grabadora
         if: always()
         continue-on-error: true
