@@ -120,7 +120,7 @@ export async function grabaVentanas({ carpeta, ajenos = [], frasea, cambia = () 
   }
   v = await conQue({ oye: (x) => {
     try {
-      if (x.que === 'mando') console.log('#mando', x.cual); if (x.que === 'mando') return x.cual === 'acaba' ? acaba() : g[x.cual](); // quita o pausa
+      if (x.que === 'mando') return x.cual === 'acaba' ? acaba() : g[x.cual](); // quita o pausa
       if (x.que === 'fin') return alFin?.(x.momento);
       if (x.que === 'roto') return avisa(x.dice);
       if (x.que === 'aviso' || x.que === 'mal') return process.env.TESTARUDO_CUENTA ? avisa(x.dice) : undefined; // tropezones de un momento: el paso siguiente sale igual
@@ -134,9 +134,9 @@ export async function grabaVentanas({ carpeta, ajenos = [], frasea, cambia = () 
     v, cierra: () => v.cierra(),
     /** Cómo ha quedado todo. Con las fotos ya hechas, se leen sus letras: para tapar lo que sea de alguien y para saber cómo se llama lo que se ha pulsado, si el programa no lo decía. */
     async fin() {
-      let tope; const m = await new Promise((ok) => { alFin = ok; tope = setTimeout(ok, 9000); v.manda('acaba'); }); clearTimeout(tope); console.log('#fin', !!m); suelta(); v.cierra();
+      let tope; const m = await new Promise((ok) => { alFin = ok; tope = setTimeout(ok, 9000); v.manda('acaba'); }); clearTimeout(tope); suelta(); v.cierra();
       const l = obra.acaba(), final = m ? { foto: readFileSync(m.foto), mide: m.mide, titulo: m.titulo, tapa: [], titulares: [] } : { titulo: '', tapa: [], titulares: [] }; if (m) rutas.set(final.foto, m.foto);
-      const conFoto = [...l, final].filter((e) => e.foto), leido = await leeFotos(conFoto.map((e) => rutas.get(e.foto))); console.log('#leido');
+      const conFoto = [...l, final].filter((e) => e.foto), leido = await leeFotos(conFoto.map((e) => rutas.get(e.foto)));
       conFoto.forEach((e, i) => {
         const r = leido[i]; e.tapa = deAlguien(r, e.mide, [...mios]);
         for (const p of e.pasos ?? []) {

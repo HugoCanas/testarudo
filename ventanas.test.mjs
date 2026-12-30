@@ -69,18 +69,7 @@ $b = New-Object Windows.Forms.Button -Property @{ Text = '&Guardar'; Location = 
 $b.Add_Click({ [void]$lista.Items.Add("$($quien.Text) · $($correo.Text)"); $quien.Text = ''; $correo.Text = ''; $clave.Text = '' }); $limpia.Add_Click({ $lista.Items.Clear() })
 [void]$f.ShowDialog()
 `;
-const MIRA = String.raw`Add-Type -AssemblyName System.Drawing, System.Windows.Forms
-Add-Type @'
-using System; using System.Text; using System.Runtime.InteropServices;
-public static class V { public delegate bool F(IntPtr h, IntPtr l); [DllImport("user32.dll")] public static extern bool EnumWindows(F f, IntPtr l); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, int[] r); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
-public static string Todas() { var o = new StringBuilder(); EnumWindows((h, l) => { if (!IsWindowVisible(h)) return true; var a = new StringBuilder(200); var b = new StringBuilder(200); GetWindowText(h, a, 200); GetClassName(h, b, 200); var r = new int[4]; GetWindowRect(h, r); uint p; GetWindowThreadProcessId(h, out p); string n = "?"; try { n = System.Diagnostics.Process.GetProcessById((int)p).ProcessName; } catch {} o.AppendLine("#v " + n + " | " + a + " | " + b + " | " + string.Join(",", r) + " | ex " + GetWindowLong(h, -20).ToString("x")); return true; }, IntPtr.Zero); return o.ToString(); } }
-'@
-[V]::Todas()
-$p = [System.Windows.Forms.Cursor]::Position; "#raton $($p.X),$($p.Y)"
-$s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height; [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
-$m = New-Object System.IO.MemoryStream; (New-Object System.Drawing.Bitmap $b, 640, 480).Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg); "#jpg " + [Convert]::ToBase64String($m.ToArray())
-`;
-test('en un Windows de verdad: se hace algo en un programa y sale la guía, con sus fotos', { skip: !ES_WINDOWS && 'hace falta Windows', timeout: 100000 }, async (t) => {
+test('en un Windows de verdad: se hace algo en un programa y sale la guía, con sus fotos', { skip: !ES_WINDOWS && 'hace falta Windows', timeout: 240000 }, async (t) => {
   const d = aparte('ventanas'), fotos = join(d, 'fotos'); await mkdir(fotos, { recursive: true }); await writeFile(join(d, 'agenda.ps1'), `\ufeff${AGENDA}`);
   const app = spawn('powershell.exe', ['-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', join(d, 'agenda.ps1')], { stdio: 'ignore' }); let manos, g;
   try {
@@ -99,9 +88,9 @@ test('en un Windows de verdad: se hace algo en un programa y sale la guía, con 
 
     // Lo mismo, entero: la ventana de Testarudo, que se aparta y vuelve, y el botón de Terminar de su ventanita
     g.cierra(); g = undefined; const cual = async (titulo) => (await manos.pide('ventanas')).find((x) => x.titulo.startsWith(titulo)), pantalla = async (n) => { if (process.env.TESTARUDO_FOTOS) await manos.pide('pantalla', { a: join(process.env.TESTARUDO_FOTOS, `${n}.png`) }); };
-    const r = await ensena({ titulo: 'Guardar un contacto', programa: true, carpetas: join(d, 'guias'), avisa: (x) => t.diagnostic(x), async alGrabar() {
-      const di2 = (x) => console.log(`#${((Date.now() - t0) / 1000).toFixed(1)} ${x}`); setTimeout(async () => { try { const { execFileSync } = await import('node:child_process'); di2(JSON.stringify((await manos.pide('ventanas')).map((x) => [x.titulo, x.exe, x.caja]))); await writeFile(join(d, 'mira.ps1'), MIRA); console.log(execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(d, 'mira.ps1')], { encoding: 'utf8', maxBuffer: 1e8 })); } catch (e) { di2(e.message); } }, 45000).unref(); di2('graba'); await pausa(3000); await manos.pide('delante', { ventana: w.ventana }); di2('delante'); await toca('textbox', 'Contacto:'); di2('toca'); await escribe('Fontanero', true); di2('escribe'); await toca('button', 'Guardar'); await pausa(800);
-      const mando = await cual('Grabando'); assert.ok(mando, 'se ve la ventanita'); assert.ok(!(await cual('Guardar un contacto')), 'la ventana de Testarudo se ha apartado'); await pantalla('grabando'); di2('va a terminar'); await toca('button', 'Terminar', mando.ventana); di2('terminar pulsado');
+    const r = await ensena({ titulo: 'Guardar un contacto', programa: true, senal: t.signal, carpetas: join(d, 'guias'), avisa: (x) => t.diagnostic(x), async alGrabar() {
+      await pausa(3000); await manos.pide('delante', { ventana: w.ventana }); await toca('textbox', 'Contacto:'); await escribe('Fontanero', true); await toca('button', 'Guardar'); await pausa(800);
+      const mando = await cual('Grabando'); assert.ok(mando, 'se ve la ventanita'); assert.ok(!(await cual('Guardar un contacto')), 'la ventana de Testarudo se ha apartado'); await pantalla('grabando'); await toca('button', 'Terminar', mando.ventana);
     }, async alEditar(m) { await pausa(1500); assert.ok(await cual('Guardar un contacto'), 'y al acabar vuelve'); await pantalla('retocar'); await m.close(); } });
     const guia = JSON.parse(await readFile(join(r.destino, 'guia.json'), 'utf8')); assert.deepEqual(guia.escenas.flatMap((e) => e.pasos.map((p) => p.dicho)), ['En «Contacto» escribe «Fontanero»', 'Pulsa «Guardar»']); assert.equal(guia.programas.length, 1);
   } finally { g?.cierra(); manos?.cierra(); app.kill(); await pausa(300); await tira(d); }

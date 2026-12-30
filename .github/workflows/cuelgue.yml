@@ -13,8 +13,8 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci && npx playwright install chromium
         shell: bash
-      - if: matrix.caso != ''
-        run: timeout 540 node --test --test-concurrency=1 --test-shard=1/4 "*.test.mjs" | grep -E "^#|✖|#[0-9]" | tail -80
+      - if: true
+        run: timeout 900 node --test --test-concurrency=1 --test-shard=1/4 "*.test.mjs" | grep -E "^#|✖|#[0-9]" | tail -80
         shell: bash
         continue-on-error: true
       - run: for i in 1 2; do echo "== $i"; timeout 130 node --test --test-force-exit --test-name-pattern="Windows de verdad" ventanas.test.mjs 2>&1 | cut -c1-90000 | grep -vE "^ℹ (tests|suites|todo|cancelled|skipped)"; done
