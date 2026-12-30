@@ -1,0 +1,52 @@
+/// Abrir la página en un puerto, y saber si en él ya hay un Testarudo de la misma persona.
+namespace testarudo.servicio
+
+/// Con `--puerto=0` lo elige el sistema. Dice dónde está y ya no acaba hasta que se cierra (Ctrl+C).
+priv fn abre(args: Vec<str>) -> u8
+    needs { http.Client, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.sys.Stdio }
+    fails { testarudo.js.Fallo, std.sys.IoError, std.os.Errno, http.RouteConflict } {
+    let .Some(pedido) = el_puerto(args) else {
+        std.sys.Stdio.eprintln(AYUDA)
+        return 2
+    }
+    let mio = std.sys.Env.var_non_empty("TESTARUDO_MIO") ?? ""
+    if mio.is_empty() { fail testarudo.js.Fallo { mensaje: "Falta decir en TESTARUDO_MIO en qué carpeta se guarda" } }
+    let suya = testarudo.servidor.llave(mio)?
+    // Solo para este ordenador: desde fuera no se llega
+    let oye = http.listen(pedido) catch {
+        e => {
+            if !es_mia(suya, pedido) { fail e }
+            std.sys.Stdio.write_out("Ya estaba abierto. ${la_pagina(suya, pedido)}\n")?
+            return 0
+        },
+    }
+    defer std.sys.Net.close_quiet(move oye)
+    let puerto = std.sys.Net.local_port(oye)?
+    std.sys.Stdio.write_out("Testarudo está en ${la_pagina(suya, puerto)}\nPara cerrarlo pulsa Ctrl+C.\n")?
+    let avisos = std.sys.Signals.open([.Int, .Term])?
+    defer avisos.close() ?? ()
+    let sitio = Donde { mio, llave: testarudo.servidor.llave_de(suya, "$puerto"), puerto }
+    provide { Casa(sitio) } { http.serve_on_signals(oye, avisos, http.ServeOptions { drain_ms: 500 }, { _ => .Continue })? }
+    0
+}
+
+priv fn la_pagina(suya: str, puerto: u16) -> str {
+    "http://127.0.0.1:$puerto/${testarudo.servidor.llave_de(suya, "$puerto")}/"
+}
+
+priv fn el_puerto(args: Vec<str>) -> Option<u16> {
+    if args.is_empty() { return .Some(0) }
+    if args.len() > 1 || !args[0].starts_with("--puerto=") { return .None }
+    let n = std.num.parse_u64(args[0][9..]) ?? 65536
+    if n < 65536 { .Some(n.to_u16()) } else { .None }
+}
+
+/// Se le manda algo al azar, y si es de la misma persona lo devuelve firmado con la misma llave. Así no se
+/// abre la página de otro programa que se haya puesto en ese puerto.
+pub fn es_mia(suya: str, puerto: u16) -> bool needs { http.Client, std.sys.Random } {
+    let azar = std.sys.Random.bytes(16) catch { std.os.Errno { .. } => return false }
+    let reto = std.enc.hex_str(azar)
+    let q = http.ClientRequest.get("http://127.0.0.1:$puerto/soy/$reto").with_timeout(http.ClientTimeout { total_ms: 3000 })
+    let .Some(r) = (try http.Client.execute(q.with_max_response_bytes(1000))).ok() else { return false }
+    std.crypto.ct_eq(r.body, testarudo.servidor.firma(suya, reto, "$puerto"))
+}
