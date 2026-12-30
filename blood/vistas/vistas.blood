@@ -1,0 +1,185 @@
+/// Lo que se ve dentro del chat: la guía paso a paso, lo que está roto con su foto, y si uno se puede fiar de
+/// algo. Cada función recibe lo que hay en el archivo guardado y devuelve solo lo que la pantalla necesita.
+namespace testarudo.vistas
+
+/// Un objeto con el nombre de la pantalla y el de su carpeta.
+priv fn empieza(vista: str, id: str) -> std.json.ObjectBuilder {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "vista", testarudo.js.de_texto(vista))
+    testarudo.js.pon(mut o, "id", testarudo.js.de_texto(id))
+    o
+}
+
+/// La guía de esa carpeta, para verla paso a paso. `pdf` es su PDF, si lo tiene, y `haz` es si Testarudo la
+/// sabe hacer solo.
+pub fn de_guia(g: std.json.Value, id: str, pdf: Option<str>, haz: bool) -> std.json.Value {
+    let o = empieza("guia", id)
+    testarudo.js.pon(mut o, "titulo", testarudo.datos.copia_de(g, "titulo"))
+    testarudo.js.pon(mut o, "que", testarudo.datos.si_es_cierto(g, "que"))
+    let pasos: Vec<std.json.Value> = []
+    for e in testarudo.datos.lista_de(g, "escenas") {
+        for x in testarudo.datos.lista_de(e, "pasos") { pasos.push(un_paso(e, x)) }
+    }
+    testarudo.js.pon(mut o, "pasos", testarudo.js.de_lista(move pasos))
+    testarudo.js.pon(mut o, "final", el_final(testarudo.datos.copia_de(g, "final")))
+    testarudo.js.pon(mut o, "pdf", testarudo.datos.o_nada(pdf))
+    let sabe = if haz { testarudo.js.de_logico(true) } else { testarudo.js.indefinido() }
+    testarudo.js.pon(mut o, "haz", move sabe)
+    o.finish()
+}
+
+priv fn un_paso(escena: std.json.Value, paso: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "dicho", testarudo.datos.copia_de(paso, "dicho"))
+    testarudo.js.pon(mut o, "foto", testarudo.datos.copia_de(escena, "foto"))
+    testarudo.js.pon(mut o, "caja", testarudo.datos.sin_null(paso, "caja"))
+    o.finish()
+}
+
+priv fn el_final(f: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "dicho", testarudo.datos.copia_de(f, "dicho"))
+    testarudo.js.pon(mut o, "foto", testarudo.datos.copia_de(f, "foto"))
+    o.finish()
+}
+
+/// Lo que ha salido en una revisión rápida.
+pub fn de_vistazo(v: std.json.Value, id: str) -> std.json.Value {
+    let o = empieza("informe", id)
+    testarudo.js.pon(mut o, "titulo", testarudo.datos.copia_de(v, "titulo"))
+    let donde = if testarudo.datos.cierto(v, "donde") {
+        testarudo.js.de_texto(testarudo.datos.sitio_de(testarudo.datos.escrito_de(v, "donde"), ""))
+    } else {
+        testarudo.datos.copia_de(v, "nombre")
+    }
+    testarudo.js.pon(mut o, "sitio", move donde)
+    let cosas = [un_aviso(a) for a in testarudo.datos.lista_de(v, "avisos")]
+    testarudo.js.pon(mut o, "cosas", testarudo.js.de_lista(move cosas))
+    o.finish()
+}
+
+const MAX_SITIOS: u64 = 8
+const MAX_FOTOS: u64 = 3
+
+/// Un aviso, con los primeros sitios donde pasa y las primeras fotos.
+priv fn un_aviso(a: std.json.Value) -> std.json.Value {
+    let donde: Vec<std.json.Value> = []
+    let fotos: Vec<std.json.Value> = []
+    for s in testarudo.datos.lista_de(a, "sitios") {
+        if donde.len() < MAX_SITIOS { donde.push(un_sitio(s)) }
+        if fotos.len() < MAX_FOTOS && testarudo.datos.cierto(s, "foto") {
+            fotos.push(testarudo.datos.copia_de(s, "foto"))
+        }
+    }
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "que", testarudo.datos.copia_de(a, "que"))
+    testarudo.js.pon(mut o, "roto", testarudo.js.de_logico(testarudo.datos.cierto(a, "roto")))
+    testarudo.js.pon(mut o, "porque", testarudo.datos.copia_de(a, "porque"))
+    testarudo.js.pon(mut o, "arreglo", testarudo.datos.copia_de(a, "arreglo"))
+    testarudo.js.pon(mut o, "sitios", testarudo.js.de_lista(move donde))
+    testarudo.js.pon(mut o, "fotos", testarudo.js.de_lista(move fotos))
+    o.finish()
+}
+
+/// Quién y qué dice, y en qué página si no es la principal.
+priv fn un_sitio(s: std.json.Value) -> std.json.Value {
+    let trozos = [testarudo.datos.escrito_de(s, k) for k in ["quien", "dice"] if testarudo.datos.cierto(s, k)]
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "dice", testarudo.js.de_texto(con_mayuscula(std.text.join(trozos, ": "))))
+    let en_la_principal = (testarudo.datos.texto_de(s, "pagina") ?? "") == "/"
+    let pagina = if en_la_principal { testarudo.js.indefinido() } else { testarudo.datos.copia_de(s, "pagina") }
+    testarudo.js.pon(mut o, "pagina", move pagina)
+    o.finish()
+}
+
+/// El texto con la primera letra en mayúscula, si empieza por una letra.
+priv fn con_mayuscula(t: str) -> str {
+    let primera = ""
+    for c: u32 in t.chars() {
+        if !testarudo.js.es_letra(c) { return t.clone() }
+        testarudo.js.pon_letra(mut primera, c)
+        break
+    }
+    "${testarudo.js.mayusculas(primera)}${t[primera.len()..]}"
+}
+
+/// Si uno se puede fiar de un mensaje o de una web, con sus pruebas y qué hacer.
+pub fn de_fio(r: std.json.Value, id: str) -> std.json.Value fails { testarudo.js.Fallo } {
+    let abiertas = testarudo.datos.lista_de(r, "abiertas")
+    let con_foto = abiertas.find { x => testarudo.datos.cierto(x, "movil") || testarudo.datos.cierto(x, "pc") }
+    let o = empieza("fio", id)
+    testarudo.js.pon(mut o, "es", testarudo.datos.copia_de(r, "que"))
+    testarudo.js.pon(mut o, "titulo", testarudo.datos.copia_de(r, "titulo"))
+    testarudo.js.pon(mut o, "sitio", el_sitio_abierto(r, con_foto)?)
+    testarudo.js.pon(mut o, "consejos", testarudo.datos.copia_de(r, "consejos"))
+    let cosas = [un_hecho(h) for h in testarudo.datos.lista_de(r, "hechos")]
+    testarudo.js.pon(mut o, "cosas", testarudo.js.de_lista(move cosas))
+    let foto = match con_foto {
+        .Some(x) => testarudo.datos.copia_de(x, if testarudo.datos.cierto(x, "movil") { "movil" } else { "pc" }),
+        .None => testarudo.js.indefinido(),
+    }
+    testarudo.js.pon(mut o, "foto", move foto)
+    testarudo.js.pon(mut o, "nota", la_nota(r, abiertas))
+    o.finish()
+}
+
+/// El sitio al que lleva de verdad el primer enlace, o el que pone si no se ha abierto.
+priv fn el_sitio_abierto(r: std.json.Value, abierta: Option<std.json.Value>) -> std.json.Value
+    fails { testarudo.js.Fallo } {
+    let enlaces = testarudo.datos.lista_de(r, "enlaces")
+    if enlaces.is_empty() || !testarudo.datos.es_cierto(enlaces[0]) { return testarudo.js.indefinido() }
+    let u = testarudo.datos.escrito(enlaces[0])
+    if abierta is .Some(x) && testarudo.datos.texto_de(x, "final") is .Some(f) { u = f }
+    match testarudo.datos.direccion(u) {
+        .Some(x) => testarudo.js.de_texto(x.host),
+        .None => fail testarudo.js.Fallo { mensaje: "Invalid URL" },
+    }
+}
+
+priv fn un_hecho(h: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "dice", testarudo.datos.copia_de(h, "dice"))
+    testarudo.js.pon(mut o, "porque", testarudo.datos.si_es_cierto(h, "porque"))
+    testarudo.js.pon(mut o, "cita", testarudo.datos.copia_de(h, "cita"))
+    testarudo.js.pon(mut o, "peso", testarudo.datos.copia_de(h, "peso"))
+    o.finish()
+}
+
+/// Por qué no se ha abierto, si no se ha abierto.
+priv fn la_nota(r: std.json.Value, abiertas: Vec<std.json.Value>) -> std.json.Value {
+    if testarudo.datos.campo(r, "sinAbrir") is .Some(_) { return testarudo.datos.copia_de(r, "sinAbrir") }
+    match abiertas.find({ x => testarudo.datos.cierto(x, "para") || testarudo.datos.cierto(x, "cae") }) {
+        .Some(x) => testarudo.datos.copia_de(x, "cae"),
+        .None => testarudo.js.indefinido(),
+    }
+}
+
+/// Los fallos demostrados al usar una web.
+pub fn de_sesion(s: std.json.Value, id: str, titulo: str) -> std.json.Value {
+    let o = empieza("informe", id)
+    testarudo.js.pon(mut o, "titulo", testarudo.js.de_texto(titulo))
+    testarudo.js.pon(mut o, "sitio", testarudo.datos.copia_de(s, "nombre"))
+    let suyos = testarudo.datos.lista_de(s, "fallos")
+    let cosas = [un_fallo(f) for f in suyos if !testarudo.datos.cierto(f, "descartado")]
+    testarudo.js.pon(mut o, "cosas", testarudo.js.de_lista(move cosas))
+    o.finish()
+}
+
+priv fn un_fallo(f: std.json.Value) -> std.json.Value {
+    let porque = "Tendría que pasar esto: ${o_vacio(f, "esperado")}. Y pasa esto: ${o_vacio(f, "obtenido")}"
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "que", testarudo.datos.copia_de(f, "titulo"))
+    testarudo.js.pon(mut o, "roto", testarudo.js.de_logico(true))
+    testarudo.js.pon(mut o, "porque", testarudo.js.de_texto(porque))
+    testarudo.js.pon(mut o, "pasos", testarudo.datos.copia_de(f, "frases"))
+    testarudo.js.pon(mut o, "fotos", testarudo.js.de_textos(["${testarudo.datos.escrito_de(f, "archivo")}.png"]))
+    o.finish()
+}
+
+/// Lo que hay en ese campo, escrito; nada si no está.
+priv fn o_vacio(v: std.json.Value, clave: str) -> str {
+    match testarudo.datos.campo(v, clave) {
+        .Some(x) => testarudo.datos.escrito(x),
+        .None => "",
+    }
+}

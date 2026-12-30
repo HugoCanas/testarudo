@@ -10,6 +10,7 @@ pub fn grupo3(f: str, a: std.json.Value) -> Option<std.json.Value>
     match modulo {
         "servidor" => de_servidor(f, a)?,
         "reloj" => de_reloj(f, a)?,
+        "vistas" => de_vistas(f, a)?,
         _ => .None,
     }
 }
