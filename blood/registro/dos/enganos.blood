@@ -1,0 +1,69 @@
+/// Las funciones de enganos.mjs. Cada petición lleva una tanda de casos y, si no van en español, la tabla de frases.
+namespace testarudo.registro.dos
+
+pub fn de_enganos(f: str, a: std.json.Value) -> Option<std.json.Value>
+    fails { testarudo.js.MalPedido } {
+    let i = idioma_en(a, 1)
+    let l = tanda(a)
+    match f {
+        "enganos.dominioDe" => {
+            .Some(testarudo.js.de_textos([testarudo.enganos.dominio_de(testarudo.js.texto_en(x, 0)?) for x in l]))
+        },
+        "enganos.descifra" => {
+            .Some(testarudo.js.de_textos([testarudo.enganos.descifra(testarudo.js.texto_en(x, 0)?) for x in l]))
+        },
+        "enganos.esDentro" => {
+            let c = testarudo.enganos.Casa.new()
+            .Some(testarudo.js.de_lista([testarudo.js.de_logico(c.es_dentro(testarudo.js.texto_en(x, 0)?)) for x in l]))
+        },
+        "enganos.SIN_CASA" => .Some(testarudo.js.de_texto(testarudo.enganos.sin_casa())),
+        "enganos.MARCAS" => .Some(testarudo.js.de_lista([de_marca(m) for m in testarudo.enganos.marcas()])),
+        "enganos.deQuienEs" => {
+            let marcas = testarudo.enganos.marcas()
+            .Some(testarudo.js.de_lista([
+                testarudo.js.de_textos([m.nombre.clone() for m in marcas if testarudo.enganos.es_de(m, testarudo.js.texto_en(x, 0)?)])
+                for x in l
+            ]))
+        },
+        "enganos.miraDireccion" => {
+            let s = testarudo.enganos.Sitios.new()
+            .Some(testarudo.js.de_lista([
+                de_hechos(testarudo.enganos.mira_direccion(s, testarudo.js.texto_en(x, 0)?, i)) for x in l
+            ]))
+        },
+        _ => .None,
+    }
+}
+
+priv fn de_marca(m: testarudo.enganos.Marca) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "nombre", testarudo.js.de_texto(m.nombre))
+    testarudo.js.pon(mut o, "alias", testarudo.js.de_textos(m.alias))
+    testarudo.js.pon(mut o, "dominios", testarudo.js.de_textos(m.dominios))
+    testarudo.js.pon(mut o, "paises", testarudo.js.de_logico(m.paises))
+    testarudo.js.pon(mut o, "comun", testarudo.js.de_logico(m.comun))
+    o.finish()
+}
+
+priv fn de_hechos(l: Vec<testarudo.enganos.Hecho>) -> std.json.Value {
+    testarudo.js.de_lista([de_hecho(h) for h in l])
+}
+
+/// Un hecho, con sus claves en el mismo orden que en JavaScript.
+priv fn de_hecho(h: testarudo.enganos.Hecho) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "id", testarudo.js.de_texto(h.id))
+    if h.marca is .Some(m) { testarudo.js.pon(mut o, "marca", testarudo.js.de_texto(m)) }
+    if h.cuento { testarudo.js.pon(mut o, "cuento", testarudo.js.de_logico(true)) }
+    testarudo.js.pon(mut o, "peso", testarudo.js.de_texto(match h.peso {
+        .No => "no",
+        .Ojo => "ojo",
+        .Bien => "bien",
+        .Dato => "dato",
+    }))
+    testarudo.js.pon(mut o, "dice", testarudo.js.de_texto(h.dice))
+    testarudo.js.pon(mut o, "porque", testarudo.js.de_texto(h.porque))
+    if h.cita is .Some(c) { testarudo.js.pon(mut o, "cita", testarudo.js.de_texto(c)) }
+    if h.donde is .Some(d) { testarudo.js.pon(mut o, "donde", testarudo.js.de_texto(d)) }
+    o.finish()
+}

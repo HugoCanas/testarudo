@@ -1,0 +1,25 @@
+/// Unas pocas trampas y unas pocas webs honradas. La prueba de verdad es la comparación (casos/enganos.mjs).
+namespace testarudo.enganos
+
+/// Si entre lo que se dice de esa dirección está eso.
+priv fn sale(url: str, id: str) -> bool {
+    for h in mira_direccion(Sitios.new(), url, testarudo.dicho.Idioma.tal_cual()) { if h.id == id { return true } }
+    false
+}
+
+test "reconoce las direcciones que imitan a otra" {
+    assert sale("https://correos.es.paquete-id.top/pago", "delante")
+    assert sale("https://www.paypa1.com/", "imita")
+    assert sale("https://www.bbva.es@evil.com/login", "arroba")
+}
+
+test "deja en paz a las honradas" {
+    assert sale("https://www.bbva.es/personas", "suya")
+    assert !sale("https://www.telegraph.co.uk/", "imita")
+}
+
+test "lo cifrado se lee, y lo de casa se reconoce entero" {
+    assert descifra("xn--maana-pta.es") == "mañana.es"
+    assert Casa.new().es_dentro("192.168.1.1")
+    assert !Casa.new().es_dentro("10.pagos.top")
+}

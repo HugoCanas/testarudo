@@ -1,0 +1,200 @@
+/// Lo que dice una dirección por sí sola, sin abrirla.
+namespace testarudo.enganos
+
+/// Lo que hace falta para mirar direcciones. Prepararlo cuesta más que usarlo: se hace una vez.
+pub struct Sitios {
+    pub marcas: Vec<Marca>
+    pub casa: Casa
+    /// Donde cualquiera pone un formulario o una carpeta
+    priv de_cualquiera: testarudo.js.Regla
+    /// Palabras que se parecen a una marca sin quererlo
+    priv no_es: testarudo.js.Regla
+    /// Lo que acompaña al nombre de una marca en las trampas
+    priv trampa: testarudo.js.Regla
+}
+
+pub fn Sitios.new() -> Sitios {
+    Sitios {
+        marcas: marcas(),
+        casa: Casa.new(),
+        de_cualquiera: testarudo.js.regla(r"^((sites|docs|drive|script|forms)\.google\.com|forms\.gle|forms\.(office|microsoft)\.com|[\w-]+\.sharepoint\.com|onedrive\.live\.com|1drv\.ms|(www\.)?dropbox\.com|t\.me|wa\.me|discord\.gg|[\w.-]+\.(typeform|jotform|canva|notion|zohopublic|hubspotpagebuilder|mystrikingly|myshopify|s3\.amazonaws)\.(com|site|eu)|storage\.googleapis\.com|(www\.)?(canva|jotform|tally)\.(com|so)|linktr\.ee|telegra\.ph)$$", ""),
+        no_es: testarudo.js.regla(r"^(correo|corres|orang|oranges|sant|visas|visat|amazonas|applet|apples|steams|steamy|teams|google|telegrama|telegraf|instagrama|bookings|cooking|looking|nike|disneys|adobes|discos|discord|disco)$$", ""),
+        trampa: testarudo.js.regla(r"pago|paquete|envio|entrega|login|acceso|cliente|segur|verif|soporte|support|secure|account|cuenta|tasa|aduana|multa|update|track|pay|bill", ""),
+    }
+}
+
+/// Una dirección, con lo que se mira de ella.
+priv struct Nombre {
+    /// Como se lee
+    priv host: str
+    /// De quién es
+    priv d: str
+    /// El sitio gratis en el que está
+    priv libre: Option<str>
+    /// Las palabras que no son el final
+    priv trozos: Vec<str>
+    /// Las mismas, en una frase
+    priv pega: str
+}
+
+priv fn nombre_de(hostname: str) -> Nombre {
+    let host = descifra(testarudo.js.minusculas(hostname))
+    let libre = sitio_gratis(host)
+    let cola = if libre is .Some(g) { parte(g, ".").len() } else { 1 }
+    let partes = parte(host, ".")
+    let delante: Vec<str> = [x.clone() for x in partes.slice(0, partes.len() - cola)]
+    let trozos: Vec<str> = []
+    for x in delante { for t in parte(x, "-") { if !t.is_empty() { trozos.push(t.clone()) } } }
+    let pega = std.text.join(delante, " ").replace("-", " ")
+    let d = dominio_de(host)
+    Nombre { host, d, libre, trozos, pega }
+}
+
+/// Si el nombre lleva dentro el de la marca, entero.
+priv fn la_nombra(m: Marca, n: Nombre) -> bool {
+    for a in m.alias {
+        if testarudo.dicho.lleva(n.pega, a) || (a.len() > 3 && n.trozos.contains(a.replace(" ", ""))) { return true }
+    }
+    false
+}
+
+/// Si alguna palabra del nombre se parece a la marca, sin serlo.
+priv fn Sitios.la_imita(s: Sitios, m: Marca, n: Nombre) -> bool {
+    for a in m.alias {
+        let x = a.replace(" ", "")
+        if x.len() < 4 { continue }
+        for t in n.trozos {
+            if t == x || s.no_es.prueba(t) { continue }
+            if igualado(t) == igualado(x) && !testarudo.js.es_cifra(t.byte(0).to_u32()) { return true }
+            if x.len() > 5 && casi_igual(como_se_lee(t), x) { return true }
+        }
+    }
+    false
+}
+
+/// Si se lee igual que la marca, y no solo parecido.
+priv fn esta_calcada(m: Marca, n: Nombre) -> bool {
+    for a in m.alias {
+        let suya = igualado(a.replace(" ", ""))
+        for t in n.trozos { if igualado(t) == suya { return true } }
+    }
+    false
+}
+
+/// La primera marca que tiene una dirección suya puesta delante, y cuál es.
+priv fn Sitios.la_de_delante(s: Sitios, host: str) -> Option<(str, str)> {
+    for m in s.marcas {
+        for x in m.dominios {
+            if host.starts_with("$x.") && !es_de(m, host) { return .Some((m.nombre.clone(), x.clone())) }
+        }
+    }
+    .None
+}
+
+/// Todo lo que se ve en una dirección. Si no es una dirección, nada.
+pub fn mira_direccion(s: Sitios, url: str, i: testarudo.dicho.Idioma) -> Vec<Hecho> {
+    let u = match try testarudo.dicho.direccion(url) {
+        .Ok(u) => u,
+        .Err(_) => return [],
+    }
+    let n = nombre_de(u.host)
+    let l: Vec<Hecho> = []
+    if !u.usuario.is_empty() {
+        l.push(Hecho {
+            id: "arroba", peso: .No, dice: i.con_uno("Lo que va antes de la @ es un señuelo: la dirección de verdad es {0}", n.d), porque: i.di("Se usa para que parezca otra página. Casi nadie lo hace de buena fe."),
+        })
+    }
+    mira_marcas(s, n, i, mut l)
+    mira_sitio(s, u, n, i, mut l)
+    if !s.de_cualquiera.prueba(n.host) {
+        for m in s.marcas {
+            if !es_de(m, n.host) { continue }
+            l.push(Hecho {
+                id: "suya", marca: .Some(m.nombre.clone()), peso: .Bien, dice: i.con("La dirección sí es de {0} ({1})", [m.nombre.clone(), n.d.clone()]),
+            })
+            break
+        }
+    }
+    for k in 0..l.len() { l[k].donde = .Some(n.d.clone()) }
+    l
+}
+
+/// Si se hace pasar por una marca: porque la pone delante, porque la imita o porque la lleva en el nombre.
+priv fn mira_marcas(s: Sitios, n: Nombre, i: testarudo.dicho.Idioma, mut l: Vec<Hecho>) {
+    let delante = s.la_de_delante(n.host)
+    if delante is .Some((marca, suya)) {
+        l.push(Hecho {
+            id: "delante", marca: .Some(marca.clone()), peso: .No, dice: i.con("Empieza por {0} para que piques, pero es de {1}", [suya.clone(), n.d.clone()]),
+            porque: i.di("Lo que manda es el final. Lo de delante lo pone quien quiere."),
+        })
+    }
+    let de_cualquiera = s.de_cualquiera.prueba(n.host)
+    let es_suya = false
+    let aparece: Option<u64> = .None
+    for k in 0..s.marcas.len() {
+        let m = s.marcas[k]
+        if es_de(m, n.host) {
+            es_suya = true
+        } else if aparece is .None && la_nombra(m, n) {
+            aparece = .Some(k)
+        }
+    }
+    // En un sitio donde cualquiera pone lo suyo, que la dirección sea de Google no dice nada
+    if es_suya && !de_cualquiera { return }
+    if aparece is .Some(k) {
+        if delante is .None { l.push(la_lleva(s, s.marcas[k], n, i)) }
+        return
+    }
+    if de_cualquiera { return }
+    for k in 0..s.marcas.len() {
+        if s.la_imita(s.marcas[k], n) {
+            l.push(la_calca(s.marcas[k], n, i))
+            return
+        }
+    }
+}
+
+priv fn la_calca(m: Marca, n: Nombre, i: testarudo.dicho.Idioma) -> Hecho {
+    let calcada = esta_calcada(m, n)
+    let frase = if calcada { "{0} imita el nombre de {1} cambiando alguna letra" } else { "{0} se parece mucho al nombre de {1}, pero no lo es" }
+    Hecho {
+        id: "imita", marca: .Some(m.nombre.clone()), peso: if calcada { .No } else { .Ojo },
+        dice: i.con(frase, [n.d.clone(), m.nombre.clone()]),
+        porque: i.con("La de {0} es {1}.", [m.nombre.clone(), m.dominios[0].clone()]),
+    }
+}
+
+priv fn la_lleva(s: Sitios, m: Marca, n: Nombre, i: testarudo.dicho.Idioma) -> Hecho {
+    Hecho {
+        id: "lleva", marca: .Some(m.nombre.clone()), peso: if m.comun && !s.trampa.prueba(n.pega) { .Dato } else { .Ojo },
+        dice: i.con("Lleva el nombre de {0}, pero {1} no es suya", [m.nombre.clone(), n.d.clone()]),
+        porque: i.con("La de {0} es {1}. Lo que manda es el final, {2}: lo de delante lo pone quien quiere.", [m.nombre.clone(), m.dominios[0].clone(), n.d.clone()]),
+    }
+}
+
+/// Lo demás: si son números, si es de un sitio gratis, si está acortada y si viaja sin proteger.
+priv fn mira_sitio(s: Sitios, u: testarudo.dicho.Direccion, n: Nombre, i: testarudo.dicho.Idioma, mut l: Vec<Hecho>) {
+    let de_casa = s.casa.es_dentro(n.host)
+    if es_de_numeros(n.host) && !de_casa {
+        l.push(Hecho { id: "numeros", peso: .Ojo, dice: i.con_uno("En vez de un nombre tiene números: {0}", n.host), porque: i.di("Una empresa de verdad tiene su nombre en la dirección.") })
+    }
+    if s.donde_cualquiera(n) is .Some(sitio) {
+        l.push(Hecho { id: "gratis", peso: .Dato, dice: i.con_uno("Está hecha en un sitio donde cualquiera monta una página gratis ({0})", sitio), porque: i.di("Vale para un proyecto personal. Un banco, una tienda grande o la Administración tienen la suya.") })
+    }
+    if es_corta(n.d) { l.push(Hecho { id: "corta", peso: .Dato, dice: i.di("Es una dirección acortada: no se ve a dónde lleva hasta que se abre") }) }
+    if u.protocolo == "http:" && !de_casa {
+        l.push(Hecho { id: "insegura", peso: .Dato, dice: i.di("Lo que escribas ahí viaja sin proteger"), porque: i.di("La dirección empieza por http y no por https.") })
+    }
+}
+
+/// El sitio en el que cualquiera puede haberla hecho.
+priv fn Sitios.donde_cualquiera(s: Sitios, n: Nombre) -> Option<str> {
+    if n.libre is .Some(g) { return .Some(g.clone()) }
+    if !s.de_cualquiera.prueba(n.host) { return .None }
+    .Some(if n.host.starts_with("www.") { n.host[4..].clone() } else { n.host.clone() })
+}
+
+priv fn es_corta(d: str) -> bool {
+    for x in CORTAS { if d == x { return true } }
+    false
+}

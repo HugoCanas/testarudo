@@ -1,0 +1,75 @@
+/// Los nombres que se parecen a otro: «paypa1», «rnicrosoft» o «pаypal» con una letra rusa.
+namespace testarudo.enganos
+
+/// La letra corriente que parece cada una de estas.
+priv fn parece(c: u32) -> u32 {
+    match c {
+        'а' | 'α' | '4' => 'a',
+        'в' | '8' => 'b',
+        'с' => 'c',
+        'ԁ' => 'd',
+        'е' | 'ε' | '3' => 'e',
+        'ɡ' => 'g',
+        'һ' | 'н' => 'h',
+        'і' | 'ι' | 'ı' => 'i',
+        'ј' => 'j',
+        'к' | 'κ' => 'k',
+        'ӏ' | 'ł' | '1' => 'l',
+        'м' => 'm',
+        'ո' => 'n',
+        'о' | 'ο' | 'օ' | '0' => 'o',
+        'р' | 'ρ' => 'p',
+        'ԛ' => 'q',
+        'ѕ' | '5' => 's',
+        'т' | 'τ' | '7' => 't',
+        'υ' => 'u',
+        'ν' => 'v',
+        'ԝ' => 'w',
+        'х' => 'x',
+        'у' => 'y',
+        _ => c,
+    }
+}
+
+/// Lo que cree leer quien mira deprisa: `paypa1` es `paypal` y `rnicrosoft`, `microsoft`.
+priv fn como_se_lee(t: str) -> str {
+    let r = ""
+    for c: u32 in testarudo.js.minusculas(testarudo.js.sin_marcas(t)).chars() { testarudo.js.pon_letra(mut r, parece(c)) }
+    r.replace("rn", "m").replace("vv", "w")
+}
+
+/// Lo mismo, sin distinguir la i de la l.
+priv fn igualado(t: str) -> str { como_se_lee(t).replace("i", "l") }
+
+/// Las letras de un texto como las cuenta JavaScript, en trozos de 16 bits.
+priv fn en_trozos(s: str) -> Vec<u32> {
+    let l: Vec<u32> = []
+    for c: u32 in s.chars() {
+        if c > 0xffff {
+            l.push(0xd800 + ((c - 0x10000) >> 10))
+            l.push(0xdc00 + ((c - 0x10000) & 0x3ff))
+        } else {
+            l.push(c)
+        }
+    }
+    l
+}
+
+/// Si se pasa de una palabra a la otra cambiando, quitando, poniendo o dando la vuelta a una sola letra.
+priv fn casi_igual(una: str, otra: str) -> bool {
+    if una == otra { return false }
+    let a = en_trozos(una)
+    let b = en_trozos(otra)
+    let x = a.len()
+    let y = b.len()
+    if x > y + 1 || y > x + 1 { return false }
+    let i: u64 = 0
+    while i < x && i < y && a[i] == b[i] { i += 1 }
+    while x > i && y > i && a[x - 1] == b[y - 1] {
+        x -= 1
+        y -= 1
+    }
+    // Lo que queda en medio es lo distinto
+    if x + y - 2 * i < 3 { return true }
+    x - i == 2 && y - i == 2 && a[i] == b[i + 1] && a[i + 1] == b[i]
+}

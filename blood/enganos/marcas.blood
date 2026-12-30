@@ -1,0 +1,144 @@
+/// Las marcas por las que más se hacen pasar, y sus direcciones de verdad. La lista es la misma de enganos.mjs.
+namespace testarudo.enganos
+
+/// Una empresa o un organismo conocido.
+pub struct Marca {
+    pub nombre: str
+    /// Cómo la escribe la gente
+    pub alias: Vec<str>
+    pub dominios: Vec<str>
+    /// También es suyo su nombre con la terminación de cualquier país
+    pub paises: bool
+    /// Es una palabra corriente, y sola no dice nada
+    pub comun: bool
+}
+
+/// Nombre | cómo la escriben | sus direcciones | `*` si vale la de cualquier país y `~` si es una palabra corriente.
+const LISTA: [str; 90] = [
+    "Correos|correos,correos express|correos.es correos.com correosexpress.com correosexpress.es correosmarket.com|~",
+    "SEUR|seur|seur.com seur.es",
+    "MRW|mrw|mrw.es mrw.com",
+    "GLS|gls|gls-spain.es gls-spain.com gls-group.com gls-group.eu gls-pakete.de gls-info.nl",
+    "DHL|dhl|dhl.com|*",
+    "UPS|ups|ups.com|~",
+    "FedEx|fedex|fedex.com|*",
+    "la Agencia Tributaria|agencia tributaria,aeat,agenciatributaria|agenciatributaria.gob.es agenciatributaria.es aeat.es",
+    "la Seguridad Social|seguridad social,seguridadsocial,seg social|seg-social.es seg-social.gob.es",
+    "la DGT|dgt,direccion general de trafico|dgt.es dgt.gob.es",
+    "el SEPE|sepe|sepe.es sepe.gob.es",
+    "la Policía Nacional|policia nacional|policia.es policia.gob.es",
+    "la Guardia Civil|guardia civil,guardiacivil|guardiacivil.es",
+    "BBVA|bbva|bbva.com|*",
+    "Banco Santander|santander,banco santander,bancosantander|bancosantander.es santander.com|*",
+    "CaixaBank|caixabank,la caixa,lacaixa|caixabank.es caixabank.com caixabank.cat lacaixa.es",
+    "Banco Sabadell|sabadell,banco sabadell,bancosabadell,bancsabadell|bancsabadell.com bancosabadell.com grupbancsabadell.com",
+    "Bankinter|bankinter|bankinter.com bankinter.es",
+    "ING|ing|ing.com|*~",
+    "Unicaja|unicaja|unicajabanco.es unicaja.es",
+    "Kutxabank|kutxabank|kutxabank.es kutxabank.com",
+    "Ibercaja|ibercaja|ibercaja.es ibercaja.com",
+    "Abanca|abanca|abanca.com",
+    "Openbank|openbank|openbank.es openbank.com",
+    "Revolut|revolut|revolut.com revolut.me",
+    "Bizum|bizum|bizum.es bizum.com",
+    "Endesa|endesa|endesa.com endesaclientes.com endesa.es",
+    "Iberdrola|iberdrola|iberdrola.es iberdrola.com",
+    "Naturgy|naturgy|naturgy.es naturgy.com",
+    "Movistar|movistar|movistar.es movistar.com telefonica.com telefonica.es|*",
+    "Vodafone|vodafone|vodafone.com|*",
+    "Orange|orange|orange.com|*~",
+    "El Corte Inglés|el corte ingles,elcorteingles|elcorteingles.es elcorteingles.com elcorteingles.pt",
+    "Mercadona|mercadona|mercadona.es mercadona.com mercadona.pt",
+    "Carrefour|carrefour|carrefour.com|*",
+    "Lidl|lidl|lidl.com|*",
+    "Zara|zara|zara.com inditex.com|~",
+    "Decathlon|decathlon|decathlon.com|*",
+    "Ikea|ikea|ikea.com",
+    "MediaMarkt|mediamarkt,media markt|mediamarkt.com|*",
+    "Wallapop|wallapop|wallapop.com",
+    "Vinted|vinted|vinted.com|*",
+    "Renfe|renfe|renfe.com renfe.es",
+    "USPS|usps|usps.com",
+    "Royal Mail|royal mail,royalmail|royalmail.com",
+    "Evri|evri|evri.com",
+    "HMRC|hmrc|hmrc.gov.uk gov.uk",
+    "DVLA|dvla|gov.uk",
+    "NHS|nhs|nhs.uk|~",
+    "HSBC|hsbc|hsbc.com|*",
+    "Barclays|barclays|barclays.com barclays.co.uk",
+    "Lloyds|lloyds,lloydsbank|lloydsbank.com lloydsbank.co.uk lloydsbankinggroup.com|~",
+    "NatWest|natwest|natwest.com",
+    "Bank of America|bank of america,bankofamerica|bankofamerica.com bofa.com",
+    "E-ZPass|ezpass,e zpass|e-zpassny.com e-zpassiag.com ezpassnj.com ezpassva.com|~",
+    "IRS|irs|irs.gov|~",
+    "Chase|chase|chase.com|~",
+    "Wells Fargo|wells fargo,wellsfargo|wellsfargo.com",
+    "Microsoft|microsoft,office 365,microsoft 365,onedrive,outlook|microsoft.com microsoftonline.com live.com office.com office365.com outlook.com windows.com sharepoint.com azure.com msn.com bing.com skype.com xbox.com onedrive.com microsoft365.com cloud.microsoft windows.net aka.ms|*",
+    "Google|google,gmail|google.com gmail.com youtube.com withgoogle.com googlemail.com goo.gl g.co google.dev|*",
+    "Apple|apple,icloud,apple id|apple.com icloud.com me.com apple.co|~",
+    "Amazon|amazon,amazon prime|amazon.com amzn.to amzn.eu a.co primevideo.com amazon.jobs awsapps.com|*",
+    "LinkedIn|linkedin|linkedin.com lnkd.in",
+    "Facebook|facebook|facebook.com fb.com fb.me meta.com messenger.com",
+    "Instagram|instagram|instagram.com ig.me",
+    "WhatsApp|whatsapp|whatsapp.com wa.me whatsapp.net",
+    "Telegram|telegram|telegram.org t.me telegram.me",
+    "TikTok|tiktok|tiktok.com",
+    "Netflix|netflix|netflix.com netflix.net",
+    "Disney+|disney,disney plus,disneyplus|disneyplus.com disney.com|*",
+    "Spotify|spotify|spotify.com spotify.link",
+    "PayPal|paypal|paypal.com paypal.me paypalobjects.com",
+    "Visa|visa|visa.com|*~",
+    "Booking|booking,booking com|booking.com|~",
+    "Airbnb|airbnb|airbnb.com|*",
+    "eBay|ebay|ebay.com|*",
+    "AliExpress|aliexpress|aliexpress.com|*",
+    "Temu|temu|temu.com",
+    "Shein|shein|shein.com|*",
+    "Steam|steam,steamcommunity,steampowered|steampowered.com steamcommunity.com|~",
+    "Roblox|roblox|roblox.com",
+    "Discord|discord|discord.com discord.gg",
+    "Dropbox|dropbox|dropbox.com",
+    "DocuSign|docusign|docusign.com docusign.net|*",
+    "Adobe|adobe|adobe.com",
+    "Binance|binance|binance.com",
+    "Coinbase|coinbase|coinbase.com",
+    "MetaMask|metamask|metamask.io",
+    "ChatGPT|chatgpt,openai|chatgpt.com openai.com",
+    "Claude|claude,anthropic|claude.ai claude.com anthropic.com|~",
+]
+
+/// La lista, ya partida.
+pub fn marcas() -> Vec<Marca> { [una_marca(x) for x in LISTA] }
+
+priv fn una_marca(renglon: str) -> Marca {
+    let trozos: Vec<str> = []
+    for t in renglon.split("|") { trozos.push(t.clone()) }
+    let mas = if trozos.len() > 3 { trozos[3].clone() } else { "" }
+    Marca {
+        nombre: trozos[0].clone(),
+        alias: parte(trozos[1], ","),
+        dominios: parte(trozos[2], " "),
+        paises: mas.contains("*"),
+        comun: mas.contains("~"),
+    }
+}
+
+/// `s.split(por)`
+priv fn parte(s: str, por: str) -> Vec<str> { [t.clone() for t in s.split(por)] }
+
+/// Donde cualquiera monta una página gratis: el nombre de cada una va delante.
+const GRATIS: [str; 37] = [
+    "github.io", "gitlab.io", "pages.dev", "workers.dev", "web.app", "firebaseapp.com", "vercel.app", "netlify.app",
+    "blogspot.com", "wixsite.com", "weebly.com", "webflow.io", "herokuapp.com", "glitch.me", "replit.app",
+    "onrender.com", "wordpress.com", "my.canva.site", "notion.site", "framer.website", "framer.app", "lovable.app",
+    "bolt.host", "base44.app", "duckdns.org", "ngrok-free.app", "ngrok.io", "trycloudflare.com", "r2.dev",
+    "azurewebsites.net", "square.site", "godaddysites.com", "carrd.co", "strikingly.com", "jimdosite.com",
+    "surge.sh", "fly.dev",
+]
+
+/// Las que acortan direcciones, y no dejan ver a dónde se va.
+const CORTAS: [str; 23] = [
+    "bit.ly", "t.co", "tinyurl.com", "goo.gl", "ow.ly", "is.gd", "cutt.ly", "rebrand.ly", "s.id", "shorturl.at",
+    "rb.gy", "t.ly", "acortar.link", "n9.cl", "buff.ly", "soo.gd", "qrco.de", "v.gd", "tiny.cc", "bl.ink",
+    "short.io", "lnkd.in", "urlz.fr",
+]
