@@ -39,6 +39,14 @@ pub fn Ficha.mira(o: Ficha, clave: str) -> Option<view std.json.Value> {
     }
 }
 
+/// `o[clave]`, con la marca de `undefined` si no está: para copiarlo tal cual a otro sitio.
+pub fn Ficha.tal_cual(o: Ficha, clave: str) -> std.json.Value {
+    match o.mira(clave) {
+        .Some(v) => v.to_owned(),
+        .None => testarudo.js.indefinido(),
+    }
+}
+
 /// `o[clave] = valor`: si ya estaba, en su sitio; si no, al final.
 pub fn Ficha.pon(mut o: Ficha, clave: str, move valor: std.json.Value) {
     match o.claves.find_index({ c => c == clave }) {

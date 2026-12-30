@@ -37,12 +37,23 @@ priv fn sitio_de_antes(l: Vec<testarudo.ficha.Ficha>, paso: testarudo.ficha.Fich
 }
 
 /// Si el paso solo le añade algo al último, que es en el mismo control, se lo pone y dice que sí.
-pub fn se_suma(mut u: testarudo.ficha.Ficha, paso: testarudo.ficha.Ficha, otra: bool) -> bool {
-    let accion = paso.texto("accion")
-    if accion == "tecla" && paso.texto("texto") == "Enter" && u.texto("accion") == "escribe" {
+priv fn se_suma(mut u: testarudo.ficha.Ficha, paso: testarudo.ficha.Ficha, otra: bool) -> bool {
+    if es_intro(paso) && u.texto("accion") == "escribe" {
         u.pon("intro", .Bool(true))
         return true
     }
+    otra_vez(mut u, paso, otra)
+}
+
+/// Si es pulsar la tecla Intro.
+pub fn es_intro(paso: testarudo.ficha.Ficha) -> bool {
+    paso.texto("accion") == "tecla" && paso.texto("texto") == "Enter"
+}
+
+/// Si es pulsar otra vez lo mismo, lo cuenta en el de antes y dice que sí. Con `otra` es que ha sido muy
+/// seguido: en algo que no es un botón, eso es un doble clic.
+pub fn otra_vez(mut u: testarudo.ficha.Ficha, paso: testarudo.ficha.Ficha, otra: bool) -> bool {
+    let accion = paso.texto("accion")
     let repite = u.texto("accion") == accion && (accion == "pulsa" || accion == "tecla")
     if !repite || !testarudo.ficha.igual_en(u, paso, "texto") { return false }
     if otra && paso.texto("en").starts_with("\"") {
