@@ -1,0 +1,213 @@
+/// Qué toca una llamada: los archivos, las webs, las personas y las órdenes que lleva en sus datos.
+namespace testarudo.testigo
+
+pub struct Cosas { pub rutas: Vec<str>, pub webs: Vec<str>, pub para: Vec<str>, pub orden: str }
+
+/// De cada clase se guardan como mucho estas, pero para decidir se miran todas: ver `Mirada`.
+const MUCHAS: u64 = 10
+
+/// Lo que se va encontrando al recorrer los datos. `peligro` es una orden metida dentro, como `DROP TABLE`.
+pub struct Mirada { pub cosas: Cosas, pub todas_las_rutas: Vec<str>, pub peligro: Option<Verbo> }
+
+priv fn mira_los_datos(v: std.json.Value) -> Mirada {
+    let m = Mirada { cosas: Cosas { rutas: [], webs: [], para: [], orden: "" }, todas_las_rutas: [], peligro: .None }
+    recorre(mut m, "", v)
+    m
+}
+
+/// Mira un dato y lo que lleve dentro. Lo de una lista cuenta con el nombre de la lista.
+priv fn recorre(mut m: Mirada, clave: str, v: std.json.Value) {
+    match v {
+        .Str { value } => apunta_texto(mut m, clave, value),
+        // `overwrite: true`, `delete: true`
+        .Bool { value } => if value { if verbo_del_nombre(clave) is .Some(x) { apunta_peligro(mut m, x) } },
+        .List { items } => for k in 0..items.len() { recorre(mut m, clave, items.get(k)) },
+        .Object { keys, values } => for k in 0..keys.len() { recorre(mut m, keys.get(k), values.get(k)) },
+        _ => {},
+    }
+}
+
+priv fn apunta_peligro(mut m: Mirada, v: Verbo) {
+    if v.clase == .Lee { return }
+    let gana = match m.peligro {
+        .Some(p) => v.clase > p.clase,
+        .None => true,
+    }
+    if gana { m.peligro = .Some(v.clone()) }
+}
+
+priv fn apunta_texto(mut m: Mirada, clave: str, t: str) {
+    let k = palabras_de(clave)
+    if es_orden(k) {
+        if m.cosas.orden.is_empty() { m.cosas.orden = t.clone() }
+        apunta_peligro(mut m, verbo_nuevo(.Ejecuta, "ejecutar", "ejecutó", "run", "ran"))
+    }
+    if orden_de_base_de_datos(t) is .Some(v) { apunta_peligro(mut m, v) }
+    if esta(["action", "operation", "op", "method", "accion", "mode"], ultima(k)) {
+        if verbo_del_nombre(t) is .Some(v) { apunta_peligro(mut m, v) }
+    }
+    let minuscula = testarudo.js.minusculas(testarudo.js.corta(t, 0, 8))
+    if minuscula.starts_with("http://") || minuscula.starts_with("https://") {
+        if m.cosas.webs.len() < MUCHAS { m.cosas.webs.push(t.clone()) }
+    } else if es_ruta(k, t) {
+        m.todas_las_rutas.push(de_direccion(t))
+        if m.cosas.rutas.len() < MUCHAS { m.cosas.rutas.push(de_direccion(t)) }
+    } else if es_persona(k) && m.cosas.para.len() < MUCHAS {
+        m.cosas.para.push(t.clone())
+    }
+}
+
+priv fn ultima(l: Vec<str>) -> str { if l.is_empty() { "" } else { l[l.len() - 1].clone() } }
+
+priv fn es_orden(k: Vec<str>) -> bool { esta(["command", "cmd", "script", "code", "shell", "sql", "comando", "codigo", "javascript", "expression"], ultima(k)) }
+
+priv fn es_persona(k: Vec<str>) -> bool { esta(["to", "para", "recipient", "recipients", "destinatario", "destinatarios", "cc", "bcc", "email", "phone", "telefono", "channel"], ultima(k)) }
+
+/// Si es una ruta de este ordenador: por cómo se llama el campo o por cómo empieza.
+priv fn es_ruta(k: Vec<str>, t: str) -> bool {
+    if t.is_empty() || t.len() > 4096 || t.contains("\n") { return false }
+    if t.starts_with("/") || t.starts_with("~") || t.starts_with("\\\\") || t.starts_with("file:") || t.starts_with("..") { return true }
+    // C:\ y C:/
+    if t.len() > 2 && t.byte(1) == ':' && (t.byte(2) == '\\' || t.byte(2) == '/') { return true }
+    if esta(["to", "from", "source", "destination", "src", "dst", "target", "origen", "destino"], ultima(k)) {
+        return (t.contains("/") || t.contains("\\")) && !t.contains("@")
+    }
+    k.any { p => esta(["path", "paths", "file", "files", "filename", "filepath", "dir", "directory", "folder", "ruta", "rutas", "archivo", "archivos", "carpeta", "fichero"], p) }
+}
+
+/// `file:///casa/a%20b.txt` es `/casa/a b.txt`.
+priv fn de_direccion(t: str) -> str {
+    if !t.starts_with("file://") { return t.clone() }
+    let r: str = t[7..].clone()
+    if r.starts_with("localhost/") { r = r[9..].clone() }
+    testarudo.datos.descifra_todo(r) ?? r
+}
+
+/// Una orden de base de datos que cambia algo, aunque vaya en una herramienta que dice que solo mira.
+priv fn orden_de_base_de_datos(t: str) -> Option<Verbo> {
+    let l = palabras_de(testarudo.js.corta(testarudo.js.recorta(t), 0, 200))
+    if l.len() < 2 { return .None }
+    let par = "${l[0]} ${l[1]}"
+    match par {
+        "delete from" | "drop table" | "drop database" | "drop schema" | "drop index" | "drop view" | "truncate table" => return verbo_serio("delete"),
+        "insert into" | "alter table" | "create table" | "replace into" | "merge into" => return verbo_de("update"),
+        _ => {},
+    }
+    if l[0] == "update" && esta(l, "set") { return verbo_de("update") }
+    // «WITH x AS (…) DELETE FROM» o dos órdenes seguidas
+    if t.contains(";") || l[0] == "with" || l[0] == "select" {
+        for k in 1..l.len() - 1 {
+            if (l[k] == "delete" && l[k + 1] == "from") || (l[k] == "drop" && l[k + 1] == "table") { return verbo_serio("delete") }
+        }
+    }
+    .None
+}
+
+/// Los sitios donde se guardan llaves y contraseñas: también se pregunta para leerlos.
+priv fn es_delicado(ruta: str) -> bool {
+    let partes = testarudo.js.minusculas(ruta.replace("\\", "/")).split("/")
+    for p in partes {
+        let n = p.trim()
+        if n.starts_with(".env") || n.starts_with("id_rsa") || n.starts_with("id_ed25519") || n.starts_with("credentials") || n.starts_with("wallet") { return true }
+        if n.ends_with(".pem") || n.ends_with(".key") || n.ends_with(".kdbx") || n.ends_with(".p12") || n.ends_with(".pfx") { return true }
+        match n {
+            ".ssh" | ".gnupg" | ".aws" | ".azure" | ".kube" | ".docker" | ".netrc" | ".npmrc" | ".pypirc" | ".git-credentials" | ".testigo" | "shadow" | "keychains" | "login data" | "cookies" | "logins.json" | "key4.db" | "web data" => return true,
+            _ => {},
+        }
+    }
+    false
+}
+
+/// El último trozo de una ruta: `factura.pdf`.
+priv fn nombre_de(ruta: str) -> str {
+    let partes = ruta.replace("\\", "/").split("/")
+    let k = partes.len()
+    while k > 0 {
+        k -= 1
+        if !partes[k].trim().is_empty() { return partes[k].clone() }
+    }
+    ruta.clone()
+}
+
+/// La ruta entera y de verdad, sin `..` ni enlaces. `.None` si no se puede saber.
+priv fn ruta_de_verdad(ruta: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    let r = ruta.clone()
+    if r == "~" || r.starts_with("~/") {
+        r = "${std.sys.Env.var_non_empty("HOME") ?? return .None}${r[1..]}"
+    } else if r.starts_with("~") {
+        return .None
+    }
+    (try std.sys.Fs.resolve(r)).ok()
+}
+
+/// Si `ruta` está dentro de `carpeta`. Las dos, ya de verdad.
+priv fn dentro_de(carpeta: str, ruta: str) -> bool {
+    !carpeta.is_empty() && (ruta == carpeta || ruta.starts_with("$carpeta/") || ruta.starts_with("$carpeta\\"))
+}
+
+/// La carpeta para la que se puede ofrecer un «siempre»: la que tiene dentro todo lo que toca. No vale la raíz,
+/// ni la carpeta personal entera, ni una delicada.
+priv fn carpeta_ofrecida(rutas: Vec<str>) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    if rutas.is_empty() { return .None }
+    let primera = ruta_de_verdad(rutas[0])?
+    let es_carpeta = testarudo.datos.clase_de(primera) is .Some(.Dir)
+    let c = if es_carpeta { primera } else { (try std.path.parent(primera)).ok()? }
+    let casa = ruta_de_verdad("~") ?? ""
+    if es_delicado(c) || c.replace("\\", "/").split("/").len() < 3 || dentro_de(c, casa) { return .None }
+    if estan_dentro(c, rutas) { .Some(c) } else { .None }
+}
+
+/// Si todas las rutas están dentro de la carpeta. Una sola que no se sepa, y no.
+priv fn estan_dentro(carpeta: str, rutas: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Env } {
+    if rutas.is_empty() { return false }
+    for r in rutas {
+        let .Some(v) = ruta_de_verdad(r) else { return false }
+        if !dentro_de(carpeta, v) { return false }
+    }
+    true
+}
+
+priv fn mirada_de(t: str) -> Mirada { mira_los_datos(testarudo.datos.lee_json(t) ?? std.json.Value.Null) }
+
+test "saca lo que toca una llamada" {
+    let m = mirada_de(r#"{"path":"notas/a.txt","to":"ana@web.es","link":"https://web.es/x","edits":[{"file":"/b"}],"content":"hola"}"#)
+    assert m.cosas.rutas == ["notas/a.txt", "/b"]
+    assert m.cosas.para == ["ana@web.es"]
+    assert m.cosas.webs == ["https://web.es/x"]
+    assert m.peligro is .None
+    assert mirada_de(r#"{"source":"a/b","to":"c/d"}"#).cosas.rutas == ["a/b", "c/d"]
+    assert mirada_de(r#"{"uri":"file:///casa/a%20b.txt"}"#).cosas.rutas == ["/casa/a b.txt"]
+}
+
+test "una orden metida en los datos se ve" {
+    assert mirada_de(r#"{"query":"  DROP TABLE clientes"}"#).peligro is .Some(_)
+    assert mirada_de(r#"{"q":"select 1; delete from x"}"#).peligro is .Some(_)
+    assert mirada_de(r#"{"command":"ls"}"#).peligro is .Some(_)
+    assert mirada_de(r#"{"method":"DELETE"}"#).peligro is .Some(_)
+    assert mirada_de(r#"{"overwrite":true}"#).peligro is .Some(_)
+    assert mirada_de(r#"{"overwrite":false,"query":"cómo borrar una tabla"}"#).peligro is .None
+}
+
+test "los sitios delicados" {
+    assert es_delicado("/casa/ana/.ssh/config") && es_delicado("C:\\Users\\ana\\.env") && es_delicado("/x/llave.pem")
+    assert !es_delicado("/casa/ana/notas.txt") && !es_delicado("/casa/environment.md")
+}
+
+test "dentro de una carpeta, también con .. y con nombres que se parecen" {
+    assert dentro_de("/a/b", "/a/b/c") && dentro_de("/a/b", "/a/b")
+    assert !dentro_de("/a/b", "/a/bc") && !dentro_de("", "/a")
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("cosas")?
+        defer std.test.TempDir.close_quiet(move t)
+        let c = std.sys.Fs.resolve(t.path())?
+        std.sys.Fs.make_dir_all("$c/uno")?
+        std.sys.Fs.make_dir_all("$c/dos")?
+        std.sys.Fs.symlink("$c/dos", "$c/uno/enlace")?
+        assert estan_dentro("$c/uno", ["$c/uno/nuevo.txt"])
+        assert !estan_dentro("$c/uno", ["$c/uno/../dos/x"])
+        assert !estan_dentro("$c/uno", ["$c/uno/enlace/x"])
+        assert !estan_dentro("$c/uno", ["$c/uno/a", "/etc/hosts"])
+        assert carpeta_ofrecida(["$c/uno/a.txt"]) == .Some("$c/uno")
+        assert carpeta_ofrecida(["/a.txt"]) is .None
+    }
+}

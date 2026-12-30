@@ -1,0 +1,120 @@
+/// Tapar contraseñas, llaves y números de tarjeta antes de guardar o enseñar nada. No las pilla todas: solo las
+/// que están en un campo con nombre de secreto o tienen una forma conocida.
+namespace testarudo.testigo
+
+const TAPADO: str = "•••"
+/// Con textos más largos solo se mira el principio, y lo demás tampoco se guarda.
+const SE_MIRA: i64 = 4000
+
+/// Las formas conocidas. Hacer cada regla cuesta, así que se hacen una vez.
+pub struct Tapa { priv formas: Vec<testarudo.js.Regla>, priv tarjeta: testarudo.js.Regla }
+
+priv fn tapa_nueva() -> Tapa {
+    let formas: Vec<testarudo.js.Regla> = [
+        testarudo.js.regla(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*", ""),
+        testarudo.js.regla(r"\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}", ""),
+        testarudo.js.regla(r"\b(?:gh[pousr]_|github_pat_|glpat-|npm_|xox[abprs]-|hf_)[A-Za-z0-9_-]{10,}", ""),
+        testarudo.js.regla(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}", ""),
+        testarudo.js.regla(r"\bAIza[0-9A-Za-z_-]{30,}", ""),
+        testarudo.js.regla(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}[A-Za-z0-9_.-]*", ""),
+        testarudo.js.regla(r"\b(?:bearer|basic)\s+[A-Za-z0-9._~+\/=-]{12,}", "i"),
+        testarudo.js.regla(r"[^\s\/:@]+:[^\s\/@]+(?=@[\w.-]+)", ""),
+        testarudo.js.regla(r"(?:password|passwd|pwd|contrase[nñ]a|clave|secret|secreto|token|api[_-]?key)[\x22']?\s*[=:]\s*[^\s,;&]+", "i"),
+    ]
+    Tapa { formas, tarjeta: testarudo.js.regla(r"\b\d(?:[ -]?\d){12,18}\b", "") }
+}
+
+/// El texto con lo secreto tapado.
+priv fn tapado(t: Tapa, s: str) -> str {
+    let r = if s.len() > 4000 { testarudo.js.corta(s, 0, SE_MIRA) } else { s.clone() }
+    for f in t.formas { if f.prueba(r) { r = f.cambia_todo(r, TAPADO) } }
+    if !t.tarjeta.prueba(r) { return r }
+    let entero = r.clone()
+    t.tarjeta.cambia(entero, { h => if es_tarjeta(h.texto(entero)) { TAPADO } else { h.texto(entero) } })
+}
+
+/// Los números de tarjeta cumplen una cuenta (la de Luhn) que casi ningún otro número cumple.
+priv fn es_tarjeta(t: str) -> bool {
+    let suma: u64 = 0
+    let doble = false
+    let k = t.len()
+    while k > 0 {
+        k -= 1
+        let c = t.byte(k)
+        if c < 48 || c > 57 { continue }
+        let n = (c - 48).to_u64()
+        if doble { n = if n > 4 { n * 2 - 9 } else { n * 2 } }
+        suma += n
+        doble = !doble
+    }
+    suma % 10 == 0
+}
+
+/// Si un campo que se llama así guarda un secreto.
+priv fn es_secreto(clave: str) -> bool {
+    let l = palabras_de(clave)
+    let junto = std.text.join(l, "")
+    for t in ["password", "passwd", "passphrase", "contrasena", "secret", "apikey", "accesskey", "privatekey", "authorization", "credential", "credencial", "cardnumber", "numerotarjeta", "numerodetarjeta"] {
+        if junto.contains(t) { return true }
+    }
+    l.any { p => esta(["token", "clave", "pwd", "pass", "pin", "cvv", "cvc", "cookie", "cookies", "llave", "auth", "otp"], p) }
+}
+
+/// Los datos de una llamada como se guardan: sin secretos, con los textos cortados a `tope` letras y las listas
+/// largas resumidas.
+priv fn datos_tapados(t: Tapa, v: std.json.Value, tope: u64, i: Idioma) -> std.json.Value {
+    match v {
+        .Str { value } => .Str(recorte(i, tapado(t, value), testarudo.js.largo(value), tope)),
+        .List { items } => {
+            let l: Vec<std.json.Value> = []
+            for k in 0..items.len() {
+                if k == 20 {
+                    l.push(.Str(di(i, "… y ${items.len() - k} más", "… and ${items.len() - k} more")))
+                    break
+                }
+                l.push(datos_tapados(t, items.get(k), tope, i))
+            }
+            testarudo.js.de_lista(move l)
+        },
+        .Object { keys, values } => {
+            let o = std.json.object()
+            for k in 0..keys.len() {
+                if k == 40 {
+                    testarudo.js.pon(mut o, "…", .Str(di(i, "y ${keys.len() - k} más", "and ${keys.len() - k} more")))
+                    break
+                }
+                let suyo = if es_secreto(keys.get(k)) && !values.get(k).is_null() { std.json.Value.Str(TAPADO) } else { datos_tapados(t, values.get(k), tope, i) }
+                testarudo.js.pon(mut o, a_la_vista(keys.get(k), 80), suyo)
+            }
+            o.finish()
+        },
+        _ => v.clone(),
+    }
+}
+
+/// Los primeros `tope`, y cuántas letras faltan: que no se crea que está entero.
+priv fn recorte(i: Idioma, t: str, largo: u64, tope: u64) -> str {
+    let corto = testarudo.js.largo(t)
+    if corto <= tope && largo <= 4000 { return t.clone() }
+    let queda = std.num.min(corto, tope)
+    let mas = largo - std.num.min(largo, queda)
+    "${testarudo.js.corta(t, 0, queda.to_i64())}… ${di(i, "(y $mas letras más)", "(and $mas more characters)")}"
+}
+
+priv fn prueba_tapa(s: str) -> str { tapado(tapa_nueva(), s) }
+
+test "tapa lo que tiene forma de secreto" {
+    assert prueba_tapa("usa sk-abcdefghijklmnop1234 ya") == "usa ••• ya"
+    assert prueba_tapa("https://ana:perro1@web.es/x") == "https://•••@web.es/x"
+    assert prueba_tapa("password=perro1 y ya") == "••• y ya"
+    assert prueba_tapa("Authorization: Bearer abcdef123456789") == "Authorization: •••"
+    assert prueba_tapa("paga con 4111 1111 1111 1111 hoy") == "paga con ••• hoy"
+    assert prueba_tapa("pedido 1234567890123") == "pedido 1234567890123"
+    assert prueba_tapa("escribe a ana@web.es a las 10:32") == "escribe a ana@web.es a las 10:32"
+}
+
+test "tapa los campos con nombre de secreto, y no max_tokens" {
+    let v = std.json.Value.parse(r#"{"apiKey":"x","max_tokens":5,"dentro":[{"contraseña":"y"}],"pin":1234,"texto":"abcdef"}"#)?
+    assert datos_tapados(tapa_nueva(), v, 3, .Es).encode()
+        == r#"{"apiKey":"•••","max_tokens":5,"dentro":[{"contraseña":"•••"}],"pin":"•••","texto":"abc… (y 3 letras más)"}"#
+}

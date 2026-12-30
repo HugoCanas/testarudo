@@ -1,0 +1,86 @@
+/// Textos que vienen de fuera, puestos de forma que no puedan engañar a quien los lee.
+namespace testarudo.testigo
+
+/// Un texto de fuera en una sola línea, con lo invisible a la vista y cortado a `tope` letras. Sin esto, un
+/// programa podría borrar la pantalla de la terminal o escribir al revés para que se lea otra cosa.
+priv fn a_la_vista(t: str, tope: u64) -> str {
+    let s = ""
+    let van: u64 = 0
+    for c: u32 in t.chars() {
+        if van >= tope {
+            s.push("…")
+            break
+        }
+        van += 1
+        if c < 32 || c == 127 || (c >= 128 && c < 160) || c == 0x2028 || c == 0x2029 {
+            if !s.ends_with(" ") { s.push(" ") }
+        } else if es_invisible(c) {
+            s.push("⟨${en_hexadecimal(c)}⟩")
+        } else {
+            testarudo.js.pon_letra(mut s, c)
+        }
+    }
+    s.trim().clone()
+}
+
+/// Letras que no se ven, o que cambian el orden en que se leen las demás.
+priv fn es_invisible(c: u32) -> bool {
+    c == 0xad || c == 0x61c || c == 0x180e || c == 0xfeff || (c >= 0x200b && c <= 0x200f)
+        || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x206f) || (c >= 0xe0000 && c <= 0xe01ef)
+}
+
+priv fn en_hexadecimal(n: u32) -> str {
+    let cifras = "0123456789ABCDEF"
+    let s = ""
+    let falta = n
+    while falta > 0 {
+        let at = (falta % 16).to_u64()
+        s = "${cifras[at..at + 1]}$s"
+        falta = falta / 16
+    }
+    "U+$s"
+}
+
+/// Las palabras que hay dentro de un nombre: `readFile`, `read_file` y `read-file` son «read» y «file».
+priv fn palabras_de(nombre: str) -> Vec<str> {
+    let l: Vec<str> = []
+    let p = ""
+    let antes_minuscula = false
+    for c: u32 in testarudo.js.sin_marcas(nombre).chars() {
+        let mayuscula = c >= 65 && c <= 90
+        let vale = mayuscula || (c >= 97 && c <= 122) || (c >= 48 && c <= 57)
+        if (!vale || (mayuscula && antes_minuscula)) && !p.is_empty() {
+            l.push(testarudo.js.minusculas(p))
+            p = ""
+        }
+        if vale { testarudo.js.pon_letra(mut p, c) }
+        antes_minuscula = vale && !mayuscula
+    }
+    if !p.is_empty() { l.push(testarudo.js.minusculas(p)) }
+    l
+}
+
+/// Si `t` está en la lista.
+priv fn esta(l: Vec<str>, t: str) -> bool { l.any { x => x == t } }
+
+/// `a, b y c`
+priv fn enumera(i: Idioma, l: Vec<str>) -> str {
+    let s = ""
+    for k in 0..l.len() {
+        if k > 0 { s.push(if k + 1 == l.len() { di(i, " y ", " and ") } else { ", " }) }
+        s.push(l[k])
+    }
+    s
+}
+
+test "lo invisible se ve y las órdenes de terminal no llegan" {
+    assert a_la_vista("a\u{1b}[2Jb\nc", 50) == "a [2Jb c"
+    assert a_la_vista("foto\u{202e}gpj.exe", 50) == "foto⟨U+202E⟩gpj.exe"
+    assert a_la_vista("abcdef", 3) == "abc…"
+}
+
+test "las palabras de un nombre" {
+    assert palabras_de("readFile_now-2") == ["read", "file", "now", "2"]
+    assert palabras_de("bórraloTodo") == ["borralo", "todo"]
+    assert palabras_de("") == []
+}
