@@ -1,0 +1,80 @@
+/// La orden `testarudo` en Blood. Las herramientas siguen siendo las de siempre: aquí se elige cuál y se abre
+/// con Node. Se hace con: blood build testarudo.entra.main -o salida/testarudo
+namespace testarudo.entra
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try { atiende(std.os.args())? } catch {
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("No he podido leer o abrir ($path): $kind")
+                1
+            },
+            testarudo.js.Fallo { mensaje } => {
+                std.sys.Stdio.eprintln(mensaje)
+                1
+            },
+        }
+    }
+}
+
+/// Hace lo que se pide y contesta con el número con el que acaba el programa.
+priv fn atiende(args: Vec<str>) -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, testarudo.js.Fallo } {
+    let carpeta = su_carpeta()?
+    let h = testarudo.idioma.habla(testarudo.idioma.su_idioma(testarudo.idioma.pedido(args)))
+    match decide(h, args, su_version(carpeta)?) {
+        .Dice { texto, codigo } => {
+            std.sys.Stdio.write_out("${texto}\n")?
+            codigo
+        },
+        .Abre { archivo, args: suyos } => abre_con_node(std.path.join(carpeta, archivo), suyos)?,
+    }
+}
+
+/// La carpeta de Testarudo: la primera, subiendo desde donde está este programa, que tiene ordenes.mjs.
+priv fn su_carpeta() -> str
+    needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, testarudo.js.Fallo } {
+    let carpeta = std.path.resolve(std.sys.Process.self_path()?)?
+    while (try std.path.parent(carpeta)).ok() is .Some(arriba) {
+        carpeta = arriba.clone()
+        if std.sys.Fs.exists(std.path.join(carpeta, "ordenes.mjs"))? { return carpeta }
+        if arriba == "/" { break }
+    }
+    fail testarudo.js.Fallo { mensaje: "No encuentro la carpeta de Testarudo: este programa tiene que estar dentro" }
+}
+
+/// La versión que pone en package.json.
+priv fn su_version(carpeta: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, testarudo.js.Fallo } {
+    try {
+        let texto = std.sys.Fs.read_text(std.path.join(carpeta, "package.json"))?
+        std.json.Value.parse(texto)?.get("version")?.as_str() ?? ""
+    } catch {
+        std.Malformed { .. } | std.json.Bad { .. } | NotFound => {
+            fail testarudo.js.Fallo { mensaje: "El package.json de Testarudo está mal escrito" }
+        },
+        _ => ?,
+    }
+}
+
+/// Abre la herramienta y espera a que acabe. Lee y escribe en la misma terminal.
+priv fn abre_con_node(archivo: str, args: Vec<str>) -> u8 needs { std.sys.Process } fails { std.sys.IoError } {
+    let palabras: Vec<std.bytes.Bytes> = []
+    palabras.push(en_octetos("node"))
+    palabras.push(en_octetos(archivo))
+    for x in args { palabras.push(en_octetos(x)) }
+    let en_la_misma_terminal = std.sys.SpawnOptions {
+        stdin: .Inherit,
+        stdout: .Inherit,
+        stderr: .Inherit,
+        own_group: false,
+        reset_sigpipe: false,
+    }
+    match std.sys.run_raw_inherit(std.sys.RawCommand.new(move palabras), en_la_misma_terminal)? {
+        .Code(n) => n,
+        .Signal(_) | .Unknown => 1,
+    }
+}
+
+priv fn en_octetos(s: str) -> std.bytes.Bytes { std.bytes.Bytes.from_vec(std.bytes.of_str(s)) }

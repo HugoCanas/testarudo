@@ -1,0 +1,152 @@
+/// Leer el código de un proyecto sin salir de su carpeta: lo que comparten el Arreglador y el Examinador. Es
+/// codigo.mjs.
+namespace testarudo.codigo
+
+/// La carpeta de un proyecto.
+pub struct Proyecto {
+    pub raiz: str
+    /// Las que genera Capacitor (`android` e `ios`), que no se miran.
+    priv generadas: Vec<str>
+}
+
+/// Un archivo del proyecto: dónde está y cómo se le llama dentro de él.
+pub struct Archivo { pub ruta: str, pub corto: str }
+
+/// Abre un proyecto. `carpeta` puede ser desde donde se está.
+pub fn Proyecto.abre(carpeta: str) -> Proyecto needs { std.sys.Fs } fails { testarudo.js.Fallo } {
+    let raiz = testarudo.datos.resuelve(donde_estoy(), [carpeta.clone()])
+    let capacitor = lista(raiz)?.any({ x => x.name.starts_with("capacitor.config.") })
+    let generadas: Vec<str> = if capacitor {
+        [testarudo.datos.dentro_de(raiz, "android"), testarudo.datos.dentro_de(raiz, "ios")]
+    } else {
+        []
+    }
+    Proyecto { raiz, generadas }
+}
+
+/// La carpeta desde la que se ha abierto el programa.
+pub fn donde_estoy() -> str needs { std.sys.Fs } {
+    match try std.path.resolve(".") {
+        .Ok(d) => d,
+        .Err(_) => "/",
+    }
+}
+
+/// Lo que hay en una carpeta, en orden. Si no se puede, falla con lo que dice Node.
+priv fn lista(d: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { testarudo.js.Fallo } {
+    try { std.sys.Fs.list(d)? } catch {
+        std.sys.IoError { kind, .. } => fail testarudo.js.Fallo { mensaje: "${lo_que_pasa(kind)}, scandir '$d'" },
+    }
+}
+
+/// Los fallos del disco más corrientes, con el nombre que les da Node.
+priv fn lo_que_pasa(kind: std.sys.IoKind) -> str {
+    match kind {
+        .NotFound => "ENOENT: no such file or directory",
+        .NotDir => "ENOTDIR: not a directory",
+        .Denied => "EACCES: permission denied",
+        _ => std.sys.IoKind.message(kind),
+    }
+}
+
+/// Todos sus archivos de texto, por carpetas.
+pub fn Proyecto.archivos(p: Proyecto) -> Vec<str> needs { std.sys.Fs } fails { testarudo.js.Fallo } {
+    let r: Vec<str> = []
+    junta_de(mut r, p, p.raiz)?
+    r
+}
+
+priv fn junta_de(mut r: Vec<str>, p: Proyecto, d: str) needs { std.sys.Fs } fails { testarudo.js.Fallo } {
+    for x in lista(d)? {
+        let ruta = testarudo.datos.dentro_de(d, x.name)
+        if sobra(x.name) || p.generadas.contains(ruta) { continue }
+        if x.kind == .Dir {
+            junta_de(mut r, p, ruta)?
+        } else if x.kind == .File && es_de_texto(x.name) {
+            r.push(p.corto(ruta))
+        }
+    }
+}
+
+/// Una ruta, contada desde la carpeta del proyecto.
+priv fn Proyecto.corto(p: Proyecto, ruta: str) -> str {
+    if ruta.len() <= p.raiz.len() { return "" }
+    ruta[p.raiz.len() + 1..].clone()
+}
+
+/// El archivo que se pide, si es del proyecto. Lo pide una IA: no se le deja salir de la carpeta.
+pub fn Proyecto.suyo(p: Proyecto, archivo: str) -> Archivo fails { testarudo.js.Fallo } {
+    let ruta = testarudo.datos.resuelve(p.raiz, [archivo.clone()])
+    let corto = p.corto(ruta)
+    if !ruta.starts_with("${p.raiz}/") || corto.split("/").any({ x => sobra(x) }) || !es_de_texto(ruta) {
+        fail testarudo.js.Fallo { mensaje: "«$archivo» no es un archivo del proyecto" }
+    }
+    Archivo { ruta, corto }
+}
+
+/// El texto con saltos de línea sencillos, y si en el disco los tiene de Windows.
+pub fn lee_archivo(ruta: str) -> (str, bool) needs { std.sys.Fs } fails { testarudo.js.Fallo } {
+    let octetos = try { std.sys.Fs.read(ruta)? } catch {
+        std.sys.IoError { kind, .. } => fail testarudo.js.Fallo {
+            mensaje: if kind is .IsDir { "EISDIR: illegal operation on a directory, read" } else {
+                "${lo_que_pasa(kind)}, open '$ruta'"
+            },
+        },
+    }
+    let crudo = std.text.from_utf8_lossy(octetos)
+    (crudo.replace("\r\n", "\n"), crudo.contains("\r\n"))
+}
+
+/// Busca un texto en el código, sin distinguir mayúsculas. Enseña los 40 primeros sitios.
+pub fn Proyecto.busca(p: Proyecto, texto: str) -> str needs { std.sys.Fs } fails { testarudo.js.Fallo } {
+    let buscado = testarudo.js.minusculas(texto)
+    let salen: Vec<str> = []
+    let cuantos: u64 = 0
+    for a in p.archivos()? {
+        let l = lee_archivo(testarudo.datos.dentro_de(p.raiz, a))?.0.split("\n")
+        for i in 0..l.len() {
+            if !testarudo.js.minusculas(l[i]).contains(buscado) { continue }
+            cuantos += 1
+            if cuantos <= 40 { salen.push("$a:${i + 1}: ${testarudo.frases.corta(testarudo.js.recorta(l[i]), 200)}") }
+        }
+    }
+    if cuantos == 0 { return "«$texto» no está en el código" }
+    let r = std.text.join(salen, "\n")
+    if cuantos > 40 { r.push("\n… y ${cuantos - 40} más: busca algo más concreto") }
+    sin_claves(r)
+}
+
+/// Enseña un archivo con las líneas numeradas, 250 como mucho cada vez.
+pub fn Proyecto.lee(p: Proyecto, archivo: str, desde: i64, hasta: Option<i64>) -> str
+    needs { std.sys.Fs }
+    fails { testarudo.js.Fallo } {
+    let a = p.suyo(archivo)?
+    if !testarudo.datos.existe(a.ruta) { fail testarudo.js.Fallo { mensaje: "No existe ${a.corto}" } }
+    let l = lee_archivo(a.ruta)?.0.split("\n")
+    let tope = desde + 249
+    let fin = std.num.min(std.num.min(hasta ?? tope, tope), l.len().to_i64())
+    let lineas = numera(trozo(l, desde - 1, fin), desde)
+    sin_claves("${a.corto}, líneas $desde a $fin de ${l.len()}:\n$lineas")
+}
+
+/// `l.slice(a, b)`: los números negativos cuentan desde el final.
+priv fn trozo(l: Vec<str>, a: i64, b: i64) -> Vec<str> {
+    let n = l.len().to_i64()
+    let desde = std.num.max(0, if a < 0 { n + a } else { a })
+    let hasta = std.num.min(n, if b < 0 { n + b } else { b })
+    let r: Vec<str> = []
+    let i = desde
+    while i < hasta {
+        r.push(l[i.to_u64()].clone())
+        i += 1
+    }
+    r
+}
+
+/// Cada línea con su número delante, empezando por `desde`.
+pub fn numera(l: Vec<str>, desde: i64) -> str {
+    std.text.join(["${desde + i.to_i64()}│${l[i]}" for i in 0..l.len()], "\n")
+}
+
+/// Lo que se le cuenta a una IA para que sepa usar `busca` y `lee`, en JSON.
+pub const HERRAMIENTAS: str = "[{\"name\":\"busca\",\"description\":\"Busca un texto en el código (sin distinguir mayúsculas) y dice en qué archivo y línea está.\",\"inputSchema\":{\"type\":\"object\",\"required\":[\"texto\"],\"properties\":{\"texto\":{\"type\":\"string\"}}}},{\"name\":\"lee\",\"description\":\"Enseña un archivo con las líneas numeradas, 250 como mucho cada vez.\",\"inputSchema\":{\"type\":\"object\",\"required\":[\"archivo\"],\"properties\":{\"archivo\":{\"type\":\"string\",\"description\":\"Su ruta: src/App.tsx\"},\"desde\":{\"type\":\"integer\",\"description\":\"Primera línea\"},\"hasta\":{\"type\":\"integer\",\"description\":\"Última línea\"}}}}]"

@@ -1,0 +1,16 @@
+/// Lo básico de la página de una guía. Que sea igual que la de hoja.mjs lo mira iguales.mjs.
+namespace testarudo.hoja
+
+test "la lista de programas dice e delante de una i" {
+    let h = testarudo.idioma.habla("es")
+    assert enumera(h, ["Word", "Excel"]) == "Word y Excel"
+    assert enumera(h, ["Word", "Excel", "Illustrator"]) == "Word, Excel e Illustrator"
+}
+
+test "tapar un trozo borra lo de debajo, y lo vacio de abajo no se ve" {
+    let foto = testarudo.pantalla.Foto { ancho: 1, alto: 100, puntos: [255 for _ in 0..400] }
+    let queda = recorta(mut foto, [testarudo.pantalla.Caja { x: 0.0, y: 0.0, ancho: 100.0, alto: 10.0 }], [])
+    assert foto.puntos[0] == 186
+    assert foto.puntos[396] == 255
+    assert queda == 30
+}

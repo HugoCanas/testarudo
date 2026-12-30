@@ -1,0 +1,65 @@
+/// Qué archivos son del proyecto y cómo se llama este.
+namespace testarudo.codigo
+
+/// Los archivos que se leen.
+const DE_TEXTO: [str; 23] = [
+    ".ts", ".tsx", ".js", ".jsx", ".mjs", ".css", ".html", ".json", ".svg", ".md", ".java", ".kt", ".kts", ".xml",
+    ".gradle", ".py", ".cs", ".php", ".twig", ".scss", ".yaml", ".yml", ".sql",
+]
+
+pub fn es_de_texto(ruta: str) -> bool {
+    testarudo.listas.esta(DE_TEXTO, testarudo.js.minusculas(testarudo.datos.extension_de(ruta)))
+}
+
+const DE_HERRAMIENTAS: [str; 9] = [
+    "node_modules", "dist", "build", "www", "vendor", "var", "coverage", "package-lock.json", "doble.json",
+]
+
+/// `SOBRA`: lo que baja o genera una herramienta, y lo escondido.
+pub fn sobra(nombre: str) -> bool {
+    if testarudo.listas.esta(DE_HERRAMIENTAS, nombre) { return true }
+    nombre.starts_with(".") && !tiene_saltos(nombre)
+}
+
+/// Si tiene algún salto de línea de los que no deja pasar el punto de una expresión de JavaScript.
+priv fn tiene_saltos(s: str) -> bool {
+    s.contains("\n") || s.contains("\r") || s.contains("\u{2028}") || s.contains("\u{2029}")
+}
+
+const CARPETAS_DE_PRUEBAS: [str; 4] = ["test", "tests", "__tests__", "androidTest"]
+
+/// `PRUEBA`: si es un archivo de pruebas, por su nombre (`a.test.js`) o por la carpeta en la que está.
+pub fn es_prueba(ruta: str) -> bool {
+    let l = ruta.split("/")
+    for i in 0..l.len() - 1 {
+        if testarudo.listas.esta(CARPETAS_DE_PRUEBAS, l[i]) { return true }
+    }
+    acaba_en_prueba(ruta)
+}
+
+/// `/\.(test|spec)\.\w+$/`
+priv fn acaba_en_prueba(ruta: str) -> bool {
+    let i = ruta.len()
+    while i > 0 && testarudo.js.es_de_palabra(ruta.byte(i - 1).to_u32()) { i -= 1 }
+    if i == ruta.len() { return false }
+    ruta[..i].ends_with(".test.") || ruta[..i].ends_with(".spec.")
+}
+
+/// Cómo se llaman las carpetas que hacen las herramientas.
+const DE_CUALQUIERA: [str; 13] = [
+    "ionic", "android", "angular", "symfony", "backend", "frontend", "server", "servidor", "client", "cliente",
+    "api", "web", "app",
+]
+
+/// Cómo se llama el programa de esa carpeta. Si se llama como su herramienta (ionic, android, backend), lleva
+/// delante el de la carpeta de arriba.
+pub fn nombre_de(carpeta: str) -> str {
+    let n = sin_apk(testarudo.datos.nombre_de(carpeta))
+    if !testarudo.listas.esta(DE_CUALQUIERA, std.text.ascii_lower_str(n)) { return n }
+    "${testarudo.datos.nombre_de(testarudo.datos.carpeta_de(carpeta))}-$n"
+}
+
+priv fn sin_apk(n: str) -> str {
+    if !std.text.ascii_lower_str(n).ends_with(".apk") { return n.clone() }
+    n[..n.len() - 4].clone()
+}

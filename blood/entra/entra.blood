@@ -1,0 +1,92 @@
+/// La puerta de Testarudo: qué hace la orden `testarudo` según lo que se escriba detrás. Es entra.mjs.
+/// Aquí se decide; quien abre la herramienta, que sigue siendo JavaScript, es puerta.blood.
+namespace testarudo.entra
+
+/// Lo que hay que hacer con lo que se ha escrito.
+@derive(Eq, Show)
+pub enum Hace {
+    /// Decir algo y acabar con ese número.
+    Dice { texto: str, codigo: u8 }
+    /// Abrir una herramienta con esos argumentos.
+    Abre { archivo: str, args: Vec<str> }
+}
+
+/// Decide qué hacer. `version` es la de package.json.
+pub fn decide(h: testarudo.idioma.Habla, args: Vec<str>, version: str) -> Hace needs { std.sys.Fs } {
+    let que = if args.is_empty() { "" } else { args[0].clone() }
+    if es_una_de(que, ["-h", "--help", "--ayuda", "ayuda", "help"]) {
+        return .Dice { texto: ayuda(h, version), codigo: 0 }
+    }
+    if es_una_de(que, ["-v", "--version"]) { return .Dice { texto: version.clone(), codigo: 0 } }
+    if herramienta_de(h, que) is .Some(archivo) { return abre(archivo, args.slice(1, args.len())) }
+    if que.is_empty() || que.starts_with("--") { return abre("casa.mjs", args) }
+    if parece_un_sitio(que) || (std.sys.Fs.exists(que) ?? false) { return abre("vistazo.mjs", args) }
+    .Dice { texto: "${h.di("No sé qué es «{0}».", [que])}\n\n${ayuda(h, version)}", codigo: 1 }
+}
+
+priv fn es_una_de(que: str, l: Vec<str>) -> bool { l.contains(que) }
+
+/// Una dirección, sin mirar más: lleva un punto, dos puntos o empieza por `localhost`.
+priv fn parece_un_sitio(que: str) -> bool { que.contains(".") || que.contains(":") || que.starts_with("localhost") }
+
+/// La herramienta que se pide con esa palabra, sin mirar acentos ni mayúsculas.
+priv fn herramienta_de(h: testarudo.idioma.Habla, que: str) -> Option<str> {
+    let buscada = sin(que)
+    for o in testarudo.ordenes.todas(h) {
+        for n in o.nombres {
+            if sin(n) == buscada { return .Some(o.archivo.clone()) }
+        }
+    }
+    .None
+}
+
+/// El texto sin acentos y en minúsculas.
+priv fn sin(t: str) -> str { testarudo.js.minusculas(testarudo.js.sin_marcas(t)) }
+
+priv fn abre(archivo: str, args: Vec<str>) -> Hace {
+    .Abre { archivo: archivo.clone(), args: [en_espanol(x, archivo) for x in args] }
+}
+
+/// Las opciones están en español; quien habla inglés las puede escribir en el suyo.
+const OPCIONES: [(str, str); 16] = [
+    ("language", "idioma"), ("lang", "idioma"), ("yes", "si"), ("always", "siempre"), ("only-open", "solo-abierto"),
+    ("on-github", "en-github"), ("where", "donde"), ("send", "envia"), ("forget", "olvida"), ("email", "correo"),
+    ("ai", "ia"), ("sure", "seguro"), ("no-ai", "sin-ia"), ("pages", "paginas"), ("strict", "exige"), ("open", "abre"),
+]
+
+/// `--yes` es `--si`, y `--pages=3`, `--paginas=3`. En «haz» cada guía pone las suyas, y ahí solo se cambian
+/// las que no chocan.
+pub fn en_espanol(x: str, archivo: str) -> str {
+    if !x.starts_with("--") { return x.clone() }
+    let fin = x.find("=") ?? x.len()
+    let nombre: str = x[2..fin].clone()
+    if archivo == "haz.mjs" && !es_una_de(nombre, ["language", "lang", "yes"]) { return x.clone() }
+    for (ingles, espanol) in OPCIONES {
+        if nombre == ingles { return "--$espanol${x[fin..]}" }
+    }
+    x.clone()
+}
+
+/// Todo lo que sabe hacer, para la terminal.
+pub fn ayuda(h: testarudo.idioma.Habla, version: str) -> str {
+    let l = testarudo.ordenes.todas(h)
+    l.retain { o => !o.callada }
+    let ancho: u64 = 3
+    for o in l { ancho = std.num.max(ancho, testarudo.js.largo(o.como) + 3) }
+    let r = "Testarudo $version\n\n  ${a_lo_ancho("testarudo", ancho + 10)}${h.dice("Abre su página, con todo a mano")}\n"
+    for o in l {
+        r.push("  testarudo ${a_lo_ancho(o.como, ancho)}${o.dice}")
+        if o.ia { r.push(" (${h.dice("necesita una IA")})") }
+        r.push("\n")
+    }
+    r.push("\n${h.dice("Ejemplo")}: ${h.dice("testarudo mi-web.com")}")
+    r
+}
+
+/// `s.padEnd(n)`
+priv fn a_lo_ancho(s: str, n: u64) -> str {
+    let r = s.clone()
+    let mide = testarudo.js.largo(s)
+    if n > mide { r.push(" ".repeat(n - mide)) }
+    r
+}

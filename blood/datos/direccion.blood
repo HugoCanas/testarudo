@@ -2,7 +2,25 @@
 namespace testarudo.datos
 
 /// `new URL(u)`. Si no es una dirección, `.None`.
-pub fn direccion(u: str) -> Option<std.url.Url> { (try std.url.parse(u)).ok() }
+pub fn direccion(u: str) -> Option<std.url.Url> {
+    let x = (try std.url.parse(u)).ok()?
+    if tiene_buen_nombre(x) { .Some(x) } else { .None }
+}
+
+/// `std.url` deja pasar un `xn--…` que no es el nombre de ningún sitio, y JavaScript no. En las direcciones que no
+/// son de la web, el sitio puede ser cualquier cosa.
+priv fn tiene_buen_nombre(x: std.url.Url) -> bool {
+    let de_la_web = testarudo.listas.esta(["http", "https", "ws", "wss", "ftp", "file"], x.scheme)
+    !de_la_web || x.host.split(".").all({ t => !t.starts_with("xn--") || es_un_nombre(t) })
+}
+
+/// Si ese `xn--…` quiere decir algo. El que acaba en guion, como `xn--a-`, no lleva letras raras, y a JavaScript le
+/// vale tal cual.
+priv fn es_un_nombre(t: str) -> bool {
+    if t.len() > 4 && t.ends_with("-") { return true }
+    let como = std.url.IdnaOptions { verify_dns_length: false, check_hyphens: false }
+    (try std.url.domain_to_unicode_with(t, como)) is .Ok(_)
+}
 
 /// `new URL(u).host`: el sitio y, si no es el de siempre, el puerto.
 pub fn sitio_con_puerto(u: std.url.Url) -> str {

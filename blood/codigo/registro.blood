@@ -1,0 +1,56 @@
+/// Las funciones de codigo/ que se comparan con las de codigo.mjs. Las del proyecto reciben delante su carpeta.
+namespace testarudo.codigo
+
+pub fn llama(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Fs }
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    if de_nombres(f, a)? is .Some(r) { return .Some(move r) }
+    match f {
+        "codigo.archivos" => .Some(testarudo.js.de_textos(Proyecto.abre(testarudo.js.texto_en(a, 0)?)?.archivos()?)),
+        "codigo.raiz" => .Some(testarudo.js.de_texto(Proyecto.abre(testarudo.js.texto_en(a, 0)?)?.raiz)),
+        "codigo.busca" => {
+            let p = Proyecto.abre(testarudo.js.texto_en(a, 0)?)?
+            .Some(testarudo.js.de_texto(p.busca(testarudo.js.texto_en(a, 1)?)?))
+        },
+        "codigo.lee" => {
+            let p = Proyecto.abre(testarudo.js.texto_en(a, 0)?)?
+            let desde = if testarudo.js.dado(a, 2) is .Some(_) { testarudo.js.entero_en(a, 2)? } else { 1 }
+            let hasta: Option<i64> = if testarudo.js.dado(a, 3) is .Some(_) { .Some(testarudo.js.entero_en(a, 3)?) } else {
+                .None
+            }
+            .Some(testarudo.js.de_texto(p.lee(testarudo.js.texto_en(a, 1)?, desde, hasta)?))
+        },
+        "codigo.suyo" => {
+            let x = Proyecto.abre(testarudo.js.texto_en(a, 0)?)?.suyo(testarudo.js.texto_en(a, 1)?)?
+            .Some(testarudo.js.de_textos([x.ruta.clone(), x.corto.clone()]))
+        },
+        "codigo.abre" => {
+            let (texto, de_windows) = lee_archivo(testarudo.js.texto_en(a, 0)?)?
+            .Some(testarudo.js.de_lista([testarudo.js.de_texto(texto), .Bool(de_windows)]))
+        },
+        "codigo.herramientas" => testarudo.datos.lee_json(HERRAMIENTAS),
+        _ => .None,
+    }
+}
+
+/// Las que no miran el disco.
+priv fn de_nombres(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
+    match f {
+        "codigo.sobra" => .Some(.Bool(sobra(testarudo.js.texto_en(a, 0)?))),
+        "codigo.prueba" => .Some(.Bool(es_prueba(testarudo.js.texto_en(a, 0)?))),
+        "codigo.nombreDe" => .Some(testarudo.js.de_texto(nombre_de(testarudo.js.texto_en(a, 0)?))),
+        "codigo.sinClaves" => .Some(testarudo.js.de_texto(sin_claves(testarudo.js.texto_en(a, 0)?))),
+        "codigo.secretos" => {
+            .Some(testarudo.js.de_lista([de_secreto(x) for x in secretos(testarudo.js.texto_en(a, 0)?)]))
+        },
+        _ => .None,
+    }
+}
+
+priv fn de_secreto(x: Secreto) -> std.json.Value {
+    let o = testarudo.ficha.Ficha {}
+    o.pon("de", testarudo.js.de_texto(x.de))
+    o.pon("clave", testarudo.js.de_texto(x.clave))
+    o.pon("sitio", std.json.Value.from_u64(x.sitio))
+    o.valor()
+}

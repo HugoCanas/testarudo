@@ -1,0 +1,153 @@
+/// Lo que una web pide a los programas en su robots.txt. `vetos` es la función del mismo nombre de juzga.mjs.
+namespace testarudo.paraia
+
+/// Lo que se le pide a unos programas en concreto.
+priv struct Grupo { de: Vec<str>, reglas: Vec<Norma> }
+
+/// Una línea `Disallow` o `Allow`.
+priv struct Norma { prohibe: bool, ruta: str }
+
+/// Un robots.txt ya leído.
+pub struct Robots { priv grupos: Vec<Grupo> }
+
+/// Una línea `clave: valor`, sin el comentario de detrás. Si no es así, nada.
+priv fn clave_y_valor(linea: str) -> Option<(str, str)> {
+    let t = testarudo.js.recorta_inicio(linea)
+    let fin: u64 = 0
+    while fin < t.len() && (std.text.is_ascii_alnum(t.byte(fin)) || t.byte(fin) == '-' || t.byte(fin) == '_') { fin += 1 }
+    let resto = testarudo.js.recorta_inicio(t[fin..].clone())
+    if fin == 0 || !resto.starts_with(":") { return .None }
+    let valor = testarudo.js.recorta_inicio(resto[1..].clone())
+    .Some((std.text.ascii_lower_str(t[..fin].clone()), testarudo.js.recorta(valor[..hasta_el_comentario(valor, 0)].clone())))
+}
+
+/// Dónde está el primer `#` o el primer salto de línea a partir de `i`.
+priv fn hasta_el_comentario(s: str, i: u64) -> u64 {
+    let fin = i
+    while fin < s.len() && s.byte(fin) != '#' && s.byte(fin) != '\r' && s.byte(fin) != '\n' { fin += 1 }
+    fin
+}
+
+/// Lee un robots.txt. Varias líneas `User-agent` seguidas son de un mismo grupo.
+pub fn Robots.lee(texto: str) -> Robots {
+    let r = Robots { grupos: [] }
+    let seguida = false
+    for linea in texto.split("\n") {
+        let .Some((clave, valor)) = clave_y_valor(linea) else { continue }
+        if clave == "user-agent" {
+            if !seguida { r.grupos.push(Grupo { de: [], reglas: [] }) }
+            r.grupos[r.grupos.len() - 1].de.push(testarudo.js.minusculas(valor))
+            seguida = true
+            continue
+        }
+        seguida = false
+        if r.grupos.is_empty() || valor.is_empty() || !(clave == "allow" || clave == "disallow") { continue }
+        r.grupos[r.grupos.len() - 1].reglas.push(Norma { prohibe: clave == "disallow", ruta: valor })
+    }
+    r
+}
+
+/// Si a `quien` se le pide que no abra esa ruta. Si se le nombra, vale solo lo que se dice de él. Gana la regla
+/// más larga y, si son iguales, la que deja pasar.
+pub fn Robots.veta(r: Robots, quien: str, ruta: str) -> bool {
+    let su_nombre = testarudo.js.minusculas(quien)
+    let le_nombran = r.grupos.any({ g => g.de.contains(su_nombre) })
+    let buscado = if le_nombran { su_nombre } else { "*" }
+    let mas_larga: u64 = 0
+    let prohibe = false
+    for g in r.grupos {
+        if !g.de.contains(buscado) { continue }
+        for n in g.reglas {
+            let largo = testarudo.js.largo(n.ruta)
+            if largo < mas_larga || !cuadra(n.ruta, ruta) { continue }
+            prohibe = if largo == mas_larga { prohibe && n.prohibe } else { n.prohibe }
+            mas_larga = largo
+        }
+    }
+    prohibe
+}
+
+/// Si la ruta empieza como dice la regla. Un `*` vale por cualquier cosa, y un `$` al final es que acaba ahí.
+/// Va apuntando hasta dónde se puede haber llegado con cada trozo, así que una regla hecha a mala idea no lo
+/// atasca.
+priv fn cuadra(regla: str, ruta: str) -> bool {
+    let acaba = regla.ends_with("$$")
+    let sin_final: str = if acaba { regla[..regla.len() - 1].clone() } else { regla.clone() }
+    let trozos = sin_final.split("*")
+    let llega: Vec<bool> = [false for _ in 0..ruta.len() + 1]
+    if ruta.starts_with(trozos[0]) { llega[trozos[0].len()] = true }
+    for i in 1..trozos.len() { llega = tras_un_asterisco(llega, ruta, trozos[i]) }
+    if acaba { llega[ruta.len()] } else { llega.contains(true) }
+}
+
+/// Desde los sitios a los que se ha llegado, a cuáles se llega saltando lo que sea y poniendo `trozo`. Lo que se
+/// salta no puede tener un cambio de línea.
+priv fn tras_un_asterisco(antes: Vec<bool>, ruta: str, trozo: str) -> Vec<bool> {
+    let r: Vec<bool> = [false for _ in 0..antes.len()]
+    let puede = false
+    for i in 0..antes.len() {
+        if i > 0 && cambia_de_linea(ruta, i - 1) { puede = false }
+        if antes[i] { puede = true }
+        if puede && ruta.is_char_boundary(i) && ruta[i..].starts_with(trozo) { r[i + trozo.len()] = true }
+    }
+    r
+}
+
+/// Si en ese octeto empieza un salto de línea de los que JavaScript no deja pasar al punto.
+priv fn cambia_de_linea(s: str, i: u64) -> bool {
+    if s.byte(i) == '\n' || s.byte(i) == '\r' { return true }
+    s.is_char_boundary(i) && (s[i..].starts_with("\u{2028}") || s[i..].starts_with("\u{2029}"))
+}
+
+/// Lo último que se dice de `clave` en las líneas `Content-Signal: search=yes, ai-train=no`.
+priv fn senal(robots: str, clave: str) -> str {
+    let r = ""
+    for valor in senales(robots) {
+        for x in valor.split(",") {
+            let t = testarudo.js.minusculas(testarudo.js.cambia_espacios(x, ""))
+            if t.starts_with("$clave=") { r = t[clave.len() + 1..].clone() }
+        }
+    }
+    r
+}
+
+/// Lo que va detrás de cada `Content-Signal:`. Los huecos de delante pueden ser de varias líneas.
+priv fn senales(robots: str) -> Vec<str> {
+    let r: Vec<str> = []
+    let i: u64 = 0
+    while i < robots.len() {
+        i = tras_los_huecos(robots, i)
+        if tras_su_nombre(robots, i) is .Some(k) {
+            let desde = tras_los_huecos(robots, k)
+            i = hasta_el_comentario(robots, desde)
+            r.push(robots[desde..i].clone())
+        }
+        i = otra_linea(robots, i)
+    }
+    r
+}
+
+/// Si en `i` pone `Content-Signal:`, con mayúsculas o sin ellas, dónde acaba.
+priv fn tras_su_nombre(robots: str, i: u64) -> Option<u64> {
+    let fin = i + "content-signal".len()
+    if fin > robots.len() || !robots.is_char_boundary(fin) { return .None }
+    if std.text.ascii_lower_str(robots[i..fin].clone()) != "content-signal" { return .None }
+    let k = tras_los_huecos(robots, fin)
+    if robots[k..].starts_with(":") { .Some(k + 1) } else { .None }
+}
+
+/// Dónde acaban los huecos que hay a partir de `i`.
+priv fn tras_los_huecos(s: str, i: u64) -> u64 {
+    for (at, c) in s[i..].char_indices() {
+        if !testarudo.js.es_espacio(c) { return i + at }
+    }
+    s.len()
+}
+
+/// Dónde empieza la línea de después.
+priv fn otra_linea(s: str, desde: u64) -> u64 {
+    for i in desde..s.len() {
+        if cambia_de_linea(s, i) { return if s.byte(i) < 0x80 { i + 1 } else { i + 3 } }
+    }
+    s.len()
+}

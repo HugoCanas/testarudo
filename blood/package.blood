@@ -8,6 +8,8 @@ Package {
     deps: [
         Dep { name: "regex", source: .Blood }
         Dep { name: "time", source: .Blood, caps: [.Fs] }
+        // Leer los puntos de una foto PNG, para saber qué cambia en la pantalla
+        Dep { name: "image", source: .Blood }
         // El servidor de este ordenador. Trae TLS, que en Blood está sin revisar: no se usa, todo va por http a 127.0.0.1
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         // Lo que habla con otras IA por la entrada y la salida del programa

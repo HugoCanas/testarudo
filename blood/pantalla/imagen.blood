@@ -1,0 +1,99 @@
+/// Comparar dos fotos de una pantalla: qué parte cambia.
+namespace testarudo.pantalla
+
+/// Una foto en puntos: cuatro números cada uno (rojo, verde, azul y transparencia), fila a fila.
+pub struct Foto { pub ancho: i64, pub alto: i64, pub puntos: Vec<u8> }
+
+/// Un trozo de una foto, en puntos: desde (`izquierda`, `arriba`) hasta (`derecha`, `abajo`), sin contarlos.
+@derive(Copy)
+pub struct Trozo { pub izquierda: i64, pub arriba: i64, pub derecha: i64, pub abajo: i64 }
+
+/// La foto que hay en un archivo PNG.
+pub fn foto_de(png: [u8]) -> Foto fails { testarudo.js.Fallo } {
+    try {
+        let f = image.png_decode(png, image.Caps.default(), .Libpng)?
+        Foto { ancho: f.w.to_i64(), alto: f.h.to_i64(), puntos: f.pixels.clone() }
+    } catch {
+        image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => fail testarudo.js.Fallo { mensaje: "Esa foto no es un PNG, o está rota" },
+    }
+}
+
+/// Parte de la imagen que cambia, de 0 a 1.
+pub fn distinta(a: [u8], b: [u8]) -> f64 fails { testarudo.js.Fallo } {
+    if a.eq(b) { return 0.0 }
+    let x = foto_de(a)?
+    cambiada(x, foto_de(b)?, entera(x))
+}
+
+/// La foto entera, como trozo.
+pub fn entera(f: Foto) -> Trozo { Trozo { izquierda: 0, arriba: 0, derecha: f.ancho, abajo: f.alto } }
+
+/// Lo mismo, solo dentro de un trozo. Si no miden igual, cambia todo.
+pub fn cambiada(x: Foto, y: Foto, t: Trozo) -> f64 {
+    if x.ancho != y.ancho || x.alto != y.alto { return 1.0 }
+    let n: u64 = 0
+    for fila in t.arriba..t.abajo {
+        for columna in t.izquierda..t.derecha {
+            if cambia_en(x, y, (fila * x.ancho + columna) * 4) { n += 1 }
+        }
+    }
+    n.to_f64() / ((t.derecha - t.izquierda) * (t.abajo - t.arriba)).to_f64()
+}
+
+/// Si el punto que empieza en `i` ha cambiado de color a simple vista. Fuera de la foto no cambia nada.
+priv fn cambia_en(x: Foto, y: Foto, i: i64) -> bool {
+    if i < 0 || i + 2 >= std.num.min(x.puntos.len(), y.puntos.len()).to_i64() { return false }
+    let distancia: i64 = 0
+    for k in i.to_u64()..i.to_u64() + 3 { distancia += (x.puntos[k].to_i64() - y.puntos[k].to_i64()).abs() }
+    distancia > 24
+}
+
+/// Una caja de la pantalla: dónde empieza, y su ancho y su alto.
+@derive(Copy)
+pub struct Caja { pub x: f64, pub y: f64, pub ancho: f64, pub alto: f64 }
+
+/// Lo que hay antes y después de tocar algo: lo que se lee y su foto, si la hay.
+pub struct Momento { pub entradas: Vec<Entrada>, pub foto: Option<Vec<u8>> }
+
+/// Cuánta imagen cambia fuera de esas cajas, en partes de una ventana de 1280x800. No dice nada si también
+/// cambia el texto de fuera del control, que es el que está en `sitio`.
+pub fn fuera_de(sitio: u64, antes: Momento, ahora: Momento, cajas: Vec<Caja>) -> Option<f64>
+    fails { testarudo.js.Fallo } {
+    if sitio >= antes.entradas.len() { return .None }
+    let nivel = antes.entradas[sitio].nivel
+    if firma_sin(antes.entradas, sitio, nivel) != firma_sin(ahora.entradas, sitio, nivel) { return .None }
+    let .Some(foto) = antes.foto else { return .None }
+    let .Some(nueva) = ahora.foto else { return .None }
+    let a = foto_de(foto)?
+    let b = foto_de(nueva)?
+    let dentro: f64 = 0.0
+    for c in cajas { dentro += cuantos_cambian(a, b, con_borde(c, a)) }
+    let fuera = cuantos_cambian(a, b, entera(a)) - dentro
+    .Some((if fuera > 0.0 { fuera } else { 0.0 }) / (1280.0 * 800.0))
+}
+
+/// La firma de la pantalla sin el control del sitio `i` ni lo que lleva dentro.
+priv fn firma_sin(l: Vec<Entrada>, i: u64, nivel: u64) -> str {
+    let j = i + 1
+    while j < l.len() && l[j].nivel > nivel { j += 1 }
+    firma([l[k].clone() for k in 0..l.len() if k < i || k >= j])
+}
+
+/// La caja con ocho puntos más por cada lado, que el resalte del foco se sale un poco, sin salirse de la foto.
+priv fn con_borde(c: Caja, f: Foto) -> Trozo {
+    let borde = 8.0
+    Trozo {
+        izquierda: en_punto(std.num.max(0.0, c.x - borde)),
+        arriba: en_punto(std.num.max(0.0, c.y - borde)),
+        derecha: en_punto(std.num.min(f.ancho.to_f64(), c.x + c.ancho + borde)),
+        abajo: en_punto(std.num.min(f.alto.to_f64(), c.y + c.alto + borde)),
+    }
+}
+
+priv fn en_punto(x: f64) -> i64 { testarudo.js.redondea(x).to_i64() }
+
+/// Cuántos puntos cambian en ese trozo.
+priv fn cuantos_cambian(a: Foto, b: Foto, t: Trozo) -> f64 {
+    if t.derecha <= t.izquierda || t.abajo <= t.arriba { return 0.0 }
+    cambiada(a, b, t) * (t.derecha - t.izquierda).to_f64() * (t.abajo - t.arriba).to_f64()
+}

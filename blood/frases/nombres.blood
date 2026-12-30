@@ -1,0 +1,67 @@
+/// Trocear el nombre de un control, como `botón › button "Guardar" #2`. Lo usan los pasos de una guía y
+/// pantalla/. Cada función hace lo mismo que la expresión regular que lleva escrita encima.
+namespace testarudo.frases
+
+/// Las `n` primeras letras y `…`, si es más largo. Es `corta` de pantalla.mjs.
+pub fn corta(s: str, n: u64) -> str {
+    if testarudo.js.largo(s) <= n { return s.clone() }
+    "${testarudo.js.corta(s, 0, n.to_i64())}…"
+}
+
+/// `en.split(' › ').at(-1)`: lo último de una ruta.
+pub fn ultimo_de(en: str) -> str {
+    match try en.rfind(" › ") {
+        .Ok(at) => en[at + " › ".len()..].clone(),
+        .Err(_) => en.clone(),
+    }
+}
+
+/// Dónde acaba lo que sale si se quitan las cifras del final. Si no acaba en cifras, el largo del texto.
+priv fn antes_de_cifras(s: str) -> u64 {
+    let fin = s.len()
+    while fin > 0 && std.text.is_ascii_digit(s.byte(fin - 1)) { fin -= 1 }
+    fin
+}
+
+/// `s.replace(/ #\d+$/, '')`
+pub fn sin_numero(s: str) -> str {
+    let fin = antes_de_cifras(s)
+    if fin == s.len() || !s[..fin].ends_with(" #") { return s.clone() }
+    s[..fin - 2].clone()
+}
+
+/// `/^#\d+$/.test(s)`
+pub fn es_un_numero(s: str) -> bool { s.starts_with("#") && s.len() > 1 && antes_de_cifras(s) == 1 }
+
+/// `s.replace(/^[a-z]+\s+(?=")/, '')`: quita el tipo de control que va delante de las comillas.
+pub fn sin_rol(s: str) -> str {
+    let fin: u64 = 0
+    while fin < s.len() && std.text.is_ascii_lower(s.byte(fin)) { fin += 1 }
+    if fin == 0 { return s.clone() }
+    let resto: str = s[fin..].clone()
+    let detras = testarudo.js.recorta_inicio(resto)
+    if detras.len() < resto.len() && detras.starts_with("\"") { detras } else { s.clone() }
+}
+
+/// `s.replace(/^"(.*)"/s, '$1')`: quita las comillas de fuera. Lo que haya detrás de la última se queda.
+pub fn sin_comillas(s: str) -> str {
+    if !s.starts_with("\"") { return s.clone() }
+    let otra = s.rfind("\"") ?? 0
+    if otra == 0 { return s.clone() }
+    "${s[1..otra]}${s[otra + 1..]}"
+}
+
+/// `s.replace(/\s*:\s*$/, '')`
+priv fn sin_dos_puntos(s: str) -> str {
+    let t = testarudo.js.recorta_fin(s)
+    if !t.ends_with(":") { return s.clone() }
+    testarudo.js.recorta_fin(t[..t.len() - 1].clone())
+}
+
+/// `/^\w+/.exec(s)?.[0]`: la primera palabra, o nada si no empieza por una.
+pub fn primera_palabra(s: str) -> str {
+    for (at, c) in s.char_indices() {
+        if !testarudo.js.es_de_palabra(c) { return s[..at].clone() }
+    }
+    s.clone()
+}

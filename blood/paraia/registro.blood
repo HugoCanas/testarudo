@@ -1,0 +1,52 @@
+/// Las funciones de paraia/ que se comparan con las de paraia.mjs, y `vetos`, de juzga.mjs.
+namespace testarudo.paraia
+
+pub fn llama(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
+    match f {
+        "paraia.vetos" => {
+            let robots = Robots.lee(testarudo.js.texto_en(a, 0)?)
+            .Some(.Bool(robots.veta(testarudo.js.texto_en(a, 1)?, testarudo.js.texto_en(a, 2)?)))
+        },
+        "paraia.quienEntra" => {
+            let l = quien_entra(testarudo.js.texto_en(a, 0)?)
+            .Some(testarudo.js.de_lista([de_permiso(p) for p in l]))
+        },
+        "paraia.robots" => {
+            let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
+            .Some(testarudo.js.de_texto(robots_bueno(h)))
+        },
+        "paraia.noLee" => .Some(de_leido(no_lee(testarudo.js.texto_en(a, 0)?, testarudo.js.texto_en(a, 1)?))),
+        "paraia.paraOfrecer" => {
+            let l = testarudo.ficha.varias(a.at_view(0) ?? .Null)
+            .Some(testarudo.js.de_lista([std.json.Value.from_u64(i) for i in para_ofrecer(l)]))
+        },
+        "paraia.conHerramienta" => .Some(con_herramienta(testarudo.ficha.Ficha.de(a.at_view(0) ?? .Null)).valor()),
+        "paraia.ias" => .Some(testarudo.js.de_lista([de_ia(x) for x in las_ias()])),
+        _ => .None,
+    }
+}
+
+priv fn de_ia(x: Ia) -> std.json.Value {
+    let o = testarudo.ficha.Ficha {}
+    o.pon("ia", testarudo.js.de_texto(x.nombre))
+    o.pon("contesta", testarudo.js.de_textos(x.contesta))
+    if !x.aprende.is_empty() { o.pon("aprende", testarudo.js.de_texto(x.aprende)) }
+    o.valor()
+}
+
+priv fn de_permiso(p: Permiso) -> std.json.Value {
+    let o = testarudo.ficha.Ficha {}
+    o.pon("ia", testarudo.js.de_texto(p.ia))
+    o.pon("contesta", .Bool(p.contesta))
+    if p.aprende is .Some(x) { o.pon("aprende", .Bool(x)) }
+    o.valor()
+}
+
+priv fn de_leido(x: Leido) -> std.json.Value {
+    let o = testarudo.ficha.Ficha {}
+    o.pon("de", std.json.Value.from_u64(x.de))
+    o.pon("lee", std.json.Value.from_u64(x.lee))
+    o.pon("casiNada", .Bool(x.casi_nada))
+    o.pon("faltan", testarudo.js.de_textos(x.faltan))
+    o.valor()
+}

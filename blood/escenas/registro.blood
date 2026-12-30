@@ -1,0 +1,93 @@
+/// Las funciones de escenas/ que se comparan con las de escenas.mjs.
+namespace testarudo.escenas
+
+pub fn llama(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
+    match f {
+        "escenas.escenario" => .Some(representa(a.at_view(0) ?? .Null)),
+        "escenas.suenaA" => .Some(.Bool(suena_a(testarudo.js.texto_en(a, 0)?))),
+        "escenas.pesan" => {
+            let l = testarudo.ficha.varias(a.at_view(0) ?? .Null)
+            .Some(testarudo.js.de_lista([std.json.Value.from_u64(i) for i in pesan(l)]))
+        },
+        "escenas.dondePara" => match donde_para(testarudo.ficha.varias(a.at_view(0) ?? .Null)) {
+            .Some(i) => .Some(std.json.Value.from_u64(i)),
+            .None => .Some(testarudo.js.indefinido()),
+        },
+        "escenas.conCambios" => .Some(con_cambios(ficha_en(a, 0), ficha_en(a, 1)).valor()),
+        "escenas.redacta" => {
+            let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
+            let escenas = testarudo.ficha.varias(a.at_view(1) ?? .Null)
+            .Some(redacta(h, escenas, ficha_en(a, 2), ficha_en(a, 3), testarudo.js.entero_en(a, 4)?).valor())
+        },
+        _ => .None,
+    }
+}
+
+priv fn ficha_en(a: std.json.Value, i: u64) -> testarudo.ficha.Ficha { testarudo.ficha.Ficha.de(a.at_view(i) ?? .Null) }
+
+/// Hace una detrás de otra las cosas de una lista (`["apunta", …]`, `["quita"]`…) y da lo que contesta cada una.
+priv fn representa(actos: std.json.Value) -> std.json.Value {
+    let s = Escenario.nuevo()
+    testarudo.js.de_lista([haz(mut s, acto) for acto in testarudo.ficha.elementos(actos)])
+}
+
+priv fn haz(mut s: Escenario, acto: std.json.Value) -> std.json.Value {
+    let pestana = (match acto.at_view(1) { .Some(v) => v.as_i64() ?? 0, .None => 0 }).to_u64()
+    match (match acto.at_view(0) { .Some(v) => v.as_str() ?? "", .None => "" }) {
+        "apunta" => s.apunta(pestana, ficha_en(acto, 2), ficha_en(acto, 3), vista_en(acto, 4)),
+        "vence" => s.vence(vista_en(acto, 1)),
+        "refresca" => s.refresca(pestana, vista_en(acto, 2)),
+        "va" => s.va(pestana, ficha_en(acto, 2)),
+        "quita" => s.quita(),
+        "envia" => return el_que_envia(mut s, acto),
+        "corrige" => return .Bool(s.corrige(acto.at(1) ?? .Null, ficha_en(acto, 2))),
+        "acaba" => s.acaba(vista_en(acto, 1)),
+        _ => {},
+    }
+    testarudo.js.de_lista([de_escena(e) for e in s.escenas])
+}
+
+/// Se ha visto salir algo hacia la web en ese momento: lo ha mandado el último paso.
+priv fn el_que_envia(mut s: Escenario, acto: std.json.Value) -> std.json.Value {
+    let t = match acto.at_view(1) { .Some(v) => v.as_f64() ?? 0.0, .None => 0.0 }
+    match s.de_quien(t) {
+        .Some((e, i)) => {
+            s.escenas[e].pasos[i].envia = true
+            testarudo.js.de_lista([std.json.Value.from_u64(e), std.json.Value.from_u64(i)])
+        },
+        .None => testarudo.js.indefinido(),
+    }
+}
+
+/// Una foto, si la hay: `{ data, mide }`.
+priv fn vista_en(a: std.json.Value, i: u64) -> Option<Vista> {
+    let o = testarudo.ficha.Ficha.de(testarudo.js.dado(a, i) ?? .Null)
+    if o.claves.is_empty() { return .None }
+    .Some(Vista { data: o.tal_cual("data"), mide: o.tal_cual("mide") })
+}
+
+/// La escena como la da `acaba`, con `sinFoto` al final.
+priv fn de_escena(e: Escena) -> std.json.Value {
+    let o = testarudo.ficha.Ficha {}
+    o.pon("url", e.url.clone())
+    o.pon("titulo", e.titulo.clone())
+    o.pon("pasos", testarudo.js.de_lista([de_visto(p) for p in e.pasos]))
+    o.pon("tapa", e.tapa.clone())
+    if e.foto is .Some(f) {
+        o.pon("foto", f.data.clone())
+        o.pon("mide", f.mide.clone())
+    }
+    o.pon("sinFoto", .Bool(e.foto is .None))
+    o.valor()
+}
+
+priv fn de_visto(p: Visto) -> std.json.Value {
+    let o = testarudo.ficha.Ficha {}
+    if p.quien is .Some(quien) { o.pon("quien", quien.clone()) }
+    o.pon("paso", p.paso.valor())
+    o.pon("caja", p.caja.clone())
+    if p.quien is .Some(_) { o.pon("t", match p.t { .Some(t) => testarudo.js.de_decimal(t), .None => testarudo.js.indefinido() }) }
+    if p.punto is .Some(punto) { o.pon("punto", punto.clone()) }
+    if p.envia { o.pon("envia", .Bool(true)) }
+    o.valor()
+}

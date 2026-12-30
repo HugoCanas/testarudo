@@ -1,0 +1,15 @@
+/// Lo básico de las direcciones. Que sean iguales que las de direcciones.mjs lo mira iguales.mjs.
+namespace testarudo.direcciones
+
+test "lo que escribe una persona acaba siendo una direccion" {
+    assert (direccion_de("mi-web.com") ?? "") == "https://mi-web.com/"
+    assert (direccion_de("localhost:5173") ?? "") == "http://localhost:5173/"
+    assert direccion_de("una carpeta") is .None
+    assert direccion_de("1.2.3") is .None
+}
+
+test "dice por que no se abre" {
+    let h = testarudo.idioma.habla("es")
+    assert por_que_no_abre(h, "net::ERR_INTERNET_DISCONNECTED at https://a.es") == "no hay Internet"
+    assert por_que_no_abre(h, "net::ERR_ERR_RARO at") == "ERR_ERR_RARO"
+}

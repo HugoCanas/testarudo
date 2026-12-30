@@ -1,0 +1,272 @@
+/// Junta lo que alguien va haciendo en una web en escenas: una foto, y los pasos que se dan en ella. Es la
+/// primera mitad de escenas.mjs. Allí la pestaña da sus fotos y un reloj avisa a los 250 milisegundos; aquí las
+/// fotos llegan ya con cada aviso, y quien lo usa llama a `vence` cuando se cumple ese rato.
+namespace testarudo.escenas
+
+/// Una foto de la pantalla y lo que mide, tal cual llegan.
+pub struct Vista { pub data: std.json.Value, pub mide: std.json.Value }
+
+/// Lo que se hizo, en qué control, dónde estaba y cuándo.
+pub struct Visto {
+    pub quien: Option<std.json.Value>
+    pub paso: testarudo.ficha.Ficha
+    pub caja: std.json.Value
+    pub t: Option<f64>
+    pub punto: Option<std.json.Value>
+    /// Si al hacerlo se mandó algo a la web.
+    pub envia: bool = false
+}
+
+pub struct Escena {
+    /// De qué pestaña es.
+    pub pestana: u64
+    pub url: std.json.Value
+    pub titulo: std.json.Value
+    pub tapa: std.json.Value
+    pub foto: Option<Vista>
+    pub pasos: Vec<Visto>
+}
+
+/// Cómo estaba la pantalla: `{ url, titulo, tapa, cajas, caja, t, punto }`.
+pub struct Escenario {
+    pub escenas: Vec<Escena>
+    /// Si la última escena sigue abierta: se está escribiendo en ella.
+    priv abierta: bool
+    /// Cómo estaba la pantalla la última vez que se escribió, mientras se espera a que pare.
+    priv espera: Option<testarudo.ficha.Ficha>
+}
+
+pub fn Escenario.nuevo() -> Escenario { Escenario { escenas: [], abierta: false, espera: .None } }
+
+priv fn cierra(mut s: Escenario) {
+    s.abierta = false
+    s.espera = .None
+}
+
+/// Si la escena abierta es de esa pestaña.
+priv fn abierta_en(s: Escenario, pestana: u64) -> bool {
+    s.abierta && s.escenas[s.escenas.len() - 1].pestana == pestana
+}
+
+/// Si de todo lo que hay en la escena abierta se sigue viendo dónde está.
+priv fn se_ve_todo(s: Escenario, m: testarudo.ficha.Ficha) -> bool {
+    let cajas = testarudo.ficha.Ficha.de(m.mira("cajas") ?? .Null)
+    s.escenas[s.escenas.len() - 1].pasos.all({ p => cajas.cierto(clave_de(p)) })
+}
+
+/// Con qué clave está su caja en `cajas`.
+priv fn clave_de(p: Visto) -> str {
+    match p.quien {
+        .Some(v) => v.as_str() ?? testarudo.ficha.en_json(v),
+        .None => "undefined",
+    }
+}
+
+/// Deja abierta una escena de esa pestaña en la que quepa lo nuevo: la que había, o una nueva.
+priv fn abre(mut s: Escenario, pestana: u64, m: testarudo.ficha.Ficha) {
+    if abierta_en(s, pestana) && se_ve_todo(s, m) { return }
+    cierra(mut s)
+    s.escenas.push(Escena {
+        pestana,
+        url: m.tal_cual("url"),
+        titulo: m.tal_cual("titulo"),
+        tapa: .Null,
+        foto: .None,
+        pasos: [],
+    })
+    s.abierta = true
+}
+
+/// Pone al día la escena: qué se tapa, su foto si ha llegado una, y dónde está ahora cada control.
+priv fn pon_al_dia(mut e: Escena, m: testarudo.ficha.Ficha, foto: Option<Vista>) {
+    e.tapa = m.tal_cual("tapa")
+    if foto is .Some(f) { e.foto = .Some(f.clone()) }
+    let cajas = testarudo.ficha.Ficha.de(m.mira("cajas") ?? .Null)
+    for p in mut e.pasos {
+        if cajas.mira(clave_de(p)) is .Some(caja) && !caja.is_null() { p.caja = caja.to_owned() }
+    }
+}
+
+/// Un paso recién oído (`x`), con cómo estaba la pantalla justo antes (`m`) y su foto.
+pub fn Escenario.apunta(
+    mut s: Escenario,
+    pestana: u64,
+    x: testarudo.ficha.Ficha,
+    m: testarudo.ficha.Ficha,
+    antes: Option<Vista>,
+) {
+    let uno = visto(x, m)
+    if testarudo.frases.es_de_caja(x.texto("accion")) {
+        apunta_escrito(mut s, pestana, uno, m, antes)
+        return
+    }
+    if s.escenas.len() > 0 && se_suma_al_ultimo(mut s, pestana, uno, x.cierto("otra"), m, antes) { return }
+    abre(mut s, pestana, m)
+    let e = s.escenas.len() - 1
+    s.escenas[e].pasos.push(uno)
+    pon_al_dia(mut s.escenas[e], m, antes)
+    cierra(mut s)
+}
+
+/// Lo que se va escribiendo es un solo paso, y la escena queda abierta por si se escribe más.
+priv fn apunta_escrito(
+    mut s: Escenario,
+    pestana: u64,
+    uno: Visto,
+    m: testarudo.ficha.Ficha,
+    antes: Option<Vista>,
+) {
+    abre(mut s, pestana, m)
+    let e = s.escenas.len() - 1
+    match s.escenas[e].pasos.find_index({ p => p.quien == uno.quien && testarudo.ficha.igual_en(p.paso, uno.paso, "accion") }) {
+        .Some(i) => {
+            s.escenas[e].pasos[i].paso = uno.paso.clone()
+            s.escenas[e].pasos[i].t = uno.t
+        },
+        .None => s.escenas[e].pasos.push(uno.clone()),
+    }
+    let foto: Option<Vista> = if s.escenas[e].foto is .None { antes.clone() } else { .None }
+    pon_al_dia(mut s.escenas[e], m, foto)
+    s.espera = .Some(m.clone())
+}
+
+/// Si solo le añade algo al último paso (pulsar Intro, repetir, elegir el archivo), se lo pone y dice que sí.
+priv fn se_suma_al_ultimo(
+    mut s: Escenario,
+    pestana: u64,
+    uno: Visto,
+    otra: bool,
+    m: testarudo.ficha.Ficha,
+    antes: Option<Vista>,
+) -> bool {
+    let e = s.escenas.len() - 1
+    let i = s.escenas[e].pasos.len() - 1
+    if s.escenas[e].pasos[i].quien != uno.quien { return false }
+    if testarudo.frases.es_intro(uno.paso) && abierta_en(s, pestana) {
+        s.escenas[e].pasos[i].t = uno.t
+        s.escenas[e].pasos[i].paso.pon("intro", .Bool(true))
+        pon_al_dia(mut s.escenas[e], m, antes)
+        cierra(mut s)
+        return true
+    }
+    if testarudo.frases.otra_vez(mut s.escenas[e].pasos[i].paso, uno.paso, otra) {
+        s.escenas[e].pasos[i].t = uno.t
+        return true
+    }
+    if uno.paso.texto("accion") == "sube" && s.escenas[e].pasos[i].paso.texto("accion") == "pulsa" {
+        s.escenas[e].pasos[i].paso = uno.paso.clone()
+        return true
+    }
+    false
+}
+
+/// El paso que se guarda: de lo que se ha oído, solo lo que sirve para repetirlo.
+priv fn visto(x: testarudo.ficha.Ficha, m: testarudo.ficha.Ficha) -> Visto {
+    let paso = testarudo.ficha.Ficha {}
+    paso.pon("accion", x.tal_cual("accion"))
+    paso.pon("en", x.tal_cual("en"))
+    if x.cierto("letrero") { paso.pon("letrero", x.tal_cual("letrero")) }
+    if x.mira("texto") is .Some(texto) { paso.pon("texto", texto.to_owned()) }
+    if x.cierto("dato") { paso.pon("dato", x.tal_cual("dato")) }
+    if x.cierto("a") {
+        paso.pon("a", x.tal_cual("a"))
+        paso.pon("aSel", x.tal_cual("aSel"))
+    }
+    for clave in ["archivo", "hasta", "marco", "mudo"] {
+        if x.cierto(clave) { paso.pon(clave, x.tal_cual(clave)) }
+    }
+    paso.pon("sel", x.tal_cual("sel"))
+    if x.cierto("entre") { paso.pon("entre", x.tal_cual("entre")) }
+    Visto {
+        quien: .Some(x.tal_cual("quien")),
+        paso,
+        caja: m.tal_cual("caja"),
+        t: decimal(m, "t"),
+        punto: if m.cierto("punto") { .Some(m.tal_cual("punto")) } else { .None },
+    }
+}
+
+priv fn decimal(o: testarudo.ficha.Ficha, clave: str) -> Option<f64> {
+    match o.mira(clave) {
+        .Some(v) => v.as_f64(),
+        .None => .None,
+    }
+}
+
+/// Han pasado 250 milisegundos desde que se escribió por última vez: vale la foto de ahora.
+pub fn Escenario.vence(mut s: Escenario, ultima: Option<Vista>) {
+    if s.espera.clone() is .Some(m) {
+        pon_al_dia(mut s.escenas[s.escenas.len() - 1], m, ultima)
+        s.espera = .None
+    }
+}
+
+/// Ha llegado otra foto de esa pestaña: si se está escribiendo en ella, vale la nueva.
+pub fn Escenario.refresca(mut s: Escenario, pestana: u64, ultima: Option<Vista>) {
+    if abierta_en(s, pestana) && ultima is .Some(f) { s.escenas[s.escenas.len() - 1].foto = .Some(f.clone()) }
+}
+
+/// Ha ido a una página escribiendo su dirección, o ha vuelto atrás: no hay nada que enseñar en la foto.
+/// `a` es `{ url, titulo, vuelta }`.
+pub fn Escenario.va(mut s: Escenario, pestana: u64, a: testarudo.ficha.Ficha) {
+    cierra(mut s)
+    let paso = testarudo.ficha.Ficha {}
+    if a.cierto("vuelta") {
+        paso.pon("accion", testarudo.js.de_texto("atras"))
+    } else {
+        paso.pon("accion", testarudo.js.de_texto("ve"))
+        paso.pon("texto", a.tal_cual("url"))
+    }
+    s.escenas.push(Escena {
+        pestana,
+        url: a.tal_cual("url"),
+        titulo: a.tal_cual("titulo"),
+        tapa: testarudo.js.de_textos([]),
+        foto: .None,
+        pasos: [Visto { quien: .None, paso, caja: .Null, t: .None, punto: .None }],
+    })
+}
+
+/// El último paso que se dio como mucho tres segundos antes de `t`: es el que ha provocado lo que acaba de
+/// pasar. Da en qué escena está y qué sitio tiene en ella.
+pub fn Escenario.de_quien(s: Escenario, t: f64) -> Option<(u64, u64)> {
+    let r: Option<(u64, u64)> = .None
+    for e in 0..s.escenas.len() {
+        for i in 0..s.escenas[e].pasos.len() {
+            if s.escenas[e].pasos[i].t is .Some(suyo) && suyo <= t && t - suyo < 3000.0 { r = .Some((e, i)) }
+        }
+    }
+    r
+}
+
+/// El último paso, que se hizo en `quien`, era en realidad otra cosa: un doble clic, o llevarlo a otro sitio.
+/// Dice si lo ha encontrado.
+pub fn Escenario.corrige(mut s: Escenario, quien: std.json.Value, mas: testarudo.ficha.Ficha) -> bool {
+    if s.escenas.is_empty() { return false }
+    let e = s.escenas.len() - 1
+    let i = s.escenas[e].pasos.len() - 1
+    if !(s.escenas[e].pasos[i].quien is .Some(suyo) && suyo == quien) { return false }
+    s.escenas[e].pasos[i].paso.junta(mas)
+    let veces = s.escenas[e].pasos[i].paso.entero("veces") ?? 0
+    if veces > 1 {
+        s.escenas[e].pasos[i].paso.pon("veces", std.json.Value.from_i64(veces - 1))
+    } else {
+        s.escenas[e].pasos[i].paso.quita("veces")
+    }
+    true
+}
+
+/// Quita el último paso. En la web, lo hecho, hecho está.
+pub fn Escenario.quita(mut s: Escenario) {
+    cierra(mut s)
+    if s.escenas.is_empty() { return }
+    let e = s.escenas.len() - 1
+    s.escenas[e].pasos.truncate(s.escenas[e].pasos.len() - 1)
+    if s.escenas[e].pasos.is_empty() { s.escenas.truncate(e) }
+}
+
+/// Se acabó: lo que se estuviera escribiendo se queda con la última foto.
+pub fn Escenario.acaba(mut s: Escenario, ultima: Option<Vista>) {
+    if s.abierta && ultima is .Some(f) { s.escenas[s.escenas.len() - 1].foto = .Some(f.clone()) }
+    cierra(mut s)
+}

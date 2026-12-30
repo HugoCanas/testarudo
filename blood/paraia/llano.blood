@@ -1,0 +1,106 @@
+/// Quitarle el disfraz a lo que manda un servidor: `\u00f1`, `&ntilde;` y `&#241;` son una eñe.
+/// Se trabaja con los números de las letras, porque JavaScript escribe un emoji en dos mitades y puede venir cada
+/// una con su disfraz.
+namespace testarudo.paraia
+
+/// El texto con todas sus letras escritas tal cual.
+priv fn llano(html: str) -> str { en_texto(sin_signos(sin_barras([c for c: u32 in html.chars()]))) }
+
+/// Cambia `\u00f1` por su letra, o por su media letra.
+priv fn sin_barras(l: Vec<u32>) -> Vec<u32> {
+    let r: Vec<u32> = []
+    let i: u64 = 0
+    while i < l.len() {
+        if l[i] == '\\' && i + 5 < l.len() && (l[i + 1] == 'u' || l[i + 1] == 'U') && numero(l, i + 2, i + 6, 16) is .Some(n) {
+            r.push(n)
+            i += 6
+            continue
+        }
+        r.push(l[i])
+        i += 1
+    }
+    r
+}
+
+/// Cambia `&ntilde;`, `&#241;`, `&#xf1;` y `&euro;` por su letra. De una letra con acento da solo la letra. Lo que
+/// no conoce lo deja.
+priv fn sin_signos(l: Vec<u32>) -> Vec<u32> {
+    let r: Vec<u32> = []
+    let i: u64 = 0
+    while i < l.len() {
+        if l[i] == '&' && signo_en(l, i) is .Some((letra, fin)) {
+            r.push(letra)
+            i = fin
+            continue
+        }
+        r.push(l[i])
+        i += 1
+    }
+    r
+}
+
+/// La letra que dice el signo que empieza en `i`, y dónde acaba.
+priv fn signo_en(l: Vec<u32>, i: u64) -> Option<(u32, u64)> {
+    let fin = i + 1
+    if fin < l.len() && l[fin] == '#' { fin += 1 }
+    while fin < l.len() && testarudo.js.es_de_palabra(l[fin]) { fin += 1 }
+    if fin >= l.len() || l[fin] != ';' { return .None }
+    let letra = if l[i + 1] == '#' { por_numero(l, i + 2, fin)? } else { por_nombre(l, i + 1, fin)? }
+    .Some((letra, fin + 1))
+}
+
+/// `&#241;` o `&#xf1;`
+priv fn por_numero(l: Vec<u32>, desde: u64, hasta: u64) -> Option<u32> {
+    if l[desde] == 'x' || l[desde] == 'X' { numero(l, desde + 1, hasta, 16) } else { numero(l, desde, hasta, 10) }
+}
+
+/// El número que se escribe entre dos sitios, si todo son cifras de esa base. El tope es la última letra que hay.
+priv fn numero(l: Vec<u32>, desde: u64, hasta: u64, base: u32) -> Option<u32> {
+    if desde >= hasta { return .None }
+    let n: u32 = 0
+    for i in desde..hasta { n = std.num.min(0x10ffff, n * base + cifra(l[i], base)?) }
+    .Some(n)
+}
+
+priv fn cifra(c: u32, base: u32) -> Option<u32> {
+    if testarudo.js.es_cifra(c) { return .Some(c - '0') }
+    if base != 16 { return .None }
+    if c >= 'a' && c <= 'f' { return .Some(c - 'a' + 10) }
+    if c >= 'A' && c <= 'F' { .Some(c - 'A' + 10) } else { .None }
+}
+
+/// `&ntilde;`, `&nbsp;`… El nombre solo lleva letras corrientes, cifras y `_`.
+priv fn por_nombre(l: Vec<u32>, desde: u64, hasta: u64) -> Option<u32> {
+    let nombre = en_texto([l[i] for i in desde..hasta])
+    if nombre.is_empty() { return .None }
+    let detras = std.text.ascii_lower_str(nombre[1..].clone())
+    if std.text.is_ascii_alpha(nombre.byte(0)) && testarudo.listas.esta(ACENTOS, detras) { return .Some(l[desde]) }
+    match nombre {
+        "nbsp" => .Some(' '),
+        "amp" => .Some('&'),
+        "quot" => .Some('"'),
+        "lt" => .Some('<'),
+        "gt" => .Some('>'),
+        "euro" => .Some('€'),
+        _ => .None,
+    }
+}
+
+const ACENTOS: [str; 6] = ["acute", "grave", "uml", "tilde", "circ", "cedil"]
+
+/// Las letras en un texto. Dos mitades seguidas son un emoji, y una mitad suelta no es nada.
+priv fn en_texto(l: Vec<u32>) -> str {
+    let r = ""
+    let i: u64 = 0
+    while i < l.len() {
+        let primera = l[i] >= 0xd800 && l[i] < 0xdc00
+        if primera && i + 1 < l.len() && l[i + 1] >= 0xdc00 && l[i + 1] < 0xe000 {
+            testarudo.js.pon_letra(mut r, 0x10000 + (l[i] - 0xd800) * 0x400 + (l[i + 1] - 0xdc00))
+            i += 2
+            continue
+        }
+        testarudo.js.pon_letra(mut r, if l[i] >= 0xd800 && l[i] < 0xe000 { 0xfffd } else { l[i] })
+        i += 1
+    }
+    r
+}

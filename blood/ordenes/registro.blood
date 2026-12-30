@@ -1,0 +1,20 @@
+/// Las funciones de ordenes/ que se comparan con ordenes.mjs.
+namespace testarudo.ordenes
+
+pub fn llama(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
+    if f != "ordenes.todas" { return .None }
+    let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
+    .Some(testarudo.js.de_lista([valor_de(o) for o in todas(h)]))
+}
+
+/// Una orden, como está escrita en ordenes.mjs: lo que no tiene, no sale.
+priv fn valor_de(o: Orden) -> std.json.Value {
+    let r = std.json.object()
+    testarudo.js.pon(mut r, "nombres", testarudo.js.de_textos(o.nombres))
+    testarudo.js.pon(mut r, "archivo", testarudo.js.de_texto(o.archivo))
+    testarudo.js.pon(mut r, "como", testarudo.js.de_texto(o.como))
+    testarudo.js.pon(mut r, "dice", testarudo.js.de_texto(o.dice))
+    if o.ia { testarudo.js.pon(mut r, "ia", .Bool(true)) }
+    if o.callada { testarudo.js.pon(mut r, "callada", .Bool(true)) }
+    r.finish()
+}

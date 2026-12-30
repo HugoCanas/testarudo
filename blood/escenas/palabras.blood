@@ -1,0 +1,56 @@
+/// Las palabras de un botón que compra, envía, borra o busca. Son las expresiones regulares de escenas.mjs y
+/// paradas.mjs: aquí basta con mirar si el texto lleva alguna.
+namespace testarudo.escenas
+
+const COMPRA: [str; 17] = [
+    "compra", "paga", "pedido", "encarg", "reserv", "contrat", "publica", "borr", "elimin", "buy", "pay", "order",
+    "checkout", "book", "publish", "delete", "remove",
+]
+
+const ENVIA: [str; 15] = [
+    "confirm", "acepta", "guarda", "envia", "envía", "suscri", "apunt", "inscri", "registr", "regístr", "send",
+    "submit", "save", "subscribe", "accept",
+]
+
+const BUSCA: [str; 5] = ["busca", "search", "find", "consult", "filtr"]
+
+/// Si compra o borra algo.
+pub fn compra(en: str) -> bool { lleva_una(sin_mayusculas(en), COMPRA) }
+
+/// Si envía o guarda algo.
+pub fn envia(en: str) -> bool {
+    let t = sin_mayusculas(en)
+    lleva_una(t, ENVIA) || lleva_con_una(t, "sign", "up")
+}
+
+/// Si solo busca.
+pub fn busca(en: str) -> bool { lleva_una(sin_mayusculas(en), BUSCA) }
+
+/// Si ese control tiene pinta de comprar, enviar o borrar, aunque no se haya visto salir nada.
+pub fn suena_a(en: str) -> bool { compra(en) || envia(en) }
+
+/// En minúsculas las letras de esas palabras. La `i` de las expresiones de JavaScript no junta otras más raras.
+priv fn sin_mayusculas(s: str) -> str { std.text.ascii_lower_str(s).replace("Í", "í") }
+
+priv fn lleva_una(s: str, palabras: [str]) -> bool {
+    for p in palabras {
+        if s.contains(p) { return true }
+    }
+    false
+}
+
+/// `/sign.?up/`: si lleva los dos trozos seguidos o con una letra en medio, que no sea un salto de línea ni un
+/// emoji.
+pub fn lleva_con_una(s: str, antes: str, despues: str) -> bool {
+    let partes = s.split(antes)
+    for i in 1..partes.len() {
+        let detras: view str = partes[i]
+        if detras.starts_with(despues) { return true }
+        for (at, c) in detras.char_indices() {
+            if at > 0 { break }
+            let salto = c == '\n' || c == '\r' || c == '\u{2028}' || c == '\u{2029}' || c > 0xffff
+            if !salto && detras[std.text.from_scalar(c).len()..].starts_with(despues) { return true }
+        }
+    }
+    false
+}

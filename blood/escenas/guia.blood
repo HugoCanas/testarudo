@@ -1,0 +1,152 @@
+/// De lo que se ha grabado, la guía: con sus textos, lista para retocar. Es la segunda mitad de escenas.mjs.
+namespace testarudo.escenas
+
+/// Los pasos que compran, envían o borran algo, por su número. Entrar con la cuenta o buscar no cuentan.
+/// Cada uno lleva su `paso`, y `envia` si se vio que mandaba algo.
+pub fn pesan(l: Vec<testarudo.ficha.Ficha>) -> Vec<u64> {
+    let pasos = [paso_de(x) for x in l]
+    let r: Vec<u64> = []
+    for k in 0..l.len() {
+        let en = pasos[k].texto("en")
+        let accion = pasos[k].texto("accion")
+        if !l[k].cierto("envia") || !(accion == "pulsa" || accion == "doble") { continue }
+        if compra(en) || (envia(en) && !tras_la_clave(pasos, k)) { r.push(k) }
+    }
+    r
+}
+
+/// Si uno de los dos pasos de antes es escribir la contraseña: entonces el botón es el de entrar.
+priv fn tras_la_clave(pasos: Vec<testarudo.ficha.Ficha>, k: u64) -> bool {
+    for i in if k > 2 { k - 2 } else { 0 }..k {
+        if pasos[i].texto("dato") == "clave" { return true }
+    }
+    false
+}
+
+/// Lo que hay en `x.paso`.
+pub fn paso_de(x: testarudo.ficha.Ficha) -> testarudo.ficha.Ficha {
+    testarudo.ficha.Ficha.de(x.mira("paso") ?? .Null)
+}
+
+/// Lo que hay en una clave que es una lista de objetos.
+pub fn lista_de(x: testarudo.ficha.Ficha, clave: str) -> Vec<testarudo.ficha.Ficha> {
+    testarudo.ficha.varias(x.mira(clave) ?? .Null)
+}
+
+/// Hasta dónde se puede repetir solo: antes del primero que pesa.
+pub fn donde_para(escenas: Vec<testarudo.ficha.Ficha>) -> Option<u64> {
+    let todos: Vec<testarudo.ficha.Ficha> = []
+    for e in escenas { todos.append_move(lista_de(e, "pasos")) }
+    pesan(todos).get_cloned(0)
+}
+
+/// La guía de lo grabado. `ahora` es la hora, en milisegundos.
+pub fn redacta(
+    h: testarudo.idioma.Habla,
+    escenas: Vec<testarudo.ficha.Ficha>,
+    final: testarudo.ficha.Ficha,
+    de: testarudo.ficha.Ficha,
+    ahora: i64,
+) -> testarudo.ficha.Ficha {
+    let para = donde_para(escenas)
+    let van: u64 = 0
+    let l: Vec<std.json.Value> = []
+    for e in escenas {
+        let pasos: Vec<std.json.Value> = []
+        for x in lista_de(e, "pasos") {
+            pasos.push(paso_dicho(h, x, para is .Some(n) && n == van).valor())
+            van += 1
+        }
+        l.push(con_lo_suyo(e, pasos).valor())
+    }
+    let g = testarudo.ficha.Ficha {}
+    g.pon("titulo", de.tal_cual("titulo"))
+    g.pon("donde", de.tal_cual("donde"))
+    g.pon("hecha", testarudo.js.de_texto(testarudo.js.en_iso(ahora)))
+    g.pon("escenas", testarudo.js.de_lista(move l))
+    g.pon("final", con_su_frase(h, final).valor())
+    g
+}
+
+/// Una escena de la guía: de lo grabado se queda con esto.
+priv fn con_lo_suyo(e: testarudo.ficha.Ficha, move pasos: Vec<std.json.Value>) -> testarudo.ficha.Ficha {
+    let r = testarudo.ficha.Ficha {}
+    for clave in ["foto", "mide", "url", "titulo", "tapa", "sinFoto"] { r.pon(clave, e.tal_cual(clave)) }
+    r.pon("pasos", testarudo.js.de_lista(move pasos))
+    r
+}
+
+/// Un paso con su frase. `para` es que ahí hay que pararse a preguntar.
+priv fn paso_dicho(h: testarudo.idioma.Habla, x: testarudo.ficha.Ficha, para: bool) -> testarudo.ficha.Ficha {
+    let r = testarudo.ficha.Ficha {}
+    r.pon("dicho", testarudo.js.de_texto(testarudo.frases.frasea(h, testarudo.frases.Paso.de(paso_de(x)))))
+    r.pon("paso", x.tal_cual("paso"))
+    r.pon("caja", x.tal_cual("caja"))
+    if x.cierto("envia") { r.pon("envia", x.tal_cual("envia")) }
+    if para { r.pon("para", .Bool(true)) }
+    r
+}
+
+/// Cómo acaba: con el titular de la última página, si tiene.
+priv fn con_su_frase(h: testarudo.idioma.Habla, final: testarudo.ficha.Ficha) -> testarudo.ficha.Ficha {
+    let titulares = testarudo.ficha.elementos(final.mira("titulares") ?? .Null)
+    let primero = if titulares.is_empty() { "" } else { titulares[0].as_str() ?? "" }
+    let dicho = if primero.is_empty() {
+        h.dice("Al acabar queda así.")
+    } else {
+        h.di("Al acabar pone «{0}».", [primero])
+    }
+    let r = final.clone()
+    r.pon("dicho", testarudo.js.de_texto(dicho))
+    r
+}
+
+/// La guía con lo que se le ha cambiado al retocarla: textos, pasos que se quitan y trozos que se tapan.
+pub fn con_cambios(g: testarudo.ficha.Ficha, x: testarudo.ficha.Ficha) -> testarudo.ficha.Ficha {
+    let r = g.clone()
+    copia(mut r, x, ["titulo", "que"])
+    if x.cierto("fallo") {
+        let fallo = dentro(g, "fallo")
+        fallo.junta(dentro(x, "fallo"))
+        r.pon("fallo", fallo.valor())
+    }
+    let escenas = lista_de(g, "escenas")
+    let quedan: Vec<std.json.Value> = []
+    for e in lista_de(x, "escenas") {
+        if escenas.get_view(sitio_en(e)) is .Some(suya) && !lista_de(e, "pasos").is_empty() {
+            quedan.push(escena_retocada(suya, e).valor())
+        }
+    }
+    r.pon("escenas", testarudo.js.de_lista(move quedan))
+    let final = dentro(g, "final")
+    copia(mut final, dentro(x, "final"), ["dicho", "tapa"])
+    r.pon("final", final.valor())
+    r
+}
+
+/// Una escena de la guía con los pasos que han quedado y sus textos nuevos.
+priv fn escena_retocada(suya: testarudo.ficha.Ficha, e: testarudo.ficha.Ficha) -> testarudo.ficha.Ficha {
+    let r = suya.clone()
+    copia(mut r, e, ["tapa"])
+    let habia = lista_de(suya, "pasos")
+    let pasos: Vec<std.json.Value> = []
+    for p in lista_de(e, "pasos") {
+        let paso = habia.get_cloned(sitio_en(p)) ?? testarudo.ficha.Ficha {}
+        copia(mut paso, p, ["dicho", "para"])
+        pasos.push(paso.valor())
+    }
+    r.pon("pasos", testarudo.js.de_lista(move pasos))
+    r
+}
+
+/// De qué escena o de qué paso de la guía se habla: su `i`.
+priv fn sitio_en(o: testarudo.ficha.Ficha) -> u64 { (o.entero("i") ?? -1).to_u64() }
+
+/// Pone en `r` lo que `de` tenga en esas claves, también si es `undefined`.
+priv fn copia(mut r: testarudo.ficha.Ficha, de: testarudo.ficha.Ficha, claves: Vec<str>) {
+    for clave in claves { r.pon(clave, de.tal_cual(clave)) }
+}
+
+priv fn dentro(o: testarudo.ficha.Ficha, clave: str) -> testarudo.ficha.Ficha {
+    testarudo.ficha.Ficha.de(o.mira(clave) ?? .Null)
+}

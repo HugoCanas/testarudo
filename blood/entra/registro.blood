@@ -1,0 +1,22 @@
+/// Las funciones de entra/ que se comparan con entra.mjs.
+namespace testarudo.entra
+
+/// `entra.hace` recibe el idioma, lo que se escribe detrás de `testarudo` y la versión.
+pub fn llama(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Fs }
+    fails { testarudo.js.MalPedido } {
+    if f != "entra.hace" { return .None }
+    let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
+    let args = [v.as_str() ?? "" for v in testarudo.ficha.elementos(a.at_view(1) ?? .Null)]
+    match decide(h, args, testarudo.js.texto_en(a, 2)?) {
+        .Dice { texto, codigo } => .Some(testarudo.js.de_lista([
+            testarudo.js.de_texto("${texto}\n"),
+            std.json.Value.from_u64(codigo.to_u64()),
+        ])),
+        .Abre { archivo, args: suyos } => {
+            let l: Vec<std.json.Value> = [testarudo.js.de_texto(archivo)]
+            for x in suyos { l.push(testarudo.js.de_texto(x)) }
+            .Some(testarudo.js.de_lista(move l))
+        },
+    }
+}

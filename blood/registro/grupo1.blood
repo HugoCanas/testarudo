@@ -1,14 +1,23 @@
-/// Las funciones del grupo 1 que se comparan con las de JavaScript. Este archivo solo lo toca quien pasa ese
-/// grupo, y así se puede trabajar en los tres a la vez. Cómo se añade una está en el README; base.blood es
-/// un ejemplo. Los permisos y los fallos están ya puestos para no tener que tocar iguales.blood; los que al
-/// final no hagan falta se quitan (hasta entonces, `blood lint` lo recuerda).
+/// Las funciones del grupo 1 que se comparan con las de JavaScript: idiomas, frases, órdenes, guías y
+/// pantallas. Cada módulo tiene las suyas en su carpeta, en `registro.blood`, y aquí solo se elige cuál.
 namespace testarudo.registro
 
 /// Llama a la función `f` con los argumentos `a`. Si no es de este grupo, `.None`.
-pub fn grupo1(f: str, _a: std.json.Value) -> Option<std.json.Value>
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs }
+pub fn grupo1(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Env, std.sys.Fs }
     fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
-    match f {
+    match f.split(".")[0] {
+        "idioma" => testarudo.idioma.llama(f, a)?,
+        "frases" => testarudo.frases.llama(f, a)?,
+        "ordenes" => testarudo.ordenes.llama(f, a)?,
+        "entra" => testarudo.entra.llama(f, a)?,
+        "pantalla" => testarudo.pantalla.llama(f, a)?,
+        "escenas" => testarudo.escenas.llama(f, a)?,
+        "paradas" => testarudo.paradas.llama(f, a)?,
+        "hoja" => testarudo.hoja.llama(f, a)?,
+        "paraia" => testarudo.paraia.llama(f, a)?,
+        "codigo" => testarudo.codigo.llama(f, a)?,
+        "direcciones" => testarudo.direcciones.llama(f, a)?,
         _ => .None,
     }
 }

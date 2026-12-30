@@ -1,0 +1,221 @@
+/// La página de una guía o de un aviso, con sus fotos y sus marcas, lista para mandarla suelta. Es hoja.mjs.
+/// `sitio` está en datos/direccion.blood.
+namespace testarudo.hoja
+
+/// Un paso con su número en la guía.
+priv struct Numerado { n: u64, dicho: str, caja: Vec<f64> }
+
+/// La página entera de la guía `g`. `foto` da la dirección de la foto de una escena, `marca` es el color de la
+/// web y `z` el reloj con el que se dice la fecha.
+/// Si `g.fallo` está, no es una guía sino un aviso: lleva delante lo que pasa y lo que tendría que pasar, detrás
+/// lo que ha dado error por dentro y, sin que se vea, lo que Testarudo necesita para repetirlo.
+pub fn pagina_guia(
+    h: testarudo.idioma.Habla,
+    g: testarudo.ficha.Ficha,
+    marca: str,
+    z: time.TimeZone,
+    foto: testarudo.ficha.Ficha -> str,
+) -> str {
+    let escenas = testarudo.escenas.lista_de(g, "escenas")
+    let final = dentro(g, "final")
+    let partes: Vec<str> = []
+    let n: u64 = 0
+    for e in escenas {
+        let van: Vec<Numerado> = []
+        for p in testarudo.escenas.lista_de(e, "pasos") {
+            n += 1
+            van.push(Numerado { n, dicho: como_texto(p, "dicho"), caja: numeros(p, "caja") })
+        }
+        partes.push(escena(h, e, van, if e.cierto("foto") { foto(e) } else { "" }))
+    }
+    partes.push(ultima(h, final, if final.cierto("foto") { foto(final) } else { "" }))
+    let hay_fotos = final.cierto("foto") || escenas.any({ e => e.cierto("foto") })
+    let r = cabeza(h, g, marca, cabecera(h, g, n, testarudo.hoja.dia_largo(h, z, g.texto("hecha")), hay_fotos))
+    r.push("\n<main>${que_pasa(h, g)}${std.text.join(partes, "\n")}${por_dentro(h, g)}${pie(h, g)}</main>")
+    r.push(en_grande(h))
+    r.push(programas(h, g))
+    r.push("</body></html>")
+    r
+}
+
+/// Todo lo que va antes de `main`.
+priv fn cabeza(h: testarudo.idioma.Habla, g: testarudo.ficha.Ficha, marca: str, cabecera: str) -> str {
+    let titulo = testarudo.frases.seguro(como_texto(g, "titulo"))
+    let estilo = std.text.join([x.clone() for x in testarudo.hoja.piezas.ESTILO], "\n")
+    let r = "<!DOCTYPE html>\n"
+    r.push("<html lang=\"${h.idioma}\"><head><meta charset=\"utf-8\">")
+    r.push(r#"<meta name="viewport" content="width=device-width,initial-scale=1">"#)
+    r.push("<meta name=\"color-scheme\" content=\"light dark\"><title>$titulo</title>")
+    r.push("<style>$estilo</style></head>\n")
+    r.push("<body style=\"--marca:$marca\"><header><div><h1>$titulo</h1>$cabecera</div></header>")
+    r
+}
+
+/// Lo que hay debajo del título: dónde empieza, qué es, cuándo se hizo y el botón de verla en grande.
+priv fn cabecera(
+    h: testarudo.idioma.Habla,
+    g: testarudo.ficha.Ficha,
+    total: u64,
+    cuando: str,
+    hay_fotos: bool,
+) -> str {
+    let suyo = testarudo.js.recorta(g.texto("que"))
+    let que = testarudo.frases.seguro(if suyo.is_empty() { h.di("Son {0} pasos.", ["$total"]) } else { suyo })
+    let fecha = h.di(if g.cierto("fallo") { "Visto el {0}." } else { "Hecha el {0}." }, [cuando.clone()])
+    let r = "<p>${donde_empieza(h, g)}$que $fecha</p>"
+    if hay_fotos { r.push("<button type=\"button\" class=\"boton empieza\">${h.dice("Verla paso a paso")}</button>") }
+    r
+}
+
+/// En qué web empieza o, si no es de una web, con qué programas se hace.
+priv fn donde_empieza(h: testarudo.idioma.Habla, g: testarudo.ficha.Ficha) -> str {
+    let donde = testarudo.datos.sitio_de(g.texto("donde"), "")
+    if !donde.is_empty() {
+        let va = testarudo.frases.seguro(g.texto("donde"))
+        return "${h.di("Empieza en {0}.", ["<a href=\"$va\">${testarudo.frases.seguro(donde)}</a>"])} "
+    }
+    let programas = textos(g, "programas")
+    if programas.is_empty() { return "" }
+    "${testarudo.frases.seguro(h.di("Se hace con {0}.", [enumera(h, programas)]))} "
+}
+
+/// Una escena: sus pasos y su foto.
+priv fn escena(h: testarudo.idioma.Habla, e: testarudo.ficha.Ficha, van: Vec<Numerado>, foto: str) -> str {
+    let l = ["<li value=\"${p.n}\"><span>${testarudo.frases.seguro(p.dicho)}</span></li>" for p in van]
+    let cuales = std.text.join(["${p.n}" for p in van], ", ")
+    let alt = h.di(if van.len() > 1 { "La pantalla en los pasos {0}" } else { "La pantalla en el paso {0}" }, [cuales])
+    "<section class=\"escena\"><ol>${std.text.join(l, "")}</ol>${figura(h, e, van, foto, alt)}</section>"
+}
+
+/// Cómo acaba.
+priv fn ultima(h: testarudo.idioma.Habla, final: testarudo.ficha.Ficha, foto: str) -> str {
+    let dicho = testarudo.frases.seguro(como_texto(final, "dicho"))
+    let suya = figura(h, final, [], foto, h.dice("La pantalla al acabar"))
+    "<section class=\"escena\"><p class=\"fin\">$dicho</p>$suya</section>"
+}
+
+/// La foto de una escena, con la dirección encima y una marca en cada control. Si no tiene foto, nada.
+priv fn figura(
+    h: testarudo.idioma.Habla,
+    e: testarudo.ficha.Ficha,
+    van: Vec<Numerado>,
+    foto: str,
+    alt: str,
+) -> str {
+    if !e.cierto("foto") { return "" }
+    let sitio = testarudo.datos.sitio_de(e.texto("url"), e.texto("titulo"))
+    let mide = numeros(e, "mide")
+    let r = "<figure>"
+    if !sitio.is_empty() {
+        r.push("<div class=\"sitio\">${testarudo.hoja.piezas.MUNDO}<span>${testarudo.frases.seguro(sitio)}</span></div>")
+    }
+    let dice = testarudo.frases.seguro("$alt. ${h.dice("Verla en grande")}")
+    r.push("<button type=\"button\" class=\"foto\" aria-label=\"$dice\"><img src=\"$foto\" alt=\"\" ")
+    r.push("width=\"${testarudo.js.de_numero(mide[0])}\" height=\"${testarudo.js.de_numero(mide[1])}\">")
+    for p in van { r.push(marca_de(p)) }
+    r.push("</button></figure>")
+    r
+}
+
+/// La marca de un paso sobre la foto: dónde está el control, y su número. Pegada arriba o a la derecha, el número
+/// va por dentro para que no se salga.
+priv fn marca_de(p: Numerado) -> str {
+    if p.caja.len() < 4 { return "" }
+    let c = [testarudo.js.de_numero(x) for x in p.caja]
+    let alta = if p.caja[1] < 3.0 { " alta" } else { "" }
+    let fuera = if p.caja[0] + p.caja[2] > 97.5 { " fuera" } else { "" }
+    let sitio = "left:${c[0]}%;top:${c[1]}%;width:${c[2]}%;height:${c[3]}%"
+    "<i class=\"marca$alta$fuera\" style=\"$sitio\" aria-hidden=\"true\"><b>${p.n}</b></i>"
+}
+
+/// De un aviso, lo que pasa y lo que tendría que pasar.
+priv fn que_pasa(h: testarudo.idioma.Habla, g: testarudo.ficha.Ficha) -> str {
+    let f = dentro(g, "fallo")
+    "${dato(h.dice("Qué pasa"), f.texto("pasa"))}${dato(h.dice("Qué tendría que pasar"), f.texto("espera"))}"
+}
+
+priv fn dato(que: str, texto: str) -> str {
+    let t = testarudo.js.recorta(texto)
+    if t.is_empty() { return "" }
+    "<div class=\"dato\"><h2>$que</h2><p>${testarudo.frases.seguro(t)}</p></div>"
+}
+
+/// De un aviso, lo que ha dado error por dentro y con qué se ha visto.
+priv fn por_dentro(h: testarudo.idioma.Habla, g: testarudo.ficha.Ficha) -> str {
+    if !g.cierto("fallo") { return "" }
+    let f = dentro(g, "fallo")
+    let malos = textos(f, "malos")
+    let r = r#"<section class="dentro">"#
+    if !malos.is_empty() {
+        let l = std.text.join(["<li>${testarudo.frases.seguro(x)}</li>" for x in malos], "")
+        r.push("<h2>${h.dice("Lo que ha dado error por dentro")}</h2><ul>$l</ul>")
+    }
+    r.push("<h2>${h.dice("Con qué se ha visto")}</h2>")
+    r.push("<p>${testarudo.frases.seguro(como_texto(f, "equipo"))}</p></section>")
+    r
+}
+
+/// Los botones de copiar y de imprimir.
+priv fn pie(h: testarudo.idioma.Habla, g: testarudo.ficha.Ficha) -> str {
+    let copia = h.dice(if g.cierto("fallo") { "Copiar el aviso entero" } else { "Copiar la guía entera" })
+    let r = "<div class=\"pie\"><button type=\"button\" class=\"boton copia\">$copia</button>"
+    r.push("<button type=\"button\" class=\"boton otro imprime\">${h.dice("Imprimir o guardar en PDF")}</button>")
+    let dice = h.dice("Al copiarla se puede pegar en un documento o en un correo, con sus fotos.")
+    r.push("<p role=\"status\">$dice</p></div>")
+    r
+}
+
+/// La ventana donde se ve la foto en grande, de paso en paso.
+priv fn en_grande(h: testarudo.idioma.Habla) -> str {
+    let r = "<dialog aria-label=\"${h.dice("La foto en grande")}\"><div class=\"grande\"></div>"
+    r.push(r#"<div class="lee"><div><ol></ol><p class="fin"></p></div><nav>"#)
+    r.push("<button type=\"button\" class=\"boton otro\">${h.dice("Anterior")}</button>")
+    r.push("<button type=\"button\" class=\"boton\">${h.dice("Siguiente")}</button></nav></div></dialog>")
+    r
+}
+
+/// Lo que dice la página mientras se usa.
+pub fn textos_de(h: testarudo.idioma.Habla) -> testarudo.ficha.Ficha {
+    let t = testarudo.ficha.Ficha {}
+    t.pon("copiada", testarudo.js.de_texto(h.dice("Copiada. Ya la puedes pegar donde quieras.")))
+    t.pon(
+        "mal",
+        testarudo.js.de_texto(h.dice("No se ha podido copiar. Prueba a abrir la guía en Chrome o en Edge.")),
+    )
+    t.pon("sigue", testarudo.js.de_texto(h.dice("Siguiente")))
+    t.pon("cierra", testarudo.js.de_texto(h.dice("Cerrar")))
+    t
+}
+
+/// Los datos para repetir el aviso, si los lleva, y el programa de la página.
+priv fn programas(h: testarudo.idioma.Habla, g: testarudo.ficha.Ficha) -> str {
+    let r = ""
+    let f = dentro(g, "fallo")
+    if f.cierto("repite") {
+        let datos = testarudo.ficha.en_json(f.tal_cual("repite")).replace("<", "\\u003c")
+        r.push("<script type=\"application/json\" id=\"testarudo\">$datos</script>")
+    }
+    let vida = std.text.join([x.clone() for x in testarudo.hoja.piezas.VIDA], "\n")
+    r.push("<script>($vida)(${testarudo.ficha.en_json(textos_de(h).valor())})</script>")
+    r
+}
+
+priv fn dentro(o: testarudo.ficha.Ficha, clave: str) -> testarudo.ficha.Ficha {
+    testarudo.ficha.Ficha.de(o.mira(clave) ?? .Null)
+}
+
+/// `String(o[clave])`, para un texto. Si no está, JavaScript escribe `undefined`.
+priv fn como_texto(o: testarudo.ficha.Ficha, clave: str) -> str {
+    match o.mira(clave) {
+        .Some(v) => v.as_str() ?? testarudo.ficha.en_json(v),
+        .None => "undefined",
+    }
+}
+
+priv fn numeros(o: testarudo.ficha.Ficha, clave: str) -> Vec<f64> {
+    [v.as_f64() ?? 0.0 for v in testarudo.ficha.elementos(o.mira(clave) ?? .Null)]
+}
+
+priv fn textos(o: testarudo.ficha.Ficha, clave: str) -> Vec<str> {
+    [v.as_str() ?? "" for v in testarudo.ficha.elementos(o.mira(clave) ?? .Null)]
+}

@@ -1,0 +1,119 @@
+/// Las direcciones, como las escribe una persona: «mi-web.com», «localhost:5173» o la carpeta de un proyecto. Es
+/// direcciones.mjs.
+namespace testarudo.direcciones
+
+/// Si esa dirección es de este mismo ordenador. Es la función del mismo nombre de juzga.mjs.
+pub fn de_casa(u: str) -> bool fails { testarudo.js.Fallo } {
+    let sitio = entera(u)?.host
+    sitio == "localhost" || sitio == "127.0.0.1" || sitio == "[::1]"
+}
+
+/// `new URL(u)`
+priv fn entera(u: str) -> std.url.Url fails { testarudo.js.Fallo } {
+    match testarudo.datos.direccion(u) {
+        .Some(x) => x,
+        .None => fail testarudo.js.Fallo { mensaje: "Invalid URL" },
+    }
+}
+
+/// `/^https?:\/\//i`
+pub fn es_direccion(x: str) -> bool {
+    empieza_por(x, "http://") || empieza_por(x, "https://")
+}
+
+/// Si empieza así, con mayúsculas o sin ellas. `como` va en minúsculas y solo lleva letras corrientes.
+priv fn empieza_por(x: str, como: str) -> bool {
+    if x.len() < como.len() { return false }
+    for i in 0..como.len() {
+        if std.text.ascii_lower(x.byte(i)) != como.byte(i) { return false }
+    }
+    true
+}
+
+/// «mi-web.com» o «localhost:5173» como dirección entera; si no lo parece, nada.
+pub fn direccion_de(x: str) -> Option<str> {
+    if es_direccion(x) { return .Some(testarudo.datos.direccion(x)?.href()) }
+    if !parece_un_sitio(x) || testarudo.datos.direccion("https://$x") is .None { return .None }
+    let empieza = if es_de_cerca(x) { "http" } else { "https" }
+    .Some(testarudo.datos.direccion("$empieza://$x")?.href())
+}
+
+/// `/^(localhost|\d+\.)/i`: esas casi nunca tienen https.
+priv fn es_de_cerca(x: str) -> bool {
+    let fin = salta(x, 0, std.text.is_ascii_digit)
+    empieza_por(x, "localhost") || (fin > 0 && fin < x.len() && x.byte(fin) == '.')
+}
+
+/// Si es un sitio con su puerto y su ruta, sin `https://`. Es la expresión larga de direcciones.mjs: `localhost`,
+/// cuatro números, o palabras con puntos que acaban en dos letras o más.
+priv fn parece_un_sitio(x: str) -> bool {
+    let fin = salta(x, 0, vale_en_un_sitio)
+    let sitio = std.text.ascii_lower_str(x[..fin].clone())
+    if !(sitio == "localhost" || son_cuatro_numeros(sitio) || acaba_en_letras(sitio)) { return false }
+    fin = tras_el_puerto(x, fin)
+    if fin == x.len() { return true }
+    let c = x.byte(fin)
+    (c == '/' || c == '?' || c == '#') && !tiene_huecos(x[fin..].clone())
+}
+
+/// Dónde acaba `:5173`, si está.
+priv fn tras_el_puerto(x: str, i: u64) -> u64 {
+    if i == x.len() || x.byte(i) != ':' { return i }
+    let fin = salta(x, i + 1, std.text.is_ascii_digit)
+    if fin > i + 1 { fin } else { i }
+}
+
+priv fn vale_en_un_sitio(c: u8) -> bool { c == '.' || c == '-' || testarudo.js.es_de_palabra(c.to_u32()) }
+
+/// Dónde acaban las letras de esa clase que hay a partir de `i`.
+priv fn salta(x: str, i: u64, vale: u8 -> bool) -> u64 {
+    let fin = i
+    while fin < x.len() && vale(x.byte(fin)) { fin += 1 }
+    fin
+}
+
+priv fn son_cuatro_numeros(sitio: str) -> bool {
+    let l = sitio.split(".")
+    l.len() == 4 && l.all({ t => testarudo.js.son_cifras(t) })
+}
+
+/// `/^[\w-]+(\.[\w-]+)*\.[a-z]{2,}$/`
+priv fn acaba_en_letras(sitio: str) -> bool {
+    let l = sitio.split(".")
+    if l.len() < 2 || l.any({ t => t.is_empty() }) { return false }
+    let final: str = l[l.len() - 1].clone()
+    final.len() >= 2 && salta(final, 0, std.text.is_ascii_lower) == final.len()
+}
+
+priv fn tiene_huecos(s: str) -> bool {
+    for c: u32 in s.chars() {
+        if testarudo.js.es_espacio(c) { return true }
+    }
+    false
+}
+
+/// Cómo se llama lo que se mira: el sitio de una web, o el nombre de su carpeta.
+pub fn clave_de(x: str) -> str needs { std.sys.Fs } fails { testarudo.js.Fallo } {
+    if !es_direccion(x) {
+        return testarudo.codigo.nombre_de(testarudo.datos.resuelve(testarudo.codigo.donde_estoy(), [x.clone()]))
+    }
+    let u = entera(x)?
+    let t = con_guiones("${testarudo.datos.sitio_con_puerto(u)}${u.path}")
+    let sin_www: str = if t.starts_with("www.") { t[4..].clone() } else { t }
+    let fin = sin_www.len()
+    while fin > 0 && sin_www.byte(fin - 1) == '-' { fin -= 1 }
+    testarudo.js.corta(sin_www[..fin].clone(), 0, 60)
+}
+
+/// Cambia por un guion todo lo que no sean letras, números ni puntos.
+priv fn con_guiones(t: str) -> str {
+    let r = ""
+    for c: u32 in t.chars() {
+        if c == '.' || testarudo.js.es_letra(c) || testarudo.js.es_numero(c) {
+            testarudo.js.pon_letra(mut r, c)
+        } else if !r.ends_with("-") {
+            r.push("-")
+        }
+    }
+    r
+}

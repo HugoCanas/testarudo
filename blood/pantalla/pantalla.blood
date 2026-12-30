@@ -1,0 +1,210 @@
+/// Lo que vale para cualquier pantalla, sea de una web o de un móvil: decirla con palabras. Es pantalla.mjs;
+/// lo de comparar dos está en cambios.blood, y lo de encontrar un control por su nombre, en localiza.blood.
+namespace testarudo.pantalla
+
+/// Una de las cosas que hay en una pantalla, con lo que se sabe de ella.
+pub struct Entrada {
+    /// Cuánto de dentro está.
+    pub nivel: u64 = 0
+    /// Qué es: `button`, `textbox`…
+    pub rol: str
+    pub nombre: str = ""
+    pub estado: Vec<str> = []
+    pub valor: str = ""
+    /// Dentro de qué está: `form "Reserva"`
+    pub lugar: str = ""
+    pub pista: str = ""
+    pub id: str = ""
+}
+
+/// Lo que se puede tocar.
+pub const TOCABLES: [str; 17] = [
+    "button", "link", "textbox", "searchbox", "combobox", "checkbox", "radio", "switch", "tab", "menuitem",
+    "menuitemcheckbox", "menuitemradio", "option", "spinbutton", "slider", "gridcell", "treeitem",
+]
+
+/// Lo que sirve para decir dónde está algo.
+pub const LUGARES: [str; 16] = [
+    "region", "article", "form", "dialog", "alertdialog", "navigation", "complementary", "group", "tabpanel",
+    "table", "grid", "figure", "listitem", "search", "menu", "list",
+]
+
+/// Solo cuentan por lo que llevan dentro.
+const MUDOS: [str; 9] = [
+    "row", "rowgroup", "generic", "list", "listitem", "main", "banner", "contentinfo", "document",
+]
+
+pub fn es_tocable(e: Entrada) -> bool { testarudo.listas.esta(TOCABLES, e.rol) }
+
+/// Cómo está: si está marcado, qué pone dentro…
+pub fn como(e: Entrada) -> str {
+    let valor = testarudo.frases.corta(e.valor, 200)
+    if e.estado.is_empty() { return valor }
+    let estado = "[${std.text.join(e.estado, ", ")}]"
+    if valor.is_empty() { estado } else { "$estado $valor" }
+}
+
+/// Qué es y cómo se llama: `button "Guardar"`.
+pub fn quien(e: Entrada) -> str {
+    if e.nombre.is_empty() { e.rol.clone() } else { "${e.rol} \"${testarudo.frases.corta(e.nombre, 90)}\"" }
+}
+
+/// Todo lo que se sabe de ella, en una línea.
+pub fn frase(e: Entrada) -> str {
+    let r = quien(e)
+    let c = como(e)
+    if !c.is_empty() { r.push(": $c") }
+    if !e.pista.is_empty() { r.push(" (pista: ${e.pista})") }
+    r
+}
+
+/// La pantalla entera en pocas letras: de una fila larga de iguales enseña las primeras, la última y las que
+/// llevan algo.
+pub fn resumen(entradas: Vec<Entrada>) -> str {
+    let salida: Vec<str> = []
+    pinta(entradas, 0, entradas.len(), mut salida)
+    testarudo.frases.corta(std.text.join(salida, "\n"), 7000)
+}
+
+/// Dónde acaba lo que hay dentro de la entrada `i`, sin pasar de `hasta`.
+priv fn fin_de(entradas: Vec<Entrada>, i: u64, hasta: u64) -> u64 {
+    let j = i + 1
+    while j < hasta && entradas[j].nivel > entradas[i].nivel { j += 1 }
+    j
+}
+
+/// Pinta lo que va de `desde` a `hasta`, grupo a grupo: cada uno son las seguidas del mismo tipo y nivel.
+priv fn pinta(entradas: Vec<Entrada>, desde: u64, hasta: u64, mut salida: Vec<str>) {
+    let i = desde
+    while i < hasta {
+        let primera = i
+        let grupo: Vec<(u64, u64)> = []
+        while i < hasta && entradas[i].rol == entradas[primera].rol && entradas[i].nivel == entradas[primera].nivel {
+            let j = fin_de(entradas, i, hasta)
+            grupo.push((i, j))
+            i = j
+        }
+        pinta_grupo(entradas, grupo, mut salida)
+    }
+}
+
+/// Pinta un grupo de iguales. Si son más de ocho, las del medio que no llevan nada solo se cuentan.
+priv fn pinta_grupo(entradas: Vec<Entrada>, grupo: Vec<(u64, u64)>, mut salida: Vec<str>) {
+    let primera = grupo[0].0
+    let margen = "  ".repeat(entradas[primera].nivel)
+    let ocultas: u64 = 0
+    for k in 0..grupo.len() {
+        let (a, b) = grupo[k]
+        let del_medio = grupo.len() > 8 && k > 2 && k + 1 < grupo.len()
+        if del_medio && !(b == a + 1 && lleva_algo(entradas[a])) {
+            ocultas += 1
+            continue
+        }
+        if ocultas > 0 {
+            salida.push("${margen}(… $ocultas ${entradas[primera].rol} más)")
+            ocultas = 0
+        }
+        let fila_con_algo = entradas[a].rol == "row" && b > a + 1
+        if !fila_con_algo { salida.push("$margen${frase(entradas[a])}") }
+        pinta(entradas, a + 1, b, mut salida)
+    }
+}
+
+/// Si dice algo más que su nombre.
+priv fn lleva_algo(e: Entrada) -> bool {
+    let repetido = !e.valor.is_empty() && e.nombre.ends_with(e.valor)
+    !como(e).is_empty() && !repetido
+}
+
+/// `t.replace(/\d+/g, '#')`
+pub fn sin_cifras(t: str) -> str {
+    let r = ""
+    let en_cifras = false
+    for c: u32 in t.chars() {
+        let cifra = testarudo.js.es_cifra(c)
+        if !cifra { testarudo.js.pon_letra(mut r, c) } else if !en_cifras { r.push("#") }
+        en_cifras = cifra
+    }
+    r
+}
+
+/// Lo que tienen igual dos entradas que solo cambian en los números.
+pub fn molde(e: Entrada) -> str { "${e.lugar}|${e.rol}|${sin_cifras(e.nombre)}|${sin_cifras(e.valor)}" }
+
+/// Toda la pantalla en un texto, para saber si dos son iguales.
+pub fn firma(l: Vec<Entrada>) -> str { std.text.join(["${e.nivel}${frase(e)}" for e in l], "\n") }
+
+/// Qué pantalla es: el sitio (la dirección, la actividad) y las zonas con nombre. Lo que ha escrito la IA no
+/// cuenta.
+pub fn zona(sitio: str, l: Vec<Entrada>, escrito: Vec<str>) -> str {
+    let zonas: Vec<str> = []
+    for e in l {
+        let vale = match e.rol {
+            "dialog" | "alertdialog" | "form" | "region" | "tabpanel" => !e.nombre.is_empty(),
+            _ => false,
+        }
+        if vale { zonas.push(sin_lo_escrito(quien(e), escrito)) }
+    }
+    let partes: Vec<str> = [sitio.clone()]
+    for z in testarudo.listas.sin_repetir(zonas) { partes.push(z.clone()) }
+    std.text.join(partes, " | ")
+}
+
+/// El nombre de un control sin lo que haya escrito la IA ni los números: «Editar tarjeta Una» y «Editar
+/// tarjeta Dos» son el mismo.
+pub fn control(e: Entrada, escrito: Vec<str>) -> str {
+    "${e.rol} \"${sin_codigos(sin_lo_escrito(e.nombre, escrito))}\""
+}
+
+priv fn sin_lo_escrito(t: str, escrito: Vec<str>) -> str {
+    let r = t.clone()
+    for x in escrito { r = cambia_todas(r, x, "…") }
+    r
+}
+
+/// `s.replaceAll(de, por)`. Con `de` vacío, JavaScript pone `por` delante de cada letra y al final, y parte los
+/// emoji en dos mitades, que aquí son `\u{fffd}`.
+priv fn cambia_todas(s: str, de: str, por: str) -> str {
+    if !de.is_empty() { return s.replace(de, por) }
+    let r = por.clone()
+    for c: u32 in s.chars() {
+        if c > 0xffff { r.push("\u{fffd}${por}\u{fffd}") } else { testarudo.js.pon_letra(mut r, c) }
+        r.push(por)
+    }
+    r
+}
+
+/// `t.replace(/\b[A-Z]{1,2}\d+\b|\d+/g, '#')`: los números y los códigos cortos, como `A12`.
+priv fn sin_codigos(t: str) -> str {
+    let r = ""
+    let i: u64 = 0
+    while i < t.len() {
+        let fin = fin_de_codigo(t, i)
+        if fin > i {
+            r.push("#")
+            i = fin
+        } else {
+            let c = std.text.scalar_at(t, i)
+            testarudo.js.pon_letra(mut r, c)
+            i += std.text.from_scalar(c).len()
+        }
+    }
+    r
+}
+
+/// Dónde acaba el número o el código que empieza en `i`. Si no empieza ninguno, `i`.
+priv fn fin_de_codigo(t: str, i: u64) -> u64 {
+    if i == 0 || !es_de_palabra(t.byte(i - 1)) {
+        let letras = i
+        while letras < t.len() && letras < i + 2 && std.text.is_ascii_upper(t.byte(letras)) { letras += 1 }
+        let fin = fin_de_cifras(t, letras)
+        let suelto = fin == t.len() || !es_de_palabra(t.byte(fin))
+        if letras > i && fin > letras && suelto { return fin }
+    }
+    fin_de_cifras(t, i)
+}
+
+priv fn fin_de_cifras(t: str, i: u64) -> u64 { t.skip_bytes(i, { b => std.text.is_ascii_digit(b) }) }
+
+/// `\w`, para un octeto.
+priv fn es_de_palabra(b: u8) -> bool { testarudo.js.es_de_palabra(b.to_u32()) }

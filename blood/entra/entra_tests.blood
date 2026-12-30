@@ -1,0 +1,17 @@
+/// Lo básico de la puerta. Que sea igual que entra.mjs lo mira iguales.mjs.
+namespace testarudo.entra
+
+test "las opciones en ingles se cambian, menos en haz, donde cada guia pone las suyas" {
+    assert en_espanol("--pages=3", "vistazo.mjs") == "--paginas=3"
+    assert en_espanol("--pages=3", "haz.mjs") == "--pages=3"
+    assert en_espanol("--yes", "haz.mjs") == "--si"
+}
+
+test "una carpeta que existe se revisa, y una palabra que no conoce lo dice" {
+    let h = testarudo.idioma.habla("es")
+    provide { std.sys.Fs.Empty } {
+        assert decide(h, ["ENSEÑA", "x.es"], "1") == .Abre { archivo: "ensena.mjs", args: ["x.es"] }
+        assert decide(h, ["mi-web.com"], "1") == .Abre { archivo: "vistazo.mjs", args: ["mi-web.com"] }
+        assert decide(h, ["nada"], "1") is .Dice { codigo: 1, .. }
+    }
+}

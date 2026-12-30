@@ -1,0 +1,124 @@
+/// Lo que se le hace a una foto en puntos (cuatro números cada uno): taparle trozos y sacar el color de la web.
+namespace testarudo.hoja
+
+/// Tapa esos trozos de verdad: lo de debajo se borra y no se puede recuperar. Dice hasta qué fila llega lo que
+/// se ve, sin lo vacío de abajo, pero sin dejar fuera ninguna de las `cajas`. Todo va en tanto por ciento.
+pub fn recorta(
+    mut foto: testarudo.pantalla.Foto,
+    tapa: Vec<testarudo.pantalla.Caja>,
+    cajas: Vec<testarudo.pantalla.Caja>,
+) -> i64 {
+    for c in tapa { borra(mut foto, c) }
+    let alto = foto.alto.to_f64()
+    let llega = std.f64.max(ultima_fila(foto).to_f64() + alto * 0.06, alto * 0.3)
+    for c in cajas { llega = std.f64.max(llega, (c.y + c.alto + 5.0) / 100.0 * alto) }
+    let queda = std.f64.min(alto, std.f64.ceil(llega))
+    if queda > alto * 0.94 { foto.alto } else { queda.to_i64() }
+}
+
+/// Pinta de gris un trozo, con un poco de aire alrededor.
+priv fn borra(mut foto: testarudo.pantalla.Foto, c: testarudo.pantalla.Caja) {
+    let ancho = foto.ancho.to_f64()
+    let alto = foto.alto.to_f64()
+    let aire = testarudo.js.redondea(alto / 400.0)
+    let x1 = punto(c.x / 100.0 * ancho - aire, ancho)
+    let y1 = punto(c.y / 100.0 * alto - aire, alto)
+    let x2 = punto((c.x + c.ancho) / 100.0 * ancho + aire, ancho)
+    let y2 = punto((c.y + c.alto) / 100.0 * alto + aire, alto)
+    let f = y1
+    while f < y2 {
+        let x = x1
+        while x < x2 {
+            let i = ((f * foto.ancho + x) * 4).to_u64()
+            foto.puntos[i] = 186
+            foto.puntos[i + 1] = 192
+            foto.puntos[i + 2] = 204
+            x += 1
+        }
+        f += 1
+    }
+}
+
+/// El punto más cercano, sin salirse de la foto.
+priv fn punto(v: f64, tope: f64) -> i64 {
+    testarudo.js.redondea(std.f64.max(0.0, std.f64.min(tope, v))).to_i64()
+}
+
+/// La última fila con algo: las de debajo son todas iguales y de un solo color.
+priv fn ultima_fila(foto: testarudo.pantalla.Foto) -> i64 {
+    let largo = foto.ancho.to_u64() * 4
+    let fondo = (foto.alto.to_u64() - 1) * largo
+    let f = foto.alto.to_u64() - 1
+    while f > 0 && lisa(foto.puntos, f * largo, largo, fondo) { f -= 1 }
+    f.to_i64()
+}
+
+/// Si todos los puntos de la fila que empieza en `desde` son casi del color del punto `fondo`.
+priv fn lisa(d: Vec<u8>, desde: u64, largo: u64, fondo: u64) -> bool {
+    let c: u64 = 0
+    while c < largo {
+        if !se_parecen(d, desde + c, fondo) { return false }
+        c += 4
+    }
+    true
+}
+
+priv fn se_parecen(d: Vec<u8>, a: u64, b: u64) -> bool {
+    let suma: i64 = 0
+    for k in 0..3 { suma += std.i64.abs(d[a + k].to_i64() - d[b + k].to_i64()) }
+    suma < 12
+}
+
+/// El color de una web, sacado de una foto: el más vivo, oscurecido hasta que encima se lean bien las letras
+/// blancas. Se mira uno de cada siete puntos.
+pub fn color_de(puntos: Vec<u8>) -> str {
+    let v = mas_vivo(puntos)
+    while 1.05 / (luz(v) + 0.05) < 5.5 { v = [x * 0.94 for x in v] }
+    let l = [testarudo.js.de_numero(testarudo.js.redondea(x)) for x in v]
+    "rgb(${std.text.join(l, " ")})"
+}
+
+/// Junta los colores parecidos, que son los que empiezan igual, y da el primero del grupo que más destaca.
+/// Si no hay ninguno vivo, un gris oscuro.
+priv fn mas_vivo(puntos: Vec<u8>) -> Vec<f64> {
+    let sitio: Vec<u64> = [0 for _ in 0..4096] // de cada color, su grupo contado desde 1; 0 es que aún no hay
+    let sumas: Vec<f64> = []
+    let primeros: Vec<Vec<f64>> = []
+    let i: u64 = 0
+    while i + 2 < puntos.len() {
+        let vivo = viveza(puntos[i], puntos[i + 1], puntos[i + 2])
+        if vivo > 0.25 {
+            let k = (puntos[i].to_u64() >> 4) * 256 + (puntos[i + 1].to_u64() >> 4) * 16 + (puntos[i + 2].to_u64() >> 4)
+            if sitio[k] == 0 {
+                sumas.push(0.0)
+                primeros.push([puntos[i].to_f64(), puntos[i + 1].to_f64(), puntos[i + 2].to_f64()])
+                sitio[k] = sumas.len()
+            }
+            sumas[sitio[k] - 1] += vivo * vivo
+        }
+        i += 28
+    }
+    let gana: Option<u64> = .None
+    for g in 0..sumas.len() {
+        if gana is .Some(x) && sumas[g] <= sumas[x] { continue }
+        gana = .Some(g)
+    }
+    match gana { .Some(g) => primeros[g].clone(), .None => [32.0, 36.0, 46.0] }
+}
+
+/// Lo que va del número más bajo de un color al más alto, de 0 (gris) a 1.
+priv fn viveza(r: u8, g: u8, b: u8) -> f64 {
+    let alto = std.f64.max(r.to_f64(), std.f64.max(g.to_f64(), b.to_f64()))
+    let bajo = std.f64.min(r.to_f64(), std.f64.min(g.to_f64(), b.to_f64()))
+    (alto - bajo) / 255.0
+}
+
+/// Cuánta luz da un color, como la cuentan las normas de accesibilidad de la web.
+priv fn luz(c: Vec<f64>) -> f64 {
+    0.0 + luz_de(c[0]) * 0.2126 + luz_de(c[1]) * 0.7152 + luz_de(c[2]) * 0.0722
+}
+
+priv fn luz_de(x: f64) -> f64 {
+    let parte = x / 255.0
+    if parte <= 0.04045 { parte / 12.92 } else { std.f64.pow((parte + 0.055) / 1.055, 2.4) }
+}

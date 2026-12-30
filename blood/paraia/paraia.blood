@@ -1,0 +1,60 @@
+/// Cómo ve una web una IA: quién la puede leer, qué lee de verdad y qué puede hacer en ella. Es paraia.mjs, menos
+/// `ofrecidas` y `queOfrece`, que van dentro de la página y las ejecuta el navegador.
+namespace testarudo.paraia
+
+/// Una IA y con qué nombres entra en las webs, según dice ella.
+pub struct Ia {
+    pub nombre: str
+    /// Para contestar a quien pregunta.
+    pub contesta: Vec<str>
+    /// Para quedarse la web y aprender de ella. Vacío si no lo dice.
+    pub aprende: str
+}
+
+/// Las que más se usan. Gemini usa el mismo permiso para las dos cosas.
+pub fn las_ias() -> Vec<Ia> {
+    [
+        Ia { nombre: "ChatGPT", contesta: ["OAI-SearchBot"], aprende: "GPTBot" },
+        Ia { nombre: "Claude", contesta: ["Claude-SearchBot", "Claude-User"], aprende: "ClaudeBot" },
+        Ia { nombre: "Gemini", contesta: ["Google-Extended"], aprende: "Google-Extended" },
+        Ia { nombre: "Copilot", contesta: ["bingbot"], aprende: "" },
+        Ia { nombre: "Perplexity", contesta: ["PerplexityBot"], aprende: "" },
+    ]
+}
+
+/// Lo que puede hacer una IA con una web.
+pub struct Permiso { pub ia: str, pub contesta: bool, pub aprende: Option<bool> }
+
+/// Según su robots.txt, cuáles pueden leerla para contestar y cuáles para aprender. También vale lo que se dice
+/// con Content-Signal.
+pub fn quien_entra(robots: str) -> Vec<Permiso> {
+    let leido = Robots.lee(robots)
+    let contestar = senal(robots, "ai-input") != "no"
+    let aprender = senal(robots, "ai-train") != "no"
+    let r: Vec<Permiso> = []
+    for x in las_ias() {
+        let aprende: Option<bool> = if x.aprende.is_empty() { .None } else {
+            .Some(aprender && !leido.veta(x.aprende, "/"))
+        }
+        let alguna_entra = x.contesta.any({ q => !leido.veta(q, "/") })
+        r.push(Permiso { ia: x.nombre.clone(), contesta: contestar && alguna_entra, aprende })
+    }
+    r
+}
+
+/// El robots.txt de quien quiere salir en las respuestas sin que aprendan de su web.
+pub fn robots_bueno(h: testarudo.idioma.Habla) -> str {
+    let contestan: Vec<str> = []
+    let aprenden: Vec<str> = []
+    for x in las_ias() {
+        if x.nombre != "Gemini" { contestan.append_move([q.clone() for q in x.contesta]) }
+        if !x.aprende.is_empty() { aprenden.push(x.aprende.clone()) }
+    }
+    aprenden.push("CCBot")
+    let r = "# ${h.dice("Que la puedan leer para contestar a quien pregunta")}\n${agentes(contestan)}Allow: /\n\n"
+    r.push("# ${h.dice("Que no se la queden para aprender. Si te da igual, quita este trozo")}\n")
+    r.push("${agentes(aprenden)}Disallow: /\n")
+    r
+}
+
+priv fn agentes(l: Vec<str>) -> str { std.text.join(["User-agent: $x\n" for x in l], "") }

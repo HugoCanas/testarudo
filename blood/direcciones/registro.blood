@@ -1,0 +1,25 @@
+/// Las funciones de direcciones/ que se comparan con las de direcciones.mjs.
+namespace testarudo.direcciones
+
+pub fn llama(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Fs }
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    match f {
+        "direcciones.deCasa" => .Some(.Bool(de_casa(testarudo.js.texto_en(a, 0)?)?)),
+        "direcciones.esDireccion" => .Some(.Bool(es_direccion(testarudo.js.texto_en(a, 0)?))),
+        "direcciones.direccionDe" => match direccion_de(testarudo.js.texto_en(a, 0)?) {
+            .Some(x) => .Some(testarudo.js.de_texto(x)),
+            .None => .Some(testarudo.js.indefinido()),
+        },
+        "direcciones.claveDe" => .Some(testarudo.js.de_texto(clave_de(testarudo.js.texto_en(a, 0)?)?)),
+        "direcciones.noAbre" => {
+            let t = testarudo.js.texto_en(a, 0)?
+            .Some(testarudo.js.de_lista([.Bool(m.se_nota(t)) for m in MOTIVOS]))
+        },
+        "direcciones.porQueNoAbre" => {
+            let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
+            .Some(testarudo.js.de_texto(por_que_no_abre(h, testarudo.js.texto_en(a, 1)?)))
+        },
+        _ => .None,
+    }
+}

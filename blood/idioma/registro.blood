@@ -1,0 +1,41 @@
+/// Las funciones de idioma/ que se comparan con las de idioma.mjs.
+namespace testarudo.idioma
+
+pub fn llama(f: str, a: std.json.Value) -> Option<std.json.Value>
+    fails { testarudo.js.MalPedido } {
+    match f {
+        "idioma.di" => {
+            let h = habla(testarudo.js.texto_en(a, 0)?)
+            let huecos = [v.as_str() ?? "" for v in testarudo.ficha.elementos(a.at_view(2) ?? .Null)]
+            .Some(testarudo.js.de_texto(h.di(testarudo.js.texto_en(a, 1)?, huecos)))
+        },
+        "idioma.habla" => {
+            let h = habla(testarudo.js.texto_en(a, 0)?)
+            .Some(testarudo.js.de_textos([h.idioma, h.lengua()]))
+        },
+        "idioma.ingles" => {
+            let frase = testarudo.js.texto_en(a, 0)?
+            match en_ingles(frase) {
+                .Some(t) => .Some(testarudo.js.de_texto(t)),
+                .None => .Some(testarudo.js.indefinido()),
+            }
+        },
+        "idioma.cuantas" => .Some(std.json.Value.from_u64(testarudo.idioma.ingles.EN_ESPANOL.len())),
+        "idioma.suIdioma" => {
+            let args = [v.as_str() ?? "" for v in testarudo.ficha.elementos(a.at_view(0) ?? .Null)]
+            provide { std.sys.Env.Fixed(entorno(a.at_view(1) ?? .Null)?) } {
+                .Some(testarudo.js.de_texto(su_idioma(pedido(args))))
+            }
+        },
+        _ => .None,
+    }
+}
+
+/// Las variables de un ordenador inventado, para no depender del idioma de este.
+priv fn entorno(v: std.json.Value) -> std.sys.EnvMap fails { testarudo.js.MalPedido } {
+    let o = testarudo.ficha.Ficha.de(v)
+    let parejas = [(k.clone(), o.texto(k)) for k in o.claves]
+    try { std.sys.EnvMap.from(parejas)? } catch {
+        std.Malformed { .. } => fail testarudo.js.MalPedido { que: "esas variables no valen" },
+    }
+}

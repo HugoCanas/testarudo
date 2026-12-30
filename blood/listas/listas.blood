@@ -1,0 +1,51 @@
+/// Lo que en JavaScript se hace con `Map` y `Set`, sin usar ninguno: se ponen en orden y se busca partiendo la
+/// lista por la mitad. Los textos vienen de páginas de fuera, y a un `Map` de Blood se le pueden preparar
+/// claves para que vaya lentísimo; a una lista en orden, no.
+namespace testarudo.listas
+
+/// Textos juntados por iguales. Cada grupo guarda en qué sitios de la lista estaba, de menor a mayor.
+pub struct Grupos {
+    /// Los distintos, en orden, para buscarlos.
+    priv claves: Vec<str>
+    pub sitios: Vec<Vec<u64>>
+}
+
+/// Junta los que son iguales.
+pub fn agrupa(l: Vec<str>) -> Grupos {
+    let orden = [i for i in 0..l.len()]
+    orden.sort_by { a, b => std.text.cmp(l[a], l[b]).then(a.cmp(b)) }
+    let g = Grupos { claves: [], sitios: [] }
+    for i in orden {
+        if g.claves.is_empty() || g.claves[g.claves.len() - 1] != l[i] {
+            g.claves.push(l[i].clone())
+            g.sitios.push([])
+        }
+        let u = g.sitios.len() - 1
+        g.sitios[u].push(i)
+    }
+    g
+}
+
+/// Qué grupo es el de ese texto.
+pub fn Grupos.busca(g: Grupos, clave: str) -> Option<u64> { (try g.claves.binary_search(clave)).ok() }
+
+/// Los grupos, por orden de llegada: como los da un `Map`.
+pub fn Grupos.por_llegada(g: Grupos) -> Vec<u64> {
+    let orden = [i for i in 0..g.sitios.len()]
+    orden.sort_by { a, b => g.sitios[a][0].cmp(g.sitios[b][0]) }
+    orden
+}
+
+/// `[...new Set(l)]`: cada texto una sola vez, donde salió por primera vez.
+pub fn sin_repetir(l: Vec<str>) -> Vec<str> {
+    let g = agrupa(l)
+    [l[g.sitios[i][0]].clone() for i in g.por_llegada()]
+}
+
+/// `l.includes(x)`, para listas cortas.
+pub fn esta(l: [str], x: str) -> bool {
+    for y in l {
+        if x == y { return true }
+    }
+    false
+}

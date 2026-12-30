@@ -1,0 +1,81 @@
+/// Lo que lee de verdad una IA de una página, comparado con lo que ve una persona.
+namespace testarudo.paraia
+
+/// Lo que se ve en la página y no venía escrito en ella.
+pub struct Leido {
+    /// Cuántas palabras distintas se ven, y cuántas de ellas vienen escritas.
+    pub de: u64
+    pub lee: u64
+    pub casi_nada: bool
+    /// Hasta tres renglones de los que no llegan, los más fáciles de reconocer.
+    pub faltan: Vec<str>
+}
+
+/// Compara lo que contesta el servidor (`html`) con lo que acaba viéndose (`texto`). Se busca en todo lo que
+/// manda, también en sus programas: así no se dice que falta algo que sí ha llegado.
+pub fn no_lee(html: str, texto: str) -> Leido {
+    let tiene = testarudo.listas.agrupa(palabras(llano(html)))
+    let ve = testarudo.listas.sin_repetir(palabras(texto))
+    let lee = cuantas_tiene(tiene, ve)
+    let faltan = [t.clone() for t in renglones(texto) if falta_casi_todo(tiene, t)]
+    Leido { de: ve.len(), lee, casi_nada: ve.len() >= 25 && lee * 2 < ve.len(), faltan: los_mejores(faltan) }
+}
+
+/// Las palabras de cuatro letras o más, sin acentos ni mayúsculas. Puede haber repetidas.
+priv fn palabras(t: str) -> Vec<str> {
+    let r: Vec<str> = []
+    let va = ""
+    let letras: u64 = 0
+    for c: u32 in testarudo.js.minusculas(testarudo.js.sin_marcas(t)).chars() {
+        if testarudo.js.es_letra(c) || testarudo.js.es_cifra(c) {
+            testarudo.js.pon_letra(mut va, c)
+            letras += 1
+            continue
+        }
+        if letras >= 4 { r.push(va.clone()) }
+        va = ""
+        letras = 0
+    }
+    if letras >= 4 { r.push(va) }
+    r
+}
+
+priv fn cuantas_tiene(tiene: testarudo.listas.Grupos, l: Vec<str>) -> u64 {
+    let n: u64 = 0
+    for x in l {
+        if tiene.busca(x) is .Some(_) { n += 1 }
+    }
+    n
+}
+
+/// Los renglones con algo escrito, con los huecos juntos.
+priv fn renglones(texto: str) -> Vec<str> {
+    let r: Vec<str> = []
+    for x in texto.split("\n") {
+        let t = testarudo.js.recorta(testarudo.js.cambia_espacios(x, " "))
+        if !t.is_empty() { r.push(t) }
+    }
+    r
+}
+
+/// Si de un renglón con varias palabras no han llegado más de seis de cada diez.
+priv fn falta_casi_todo(tiene: testarudo.listas.Grupos, renglon: str) -> bool {
+    let l = testarudo.listas.sin_repetir(palabras(renglon))
+    if l.len() < 2 { return false }
+    (l.len() - cuantas_tiene(tiene, l)).to_f64() > l.len().to_f64() * 0.6
+}
+
+/// Los tres que miden más cerca de 45 letras, y los muy largos, cortados.
+priv fn los_mejores(faltan: Vec<str>) -> Vec<str> {
+    let l = testarudo.listas.sin_repetir(faltan)
+    let lejos = [std.i64.abs(testarudo.js.largo(x).to_i64() - 45) for x in l]
+    let orden = [i for i in 0..l.len()]
+    orden.sort_by { a, b => lejos[a].cmp(lejos[b]).then(a.cmp(b)) }
+    orden.truncate(3)
+    [en_corto(l[i]) for i in orden]
+}
+
+priv fn en_corto(s: str) -> str {
+    if testarudo.js.largo(s) <= 90 { return s.clone() }
+    "${testarudo.js.recorta_fin(testarudo.js.corta(s, 0, 88))}…"
+}
