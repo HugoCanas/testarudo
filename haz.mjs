@@ -41,7 +41,7 @@ export function parametros(g) {
   for (const [i, { paso }] of l.entries()) {
     const { accion, en = '', texto = '', dato, entre, veces, mudo } = paso, nombre = corta(llamado(en)), es = accion === 'elige' ? texto : entre?.es ?? paso.letrero ?? llamado(en);
     if (DE_ELLA.has(dato) || mudo) continue;
-    if (dato) {
+    if (dato && Object.hasOwn(TUYO, dato)) { // de un dato que no conoce (una guía de otra versión, o cambiada a mano) no sabe cómo se llama: se pide por el nombre de su casilla
       const ya = salen.find((x) => x.dato === dato && (x.nombre === nombre || OTRA_VEZ.test(nombre))); // «Repite tu correo»
       if (ya) ya.pasos.push(i); else pon(i, nombre, { dato, si: dato, dice: `${TUYO[dato][0].toUpperCase()}${TUYO[dato].slice(1)}` });
       continue;
@@ -49,7 +49,7 @@ export function parametros(g) {
     const de = accion === 'pulsa' && salen.findLast((x) => typeof x.vale === 'string' && !x.opciones && liso(x.vale).length > 1 && i - x.pasos.at(-1) <= 3 && liso(es).includes(liso(x.vale)));
     if (de) { (de.elige ??= []).push(i); continue; } // «Madrid» y, de lo que sale debajo, «Madrid, España»: es el mismo dato
     if (entre?.de && !entre.grupo && ` ${liso(g.titulo)} `.includes(` ${liso(es)} `)) continue; // en «Pedir cita», pulsar «Pedir cita» no es elegir
-    if (accion === 'escribe') pon(i, nombre, { vale: texto, si: di`texto`, ...(FECHA.test(texto) && { fecha: true }), dice: FECHA.test(texto) ? di`Una fecha, escrita así: ${texto}` : nombre ? di`Lo que se escribe en «${nombre}»` : di`Lo que se escribe en el paso ${i + 1}` });
+    if (accion === 'escribe') pon(i, nombre, { vale: dato ? undefined : texto, si: di`texto`, ...(FECHA.test(texto) && { fecha: true }), dice: FECHA.test(texto) ? di`Una fecha, escrita así: ${texto}` : nombre ? di`Lo que se escribe en «${nombre}»` : di`Lo que se escribe en el paso ${i + 1}` });
     else if (accion === 'sube') pon(i, nombre, { archivo: true, si: di`archivo`, dice: di`La ruta del archivo que se sube` });
     else if (accion === 'elige' || (entre && /^(pulsa|doble)$/.test(accion))) {
       const abre = l[i - 1]?.paso, cual = accion === 'elige' ? nombre : corta(entre.grupo || (abre?.accion === 'pulsa' && /^combobox /.test(abre.en) ? llamado(abre.en) : ''));
@@ -140,7 +140,7 @@ export async function haz(carpeta, valores = {}, mas = {}) {
   for (const d of Object.keys(TUYO)) { const v = datos[`TESTARUDO_${d.toUpperCase()}`]; if (v) (DE_ELLA.has(d) ? DE_FUERA : mios)[DE_ELLA.has(d) ? `TESTARUDO_${d.toUpperCase()}` : d] = v; }
   const pide = ps.filter((x) => !x.entra), raro = Object.keys(valores).find((k) => !ps.some((x) => x.clave === k)); if (raro) throw new Error(pide.length ? di`«${raro}» no es un dato de esta guía. Los que hay: ${pide.map((x) => x.clave).join(', ')}` : di`Esta guía no tiene ningún dato que cambiar, así que «${raro}» sobra`);
   const dado = (x) => valores[x.clave] !== undefined && valores[x.clave] !== null, valor = (x) => { const v = dado(x) ? String(valores[x.clave]) : x.dato ? mios[x.dato] : x.vale === undefined ? undefined : String(x.vale); return x.fecha && v ? aFecha(v) : v; };
-  const falta = pide.filter((x) => valor(x) === undefined || ((x.dato || x.archivo) && !valor(x).trim())); if (falta.length) return { estado: 'falta', titulo: g.titulo, falta, dice: di`Falta ${falta.map((x) => (x.dato ? TUYO[x.dato] : `«${x.nombre}»`)).join(', ')}` };
+  const falta = pide.filter((x) => valor(x) === undefined || ((x.dato || x.archivo || x.vale === undefined) && !valor(x).trim())); if (falta.length) return { estado: 'falta', titulo: g.titulo, falta, dice: di`Falta ${falta.map((x) => (x.dato ? TUYO[x.dato] : `«${x.nombre}»`)).join(', ')}` };
   const malo = pide.find((x) => x.archivo && !(existsSync(valor(x)) && statSync(valor(x)).isFile())); if (malo) throw new Error(di`No encuentro el archivo ${valor(malo)}`);
   const paradas = [], dichos = new Map(), elegido = new Map(), diceSe = (i, paso) => { dichos.set(i, frasea(paso)); }; // cómo se dice cada paso esta vez, y qué se ha elegido de verdad cuando se pide «jueves»
   const deQue = new Map(ps.flatMap((x) => [...x.pasos.map((i) => [i, { x }]), ...(x.elige ?? []).map((i) => [i, { x, sale: true }])]));
@@ -268,8 +268,15 @@ export async function haz(carpeta, valores = {}, mas = {}) {
 }
 
 const leeGuia = (d) => JSON.parse(readFileSync(join(d, 'guia.json'), 'utf8')), web = (g) => (g.donde ? g.donde.replace(/^https?:\/\/(www\.)?|\/$/g, '') : basename(g.carpeta ?? ''));
-/** Las guías que se pueden hacer: { carpeta, g }. De las que se llaman igual, la última. */
-export function sabe(carpetas = misGuias()) { const vistas = new Set(); return carpetas.flatMap((carpeta) => { try { const g = leeGuia(carpeta), k = `${liso(g.titulo)}|${web(g)}`; if (g.programas || vistas.has(k) || !(g.donde || (g.carpeta && existsSync(g.carpeta)))) return []; vistas.add(k); return [{ carpeta, g }]; } catch { return []; } }); }
+/** Las guías que se pueden hacer: { carpeta, g }. De las que se llaman igual, la última. Una estropeada no cuenta: dejaría a la IA sin todas las demás. */
+export function sabe(carpetas = misGuias()) { const vistas = new Set(); return carpetas.flatMap((carpeta) => { try { const g = leeGuia(carpeta), k = `${liso(g.titulo)}|${web(g)}`; if (g.programas || vistas.has(k) || !(g.donde || (g.carpeta && existsSync(g.carpeta)))) return []; herramientaDe(g); vistas.add(k); return [{ carpeta, g }]; } catch { return []; } }); }
+/** El nombre de esa guía si está estropeada y no se puede usar; si está bien, nada. */
+export function estropeada(carpeta) {
+  let g; try { g = leeGuia(carpeta); herramientaDe(g); if (typeof g.titulo === 'string') return undefined; } catch { /* ya se ve que está mal */ }
+  return typeof g?.titulo === 'string' && g.titulo.trim() ? corta(g.titulo.trim()) : basename(carpeta).replace(/(-\d+){3,6}$/, '').replace(/-/g, ' ');
+}
+/** Cuáles están estropeadas y qué hacer con ellas, dicho para la persona. Si están todas bien, un texto vacío. */
+export function diceEstropeadas(carpetas = misGuias()) { const l = carpetas.flatMap((d) => { const n = estropeada(d); return n ? [`${di`La guía «${n}» está estropeada y no la puedo usar. Enséñamela otra vez, y quita esta: está en ${d}`}.`] : []; }); return l.join('\n'); }
 /** La que se llama así, aunque no se diga entera. También vale su carpeta. */
 export function laQueSeLlama(x, l = sabe()) {
   const d = String(x ?? '').trim(), [suya] = d && existsSync(d) ? guiasDe(resolve(d)) : []; if (suya) return { carpeta: suya, g: leeGuia(suya) };
@@ -330,6 +337,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
       if (json) console.log(JSON.stringify(l.map(({ carpeta, g }) => ({ carpeta, ...herramientaDe(g) }))));
       else if (!l.length) dice(di`Todavía no me has enseñado nada. Empieza por: testarudo enseña mi-web.com`);
       else dice(`${di`Lo que sé hacer, porque me lo enseñaste`}:\n\n${l.map(({ g }) => `  testarudo haz "${g.titulo}"${parametros(g).filter((x) => !x.entra).map((x) => ` --${x.clave}="${x.vale ?? '…'}"`).join('')}`).join('\n')}`);
+      const malas = diceEstropeadas(); if (!json && malas) dice(`\n${malas}`);
       process.exit();
     }
     const { carpeta, g } = laQueSeLlama(quiere, l);

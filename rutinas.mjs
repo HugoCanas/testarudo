@@ -5,6 +5,7 @@
 // testarudo cada                    las que hay, y lo último que contó cada una
 // testarudo cada --ya=1             hace esa ahora
 // testarudo cada --quita=1          la quita
+// testarudo cada --hora=1,21:00     si duda de a qué hora la querías, se lo dices así
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -23,17 +24,24 @@ const DIA = String.raw`(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bados?
 const FREC = String.raw`(?:(?:cada|every|each)\s+(?:(?:mañana|tarde|noche|d[ií]a|hora|semana|fin de semana|morning|afternoon|evening|night|day|hour|week|weekday|weekend)(?![\p{L}])|${VARIOS})|tod[oa]s l[oa]s (?:d[ií]as|mañanas|tardes|noches|semanas|horas|${VARIOS})(?![\p{L}])|a diario|diariamente|daily|hourly|(?:de|from)\s+${DIA}\s+(?:a|to)\s+${DIA}|entre semana|on weekdays|(?:los|on)\s+(?:fines de semana|weekends|${VARIOS}))`;
 const HORA = String.raw`(?:(?:a|sobre) las? (\d{1,2})(?:[:.h](\d{2}))?(?:\s*h(?:oras)?\b)?(?:\s+(?:de|por) la (mañana|tarde|noche|madrugada))?|(?:al|a) (mediod[ií]a|medianoche)|at (\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?|at (noon|midnight))(?![\d\p{L}])`, UNA = String.raw`(?:mañana|hoy|esta (?:mañana|tarde|noche)|tomorrow|today|tonight|(?:el|on)\s+(?:${DIA}|\d{1,2} de (?:${MESES.join('|')})))`;
 
-const horaDe = ([, h, m, parte, medio, h2, m2, ap, medio2] = []) => { if (medio || medio2) return /noche|night/.test(medio ?? medio2) ? '00:00' : '12:00'; const n = Number(h ?? h2); if (!(n >= 0 && n < 25)) return undefined; const tarde = /tarde|noche/.test(parte ?? '') || /^p/i.test(ap ?? ''), alba = /^a/i.test(ap ?? '') || /madrugada/.test(parte ?? ''); return `${dos((tarde && n < 12 ? n + 12 : alba && n === 12 ? 0 : n) % 24)}:${m ?? m2 ?? '00'}`; };
+/** La hora que se ha dicho, de 00:00 a 23:59. Si no dice si es de la mañana o de la noche, vale lo que diga `cuando`: «cada noche a las 9» son las 21:00. De noche, las 12 son las 00:00, y de la 1 a las 5 ya es de madrugada. */
+const horaDe = ([, h, m, parte, medio, h2, m2, ap, medio2] = [], cuando = '') => {
+  if (medio || medio2) return /noche|night/.test(liso(medio ?? medio2)) ? '00:00' : '12:00'; const n = Number(h ?? h2); if (!(n >= 0 && n < 25)) return undefined;
+  const de = liso(parte ?? ap ?? cuando), noche = /noche|night/.test(de), tarde = /tarde|afternoon|evening|^p\.?m/.test(de) || (noche && n > 5), alba = noche || /madrugada|^a\.?m/.test(de);
+  return `${dos((tarde && n < 12 ? n + 12 : alba && n === 12 ? 0 : n) % 24)}:${m ?? m2 ?? '00'}`;
+};
 const diasDe = (t) => { const x = liso(t), l = [...x.matchAll(new RegExp(liso(DIA).replace('mi[ee]rcoles', 'miercoles').replace('s[aa]bados?', 'sabados?'), 'g'))].map(([d]) => { const i = SEMANA.findIndex((s) => d.startsWith(s)); return i >= 0 ? i : WEEK.findIndex((s) => d.startsWith(s)); }); if (/^(de|from)\s/.test(x) && l.length === 2) { const s = []; for (let d = l[0]; ; d = (d + 1) % 7) { s.push(d); if (d === l[1] || s.length > 6) break; } return s; } if (l.length) return [...new Set(l)]; if (/entre semana|weekday/.test(x)) return LABORABLES; if (/fin(es)? de semana|weekend/.test(x)) return [6, 0]; return TODOS; };
 /** «Cada mañana a las 8 mira mi-periodico.com» es { hora: '08:00', dias: [0…6], que: 'mira mi-periodico.com' }. Nada, si no dice cada cuánto o no está claro. */
 export function cuandoDe(texto) {
   const t = texto.replace(/\s+/g, ' ').trim(), f = String.raw`(?<f>${FREC})`, h = String.raw`(?<h>${HORA})`, sep = String.raw`\s*,?\s*`, re = (x) => new RegExp(x, 'iu').exec(t), limpia = (x) => { const s = `${t.slice(0, x.index)} ${t.slice(x.index + x[0].length)}`.replace(/\s+/g, ' ').replace(/^[\s,;:.]+(?:y\s+)?|[\s,;:]+$/g, '').replace(/^(quiero que|me|please|por favor),?\s+/i, '').trim(); return s && s[0].toUpperCase() + s.slice(1); };
   // Al principio de la frase, o con la hora al lado: «cuánto cuesta cada noche» no es una rutina
   const x = re(`${f}${sep}${h}`) ?? re(`${h}${sep}${f}`) ?? re(`^(?:(?:oye|hola|testarudo|por favor)[, ]+)*${f}(?![\\p{L}])`);
-  if (x) { const que = limpia(x), dice = liso(x.groups.f), hora = x.groups.h && horaDe(new RegExp(HORA, 'iu').exec(x.groups.h)); if (x.groups.h && !hora) return undefined; if (/hora|hour/.test(dice)) return { cada: 60, que }; if (/semana$|week$/.test(dice) && !/entre|fin/.test(dice)) return { hora: hora ?? '08:00', dias: [new Date().getDay()], que }; return { hora: hora ?? (/tarde|afternoon/.test(dice) ? '17:00' : /noche|evening|night/.test(dice) ? '21:00' : '08:00'), dias: diasDe(x.groups.f), que }; }
-  const y = re(`^(?<u>${UNA})${sep}${h}`); if (!y) return undefined; const hora = horaDe(new RegExp(HORA, 'iu').exec(y.groups.h)), u = liso(y.groups.u), d = new Date(), [, n, mes] = /(\d{1,2}) de (\p{L}+)/u.exec(u) ?? []; if (!hora) return undefined;
+  if (x) { const que = limpia(x), dice = liso(x.groups.f), hora = x.groups.h && horaDe(new RegExp(HORA, 'iu').exec(x.groups.h), dice); if (x.groups.h && !hora) return undefined; if (/hora|hour/.test(dice)) return { cada: 60, que }; if (/semana$|week$/.test(dice) && !/entre|fin/.test(dice)) return { hora: hora ?? '08:00', dias: [new Date().getDay()], que }; return { hora: hora ?? (/tarde|afternoon/.test(dice) ? '17:00' : /noche|evening|night/.test(dice) ? '21:00' : '08:00'), dias: diasDe(x.groups.f), que }; }
+  const y = re(`^(?<u>${UNA})${sep}${h}`); if (!y) return undefined; const u = liso(y.groups.u), hora = horaDe(new RegExp(HORA, 'iu').exec(y.groups.h), u), d = new Date(), [, n, mes] = /(\d{1,2}) de (\p{L}+)/u.exec(u) ?? []; if (!hora) return undefined;
   if (n) { d.setMonth(MESES.indexOf(mes), Number(n)); if (d < Date.now() - 864e5) d.setFullYear(d.getFullYear() + 1); } else if (/^(manana|tomorrow)/.test(u)) d.setDate(d.getDate() + 1); else if (!/hoy|esta|today|tonight/.test(u)) { const [q] = diasDe(u); d.setDate(d.getDate() + (((q - d.getDay() + 7) % 7) || 7)); }
-  const [hh, mm] = hora.split(':').map(Number); d.setHours(/noche|tonight/.test(u) && hh < 12 ? hh + 12 : hh, mm, 0, 0); return { una: d.toISOString(), que: limpia(y) };
+  const [hh, mm] = hora.split(':').map(Number); d.setHours(hh, mm, 0, 0);
+  if (/^(hoy|esta|today|tonight)/.test(u) && d <= Date.now() && (!hh || (hh < 6 && /noche|night/.test(`${u} ${liso(y.groups.h)}`)))) d.setDate(d.getDate() + 1); // esta noche a las 12, o a la 1, ya es mañana
+  return { una: d.toISOString(), que: limpia(y) };
 }
 
 /** Cuándo toca otra vez. Con la hora del ordenador: en marzo y en octubre no se mueve. */
@@ -41,10 +49,13 @@ export function siguiente({ hora, dias, cada, una }, desde = Date.now()) {
   if (una) return Date.parse(una) > desde ? Date.parse(una) : undefined; if (cada) return desde + cada * 60000; const [h, m] = hora.split(':').map(Number);
   for (let i = 0; i < 8; i++) { const d = new Date(desde); d.setDate(d.getDate() + i); d.setHours(h, m, 0, 0); if (d > desde && dias.includes(d.getDay())) return d.getTime(); } return undefined;
 }
-const enLista = (l) => new Intl.ListFormat(LENGUA, { type: 'conjunction' }).format(l), nombreDia = (n) => new Date(2023, 0, 1 + n).toLocaleDateString(LENGUA, { weekday: 'long' }), aHora = (h) => h.replace(/^0/, '');
+const enLista = (l) => new Intl.ListFormat(LENGUA, { type: 'conjunction' }).format(l), nombreDia = (n) => new Date(2023, 0, 1 + n).toLocaleDateString(LENGUA, { weekday: 'long' });
+/** Una hora que no se confunda: «9:00 de la mañana», y no «9:00», que quien la pidió para la noche puede leer sin darse cuenta. */
+const aHora = (h) => { const n = Number(h.split(':')[0]), t = h.replace(/^0/, ''); return n > 12 ? t : n === 12 ? di`${t} del mediodía` : !n ? di`${t} (medianoche)` : n < 6 ? di`${t} de la madrugada` : di`${t} de la mañana`; };
+const horaEn = (d) => `${dos(d.getHours())}:${dos(d.getMinutes())}`;
 /** «Cada día a las 8:00», «de lunes a viernes a las 7:45». */
 export function diceCuando({ hora, dias, cada, una }) {
-  if (una) return new Date(una).toLocaleString(LENGUA, { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }); if (cada) return cada === 60 ? di`cada hora` : di`cada ${cada} minutos`; const s = new Set(dias);
+  if (una) return `${new Date(una).toLocaleDateString(LENGUA, { weekday: 'long', day: 'numeric', month: 'long' })}, ${aHora(horaEn(new Date(una)))}`; if (cada) return cada === 60 ? di`cada hora` : di`cada ${cada} minutos`; const s = new Set(dias);
   return s.size === 7 ? di`cada día a las ${aHora(hora)}` : s.size === 5 && LABORABLES.every((d) => s.has(d)) ? di`de lunes a viernes a las ${aHora(hora)}` : di`cada ${enLista([...s].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(nombreDia))} a las ${aHora(hora)}`;
 }
 
@@ -58,6 +69,21 @@ export async function nuevaRutina({ que, suyo, guia, valores, hora, dias, cada, 
   const l = una || cada ? undefined : [...new Set((dias?.length ? dias : TODOS).map(Number))].filter((d) => d >= 0 && d < 7), x = { id: Date.now().toString(36), que: String(que ?? '').trim(), ...(suyo !== undefined && { suyo }), ...(guia && { guia: resolve(guia), valores, titulo: JSON.parse(readFileSync(join(guia, 'guia.json'), 'utf8')).titulo }), ...(una ? { una } : cada ? { cada: Math.round(cada) } : { hora: hora.padStart(5, '0'), dias: l }), hecha: new Date().toISOString(), activa: true };
   x.proxima = siguiente(x); if (!x.proxima) throw new Error(di`Esa hora ya ha pasado.`); await mkdir(join(DONDE(), x.id), { recursive: true, mode: 0o700 }); await guarda(x);
   return { x, dice: `${di`Hecho: lo haré ${diceCuando(x)}.`}${una ? '' : ` ${di`La primera vez, ${new Date(x.proxima).toLocaleString(LENGUA, { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })}.`}`}` };
+}
+
+/**
+ * Si lo que pone en la rutina dice una hora y está puesta a la de doce horas antes o después: hubo un tiempo en que «cada noche a las 9» se guardaba como las 9 de la mañana. Solo se sabe de las que llevan la hora escrita en lo que hay que hacer: al apuntarla, lo normal es quitarla de ahí.
+ * No se cambia sola: devuelve las dos, { puesta, dicha, dice }, para que lo diga la persona.
+ */
+export function dudaHora(x) {
+  if (!x.activa || x.horaVista || (!x.hora && !x.una)) return undefined; const y = cuandoDe(x.que ?? ''), dicha = y?.hora ?? (y?.una && horaEn(new Date(y.una))), puesta = x.hora ?? horaEn(new Date(x.una)), min = (h) => h.split(':').reduce((a, b) => a * 60 + Number(b), 0);
+  return dicha && Math.abs(min(dicha) - min(puesta)) === 720 ? { puesta, dicha, dicePuesta: aHora(puesta), diceDicha: aHora(dicha), dice: di`¿A qué hora la quieres? Está puesta a las ${aHora(puesta)}, pero en lo que pediste parece que es a las ${aHora(dicha)}.` } : undefined;
+}
+/** Lo que ha contestado la persona a esa duda: a qué hora la quiere. */
+export async function ponHora(id, hora) {
+  const x = rutinas().find((y) => y.id === id), d = x && dudaHora(x); if (!d || ![d.puesta, d.dicha].includes(hora)) throw new Error(di`Eso ya no está.`); x.horaVista = true;
+  if (hora !== d.puesta) { if (x.una) { const u = new Date(x.una); u.setHours(u.getHours() + (d.dicha > d.puesta || Number(d.dicha.slice(0, 2)) === 0 ? 12 : -12)); x.una = u.toISOString(); } else x.hora = hora; x.proxima = siguiente(x); if (!x.proxima) throw new Error(di`Esa hora ya ha pasado.`); }
+  await guarda(x); return di`Hecho: lo haré ${diceCuando(x)}.`;
 }
 
 const palabras = (t) => liso(t).match(/[\p{L}\d]+/gu) ?? [], cifras = (t) => (t.match(/\d+/g) ?? []).join(), parecidas = (a, b) => { const x = new Set(palabras(a)), y = new Set(palabras(b)), n = [...x].filter((w) => y.has(w)).length; return cifras(a) === cifras(b) && n >= 0.8 * Math.min(x.size, y.size); };
@@ -112,9 +138,10 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
   const args = process.argv.slice(2), dicho = args.filter((x) => !x.startsWith('--')).join(' '), op = (n) => args.find((y) => y.startsWith(`--${n}=`))?.slice(n.length + 3), l = rutinas(), cual = (n) => { const x = l[Number(n) - 1]; if (!x) throw new Error(di`No hay ninguna con ese número. Con «testarudo cada» salen todas.`); return x; };
   try {
     if (op('quita')) { const x = cual(op('quita')); await quitaRutina(x.id); console.log(di`Quitada: ${x.titulo ?? x.que}`); }
+    else if (op('hora')) { const [n, h = ''] = op('hora').split(','); console.log(await ponHora(cual(n).id, h.trim().padStart(5, '0'))); }
     else if (op('ya')) for (const r of await tanda({ cual: cual(op('ya')).id, avisale: async () => {}, avisa: (t) => console.log(`   ${t}`) })) console.log(`\n${r.dice}`);
     else if (dicho) { const x = cuandoDe(/^(cada|todos|todas|los|de|a|every|each|on|from|at)\s/i.test(dicho) ? dicho : `${di`cada`} ${dicho}`) ?? cuandoDe(dicho); if (!x) throw new Error(di`Dime cada cuánto y qué: testarudo cada "mañana a las 8 mira mi-periodico.com y hazme un resumen"`); console.log((await nuevaRutina(x)).dice); if (!(await puesto())) console.log(di`Se hace mientras Testarudo está abierto. Para que se haga siempre: testarudo avisa --siempre`); }
-    else console.log(l.length ? l.map((x, i) => `${String(i + 1).padStart(3)}. ${x.titulo ?? x.que}\n     ${x.activa ? di`${diceCuando(x)}. La próxima, ${new Date(x.proxima).toLocaleString(LENGUA, { weekday: 'long', hour: 'numeric', minute: '2-digit' })}` : di`Terminada`}${x.ultima ? `\n     ${corta(x.ultima.dice.replace(/\s+/g, ' '), 300)}` : ''}`).join('\n') : `${di`No hay ninguna rutina. Por ejemplo:`}\n  testarudo cada "${di`mañana a las 8 mira mi-periodico.com y hazme un resumen`}"`);
+    else console.log(l.length ? l.map((x, i) => `${String(i + 1).padStart(3)}. ${x.titulo ?? x.que}\n     ${x.activa ? di`${diceCuando(x)}. La próxima, ${new Date(x.proxima).toLocaleString(LENGUA, { weekday: 'long', hour: 'numeric', minute: '2-digit' })}` : di`Terminada`}${dudaHora(x) ? `\n     ${dudaHora(x).dice} testarudo cada --hora=${i + 1},${dudaHora(x).dicha}  |  --hora=${i + 1},${dudaHora(x).puesta}` : ''}${x.ultima ? `\n     ${corta(x.ultima.dice.replace(/\s+/g, ' '), 300)}` : ''}`).join('\n') : `${di`No hay ninguna rutina. Por ejemplo:`}\n  testarudo cada "${di`mañana a las 8 mira mi-periodico.com y hazme un resumen`}"`);
   } catch (e) { console.log(`\n${e.message}`); process.exitCode = 1; }
   process.exit();
 })();

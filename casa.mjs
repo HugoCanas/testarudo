@@ -2,7 +2,7 @@
 // node casa.mjs [--sin-abrir]     con --sin-ventana, que es como lo abre su icono en Windows, si no puede abrirse lo cuenta en un archivo de texto
 // node casa.mjs --cierra          cierra el que esté abierto
 import { spawn } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
@@ -13,7 +13,7 @@ import { notifica, olvidalo, pasada, pendientes } from './avisame.mjs';
 import { DATOS, guardaDatos, misDatos, olvida, recordadas, traeLoViejo } from './cuentas.mjs';
 import { deCasa, direccionDe } from './direcciones.mjs';
 import { lee as leeAviso } from './fallo.mjs';
-import { conTexto, haz, parametros, pasosDe, queHaria } from './haz.mjs';
+import { conTexto, estropeada, haz, parametros, pasosDe, queHaria } from './haz.mjs';
 import { buscaIA, elegida, elige, lasQueHay, prefiere, turno } from './ia.mjs';
 import { di, FRASES, IDIOMA, LENGUA, SU_IDIOMA, traductor } from './idioma.mjs';
 import { arma, maletin } from './mcp.mjs';
@@ -21,7 +21,7 @@ import { charla, sinIa, sitiosDe } from './pide.mjs';
 import { alMovil, apaga, conversa as conElMovil, elMovil, encargos, enciende, enlaces, ponVisto, pregunta as preguntaMovil, preguntaDe } from './movil.mjs';
 import { trazo } from './qr.mjs';
 import { pon as ponReloj, puesto, quita as quitaReloj } from './reloj.mjs';
-import { apunta, diceCuando, hazla, quitaRutina, rutinas, tanda } from './rutinas.mjs';
+import { apunta, diceCuando, dudaHora, hazla, ponHora, quitaRutina, rutinas, tanda } from './rutinas.mjs';
 import { entrada, esMia, firma, llaveDe, servidor } from './servidor.mjs';
 import { ES_WINDOWS } from './ventanas.mjs';
 import { vista } from './vistas.mjs';
@@ -35,7 +35,7 @@ export const TRABAJOS = { mira: ({ donde }) => ['vistazo.mjs', donde], ensena: (
 
 /** Lo que ya se ha hecho, lo último primero: sale de lo que ha dejado guardado cada herramienta. */
 export async function hechos(suyo = SUYO) {
-  const lee = async (clase, archivo, saca) => (await Promise.all((await readdir(join(suyo, clase)).catch(() => [])).map(async (d) => { const carpeta = join(suyo, clase, d), j = await json(join(carpeta, archivo)); try { return j && { clase, id: `${clase}/${d}`, carpeta, ...saca(j, carpeta) }; } catch { console.log(di`Me salto ${carpeta}: está mal guardada.`); return undefined; } }))).filter(Boolean);
+  const lee = async (clase, archivo, saca) => (await Promise.all((await readdir(join(suyo, clase)).catch(() => [])).map(async (d) => { const carpeta = join(suyo, clase, d), j = await json(join(carpeta, archivo)), rota = clase === 'guias' && existsSync(join(carpeta, archivo)) && estropeada(carpeta); if (rota) return { clase, id: `${clase}/${d}`, carpeta, nombre: rota, dice: di`Esta guía está estropeada y no la puedo usar. Enséñamela otra vez, y quita esta de la lista.`, cuando: statSync(join(carpeta, archivo)).mtime.toISOString(), rotas: 1, estropeada: true }; try { return j && { clase, id: `${clase}/${d}`, carpeta, ...saca(j, carpeta) }; } catch { console.log(di`Me salto ${carpeta}: está mal guardada.`); return undefined; } }))).filter(Boolean);
   const todo = await Promise.all([
     lee('vistazos', 'vistazo.json', (j, d) => ({ nombre: j.nombre, dice: j.titulo, donde: j.donde ?? j.carpeta, cuando: j.acaba, foto: existsSync(join(d, 'pc.jpg')) && 'pc.jpg', rotas: j.rotas, paginas: j.paginas?.length })),
     lee('guias', 'guia.json', (j, d) => ({ nombre: j.titulo, dice: di`Guía de ${j.escenas.flatMap((e) => e.pasos).length} pasos`, donde: j.donde, cuando: j.hecha, foto: existsSync(join(d, 'fotos', '1.jpg')) && 'fotos/1.jpg', guia: true, programa: !!j.programas, vigilada: j.vigilada, haz: !j.programas && !!(j.donde || (j.carpeta && existsSync(j.carpeta))) })),
@@ -58,7 +58,7 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
   const html = pieza.replace(/\{\{(.+?)\}\}/g, (_, t) => di(t)).replace('/*DI*/', () => `const LENGUA = '${LENGUA}', EN_WINDOWS = ${enWindows}, di = (${traductor})(${JSON.stringify(FRASES).replaceAll('<', '\\u003c')});`).replace('lang="es"', `lang="${IDIOMA}"`);
   /** Un encargo que se ha parado: qué va a hacer, con qué, y la foto. */
   const parado = ({ n, r }) => r && !['hecho', 'dejado'].includes(r.estado) ? { estado: r.estado, dice: r.dice, foto: r.ruta && `encargo/${n}/${basename(r.ruta)}`, pide: r.pide, hay: r.hay, controles: r.controles, cual: r.dato?.nombre } : undefined;
-  const cuenta = ({ h, r, senal, sobra, alParar, ...t }) => ({ ...t, dice: t.dice.trimEnd().split('\n').filter(Boolean).slice(-6), parado: parado({ n: t.n, r }) }), estado = () => ({ movil: { puesto: !!elMovil(), visto: !!elMovil()?.visto, pide: !!elMovil()?.pide, mal: falloMovil }, charla: { turnos, va: !!turnos.at(-1)?.va, piensa: preguntas[0] && { id: preguntas[0].id, mensajes: preguntas[0].mensajes, forma: preguntas[0].forma } }, cola: cola.map(cuenta), rutinas: rutinas().map((x) => ({ id: x.id, nombre: x.titulo ?? x.que, cuando: diceCuando(x), activa: x.activa, proxima: x.proxima, ultima: x.ultima, haciendo: haciendo.has(x.id), fallo: fallos.get(x.id) })), espera: { siempre, l: pendientes().map(({ id, titulo, cuando, donde, guia, cada, activa, vio, miro, mal: no, avisado, veces, sirve }) => ({ id, titulo, cuando, donde, cada, activa, vio, miro, mal: no, avisado, sirve, antes: veces.map((x) => x.v).filter((v, i, t) => v !== undefined && v !== t[i - 1]).slice(-4), mirando: mirando.has(id), fallo: fallos.get(id), guia: guia && lista.find((x) => x.carpeta === guia && x.haz)?.id })) }, hechos: lista.map(({ carpeta, deGuia, ...x }) => ({ ...x, ...(x.encargo && { id2: lista.find((y) => y.guia && y.carpeta === deGuia)?.id }) })) });
+  const cuenta = ({ h, r, senal, sobra, alParar, ...t }) => ({ ...t, dice: t.dice.trimEnd().split('\n').filter(Boolean).slice(-6), parado: parado({ n: t.n, r }) }), estado = () => ({ movil: { puesto: !!elMovil(), visto: !!elMovil()?.visto, pide: !!elMovil()?.pide, mal: falloMovil }, charla: { turnos, va: !!turnos.at(-1)?.va, piensa: preguntas[0] && { id: preguntas[0].id, mensajes: preguntas[0].mensajes, forma: preguntas[0].forma } }, cola: cola.map(cuenta), rutinas: rutinas().map((x) => ({ id: x.id, nombre: x.titulo ?? x.que, cuando: diceCuando(x), duda: dudaHora(x), activa: x.activa, proxima: x.proxima, ultima: x.ultima, haciendo: haciendo.has(x.id), fallo: fallos.get(x.id) })), espera: { siempre, l: pendientes().map(({ id, titulo, cuando, donde, guia, cada, activa, vio, miro, mal: no, avisado, veces, sirve }) => ({ id, titulo, cuando, donde, cada, activa, vio, miro, mal: no, avisado, sirve, antes: veces.map((x) => x.v).filter((v, i, t) => v !== undefined && v !== t[i - 1]).slice(-4), mirando: mirando.has(id), fallo: fallos.get(id), guia: guia && lista.find((x) => x.carpeta === guia && x.haz)?.id })) }, hechos: lista.map(({ carpeta, deGuia, ...x }) => ({ ...x, ...(x.encargo && { id2: lista.find((y) => y.guia && y.carpeta === deGuia)?.id }) })) });
   /** Un encargo va aquí mismo, y no en otro programa, porque se para y espera a que la persona conteste. */
   const sigueEncargo = (t, f) => { Object.assign(t, { acaba: undefined, r: undefined, senal: t.senal ?? new AbortController() }); f(t.senal.signal).then(async (r) => { t.r = r; if (t.alParar) enMovil(t, r); t.alParar?.({ estado: { hecho: 'hecho', dejado: 'dejado', pregunta: 'espera', elige: 'espera' }[r.estado] ?? 'mal', dice: r.tapa?.(r.dice) ?? r.dice, foto: r.fotoSin }); if (r.estado === 'hecho' || r.estado === 'dejado') { const antes = new Set(lista.map((x) => x.id)); lista = await hechos(suyo); Object.assign(t, { acaba: Date.now(), bien: true, dejado: r.estado === 'dejado', hecho: r.estado === 'hecho' ? lista.find((x) => !antes.has(x.id))?.id : undefined }); await tira(t.sobra); } }, async (e) => { t.dice += `${e.message}\n`; Object.assign(t, { acaba: Date.now(), bien: false }); t.alParar?.({ estado: 'mal', dice: e.message }); await tira(t.sobra); }); };
   // Lo que se hace solo y se para a falta de un «sí», se pregunta también en el móvil. Vale lo primero que conteste, aquí o allí
@@ -132,7 +132,7 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
     }
     if (q.method !== 'POST' || !/^application\/json/.test(q.headers['content-type'] ?? '')) return r.writeHead(405).end();
     const trozos = []; for await (const x of q) trozos.push(x);
-    let a; try { a = JSON.parse(Buffer.concat(trozos).toString() || '{}'); } catch { return mal('?'); }
+    let a; try { a = JSON.parse(Buffer.concat(trozos).toString() || '{}'); } catch { return mal('?'); } if (a === null) return mal('?'); // «null» también es un JSON bien escrito
     const hecho = lista.find((x) => x.id === a.id);
     if (ruta === '/pide') {
       const texto = String(a.texto ?? '').trim().slice(0, 20000), foto = typeof a.foto === 'string' ? Buffer.from(a.foto.slice(0, 11e6), 'base64') : undefined;
@@ -187,7 +187,7 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
         else if (a.prueba) { const m = elMovil(); if (!m) return mal(di`Eso ya no está.`); preguntaMovil({ titulo: di`Conectado con tu ordenador`, texto: di`Aquí te llegará lo que Testarudo tenga que decirte. Pulsa el botón para comprobarlo.`, opciones: [di`Me ha llegado`], tope: 180000 }, { ...m, detalle: true }).then((x) => x === 0 && ponVisto(), (e) => { falloMovil = e.message; }); falloMovil = undefined; }
         else { await enciende({ servidor: a.servidor || undefined, detalle: typeof a.detalle === 'boolean' ? a.detalle : undefined, pide: typeof a.pide === 'boolean' ? a.pide : undefined }); oyeMovil(); }
       } catch (e) { return mal(e.message); }
-    } else if (ruta === '/rutina') { if (!rutinas().some((x) => x.id === a.id)) return mal(di`Eso ya no está.`); if (a.quita) await quitaRutina(a.id); else if (!haciendo.has(a.id)) { haciendo.add(a.id); hazYa(a.id); } } else if (ruta === '/mios') { if (a.datos) guardaDatos(a.datos); if (a.olvida) olvida(String(a.olvida)); }
+    } else if (ruta === '/rutina') { if (!rutinas().some((x) => x.id === a.id)) return mal(di`Eso ya no está.`); if (a.quita) await quitaRutina(a.id); else if (a.hora) { try { await ponHora(a.id, String(a.hora)); } catch (e) { return mal(e.message); } } else if (!haciendo.has(a.id)) { haciendo.add(a.id); hazYa(a.id); } } else if (ruta === '/mios') { if (a.datos) guardaDatos(a.datos); if (a.olvida) olvida(String(a.olvida)); }
     else if (ruta === '/para') { const t = cola.find((x) => x.n === a.n); if (t && !t.acaba && t.senal) { t.senal.abort(); if (t.r) { await (t.r.deja ?? t.r.cierra)?.(); cola.splice(cola.indexOf(t), 1); } } else if (t && !t.acaba) mata(t.h.pid); else if (t) cola.splice(cola.indexOf(t), 1); }
     else if (ruta === '/abre') { const hay = hecho && (await readdir(hecho.carpeta).catch(() => undefined)), pdf = hay?.find((x) => x.endsWith('.pdf')); if (!hay || (a.que === 'pdf' && !pdf)) return mal(di`Eso ya no está.`); abreFuera(a.que === 'pdf' ? join(hecho.carpeta, pdf) : hecho.carpeta); }
     else if (ruta === '/quita') { if (!hecho) return mal(di`Eso ya no está.`); await mkdir(papelera, { recursive: true }); await rename(hecho.carpeta, join(papelera, hecho.id.replace('/', '-'))); lista = await hechos(suyo); } // no se borra: se aparta

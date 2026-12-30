@@ -22,7 +22,7 @@ ${[...new Set(IAS.map((x) => x.aprende).filter(Boolean)), 'CCBot'].map((x) => `U
 Disallow: /
 `;
 
-const RAROS = { nbsp: ' ', amp: '&', quot: '"', lt: '<', gt: '>', euro: '€' }, palabras = (t) => new Set(t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\d]{4,}/gu) ?? []);
+const RAROS = { __proto__: null, nbsp: ' ', amp: '&', quot: '"', lt: '<', gt: '>', euro: '€' }, palabras = (t) => new Set(t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\d]{4,}/gu) ?? []);
 const llano = (html) => html.replace(/\\u([\da-f]{4})/gi, (_, n) => String.fromCharCode(parseInt(n, 16))).replace(/&(?:#x([\da-f]+)|#(\d+)|([a-z])(?:acute|grave|uml|tilde|circ|cedil)|(\w+));/gi, (x, h, d, l, n) => (h || d ? String.fromCodePoint(Math.min(0x10ffff, h ? parseInt(h, 16) : Number(d))) : l ?? RAROS[n] ?? x));
 /**
  * Lo que se ve en la página y no venía escrito en ella: lo pinta después un programa, y casi ninguna IA los enciende. `html` es lo que contesta el servidor y `texto` lo que acaba viéndose.
