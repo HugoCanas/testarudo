@@ -1,0 +1,134 @@
+/// Lo que hace cada herramienta cuando la IA la llama. Aquí solo están las que no necesitan navegador: ver y
+/// quitar avisos, y ver, quitar y apuntar rutinas.
+namespace testarudo.maletin
+
+const SOLO_EL_DE_SIEMPRE: str = "Eso todavía solo lo hace el Testarudo de siempre: testarudo mcp"
+
+/// Llama a una. Si algo va mal, el `Fallo` es lo que se le dice a la IA.
+pub fn usa(d: Donde, nombre: str, crudo: std.json.Value) -> str
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { testarudo.js.Fallo } {
+    for h in las_herramientas() {
+        if testarudo.datos.escrito_de(h, "name") != nombre { continue }
+        let a = entiende(h, crudo)?
+        return una_de_las_dos(d, nombre, a) catch {
+            testarudo.js.Fallo { mensaje } => fail testarudo.js.Fallo { mensaje: "No se ha podido: $mensaje" },
+        }
+    }
+    fail testarudo.js.Fallo { mensaje: "No existe $nombre" }
+}
+
+priv fn una_de_las_dos(d: Donde, nombre: str, a: std.json.Value) -> str
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { testarudo.js.Fallo } {
+    if nombre == "avisa" { avisa(d, a)? } else { rutina(d, a)? }
+}
+
+pub fn las_herramientas() -> Vec<std.json.Value> {
+    testarudo.datos.en_lista(testarudo.datos.lee_json(HERRAMIENTAS) ?? testarudo.js.indefinido())
+}
+
+/// La que se pide quitar: por su `id` o por su nombre.
+priv fn la_que_dice(l: Vec<std.json.Value>, titulos: Vec<str>, quita: str) -> Option<std.json.Value> {
+    for x in l {
+        if testarudo.datos.texto_de(x, "id") == .Some(quita.clone()) { return .Some(x.clone()) }
+    }
+    .Some(l[parecida(titulos, quita, false)?].clone())
+}
+
+priv fn avisa(d: Donde, a: std.json.Value) -> str needs { std.sys.Env, std.sys.Fs } fails { testarudo.js.Fallo } {
+    if testarudo.datos.cierto(a, "dile") { fail testarudo.js.Fallo { mensaje: SOLO_EL_DE_SIEMPRE } }
+    let l = testarudo.avisame.pendientes(d.mio)
+    if testarudo.datos.cierto(a, "quita") {
+        let titulos = [titulo_o_nada(x) for x in l]
+        let .Some(x) = la_que_dice(l, titulos, testarudo.datos.escrito_de(a, "quita")) else {
+            fail testarudo.js.Fallo { mensaje: "No estoy pendiente de nada que se llame así." }
+        }
+        let _ = testarudo.avisame.olvidalo(d.mio, testarudo.datos.escrito_de(x, "id"))
+        return "Ya no lo miro: ${testarudo.datos.escrito_de(x, "titulo")}"
+    }
+    for k in ["cuando", "guia", "donde"] {
+        if testarudo.datos.cierto(a, k) { fail testarudo.js.Fallo { mensaje: SOLO_EL_DE_SIEMPRE } }
+    }
+    if l.is_empty() { return "No estoy pendiente de nada." }
+    std.text.join([como_va(x) for x in l], "\n")
+}
+
+priv fn titulo_o_nada(x: std.json.Value) -> str { testarudo.datos.texto_de(x, "titulo") ?? "" }
+
+/// Un aviso, en una línea: qué espera y qué ha visto.
+priv fn como_va(x: std.json.Value) -> str {
+    let cuando = if testarudo.datos.cierto(x, "cuando") { ": ${testarudo.datos.escrito_de(x, "cuando")}" } else { "" }
+    let visto = testarudo.datos.escrito_de(x, "vio")
+    let mal = testarudo.datos.escrito_de(x, "mal")
+    let dice = if testarudo.datos.cierto(x, "activa") {
+        "Lo último que vi: ${if testarudo.datos.campo(x, "mal") is .Some(_) { mal } else { visto }}"
+    } else if testarudo.datos.cierto(x, "avisado") {
+        "Ya avisé: $visto"
+    } else {
+        mal
+    }
+    "- ${testarudo.datos.escrito_de(x, "titulo")}$cuando. $dice"
+}
+
+priv fn rutina(d: Donde, a: std.json.Value) -> str
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { testarudo.js.Fallo } {
+    let l = testarudo.rutinas.rutinas(d.mio)
+    if testarudo.datos.cierto(a, "quita") {
+        let .Some(x) = la_que_dice(l, [su_nombre(x) for x in l], testarudo.datos.escrito_de(a, "quita")) else {
+            fail testarudo.js.Fallo { mensaje: "No hay ninguna rutina que se llame así." }
+        }
+        let _ = testarudo.rutinas.quita_rutina(d.mio, testarudo.datos.escrito_de(x, "id"))
+        return "Quitada: ${su_nombre(x)}"
+    }
+    if !testarudo.datos.cierto(a, "que") && !testarudo.datos.cierto(a, "guia") {
+        if l.is_empty() { return "No hay ninguna rutina." }
+        return std.text.join([cuando_toca(x) for x in l], "\n")
+    }
+    let con = a.clone()
+    if testarudo.datos.cierto(a, "guia") {
+        let suya = la_guia(d, testarudo.datos.escrito_de(a, "guia"))?
+        con = testarudo.datos.con_campo(a, "guia", testarudo.js.de_texto(suya))
+    }
+    let ahora = std.sys.Clock.wall().ns / 1_000_000
+    let r = testarudo.rutinas.nueva_rutina(d.mio, testarudo.rutinas.pedida_de(con), ahora) catch {
+        testarudo.js.Fallo { mensaje } => fail testarudo.js.Fallo { mensaje },
+        std.sys.IoError { path, kind } => fail testarudo.js.Fallo { mensaje: "no he podido guardarla en «$path»: $kind" },
+    }
+    if se_mira_siempre() { return r.dice }
+    "${r.dice}\n$SOLO_ABIERTO"
+}
+
+const SOLO_ABIERTO: str = "Se hace mientras Testarudo o este programa están abiertos. Para que se haga siempre, la persona puede escribir en su terminal: testarudo avisa --siempre"
+
+priv fn su_nombre(x: std.json.Value) -> str {
+    let k = if testarudo.datos.campo(x, "titulo") is .Some(_) { "titulo" } else { "que" }
+    testarudo.datos.escrito_de(x, k)
+}
+
+priv fn cuando_toca(x: std.json.Value) -> str needs { std.sys.Env, std.sys.Fs } {
+    let cuando = "terminada"
+    let z = testarudo.js.zona_de_aqui()
+    if testarudo.datos.cierto(x, "activa") {
+        cuando = match testarudo.rutinas.vez_de(x, z) {
+            .Some(v) => testarudo.rutinas.dice_cuando(v, z),
+            .None => "undefined",
+        }
+    }
+    let ultima = testarudo.datos.copia_de(x, "ultima")
+    let dice = testarudo.datos.texto_de(ultima, "dice") ?? ""
+    let cola = if testarudo.datos.cierto(x, "ultima") { ". Lo último: ${testarudo.js.corta(dice, 0, 300)}" } else { "" }
+    "- ${su_nombre(x)}: $cuando$cola"
+}
+
+/// Si el sistema ya mira lo pendiente con Testarudo cerrado. En Windows hay que preguntárselo a otro programa, y
+/// aquí no se hace: se cuenta como que no.
+priv fn se_mira_siempre() -> bool needs { std.sys.Env, std.sys.Fs } {
+    let casa = std.sys.Env.var("HOME") ?? ""
+    let ajustes = std.sys.Env.var("XDG_CONFIG_HOME") ?? "$casa/.config"
+    for sistema in ["linux", "darwin"] {
+        let s = testarudo.reloj.Sitio { sistema: sistema.clone(), casa: casa.clone(), ajustes: ajustes.clone(), usuario: 0 }
+        if testarudo.reloj.se_nota_en(s) is .Some(f) {
+            if testarudo.datos.existe(f) { return true }
+        }
+    }
+    false
+}

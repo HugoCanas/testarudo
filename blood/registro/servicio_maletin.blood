@@ -1,0 +1,12 @@
+/// Las funciones de maletin/ que se comparan con las de JavaScript. Lo demás de ese programa se compara
+/// hablando con él: ../servicio-mcp.mjs
+namespace testarudo.registro
+
+priv fn de_maletin(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
+    if f != "maletin.cual" { return .None }
+    let l = testarudo.datos.textos_de(dato_en(a, 0))
+    match testarudo.maletin.parecida(l, testarudo.js.texto_en(a, 1)?, testarudo.datos.es_cierto(dato_en(a, 2))) {
+        .Some(i) => .Some(std.json.Value.from_u64(i)),
+        .None => .Some(std.json.Value.from_i64(-1)),
+    }
+}
