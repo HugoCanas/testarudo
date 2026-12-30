@@ -62,3 +62,30 @@ priv fn vale_exponente(s: str, e: u64) -> bool {
     let sin_signo: str = if x.starts_with("+") || x.starts_with("-") { x[1..].clone() } else { x.clone() }
     testarudo.js.son_cifras(sin_signo)
 }
+
+/// `Number.parseFloat(s)`: el número con el que empieza el texto, aunque detrás haya otra cosa. `4.5:1` es 4.5.
+pub fn numero_del_principio(s: str) -> f64 {
+    let t = testarudo.js.recorta_inicio(s)
+    let signo: u64 = if t.starts_with("-") || t.starts_with("+") { 1 } else { 0 }
+    let sin_signo: str = t[signo..].clone()
+    if sin_signo.starts_with("Infinity") { return if t.starts_with("-") { -std.f64.INFINITY } else { std.f64.INFINITY } }
+    let enteras = pasa_cifras(t, signo)
+    let fin = enteras
+    if fin < t.len() && t.byte(fin) == '.' { fin = pasa_cifras(t, fin + 1) }
+    if fin - signo < 1 || (enteras == signo && fin == signo + 1) { return std.f64.NAN }
+    if fin < t.len() && (t.byte(fin) | 32) == 'e' {
+        let tras_e = fin + 1
+        if tras_e < t.len() && (t.byte(tras_e) == '-' || t.byte(tras_e) == '+') { tras_e += 1 }
+        let fin_e = pasa_cifras(t, tras_e)
+        if fin_e > tras_e { fin = fin_e }
+    }
+    let numero: str = t[..fin].clone()
+    numero_de(numero)
+}
+
+/// Dónde acaban las cifras que hay desde `at`.
+priv fn pasa_cifras(s: str, at: u64) -> u64 {
+    let i = at
+    while i < s.len() && s.byte(i) >= '0' && s.byte(i) <= '9' { i += 1 }
+    i
+}

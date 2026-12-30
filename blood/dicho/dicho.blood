@@ -16,6 +16,9 @@ pub fn Idioma.apunta(mut i: Idioma, espanola: str, otra: str) {
 /// Una frase sin huecos.
 pub fn Idioma.di(i: Idioma, frase: str) -> str { i.con(frase, []) }
 
+/// Una frase con un solo hueco: `i.con_uno("Pone {0}", "2020")`.
+pub fn Idioma.con_uno(i: Idioma, frase: str, valor: str) -> str { i.con(frase, [valor.clone()]) }
+
 /// Una frase con huecos: `i.con("Pone {0}", ["2020"])`. En `{0}` va el primer valor; si falta uno, nada.
 pub fn Idioma.con(i: Idioma, frase: str, valores: Vec<str>) -> str {
     let dicha = i.frases.get_cloned(frase) ?? frase.clone()

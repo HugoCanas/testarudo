@@ -1,0 +1,116 @@
+/// Las direcciones de internet, como las entiende `new URL` de JavaScript.
+namespace testarudo.dicho
+
+/// Una dirección partida en trozos, con los nombres que les da `URL`. Lo que no lleva está vacío.
+pub struct Direccion {
+    /// Entera (`href`)
+    pub toda: str
+    /// `https:`, con sus dos puntos
+    pub protocolo: str
+    /// Lo que va delante de la `@`
+    pub usuario: str
+    /// El nombre de la web, sin el puerto (`hostname`)
+    pub host: str
+    pub puerto: str
+    pub camino: str
+    /// Lo que va detrás del `?` (`search`), sin él
+    pub pregunta: str
+}
+
+/// `new URL(s)`. Si no es una dirección, el mismo fallo que da JavaScript.
+pub fn direccion(s: str) -> Direccion fails { testarudo.js.Fallo } {
+    // Blood pone `%5E` donde Node deja el `^`. Se cambia antes por una letra que no use nadie, y luego se devuelve
+    let (suplente, cifrada) = SUPLENTES[if s.contains(SUPLENTES[0].0) { 1 } else { 0 }]
+    let u = try { std.url.parse(s.replace("^", suplente))? } catch {
+        std.Malformed { .. } => fail testarudo.js.Fallo { mensaje: "Invalid URL" },
+    }
+    if !es_buen_nombre(u.host) { fail testarudo.js.Fallo { mensaje: "Invalid URL" } }
+    // Delante de la @ sí que lo cifra también Node
+    let toda = u.href()
+    let detras = lo_de_detras(toda)
+    let delante: str = toda[..toda.len() - detras.len()].clone()
+    Direccion {
+        toda: "${delante.replace(cifrada, "%5E")}${detras.replace(cifrada, "^")}",
+        protocolo: "${u.scheme}:",
+        usuario: u.username().to_owned().replace(cifrada, "%5E"),
+        host: u.host.clone(),
+        puerto: if u.port is .Some(p) { "$p" } else { "" },
+        camino: u.path.replace(cifrada, "^"),
+        pregunta: (u.query ?? "").replace(cifrada, "^"),
+    }
+}
+
+/// Lo que va detrás del nombre de la web: el camino y lo demás. Si no tiene `//`, todo.
+priv fn lo_de_detras(toda: str) -> str {
+    let .Ok(desde) = try toda.find("://") else { return toda.clone() }
+    let .Ok(barra) = try toda.find_from("/", desde + 3) else { return "" }
+    toda[barra..].clone()
+}
+
+/// Dos letras de uso privado, y cómo quedan dentro de una dirección.
+const SUPLENTES: [(str, str); 2] = [("\u{e05e}", "%EE%81%9E"), ("\u{e05f}", "%EE%81%9F")]
+
+/// Si los trozos cifrados (`xn--…`) de un nombre dicen algo que se pueda usar en uno. Blood no lo mira.
+priv fn es_buen_nombre(host: str) -> bool {
+    if !host.contains("xn--") { return true }
+    let sin_pegas = std.url.IdnaOptions { verify_dns_length: false, use_std3_ascii_rules: false, check_hyphens: false }
+    match try std.url.domain_to_unicode_with(host, sin_pegas) {
+        .Ok(se_lee) => junta_bien(se_lee) && van_al_mismo_lado(se_lee),
+        .Err(_) => false,
+    }
+}
+
+/// Las dos letras invisibles que juntan o separan otras (`U+200C` y `U+200D`) solo valen donde hacen falta para
+/// escribir: detrás de algunos signos de la India o entre letras árabes. En otro sitio son una trampa.
+priv fn junta_bien(s: str) -> bool {
+    let antes: u32 = 0
+    for c: u32 in s.chars() {
+        if (c == 0x200c || c == 0x200d) && !es_virama(antes) && !(c == 0x200c && es_arabe(antes)) { return false }
+        antes = c
+    }
+    true
+}
+
+/// El signo que en las escrituras de la India quita la vocal.
+priv fn es_virama(c: u32) -> bool {
+    match c {
+        0x94d | 0x9cd | 0xa4d | 0xacd | 0xb4d | 0xbcd | 0xc4d | 0xccd | 0xd4d | 0xdca => true,
+        _ => false,
+    }
+}
+
+priv fn es_arabe(c: u32) -> bool { c >= 0x620 && c <= 0x6ff }
+
+/// Hebreo, árabe y lo que se escribe de derecha a izquierda.
+priv fn va_al_reves(c: u32) -> bool {
+    testarudo.js.es_letra(c) && ((c >= 0x590 && c <= 0x8ff) || (c >= 0xfb1d && c <= 0xfdff) || (c >= 0xfe70 && c <= 0xfeff))
+}
+
+/// Un trozo que se lee de derecha a izquierda no puede llevar letras de las otras, y tiene que acabar en una de las
+/// suyas o en un número: si no, en pantalla saldría en otro orden. Como hace Node, los que empiezan por una letra de
+/// izquierda a derecha no se miran.
+priv fn van_al_mismo_lado(s: str) -> bool {
+    for trozo in s.split(".") { if !es_trozo_seguido(trozo) { return false } }
+    true
+}
+
+priv fn es_trozo_seguido(trozo: str) -> bool {
+    let al_reves = false
+    let otras = false
+    let nuestras_cifras = false
+    let suyas_cifras = false
+    let acaba_bien = false
+    let primera = true
+    for c: u32 in trozo.chars() {
+        let suya = va_al_reves(c)
+        let de_aqui = testarudo.js.es_letra(c) && !suya
+        if primera && de_aqui { return true }
+        primera = false
+        al_reves = al_reves || suya
+        otras = otras || de_aqui
+        nuestras_cifras = nuestras_cifras || testarudo.js.es_cifra(c)
+        suyas_cifras = suyas_cifras || (c >= 0x660 && c <= 0x669)
+        if !testarudo.js.es_marca(c) { acaba_bien = suya || testarudo.js.es_numero(c) }
+    }
+    !al_reves || (!otras && acaba_bien && !(nuestras_cifras && suyas_cifras))
+}
