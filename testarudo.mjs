@@ -11,7 +11,7 @@ import { deserialize, serialize } from 'node:v8';
 import { abreFuera, AJUSTES, guardaEn, hoy, mata, SUYO } from './ajustes.mjs';
 import { claveDe, deCasa, direccionDe, esDireccion } from './direcciones.mjs';
 import { graba } from './graba-web.mjs';
-import { buscaIA, elegida, encarga as conLaIA, flojo, NO_HAY, pequena, turno } from './ia.mjs';
+import { buscaIA, dejaFoto, elegida, encarga as conLaIA, enTerminal, flojo, fueraDe, NO_HAY, pequena, SIN_VER, turno } from './ia.mjs';
 import { informe, leidas, portada } from './informe.mjs';
 import * as android from './manos-android.mjs';
 import * as manosWeb from './manos-web.mjs';
@@ -453,7 +453,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const sesiones = guardaEn('sesiones');
   if (!carpetas.length) { console.log('Escribe detrás la dirección de una web (mi-web.com, localhost:5173) o la carpeta de un proyecto.'); process.exit(1); }
   const quien = await quienLleva().catch((e) => { console.log(e.message); process.exit(1); });
-  if (quien.ia) console.log(`Lo prueba ${quien.quien}.${quien.ia.casa ? '' : ` Ojo: esa IA no está en tu ordenador, así que lo que se vea en la pantalla se le manda a ${new URL(quien.ia.url).host}.`}`);
+  if (quien.ia) console.log(`Lo prueba ${quien.quien}.${quien.ia.casa ? '' : ` Ojo: esa IA no está en tu ordenador, así que lo que se vea en la pantalla se le manda a ${fueraDe(quien.ia)}.`}`);
+  if (quien.ia && fueraDe(quien.ia) && !(await dejaFoto(quien.ia, enTerminal()))) console.log(SIN_VER(fueraDe(quien.ia))); // si no hay nadie delante, sigue sin fotos
   let hecho;
   for (const pedida of carpetas) {
     const carpeta = existsSync(pedida) ? pedida : direccionDe(pedida);

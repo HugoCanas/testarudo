@@ -106,3 +106,9 @@ it('si lo que pone dice una hora y está puesta a la contraria, lo pregunta; ni 
   } finally { await n.close(); m.cierra(); for (const x of rutinas()) await quitaRutina(x.id); }
   const e = await pon({ que: 'Cada noche a las 9 mira a.com', hora: '09:00' }); assert.match(await ponHora(e.id, '09:00'), /9:00 de la mañana/); assert.deepEqual([hora(e.id).hora, dudaHora(hora(e.id))], ['09:00', undefined], 'si estaba bien, no lo pregunta más'); await quitaRutina(e.id);
 });
+
+it('sin nadie delante, a una IA que no está en este ordenador no le manda fotos ni se queda esperando: lo hace con el texto y lo dice', async () => {
+  const ve = async (contesta) => { const { x } = await nuevaRutina({ que: `mira ${u} y dime qué hay`, hora: '08:00' }), { oye, ia } = deGuion(['navega', { donde: u, foto: true }], 'Ha nevado.'); avisos.length = 0; try { await tanda({ cual: x.id, avisale, ia: async () => ({ ...(await ia()), url: 'https://nube.example/v1', casa: false, ojos: true }) }); return { fotos: JSON.stringify(oye).includes('image_url'), dice: rutinas().find((y) => y.id === x.id).ultima.dice }; } finally { await quitaRutina(x.id); } };
+  let r = await ve(); assert.equal(r.fotos, false); assert.match(r.dice, /Ha nevado\.[^]*La IA de nube\.example no está en este ordenador, así que no le he mandado fotos[^]*testarudo ia --fotos=si/);
+  const { apuntaFotos } = await import('./ia.mjs'); apuntaFotos({ url: 'https://nube.example/v1' }, false); r = await ve(); assert.equal(r.fotos, false); assert.equal(r.dice, 'Ha nevado.', 'si ya dijo que no, no se le repite'); apuntaFotos({ url: 'https://nube.example/v1' }, true); assert.deepEqual(await ve(), { fotos: true, dice: 'Ha nevado.' });
+});

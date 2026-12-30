@@ -36,7 +36,7 @@ Para añadir otra: de un autor conocido, con licencia, y leída entera antes de 
 |---|---|
 | `entra.mjs`, `ordenes.mjs` | La orden `testarudo` y la lista de todo lo que sabe hacer |
 | `casa.mjs`, `casa.html` | La página principal |
-| `pide.mjs`, `ia.mjs` | Lo que se pide con palabras, y hablar con la IA que haya en el ordenador. Antes de mandar una foto a una IA que no esté en este ordenador se pasa por `dejaFoto` |
+| `pide.mjs`, `ia.mjs` | Lo que se pide con palabras, y hablar con la IA que haya en el ordenador. Antes de mandar una foto a una IA que no esté en este ordenador (lo dice `fueraDe`: también hay modelos de Ollama que piensan en Internet) se pasa por `dejaFoto`; si se olvida, `turno` la quita |
 | `mcp.mjs`, `vistas.mjs`, `vista.html` | Las herramientas para otras IA, y las pantallas que salen dentro de su chat |
 | `usa.mjs`, `skills/`, `.claude-plugin/` | Lo mismo para las IA que solo tienen una terminal |
 | `ensena.mjs`, `guia.mjs`, `haz.mjs`, `repite.mjs`, `remienda.mjs` | Aprender algo viéndolo una vez, hacer la guía, repetirlo, y arreglarla si la web cambia |

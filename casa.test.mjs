@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { it } from 'node:test';
 
 process.env.TESTARUDO_CARPETA ??= await mkdtemp(join(tmpdir(), 'casa-suyo-')); // los datos guardados de prueba, aparte de los de verdad
-const [{ lanza, MIO, pide }, { casa, hechos, TRABAJOS }, { guiasApuntadas, misDatos, olvida, sesionDe }, { haz }] = await Promise.all([import('./ajustes.mjs'), import('./casa.mjs'), import('./cuentas.mjs'), import('./haz.mjs')]);
+const [{ lanza, MIO, pide }, { casa, hechos, TRABAJOS }, { guiasApuntadas, misDatos, olvida, sesionDe }, { haz }, { fotosFuera }] = await Promise.all([import('./ajustes.mjs'), import('./casa.mjs'), import('./cuentas.mjs'), import('./haz.mjs'), import('./ia.mjs')]);
 
 const AQUI = fileURLToPath(new URL('.', import.meta.url)), orden = (...a) => spawnSync(process.execPath, [join(AQUI, 'entra.mjs'), ...a], { encoding: 'utf8' });
 
@@ -261,7 +261,7 @@ it('antes de que una foto salga del ordenador se pregunta en la página, una vez
   try {
     const p = await n.newPage(); p.setDefaultTimeout(15000); p.on('pageerror', (e) => fallos.push(e.message)); let sabe; await p.route('**/ias', (r) => r.fulfill({ json: { modelos: [], fuera: new URL(url).host, ...(sabe !== undefined && { fotos: sabe }) } })); await p.goto(c.url); await p.locator('.quien').waitFor();
     const buffer = Buffer.from(await p.evaluate(() => { const x = document.createElement('canvas'); x.width = x.height = 40; return x.toDataURL('image/png').split(',')[1]; }), 'base64'), puesta = p.locator('.puesta'), caja = p.getByLabel('Lo que necesitas'), pon = async (t) => { await p.locator('.la-foto').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer }); await puesta.waitFor(); await caja.fill(t); await p.keyboard.press('Enter'); };
-    await pon('¿Qué pone?'); const si = p.getByRole('button', { name: 'Sí, mándasela' }), no = p.getByRole('button', { name: 'No se la mandes' }); await si.waitFor(); await p.getByText('La IA de ia-1.example no está en este ordenador, y para seguir').waitFor(); assert.equal(oye.length, 0, 'mientras pregunta no sale nada');
+    await pon('¿Qué pone?'); const si = p.getByRole('button', { name: 'Sí, mándaselas' }), no = p.getByRole('button', { name: 'No se las mandes' }); await si.waitFor(); await p.getByText('La IA de ia-1.example no está en este ordenador, y para seguir').waitFor(); assert.equal(oye.length, 0, 'mientras pregunta no sale nada');
     await si.focus(); await p.keyboard.press('Enter'); await p.getByText('Pone HOLA 1.').waitFor(); assert.deepEqual(oye, [true]); await p.getByText('Le has dejado ver tus fotos a la IA de ia-1.example.').waitFor(); assert.equal(await si.count(), 0); assert.equal(await p.evaluate(() => document.activeElement.name), 'donde', 'el teclado no se queda en el aire');
     await pon('¿Y ahora?'); await p.getByText('Pone HOLA 2.').waitFor(); assert.equal(await si.count(), 0, 'ya no pregunta');
     // Otra dirección es otra pregunta. Decir que no, y cambiar de idea
@@ -269,6 +269,17 @@ it('antes de que una foto salga del ordenador se pregunta en la página, una vez
     // Pararlo mientras pregunta: ni se manda ni se apunta
     url = 'https://ia-3.example/v1'; await p.getByRole('button', { name: 'Empezar otra cosa' }).click(); await pon('¿Qué pone?'); await si.waitFor(); await p.getByRole('button', { name: 'Parar' }).click(); await p.getByText('No le he mandado ninguna foto a la IA de ia-3.example.').waitFor(); await p.getByRole('button', { name: 'Empezar otra cosa' }).waitFor(); await pon('¿Qué pone?'); await si.waitFor(); assert.equal(oye.length, 3); await no.click();
     sabe = true; await p.reload(); await p.locator('.quien').waitFor(); await p.locator('.la-foto').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer }); await puesta.getByText('se le manda, como me dijiste').waitFor(); await puesta.getByRole('button', { name: 'No mandarle más fotos' }).waitFor(); assert.deepEqual(fallos, []);
+  } finally { await n.close(); c.cierra(); }
+});
+it('«Que la use una IA» también pregunta por las fotos, ahí mismo y una sola vez, y dice cuáles piensan en Internet', async () => {
+  const nube = { id: 'kimi-k2:cloud', nube: 'ollama.com', manos: true, ojos: true }, casera = { id: 'casera:4b', manos: true, ojos: true, encendido: true }, van = []; let modelos = [casera, nube];
+  const { c } = await conGuias([], { ias: async () => [{ nombre: 'Ollama', url: 'http://127.0.0.1:11434/v1', modelos }], trabajos: { prueba: (x) => { van.push([x.modelo, fotosFuera({ url: 'http://127.0.0.1:11434/v1', modelo: 'kimi-k2:cloud' })]); return ['-e', '0']; } } }), n = await lanza();
+  try {
+    const p = await n.newPage(); p.setDefaultTimeout(15000); await p.goto(c.url); await p.getByText('Lo hace la IA de tu ordenador (casera:4b, con Ollama), sin mandar nada fuera.').waitFor(); const d = p.getByRole('dialog'), ver = d.getByRole('checkbox'), abre = async () => { await p.getByRole('button', { name: 'Que la use una IA' }).click(); await d.waitFor(); await d.getByLabel('Qué web').fill('mi-web.com'); }, cual = d.getByLabel('Con qué IA');
+    await abre(); assert.deepEqual(await cual.locator('option').allTextContents(), ['casera:4b (Ollama)', 'kimi-k2:cloud (Ollama, en Internet)']); assert.equal(await ver.isVisible(), false, 'la de casa no saca nada fuera'); await cual.selectOption('kimi-k2:cloud'); await d.getByText('Mandarle también fotos de la pantalla. La IA de ollama.com no está en este ordenador').waitFor(); assert.equal(await ver.isChecked(), false);
+    await d.getByRole('button', { name: 'Empezar' }).click(); await d.waitFor({ state: 'hidden' }); assert.deepEqual(van.splice(0), [['kimi-k2:cloud', undefined]], 'sin marcar, va sin fotos'); await p.waitForTimeout(500);
+    await abre(); await cual.selectOption('kimi-k2:cloud'); await ver.check(); await d.getByLabel('Qué web').fill('otra-web.com'); await d.getByRole('button', { name: 'Empezar' }).click(); await d.waitFor({ state: 'hidden' }); assert.deepEqual(van.splice(0), [['kimi-k2:cloud', true]]); await abre(); await cual.selectOption('kimi-k2:cloud'); assert.equal(await ver.isVisible(), false, 'ya se sabe'); await d.getByRole('button', { name: 'Cancelar' }).click();
+    modelos = [nube]; await p.reload(); await p.getByText('Lo hace la IA de ollama.com: lo que se vea en las webs se le manda.').waitFor();
   } finally { await n.close(); c.cierra(); }
 });
 it('desde la página se busca una versión nueva: dice de dónde viene, no hace nada sin el sí y, si falla, lo cuenta', async () => {

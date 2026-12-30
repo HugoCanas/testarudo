@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { candado, guardaEntero, MIO, tira } from './ajustes.mjs';
 import { notifica } from './avisame.mjs';
 import { haz } from './haz.mjs';
-import { buscaIA } from './ia.mjs';
+import { buscaIA, SIN_VER } from './ia.mjs';
 import { di, LENGUA } from './idioma.mjs';
 import { conversa, decide, encargosDeAntes } from './movil.mjs';
 import { puesto } from './reloj.mjs';
@@ -103,7 +103,7 @@ export async function hazla(x, { ia = buscaIA, avisa = () => {}, senal } = {}) {
   try {
     await c.pide([x.que, di`Esto te lo pide cada cierto tiempo y ahora no está delante: no le preguntes nada, hazlo y cuéntale el resultado.`, x.ultima?.estado === 'hecho' ? di`La última vez le contaste esto: «${corta(x.ultima.dice, 1000)}». Al abrir cada página verás qué hay nuevo desde entonces: empieza por eso.` : ''].filter(Boolean).join('\n\n'), senal, undefined, x.suyo ?? x.que); // ni lo que redactó una IA ni lo de la última vez cuentan como dicho por la persona
     const foto = c.espera && vista?.id ? await m.tools.find((t) => t.name === 've').haz({ id: vista.id }).then((r) => r.foto, () => undefined) : undefined; if (c.espera) return { estado: 'espera', dice: vista?.dice ?? '', foto }; if (dichos.length && Object.keys(leido).length) await writeFile(join(DONDE(), x.id, 'leido.json'), JSON.stringify(Object.fromEntries(Object.entries(leido).slice(0, 20)))); const novedad = compara && /resum|noticia|nuev|noved|anunci|summar|news?\b|latest/i.test(x.que) ? (nuevos.length ? `**${di`Nuevo desde la última vez`}:** ${nuevos.slice(0, 3).join(' · ')}${nuevos.length > 3 ? '…' : ''}\n\n` : `${di`Nada nuevo desde la última vez.`}\n\n`) : ''; // que quede claro aunque la IA no lo diga
-    return dichos.length ? { estado: 'hecho', dice: `${novedad}${dichos.at(-1)}` } : { estado: 'mal', dice: mal ?? di`No ha contado nada` };
+    return dichos.length ? { estado: 'hecho', dice: `${novedad}${dichos.at(-1)}${c.sinVer ? `\n\n${SIN_VER(c.sinVer)}` : ''}` } : { estado: 'mal', dice: mal ?? di`No ha contado nada` };
   } finally { await c.cierra(); }
 }
 
@@ -111,7 +111,7 @@ export async function hazla(x, { ia = buscaIA, avisa = () => {}, senal } = {}) {
 export async function delMovil({ ia = buscaIA, avisa = () => {}, senal } = {}) {
   const l = await encargosDeAntes(); if (!l.length) return 0; const [{ charla, sinIa }, { maletin }] = await Promise.all([import('./pide.mjs'), import('./mcp.mjs')]), m = maletin({ quien: () => 'Testarudo', conVista: () => true, ia, enCasa: true }), salen = [];
   const c = charla({ m, buscaIa: async () => (typeof ia === 'function' ? ia() : ia), sale(x) { if (x.hace) avisa(x.hace); else salen.push(x.falta ? { dice: sinIa(x.duda, m.tools) } : x); } }), saca = () => salen.splice(0);
-  try { for (const t of l) { avisa(`«${t}»`); await conversa(t, { senal, sigueViva: (id) => c.espera === id, dime: async (x) => { await c.pide(x, senal); return saca(); }, contesta: async (a) => { const { r, sigue } = await c.contesta(a, senal); await sigue?.(); return [...(r.vista ? [{ vista: r.vista }] : r.texto ? [{ mal: r.texto }] : []), ...saca()]; } }); } } finally { await c.cierra(); } return l.length;
+  try { for (const t of l) { avisa(`«${t}»`); await conversa(t, { senal, sigueViva: (id) => c.espera === id, dime: async (x) => { await c.pide(x, senal); return [...saca(), ...(c.sinVer ? [{ dice: SIN_VER(c.sinVer) }] : [])]; }, contesta: async (a) => { const { r, sigue } = await c.contesta(a, senal); await sigue?.(); return [...(r.vista ? [{ vista: r.vista }] : r.texto ? [{ mal: r.texto }] : []), ...saca()]; } }); } } finally { await c.cierra(); } return l.length;
 }
 /** Lo último que ha contado una. */
 export async function apunta(id, { estado, dice = '', foto }) { const x = rutinas().find((y) => y.id === id); if (!x) return; if (foto) await writeFile(join(DONDE(), id, 'foto.jpg'), foto); await guarda({ ...x, ultima: { estado, dice: corta(dice, 8000), cuando: new Date().toISOString(), foto: !!foto } }); }
