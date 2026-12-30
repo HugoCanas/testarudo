@@ -1,0 +1,65 @@
+/// Qué funciones del código de una web se han ejecutado mientras se usaba, y cuáles no ha ejecutado nadie.
+/// Es la parte de usado.mjs que no necesita navegador.
+namespace testarudo.usado
+
+/// Una función: dónde empieza, cuánto ocupa y si se ha ejecutado.
+@derive(Copy)
+pub struct Funcion { pub desde: i64, pub largo: i64, pub usada: bool }
+
+/// Las funciones de un archivo. Si estaba escrito dentro de un HTML, `donde` lleva detrás la línea y la columna.
+pub struct Cuenta { pub donde: str, pub funciones: Vec<Funcion> }
+
+/// Junta lo que se ha ejecutado una vez con lo de las demás: con que se haya ejecutado una, vale.
+pub fn suma(mut cuentas: Vec<Cuenta>, otras: Vec<Cuenta>) {
+    for otra in otras {
+        let i = cuentas.find_index({ c => c.donde == otra.donde }) ?? cuentas.len()
+        if i == cuentas.len() { cuentas.push(Cuenta { donde: otra.donde.clone(), funciones: [] }) }
+        cuentas[i].funciones = juntas(cuentas[i].funciones, otra.funciones)
+    }
+}
+
+/// Las de `a` y las de `b`, sin repetir las que empiezan en el mismo sitio.
+priv fn juntas(a: Vec<Funcion>, b: Vec<Funcion>) -> Vec<Funcion> {
+    let l = a.clone()
+    let sitios: std.BTreeMap<i64, u64> = std.BTreeMap.new()
+    for i in 0..l.len() { sitios.insert(l[i].desde, i) }
+    for f in b {
+        match sitios.get_cloned(f.desde) {
+            .Some(i) => {
+                let ya = l[i].usada
+                l[i] = Funcion { desde: f.desde, largo: f.largo, usada: f.usada || ya }
+            },
+            .None => {
+                sitios.insert(f.desde, l.len())
+                l.push(f)
+            },
+        }
+    }
+    l
+}
+
+/// Todos los archivos de una carpeta, con los de dentro.
+priv fn todos(d: str) -> Vec<str> needs { std.sys.Fs } fails { testarudo.js.Fallo } {
+    let hay = std.sys.Fs.list(d) catch {
+        std.sys.IoError { .. } => fail testarudo.js.Fallo { mensaje: "No se puede leer '$d'" },
+    }
+    let l: Vec<str> = []
+    for x in hay {
+        let f = testarudo.datos.dentro_de(d, x.name)
+        if x.kind is .Dir { l.append_cloned(todos(f)?) } else { l.push(f) }
+    }
+    l
+}
+
+/// Si una web va saltando de una página a otra. Si lleva algo en WebAssembly (un juego de Unity), se dice que
+/// no, porque vigilarla tan de cerca la haría ir muy lenta.
+pub fn saltarina(raiz: str) -> bool needs { std.sys.Fs } fails { testarudo.js.Fallo } {
+    if !testarudo.datos.existe(raiz) { return false }
+    let paginas: u64 = 0
+    for f in todos(raiz)? {
+        let nombre = testarudo.js.minusculas(f)
+        if nombre.contains(".wasm") { return false }
+        if nombre.ends_with(".html") || nombre.ends_with(".htm") { paginas += 1 }
+    }
+    paginas > 1
+}

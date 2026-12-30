@@ -116,3 +116,9 @@ pub fn si_es_cierto(v: std.json.Value, clave: str) -> std.json.Value {
 pub fn sin_null(v: std.json.Value, clave: str) -> std.json.Value {
     if campo(v, clave) is .Some(_) { copia_de(v, clave) } else { testarudo.js.indefinido() }
 }
+
+/// El número entero que hay en ese campo; 0 si no hay ninguno.
+pub fn entero_de(v: std.json.Value, clave: str) -> i64 {
+    let n = numero_de(v, clave) ?? 0.0
+    if n.abs() > 9007199254740991.0 { 0 } else { n.trunc().to_i64() }
+}

@@ -1,0 +1,73 @@
+/// Un archivo compilado, preparado para preguntar muchas veces por un sitio. Los sitios se cuentan como en
+/// JavaScript, en trozos de 16 bits.
+namespace testarudo.usado
+
+priv struct Compilado { trozos: Vec<u16>, filas: Vec<i64>, cortes: Vec<Corte> }
+
+/// Un sitio del archivo donde al servirlo se cambia una dirección, y cuánto se corre lo de detrás.
+@derive(Copy)
+priv struct Corte { sitio: i64, corre: i64 }
+
+/// `bases` son las direcciones del servidor de verdad, que se cambian por `origen`.
+priv fn compilado(texto: str, bases: Vec<str>, origen: str) -> Compilado {
+    let trozos = std.utf16.utf8_to_utf16(texto)
+    let filas: Vec<i64> = [0]
+    for i in 0..trozos.len() {
+        if trozos[i] == '\n' { filas.push(i.to_i64() + 1) }
+    }
+    let cortes: Vec<Corte> = []
+    for b in bases {
+        let corre = testarudo.js.largo(origen).to_i64() - testarudo.js.largo(b).to_i64()
+        for sitio in sitios_de(texto, b) { cortes.push(Corte { sitio, corre }) }
+    }
+    cortes.sort_by({ a, b => a.sitio.cmp(b.sitio) })
+    Compilado { trozos, filas, cortes }
+}
+
+/// Dónde sale `que` en el texto.
+priv fn sitios_de(texto: str, que: str) -> Vec<i64> {
+    let l: Vec<i64> = []
+    let desde: u64 = 0
+    let van: u64 = 0
+    while (try texto[desde..].find(que)) is .Ok(i) {
+        van += testarudo.js.largo(texto[desde..desde + i])
+        l.push(van.to_i64())
+        van += testarudo.js.largo(que)
+        desde += i + que.len()
+    }
+    l
+}
+
+/// De un sitio del archivo que vio el navegador al mismo sitio del archivo que hay guardado.
+priv fn sin_correr(c: Compilado, move x: i64) -> i64 {
+    for k in c.cortes {
+        if k.sitio >= x { break }
+        x -= k.corre
+    }
+    x
+}
+
+/// En qué fila está ese sitio.
+priv fn fila_de(c: Compilado, x: i64) -> u64 {
+    let a: u64 = 0
+    let b = c.filas.len() - 1
+    while a < b {
+        let m = (a + b + 1) / 2
+        if c.filas[m] <= x { a = m } else { b = m - 1 }
+    }
+    a
+}
+
+/// `texto.slice(x, x + largo)`: si es negativo, se cuenta desde el final.
+priv fn trozo(c: Compilado, x: i64, largo: i64) -> str {
+    let n = c.trozos.len().to_i64()
+    let desde = al_borde(x, n)
+    let hasta = al_borde(x + largo, n)
+    if desde >= hasta { return "" }
+    std.utf16.utf16_to_utf8_lossy(c.trozos[desde.to_u64()..hasta.to_u64()])
+}
+
+priv fn al_borde(x: i64, n: i64) -> i64 {
+    if x < 0 { return std.num.max(n + x, 0) }
+    std.num.min(x, n)
+}

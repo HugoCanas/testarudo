@@ -1,0 +1,128 @@
+/// Los mapas que dejan los compiladores: qué línea del código de verdad es cada trozo del compilado. Hace lo
+/// mismo que `SourceMap` de Node.
+namespace testarudo.usado
+
+/// De un trozo del compilado a su sitio en el original.
+priv struct Trozo { fila: i64, columna: i64, fuente: str, linea: i64 }
+
+/// Un mapa leído, con sus trozos en orden.
+pub struct Mapa { priv trozos: Vec<Trozo> }
+
+/// Dónde estaba algo antes de compilar.
+pub struct Origen { pub fuente: str, pub linea: i64 }
+
+/// Lee un mapa, entero o por secciones.
+pub fn lee_mapa(v: std.json.Value) -> Mapa fails { testarudo.js.Fallo } {
+    let trozos: Vec<Trozo> = []
+    if testarudo.datos.cierto(v, "sections") {
+        for s in testarudo.datos.lista_de(v, "sections") {
+            let desde = testarudo.datos.copia_de(s, "offset")
+            let fila = testarudo.datos.entero_de(desde, "line")
+            let columna = testarudo.datos.entero_de(desde, "column")
+            lee_trozos(testarudo.datos.copia_de(s, "map"), fila, columna, mut trozos)?
+        }
+    } else {
+        lee_trozos(v, 0, 0, mut trozos)?
+    }
+    trozos.sort_by({ a, b => if a.fila == b.fila { a.columna.cmp(b.columna) } else { a.fila.cmp(b.fila) } })
+    Mapa { trozos }
+}
+
+/// Va leyendo las letras de `mappings`: `,` separa trozos y `;`, líneas. Cada número es cuánto cambia desde
+/// el anterior.
+priv fn lee_trozos(mapa: std.json.Value, move fila: i64, move columna: i64, mut trozos: Vec<Trozo>)
+    fails { testarudo.js.Fallo } {
+    let .Some(.List { items }) = testarudo.datos.campo(mapa, "sources") else { fail sin_leer("length") }
+    let fuentes = [x.as_str() ?? "" for x in Vec { items: items.clone() }]
+    let .Some(letras) = testarudo.datos.texto_de(mapa, "mappings") else { fail sin_leer("length") }
+    let l = std.utf16.utf8_to_utf16(letras)
+    let i: u64 = 0
+    let cual: i64 = 0
+    let linea: i64 = 0
+    loop {
+        if i < l.len() && l[i] == ',' {
+            i += 1
+        } else {
+            while i < l.len() && l[i] == ';' {
+                fila += 1
+                columna = 0
+                i += 1
+            }
+            if i >= l.len() { break }
+        }
+        columna = columna + numero(l, mut i)
+        if separa(l, i) {
+            trozos.push(Trozo { fila, columna, fuente: "", linea: 0 })
+            continue
+        }
+        cual = cual + numero(l, mut i)
+        linea = linea + numero(l, mut i)
+        // la columna del original no hace falta, y el nombre, tampoco
+        numero(l, mut i)
+        if !separa(l, i) { numero(l, mut i) }
+        trozos.push(Trozo { fila, columna, fuente: la_de(fuentes, cual), linea })
+    }
+}
+
+priv fn sin_leer(que: str) -> testarudo.js.Fallo {
+    testarudo.js.Fallo { mensaje: "Cannot read properties of undefined (reading '$que')" }
+}
+
+priv fn la_de(fuentes: Vec<str>, cual: i64) -> str {
+    if cual < 0 { return "" }
+    fuentes.get_cloned(cual.to_u64()) ?? ""
+}
+
+priv fn separa(l: Vec<u16>, i: u64) -> bool { i < l.len() && (l[i] == ',' || l[i] == ';') }
+
+/// Lee un número escrito con letras: cinco bits en cada una, y el sexto dice si sigue. El primero es el signo.
+priv fn numero(l: Vec<u16>, mut i: u64) -> i64 {
+    let junto: i64 = 0
+    let corre: u32 = 0
+    loop {
+        let cifra = if i < l.len() { vale(l[i]) } else { 0 }
+        i += 1
+        // en JavaScript los desplazamientos son de 32 bits y dan la vuelta
+        junto += con_signo((cifra & 31) << (corre % 32))
+        corre += 5
+        if cifra & 32 == 0 { break }
+    }
+    let de_32 = (junto & 0xffff_ffff) >> 1
+    if junto & 1 == 0 { return de_32 }
+    if de_32 == 0 { -2147483648 } else { -de_32 }
+}
+
+/// El mismo número de 32 bits, leído con signo: el bit de más a la izquierda resta.
+priv fn con_signo(n: u32) -> i64 { (n & 0x7fff_ffff).to_i64() - (n & 0x8000_0000).to_i64() }
+
+/// Lo que vale una letra: de la A a la Z, de la a a la z, las cifras, `+` y `/`.
+priv fn vale(c: u16) -> u32 {
+    let n = c.to_u32()
+    if n >= 'A' && n <= 'Z' { return n - 'A' }
+    if n >= 'a' && n <= 'z' { return n - 'a' + 26 }
+    if n >= '0' && n <= '9' { return n - '0' + 52 }
+    if n == '+' { return 62 }
+    if n == '/' { 63 } else { 0 }
+}
+
+/// Lo que había en esa fila y esa columna del compilado: lo del último trozo que empieza antes.
+pub fn Mapa.origen(m: Mapa, fila: i64, columna: i64) -> Option<Origen> {
+    let primero: u64 = 0
+    let cuantos = m.trozos.len()
+    while cuantos > 1 {
+        let paso = cuantos / 2
+        if va_antes(fila, columna, m.trozos[primero + paso]) {
+            cuantos = paso
+        } else {
+            primero += paso
+            cuantos -= paso
+        }
+    }
+    let t = m.trozos.get_view(primero)?
+    if va_antes(fila, columna, t) || t.fuente.is_empty() { return .None }
+    .Some(Origen { fuente: t.fuente.clone(), linea: t.linea })
+}
+
+priv fn va_antes(fila: i64, columna: i64, t: Trozo) -> bool {
+    fila < t.fila || (fila == t.fila && columna < t.columna)
+}
