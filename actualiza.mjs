@@ -55,7 +55,7 @@ export async function hayOtra({ d = AQUI, trae = fetch, tipo = deQueTipo(d) } = 
   if (tipo === 'suelta') return { ...x, estado: 'suelta', dice: `${di`Hay una versión del ${elDia(dia)}, pero esta carpeta no está instalada, así que no la cambio yo. Lo puedes hacer tú:`}\n\n${aMano(pagina, tipo)}` };
   return { ...x, estado: 'nueva', sha, dia, dice: `${mia ? di`Hay una versión del ${elDia(dia, mia.dia)}. La tuya es del ${elDia(mia.dia, dia)}.` : di`La última versión es del ${elDia(dia)}. No sé de qué día es la tuya.`} ${di`Ha pasado sus pruebas en GitHub.`}\n${SEGURO(de)}${CIERRA(tipo)}` };
 }
-const SEGURO = (de) => di`La saco de ${de}, la preparo aparte y compruebo que arranca antes de cambiarla. Tus datos y tus guías no se tocan. Si algo falla, se queda la que tienes.`, CIERRA = (tipo) => (tipo === 'instalada' ? ` ${di`Mientras, Testarudo se cierra, y se vuelve a abrir solo. Si está haciendo algo, espera a que acabe.`}` : '');
+const SEGURO = (de) => di`La saco de ${de}, la preparo aparte y compruebo que arranca antes de cambiarla. Tus datos y tus guías no se tocan. Si algo falla, se queda la que tienes.`, CIERRA = (tipo) => (tipo === 'instalada' ? `\n${di`Mientras, Testarudo se cierra, y se vuelve a abrir solo. Si está haciendo algo, espera a que acabe.`}` : '');
 
 const corre = (que, args, mas) => new Promise((ok, no) => { execFile(que, args, { encoding: 'utf8', timeout: 900000, maxBuffer: 1e8, windowsHide: true, ...mas }, (e, sale, mal) => (e ? no(new Error(`${e.message}\n${mal}`)) : ok(sale))); });
 /** Descarga justo la versión que se le ha enseñado a la persona, y la saca en una carpeta de paso. */
