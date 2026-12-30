@@ -6,7 +6,7 @@ pub struct Hecho { pub quien: str, pub programa: str, pub herramienta: str, pub 
 
 /// En qué quedó.
 @derive(Copy, Eq, Show)
-pub enum Como { Quiere, Hecho, DijisteNo, NadieContesto, Fallo, NoSeSabe, LoDejo }
+pub enum Como { Quiere, Hecho, DijisteNo, NadieContesto, Fallo, NoSeSabe, LoDejo, NoSeHizo, Falta }
 
 /// `borró el archivo factura.pdf`: lo que va detrás del nombre.
 priv fn frase(i: Idioma, h: Hecho, como: Como) -> str {
@@ -21,6 +21,8 @@ priv fn frase(i: Idioma, h: Hecho, como: Como) -> str {
         .Fallo => di(i, "$q intentó ${v.hacer} $o y no salió bien", "$q tried to ${v.to_do} $o and it did not go well"),
         .NoSeSabe => di(i, "$q pidió ${v.hacer} $o y no se sabe cómo acabó", "$q asked to ${v.to_do} $o and it is not known how it ended"),
         .LoDejo => di(i, "$q pidió ${v.hacer} $o y lo dejó antes de que contestaras", "$q asked to ${v.to_do} $o and gave up before you answered"),
+        .NoSeHizo => di(i, "$q quiso ${v.hacer} $o y no se hizo", "$q wanted to ${v.to_do} $o and it was not done"),
+        .Falta => di(i, "$q pidió ${v.hacer} $o y el programa le pidió algo más antes de hacerlo", "$q asked to ${v.to_do} $o and the program asked for something else first"),
     }
 }
 

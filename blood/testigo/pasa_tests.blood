@@ -280,8 +280,10 @@ test "un siempre vale para la próxima, y solo si se ofreció" {
         let d = std.test.TempDir.with_prefix("pasa")?
         defer std.test.TempDir.close_quiet(move d)
         let c = std.sys.Fs.resolve(d.path())?
-        provide { EnDisco(c.clone()) } {
-            let t = en_marcha(c, "{}")?
+        let suya = "$c/suya"
+        std.sys.Fs.make_dir_all(suya)?
+        provide { EnDisco(suya.clone()) } {
+            let t = en_marcha(suya, "{}")?
             let datos = "{\"path\":\"$c/a.txt\"}"
             llega(mut t, llama("1", "write_file", datos))
             contesta_la_pagina(mut t, preguntas_de_la_pagina(t)[0].num, .Siempre)
@@ -294,6 +296,39 @@ test "un siempre vale para la próxima, y solo si se ofreció" {
             contesta_la_pagina(mut t, preguntas_de_la_pagina(t)[1].num, .Siempre)
             llega(mut t, llama("5", "delete_file", datos))
             assert t.al_servidor.len() == 3
+        }
+    }
+}
+
+test "la carpeta del testigo no entra en ninguna regla" {
+    provide { std.sys.Host } {
+        let d = std.test.TempDir.with_prefix("pasa")?
+        defer std.test.TempDir.close_quiet(move d)
+        let c = std.sys.Fs.resolve(d.path())?
+        provide { EnDisco(c.clone()) } {
+            let t = en_marcha(c, "{}")?
+            llega(mut t, llama("1", "read_file", "{\"path\":\"$c/reglas.json\"}"))
+            assert t.al_servidor.is_empty() && preguntas_de_la_pagina(t)[0].siempre is .None
+        }
+    }
+}
+
+test "lo cancelado no se espera para siempre, y a la app se le va diciendo que se espera" {
+    provide { std.sys.Host } {
+        let d = std.test.TempDir.with_prefix("pasa")?
+        defer std.test.TempDir.close_quiet(move d)
+        provide { EnDisco(d.path().clone()) } {
+            let t = en_marcha(d.path(), "{}")?
+            llega(mut t, llama("1", "read_file", CARTA))
+            llega(mut t, r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}"#)
+            assert t.al_servidor.len() == 2 && t.vivas[0].vence > 0
+            t.vivas[0].vence = 1
+            se_acabo_el_tiempo(mut t)
+            assert t.vivas.is_empty()
+            llega(mut t, llama("2", "delete_file", CARTA).replace("\"name\"", "\"_meta\":{\"progressToken\":\"p\"},\"name\""))
+            avisa_de_que_espera(mut t)
+            avisa_de_que_espera(mut t)
+            assert t.al_cliente.len() == 1 && t.al_cliente[0].contains("0.000001")
         }
     }
 }

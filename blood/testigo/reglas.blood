@@ -46,7 +46,11 @@ priv fn guarda_reglas(carpeta: str, l: Vec<Regla>) needs { std.sys.Fs } fails { 
         ("clase", .Str(clase_escrita(r.clase))),
         ("carpeta", .Str(r.carpeta.clone())),
     ]) for r in l])
-    std.sys.Fs.write(archivo_de_reglas(carpeta), std.bytes.of_str(testarudo.datos.en_json_bonito(v)))?
+    // Se escribe aparte y se cambia de golpe: si se apaga a medias, quedan las de antes
+    let nuevo = "${archivo_de_reglas(carpeta)}.nuevo"
+    testarudo.datos.borra(nuevo)?
+    testarudo.datos.escribe_privado(nuevo, testarudo.datos.en_json_bonito(v))?
+    std.sys.Fs.rename(nuevo, archivo_de_reglas(carpeta))?
 }
 
 /// Añade una regla sin pisar las que acabe de guardar otro testigo.

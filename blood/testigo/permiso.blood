@@ -189,6 +189,8 @@ priv fn decide(mut t: Testigo, x: Viva, d: Decision, donde: str) needs { Apuntes
 priv fn se_acabo_el_tiempo(mut t: Testigo) needs { Apuntes, std.sys.Clock } {
     let ahora = std.sys.Clock.now()
     t.siguen.retain { s => s.vence > ahora }
+    // Lo cancelado que el programa no ha contestado se olvida sin más
+    while saca(mut t, { x => x.estado == .Dentro && x.vence != 0 && x.vence <= ahora }) is .Some(x) { uno_menos(mut t, x.lote) }
     while saca(mut t, { x => x.estado != .Dentro && x.vence <= ahora }) is .Some(x) {
         let _ = apunta_decision(t, x.num, "sin_respuesta", "")
         if x.estado == .EnApp { t.al_cliente.push(ya_no_preguntes(t, x.num)) }
@@ -198,6 +200,25 @@ priv fn se_acabo_el_tiempo(mut t: Testigo) needs { Apuntes, std.sys.Clock } {
                 "It was not done: the person did not answer in time. Ask them before trying again."))
         }
     }
+}
+
+/// Muchas apps se cansan al minuto. A las que lo piden (con un `progressToken`) se les va diciendo que se espera.
+priv fn avisa_de_que_espera(mut t: Testigo) needs { std.sys.Clock } {
+    let ahora = std.sys.Clock.now()
+    let dice = di(t.a.idioma, "Esperando a que la persona conteste", "Waiting for the person to answer")
+    let salen: Vec<str> = []
+    for x in mut t.vivas {
+        if (x.estado != .EnPagina && x.estado != .EnApp) || x.otro_aviso > ahora { continue }
+        x.otro_aviso = ahora + CADA_AVISO_NS
+        x.avisos += 1
+        let marca = dato(dato(dato(x.mensaje, "params"), "_meta"), "progressToken")
+        if !id_vale(marca) { continue }
+        // Pasos muy pequeños: los del programa vendrán después y tienen que ser mayores
+        let va = std.json.Value.parse("0.${testarudo.js.con_ceros(x.avisos.to_i64(), 6)}") ?? std.json.Value.Null
+        let datos = objeto([("progressToken", marca), ("progress", va), ("message", .Str(dice.clone()))])
+        salen.push(objeto([("jsonrpc", .Str("2.0")), ("method", .Str("notifications/progress")), ("params", datos)]).encode())
+    }
+    t.al_cliente.append_move(move salen)
 }
 
 /// Las que hay que enseñar en la página.

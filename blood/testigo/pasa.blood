@@ -57,7 +57,7 @@ priv fn un_mensaje(mut t: Testigo, v: std.json.Value, lote: u64) needs { Apuntes
 }
 
 /// Un aviso no espera respuesta. Una herramienta pedida como si fuera un aviso no pasa: nadie se enteraría.
-priv fn un_aviso(mut t: Testigo, v: std.json.Value, metodo: str) needs { Apuntes } {
+priv fn un_aviso(mut t: Testigo, v: std.json.Value, metodo: str) needs { Apuntes, std.sys.Clock } {
     if !metodo.starts_with(EMPIEZAN_ASI) {
         raro(mut t, "la app pidió algo sin esperar respuesta: ${a_la_vista(metodo, 60)}")
         return
@@ -66,7 +66,7 @@ priv fn un_aviso(mut t: Testigo, v: std.json.Value, metodo: str) needs { Apuntes
 }
 
 /// La app ya no quiere esa petición. Si estaba esperando a la persona, no se llega a hacer.
-priv fn deja_de_esperar(mut t: Testigo, id: std.json.Value, aviso: std.json.Value) needs { Apuntes } {
+priv fn deja_de_esperar(mut t: Testigo, id: std.json.Value, aviso: std.json.Value) needs { Apuntes, std.sys.Clock } {
     if saca(mut t, { x => x.estado != .Dentro && x.estado != .DeVuelta && mismo_id(x.id, id) }) is .Some(x) {
         apunta_decision(t, x.num, "anulada", "app")
         if x.estado == .EnApp { t.al_cliente.push(ya_no_preguntes(t, x.num)) }
@@ -75,7 +75,11 @@ priv fn deja_de_esperar(mut t: Testigo, id: std.json.Value, aviso: std.json.Valu
     }
     // Lo que el programa ya está haciendo puede que se haga igual: se avisa, y si contesta se apunta
     let at = t.vivas.find_index { x => x.estado == .Dentro && mismo_id(x.id, id) }
-    if at is .Some(_) { t.al_servidor.push(aviso.encode()) }
+    if at is .Some(k) {
+        // Un programa no tiene por qué contestar a lo cancelado: no se le espera para siempre
+        t.vivas[k].vence = std.sys.Clock.now() + TRAS_CANCELAR_NS
+        t.al_servidor.push(aviso.encode())
+    }
 }
 
 /// La respuesta de la app a algo que le pidió el programa, o a una pregunta del testigo.
@@ -144,6 +148,7 @@ priv fn quien_habla(mut t: Testigo, metodo: str, datos: std.json.Value) {
 priv fn manda(mut t: Testigo, move x: Viva) {
     t.al_servidor.push(x.mensaje.encode())
     x.estado = .Dentro
+    x.vence = 0
     x.pregunta = .None
     t.vivas.push(move x)
 }
@@ -204,12 +209,25 @@ priv fn no_puedo_apuntar(t: Testigo) -> str {
         "It was not done: the witness cannot write it down in its record, and it lets nothing through without doing so. Check that there is room on the disk.")
 }
 
+/// Si toca la carpeta del testigo: con sus reglas y su cuaderno no se juega.
+priv fn toca_lo_mio(carpeta: str, rutas: Vec<str>) -> bool needs { std.sys.Env, std.sys.Fs } {
+    if rutas.is_empty() { return false }
+    let mia = ruta_de_verdad(carpeta) ?? return false
+    for r in rutas {
+        if ruta_de_verdad(r) is .Some(x) && dentro_de(mia, x) { return true }
+    }
+    false
+}
+
 /// Lo mira, lo apunta, y lo manda o lo pregunta. Siempre se apunta antes de mandarlo.
 priv fn mira_y_decide(mut t: Testigo, move x: Viva, nombre: str, ficha: Option<Ficha>, datos: std.json.Value) needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } {
     let j = juzga(nombre, ficha, datos, t.a.todo)
+    if !j.motivos.contains(.SitioDelicado) && toca_lo_mio(t.a.carpeta, j.rutas) { j.motivos.push(.SitioDelicado) }
     x.hecho = .Some(el_hecho(t, nombre, j))
     let pregunta = hay_que_preguntar(j)
-    if !anota(t, "pide", apunte_de(t, x, datos), pregunta) {
+    let apunte = apunte_de(t, x, datos)
+    apunte.push(("pregunta", .Bool(pregunta)))
+    if !anota(t, "pide", move apunte, pregunta) {
         niega(mut t, x, no_puedo_apuntar(t))
         return
     }

@@ -31,6 +31,9 @@ priv fn verbo_de(palabra: str) -> Option<Verbo> {
         "search" | "find" | "grep" | "lookup" | "busca" | "buscar" => verbo_nuevo(.Lee, "buscar", "buscó", "search", "searched"),
         "list" | "ls" | "get" | "show" | "describe" | "count" | "stat" | "status" | "info" | "tree" | "diff" | "look" | "inspect" | "lista" | "mira" | "mirar" | "ver" =>
             verbo_nuevo(.Lee, "mirar", "miró", "look at", "looked at"),
+        // Hacen algo, pero la palabra sola no dice si es serio: se pregunta
+        "sync" | "merge" | "commit" | "apply" | "enable" | "disable" | "start" | "restart" | "launch" | "open" | "close" | "archive" | "restore" | "approve" | "reject" | "sign" | "assign" | "schedule" | "subscribe" | "unsubscribe" | "revert" | "rollback" | "import" | "export" | "format" | "fill" | "click" | "press" | "type" | "upsert" | "store" | "register" | "lock" | "unlock" | "grant" | "ban" | "block" | "mark" | "fix" | "call" | "do" | "abre" | "cierra" | "pulsa" | "rellena" | "firma" =>
+            usar(),
         _ => return .None,
     }
     .Some(v)
@@ -61,6 +64,7 @@ priv fn verbo_serio(palabra: str) -> Option<Verbo> {
 priv fn tambien_es_cosa(p: str) -> bool {
     match p {
         "order" | "book" | "post" | "mail" | "email" | "message" | "comment" | "reply" | "charge" | "transfer" | "trade" | "patch" | "command" | "script" | "terminal" | "copy" | "compra" | "reserva" | "copia" | "para" => true,
+        "commit" | "merge" | "schedule" | "import" | "export" | "format" | "type" | "store" | "register" | "block" | "lock" | "mark" | "call" | "archive" | "fix" | "open" | "set" | "stop" | "firma" => true,
         _ => false,
     }
 }
@@ -82,6 +86,8 @@ priv fn verbo_del_nombre(nombre: str) -> Option<Verbo> {
         }
         if gana { mejor = .Some(v) }
     }
+    // «read_and_frobnicate»: de una de las dos no se sabe qué hace
+    if dos && mejor is .Some(m) && m.clase == .Lee && l.filter({ p => verbo_de(p) is .Some(_) }).len() < 2 { return .Some(usar()) }
     mejor
 }
 
@@ -148,6 +154,8 @@ test "una acción seria escondida detrás de leer manda" {
     assert clase_del_nombre("read_and_email") == .Envia
     assert clase_del_nombre("find_replace") == .Cambia
     assert clase_del_nombre("listar_y_borrar") == .Borra
+    assert clase_del_nombre("read_and_frobnicate") == .Duda && clase_del_nombre("get_and_sync") == .Duda
+    assert clase_del_nombre("list_commits") == .Lee && clase_del_nombre("get_commit") == .Lee && clase_del_nombre("search_and_read") == .Lee
 }
 
 test "la descripción" {

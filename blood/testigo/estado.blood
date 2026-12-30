@@ -41,7 +41,11 @@ pub struct Viva {
     /// Solo lo tiene lo que se apunta para contarlo luego.
     pub hecho: Option<Hecho>,
     pub pregunta: Option<Pregunta>,
+    /// Cuándo se deja de esperar. 0 es nunca.
     pub vence: u64,
+    /// Cuántas veces se le ha dicho a la app que sigue esperando a la persona, y cuándo toca otra.
+    pub avisos: u64 = 0,
+    pub otro_aviso: u64 = 0,
 }
 
 /// Lo que se le enseña a la persona.
@@ -70,6 +74,10 @@ pub struct Testigo {
     pub al_servidor: Vec<str>,
 }
 
+/// Lo que se espera, después de cancelar algo, a que el programa conteste.
+const TRAS_CANCELAR_NS: u64 = 300_000_000_000
+/// Cada cuánto se le dice a la app que se sigue esperando.
+const CADA_AVISO_NS: u64 = 10_000_000_000
 /// Más peticiones a la vez que estas no se admiten, ni más preguntas esperando.
 const MUCHAS_VIVAS: u64 = 1000
 const MUCHAS_PREGUNTAS: u64 = 20
