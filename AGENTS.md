@@ -54,6 +54,7 @@ Para añadir otra: de un autor conocido, con licencia, y leída entera antes de 
 | `testarudo.mjs`, `manos-*.mjs` | Que una IA use un programa hasta encontrar lo que falla |
 | `promesas.mjs` | La vuelta guiada, para las IA pequeñas (`pequena`, en `ia.mjs`): el programa rellena, añade, quita, recarga y hace las cuentas, y a la IA solo le hace preguntas cortas. Un fallo se apunta con algo que ha visto el programa; lo que solo opina la IA va aparte en el informe |
 | `extension/` | La extensión del navegador |
+| `blood/` | Una copia, de prueba, de lo que son cuentas y textos, en otro lenguaje. Nadie la usa todavía. Si cambias algo de lo que está pasado, GitHub avisa de que ya no contestan igual: cómo se pone al día, en `blood/README.md` |
 
 ## Cómo está escrito
 
