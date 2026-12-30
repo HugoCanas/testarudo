@@ -15,7 +15,7 @@ import { deAlguien, ES_WINDOWS, ventanas } from './ventanas.mjs';
 const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
 
 test('hay programas que no toca nunca: ni la terminal, ni las contraseñas, ni los ajustes, ni los navegadores', () => {
-  for (const exe of ['cmd', 'WindowsTerminal', 'powershell', 'regedit', 'SystemSettings', 'KeePassXC', 'Bitwarden', 'chrome', 'msedge', 'Code', 'claude', 'steamwebhelper', 'Taskmgr']) assert.ok(vetado({ exe, titulo: 'x' }), exe);
+  for (const exe of ['cmd', 'WindowsTerminal', 'powershell', 'regedit', 'SystemSettings', 'KeePassXC', 'KeyPass', 'Ledger Live', 'Bitwarden', 'chrome', 'msedge', 'Code', 'claude', 'steamwebhelper', 'Taskmgr']) assert.ok(vetado({ exe, titulo: 'x' }), exe);
   for (const exe of ['notepad', 'WINWORD', 'explorer', 'EXCEL', 'CalculatorApp', 'mspaint', 'contabilidad']) assert.equal(vetado({ exe, titulo: 'Documento' }), undefined, exe);
   assert.ok(vetado({ exe: 'explorer', titulo: 'Panel de control\\Programas' })); assert.ok(vetado({ exe: '', titulo: 'x' })); assert.ok(vetado({ exe: 'notepad', cerrado: true }));
 });
