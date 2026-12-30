@@ -281,6 +281,12 @@ test('en Windows: abre el navegador de verdad', { skip: !WINDOWS && 'solo en Win
   const busca = () => spawnSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match '127.0.0.1:\\d+/entra/' -and $_.Name -notmatch 'powershell|testigo' } | ForEach-Object { $_.Name + ' ' + $_.CommandLine }"], { encoding: 'utf8' }).stdout.trim(), t = await hasta(busca, 'un navegador con la dirección', 35000); console.log('navegador:', t.split('\n')[0].slice(0, 200)); assert.doesNotMatch(texto(await r), /no se ha podido abrir/); await a.cierra();
 });
 
+test('en Windows: un programa que se abre con «cmd /c», como npx', { skip: !WINDOWS && 'solo en Windows' }, async () => {
+  const s = sitio(), a = await app(s, { orden: ['cmd', '/c', 'node', FALSO, s.cosas] }); assert.equal(texto(await a.usa('read_file', { path: s.archivo('a.txt') })), 'hola'); const pid = Number(readFileSync(join(s.cosas, 'pid.txt'), 'utf8')); assert.equal(await a.cierra(), 0);
+  await hasta(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, 'que se cierre también lo que abrió cmd');
+  const b = await app(s, { orden: ['npx', '--version'], saluda: false }); console.log('npx sin cmd:', await b.fin, b.errores().trim());
+});
+
 test('en la página, cuando una pregunta se quita, la que sube a su sitio no se puede pulsar sin querer', async (t) => {
   const { chromium } = await import('playwright'), s = sitio(), nav = await chromium.launch({ channel: 'chrome' }).catch(() => null); if (!nav) { t.skip('no hay navegador'); return; }
   try {

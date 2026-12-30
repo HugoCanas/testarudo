@@ -153,6 +153,11 @@ jobs:
       - run: blood test
         if: ${{ !cancelled() }}
         working-directory: blood
+        env: # la carpeta de siempre lleva un nombre corto (RUNNER~1), y con esos el testigo no ofrece «siempre»
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+      - run: node --test blood/testigo/prueba.mjs
+        if: ${{ !cancelled() }}
       - run: node blood/iguales.mjs qr enganos --casos=1000
         if: ${{ !cancelled() }}
       - name: Mirar un mensaje de estafa
