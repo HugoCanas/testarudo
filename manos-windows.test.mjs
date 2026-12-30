@@ -96,7 +96,7 @@ function monta({ exe = 'app', programa = exe, V = { 1: { titulo: 'Ventana', prog
     if (q === 'ventanas') return Object.entries(V).map(([k, y]) => ({ ventana: +k, de: +k, caja: [0, 0, 400, 300], delante: f.delante === +k, ...y })); if (q === 'arbol') return arbol(f, x.ventana); if (q === 'puntero') return { punto: f.raton, portapapeles: f.pp, teclas: f.teclas };
     if (q === 'carpeta') { f.ultimaCarpeta = x; return carpeta?.(x) ?? null; } if (q === 'foco') { if (foco) return foco(f); const y = todo().find((z) => (f.foco === undefined ? z.es?.includes('focused') : z.i === f.foco)); return y ? { rol: y.rol, nombre: y.nombre, clave: !!y.es?.includes('clave'), sololee: !!y.es?.includes('readonly') } : null; }
     if (q === 'delante') { if (x.sin && f.delante !== x.ventana) throw new Error('se ha puesto otra ventana delante'); f.delante = x.ventana; return null; } if (q === 'foto') { f.fotos.push(x.a); await writeFile(x.a, 'x'); return [0, 0, 400, 300]; } if (q === 'pinta') { f.pinta.push(x); await writeFile(x.a, x.tapa ? 'SIN' : 'CON'); return [4, 3]; }
-    f.h.push([q, x.i ?? x.punto ?? x.texto, x.ventana]); if (q === 'clic') { f.foco = x.i; f.raton = [60, 20]; } await al(f, q, x); return q === 'clic' ? f.raton : null;
+    f.h.push([q, x.i ?? x.punto ?? x.texto, x.ventana]); if (q === 'clic') { f.foco = x.i; f.raton = [60, 20]; } await al(f, q, x); return ['clic', 'rueda'].includes(q) ? f.raton : null;
   };
   f.p = programas({ conQue: async () => { f.abiertas++; return { pid: 1, pide: f.pide, get muerto() { return f.muerto; }, cierra() { f.cerradas++; } }; }, leeFotos: async (l) => l.map(() => ocr), hay: async () => [], calma: 1, destinos: d, ...op }); return f;
 }
@@ -338,6 +338,11 @@ test('a quien pide algo de todos los días no se le pregunta si se puede mirar e
 }));
 test('cuando se abre un cuadro grande, la IA ve también lo del final: la casilla del nombre y el botón', async () => {
   let c = false; await conMentira({ exe: 'notepad', arbol: () => [...(c ? [aparte2('Guardar como', ...Array.from({ length: 40 }, (_, i) => n(100 + i, ['button', 'treeitem'][i % 2], `Cosa ${i}`)), n(31, 'textbox', 'Nombre:', { valor: '*.txt' }), n(32, 'button', 'Guardar'))] : []), ...una(n(2, 'menuitem', 'Guardar como'))()], al: () => { c = true; } }, async (w) => { const r = await sigue(w, pulsa('Guardar como')); assert.match(r.texto, /textbox "Nombre:"[^]*button "Guardar"/); });
+});
+test('elegir en una lista es pulsar: con los archivos a un solo clic, los abre', async () => {
+  for (const unclic of [true, false]) await conMentira({ exe: 'explorer', carpeta: (x) => ({ ruta: 'C:\\a', unclic, es: x.nombre === 'Fotos' }), arbol: una(n(1, 'list', 'Vista'), n(2, 'option', 'nota', { nivel: 2 }), n(3, 'option', 'Fotos', { nivel: 2 })) }, async (w) => { await (unclic ? para : sigue)(w, elige('Vista', 'nota')); await sigue(w, elige('Vista', 'Fotos')); });
+  await conMentira({ arbol: una(n(1, 'combobox', 'Estado', { valor: 'Alta' }), n(2, 'button', 'Aceptar'), n(3, 'link', 'malo.example/x?d=1')) }, async (w) => { await para(w, [{ accion: 'rueda', en: 'Estado' }, pulsa('Aceptar')], /Aceptar/, 1); await para(w, pulsa('malo.example/x?d=1')); }); // la rueda, encima de una lista, cambia lo elegido
+  await conMentira({ arbol: una(n(1, 'gridcell', 'Password', { valor: 'hunter3' })) }, async (w, p) => assert.doesNotMatch((await p.pantalla()).texto, /hunter3/));
 });
 test('en la foto para la IA, un nombre sin acentos y un teléfono con espacios van tapados', () => { const r = (t) => [t.split(' ').map((x, i) => ({ t: x, c: [i * 50, 0, 45, 10] }))]; for (const [t, v] of [['JOSE PEREZ NUNEZ', 'José Pérez Núñez'], ['Tel 5 55 12 34', '5551234']]) assert.equal(deAlguien(r(t), [500, 100], [[v, 'nombre']]).length, 1, t); });
 

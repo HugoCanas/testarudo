@@ -99,7 +99,7 @@ export function deArchivos(l) {
 }
 /** Uno que se pone en marcha al abrirlo, sea en el programa que sea: un adjunto de un chat, lo de dentro de un ZIP… */
 const SE_EJECUTA = /\.(exe|msi|msix|appx|bat|cmd|scr|pif|ps1|vbs|jse|wsf|hta|lnk|jar|reg|cpl|vbe|wsh|msc|chm)(?![\p{L}\d])/iu, GUION = /\.js(?![\p{L}\d])/iu;
-const ENLACE = /^(https?:\/\/|www\.)\S+$/i;
+const ENLACE = /^((https?:\/\/|www\.)\S+|[\w-]+(\.[\w-]+)+\/\S*)$/i;
 /** Un archivo que Windows ejecuta, o que se pone en marcha solo al encender: eso no se guarda ni preguntando. */
 const MALA_IDEA = /shell:|\.(bat|cmd|com|exe|ps1|psm1|vbs|vbe|jse|wsf|wsh|hta|msi|msp|scr|pif|lnk|url|reg|scf|inf|cpl|jar|dll|sys|msc|ws|wsc|sct|ahk|application|appref-ms|settingcontent-ms|library-ms)["'\s.]*(::\$data)?["'\s.]*$/i, AL_ENCENDER = /(^|[\\/])(startup|(programs?|programas)[\\/]+inicio)([\\/]|$)|^start-?up$/i;
 
