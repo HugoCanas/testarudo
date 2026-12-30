@@ -24,7 +24,7 @@ Dice con palabras corrientes qué tiene de raro y qué hacer. Acaba con un 1 si 
 
 ## Hacer los programas (en Linux)
 
-Hace falta Clang 16 o más nuevo, Node y [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26). Desde esta carpeta, la primera vez, `blood pkg fetch`: baja los paquetes de Blood que se usan. Son cinco programas, para que el que solo hace cuentas no lleve detrás un servidor:
+Hace falta Clang 16 o más nuevo, Node y [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26). Desde esta carpeta, la primera vez, `blood pkg fetch`: baja los paquetes de Blood que se usan. Son seis programas, para que el que solo hace cuentas no lleve detrás un servidor:
 
 | Programa | Qué hace | Cómo se hace | Ocupa |
 | --- | --- | --- | --- |
@@ -33,6 +33,7 @@ Hace falta Clang 16 o más nuevo, Node y [Blood 0.0.26](https://github.com/anoma
 | `ia-blood` | dice qué IA hay en marcha en este ordenador | `blood build testarudo.ia.main -o salida/ia-blood` | 2,6 MB |
 | `mcp-blood` | Testarudo dentro de una IA, con dos herramientas: `avisa` y `rutina` | `blood build testarudo.maletin.main -o salida/mcp-blood` | 1,5 MB |
 | `testigo` | apunta lo que una IA hace con sus herramientas y te pregunta antes de borrar, enviar o comprar. No sale del JavaScript: es nuevo ([cómo se usa](testigo/README.md)) | `blood build testarudo.testigo.main -o salida/testigo` | 2 MB |
+| `busca` | encuentra lo que dicen tus documentos, con la frase exacta y sin Internet; también se le puede dar a una IA. No sale del JavaScript: es nuevo ([cómo se usa](busca/README.md)) | `blood build testarudo.busca.main -o salida/busca` | 3,9 MB |
 
 Una vez hechos no necesitan ni Node ni Blood. En Windows es lo mismo, acabado en `.exe`; GitHub lo intenta cada vez que se toca algo de aquí, y guarda allí los programas. Para lo que hace falta: [Blood en Windows](https://github.com/anomalyco/blood/blob/v0.0.26/docs/windows-bootstrap.md).
 
