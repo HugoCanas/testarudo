@@ -1,0 +1,299 @@
+/// El centro del testigo, probado con mensajes de mentira por los dos lados.
+namespace testarudo.testigo
+
+priv fn ajustes_prueba(carpeta: str) -> Ajustes {
+    Ajustes {
+        idioma: .Es, programa: "Notas", orden: "p", carpeta: carpeta.clone(), sesion: "s1",
+        todo: false, solo_pagina: false, espera_ns: 1_000_000_000_000,
+    }
+}
+
+/// Uno ya saludado, con sus herramientas. `app` es lo que sabe hacer la app.
+priv fn en_marcha(carpeta: str, app: str) -> Testigo needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } fails { std.sys.IoError } {
+    let t = testigo_nuevo(ajustes_prueba(carpeta))?
+    llega(mut t, "{\"jsonrpc\":\"2.0\",\"id\":\"i\",\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"claude-ai\"},\"capabilities\":$app}}")
+    contesta(mut t, r#"{"jsonrpc":"2.0","id":"i","result":{}}"#)
+    llega(mut t, r#"{"jsonrpc":"2.0","id":"l","method":"tools/list"}"#)
+    contesta(mut t, r#"{"jsonrpc":"2.0","id":"l","result":{"tools":[{"name":"read_file"},{"name":"delete_file"},{"name":"write_file"},{"name":"get_all"}]}}"#)
+    limpia(mut t)
+    t
+}
+
+priv fn llega(mut t: Testigo, linea: str) needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } { del_cliente(mut t, linea) }
+priv fn contesta(mut t: Testigo, linea: str) needs { Apuntes, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } { del_servidor(mut t, linea) }
+
+priv fn limpia(mut t: Testigo) {
+    t.al_cliente.clear()
+    t.al_servidor.clear()
+}
+
+priv fn llama(id: str, nombre: str, datos: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"tools/call\",\"params\":{\"name\":\"$nombre\",\"arguments\":$datos}}"
+}
+
+const PREGUNTA: str = "{\"elicitation\":{}}"
+const CARTA: str = "{\"path\":\"/x/carta.txt\"}"
+
+priv fn responde_la_app(num: str, accion: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":\"$num\",\"result\":{\"action\":\"$accion\",\"content\":{\"respuesta\":\"Sí, solo esta vez\"}}}"
+}
+
+/// El número de la pregunta que se le acaba de hacer a la app.
+priv fn num_de(t: Testigo) -> str {
+    testarudo.datos.texto_de(testarudo.datos.lee_json(t.al_cliente[t.al_cliente.len() - 1]) ?? .Null, "id") ?? ""
+}
+
+test "leer pasa; borrar espera, y sale justo lo que se preguntó" {
+    provide { std.sys.Host } {
+        let d = std.test.TempDir.with_prefix("pasa")?
+        defer std.test.TempDir.close_quiet(move d)
+        provide { EnDisco(d.path().clone()) } {
+            let t = en_marcha(d.path(), PREGUNTA)?
+            llega(mut t, llama("1", "read_file", CARTA))
+            assert t.al_servidor.len() == 1 && t.al_cliente.is_empty()
+            limpia(mut t)
+            llega(mut t, llama("2", "delete_file", CARTA))
+            assert t.al_servidor.is_empty() && t.al_cliente.len() == 1
+            assert t.al_cliente[0].contains("Claude quiere borrar el archivo carta.txt")
+            let num = num_de(t)
+            // Una respuesta con otro número no cuenta
+            llega(mut t, responde_la_app("testigo-s1-999", "accept"))
+            assert t.al_servidor.is_empty()
+            llega(mut t, responde_la_app(num, "accept"))
+            assert t.al_servidor == [llama("2", "delete_file", CARTA)]
+            // Y un sí no vale dos veces
+            limpia(mut t)
+            llega(mut t, responde_la_app(num, "accept"))
+            assert t.al_servidor.is_empty()
+            llega(mut t, llama("3", "delete_file", CARTA))
+            assert t.al_servidor.is_empty()
+            llega(mut t, responde_la_app(num_de(t), "decline"))
+            assert t.al_servidor.is_empty()
+            assert t.al_cliente[1].contains("\"isError\":true") && t.al_cliente[1].contains("ha dicho que no")
+        }
+        assert repasa(d.path(), "").rotas == []
+    }
+}
+
+test "lo que está mal escrito no pasa" {
+    provide { std.sys.Host } {
+        let d = std.test.TempDir.with_prefix("pasa")?
+        defer std.test.TempDir.close_quiet(move d)
+        provide { EnDisco(d.path().clone()) } {
+            let t = en_marcha(d.path(), "{}")?
+            for mala in [
+                "esto no es json", "3", "[]", "{}", r#"{"jsonrpc":"1.0","id":1,"method":"ping"}"#,
+                r#"{"jsonrpc":"2.0","id":null,"method":"ping"}"#, r#"{"jsonrpc":"2.0","id":{"a":1},"method":"ping"}"#,
+                r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_file","name":"delete_file"}}"#,
+                r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_file","arguments":[1]}}"#,
+                r#"{"jsonrpc":"2.0","id":1,"method":"tools/call"}"#,
+            ] {
+                limpia(mut t)
+                llega(mut t, mala)
+                assert t.al_servidor.is_empty() && t.al_cliente.len() == 1 && t.al_cliente[0].contains("\"error\"")
+            }
+            limpia(mut t)
+            // Una herramienta pedida como aviso tampoco pasa, y a los avisos no se les contesta
+            llega(mut t, r#"{"jsonrpc":"2.0","method":"tools/call","params":{"name":"delete_file"}}"#)
+            assert t.al_servidor.is_empty() && t.al_cliente.is_empty()
+            assert t.vivas.is_empty()
+        }
+    }
+}
+
+test "dos peticiones con el mismo número: solo vale la primera" {
+    provide { std.sys.Host } {
+        let d = std.test.TempDir.with_prefix("pasa")?
+        defer std.test.TempDir.close_quiet(move d)
+        provide { EnDisco(d.path().clone()) } {
+            let t = en_marcha(d.path(), PREGUNTA)?
+            llega(mut t, llama("7", "delete_file", CARTA))
+            llega(mut t, llama("7", "delete_file", "{\"path\":\"/x/otra.txt\"}"))
+            assert t.vivas.len() == 1 && t.al_cliente[1].contains("Duplicate")
+        }
+    }
+}
+
+test "si se cancela mientras se pregunta, no se hace ni se contesta" {
+    provide { std.sys.Host } {
+        let d = std.test.TempDir.with_prefix("pasa")?
+        defer std.test.TempDir.close_quiet(move d)
+        provide { EnDisco(d.path().clone()) } {
+            let t = en_marcha(d.path(), PREGUNTA)?
+            llega(mut t, llama("7", "delete_file", CARTA))
+            let num = num_de(t)
+            llega(mut t, r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}"#)
+            assert t.al_servidor.is_empty() && t.al_cliente.len() == 2 && t.al_cliente[1].contains("notifications/cancelled")
+            llega(mut t, responde_la_app(num, "accept"))
+            assert t.al_servidor.is_empty() && t.vivas.is_empty()
+        }
+    }
+}
+
+test "varios mensajes juntos: se miran uno a uno y se contestan juntos" {
+    provide { std.sys.Host } {
+        let d = std.test.TempDir.with_prefix("pasa")?
+        defer std.test.TempDir.close_quiet(move d)
+        provide { EnDisco(d.path().clone()) } {
+            let t = en_marcha(d.path(), PREGUNTA)?
+            let aviso = r#"{"jsonrpc":"2.0","method":"notifications/x"}"#
+            llega(mut t, "[${llama("1", "read_file", CARTA)},$aviso,${llama("2", "delete_file", CARTA)}]")
+            assert t.al_servidor.len() == 2 && t.al_cliente.len() == 1
+            contesta(mut t, r#"{"jsonrpc":"2.0","id":1,"result":{}}"#)
+            assert t.al_cliente.len() == 1
+            llega(mut t, responde_la_app(num_de(t), "cancel"))
+            assert t.al_cliente.len() == 2 && t.al_cliente[1].starts_with("[{") && t.lotes.is_empty()
+        }
+    }
+}
+
+test "si la app no sabe preguntar, o falla al hacerlo, se pregunta en la página" {
+    provide { std.sys.Host } {
+        let d = std.test.TempDir.with_prefix("pasa")?
+        defer std.test.TempDir.close_quiet(move d)
+        provide { EnDisco(d.path().clone()) } {
+            let t = en_marcha(d.path(), "{}")?
+            llega(mut t, llama("1", "delete_file", CARTA))
+            assert t.al_cliente.is_empty() && preguntas_de_la_pagina(t).len() == 1
+            contesta_la_pagina(mut t, preguntas_de_la_pagina(t)[0].num, .Si)
+            assert t.al_servidor.len() == 1
+            let u = en_marcha(d.path(), PREGUNTA)?
+            llega(mut u, llama("1", "delete_file", CARTA))
+            assert preguntas_de_la_pagina(u).is_empty()
+            llega(mut u, "{\"jsonrpc\":\"2.0\",\"id\":\"${num_de(u)}\",\"error\":{\"code\":-32601,\"message\":\"no\"}}")
+            assert u.al_servidor.is_empty() && preguntas_de_la_pagina(u).len() == 1
+        }
+    }
+}
+
+test "sin contestar a tiempo, no" {
+    provide { std.sys.Host } {
+        let d = std.test.TempDir.with_prefix("pasa")?
+        defer std.test.TempDir.close_quiet(move d)
+        provide { EnDisco(d.path().clone()) } {
+            let t = en_marcha(d.path(), PREGUNTA)?
+            t.a.espera_ns = 0
+            llega(mut t, llama("1", "delete_file", CARTA))
+            let num = num_de(t)
+            se_acabo_el_tiempo(mut t)
+            assert t.al_servidor.is_empty() && t.al_cliente[t.al_cliente.len() - 1].contains("no ha contestado")
+            llega(mut t, responde_la_app(num, "accept"))
+            assert t.al_servidor.is_empty()
+        }
+    }
+}
+
+test "si no se puede apuntar, no pasa nada" {
+    provide { std.sys.Host, Roto } {
+        let t = testigo_nuevo(ajustes_prueba("/no/existe"))?
+        llega(mut t, llama("1", "read_file", CARTA))
+        assert t.al_servidor.is_empty() && t.al_cliente[0].contains("cuaderno")
+    }
+}
+
+/// Un cuaderno en el que no se puede escribir.
+priv layer Roto: Apuntes {
+    fn apunta(_datos: std.json.Value, _firme: bool) -> bool { false }
+}
+
+priv fn moderna(id: str, mas: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"tools/call\",\"params\":{\"name\":\"delete_file\",\"arguments\":$CARTA,\"_meta\":{\"$VERSION_EN\":\"2026-07-28\",\"$SABE_EN\":$PREGUNTA}$mas}}"
+}
+
+priv fn vuelta(marca: str) -> str { ",\"requestState\":\"$marca\",\"inputResponses\":{\"testigo\":{\"action\":\"accept\",\"content\":{\"respuesta\":\"Sí, solo esta vez\"}}}" }
+
+test "en la versión nueva la app vuelve con la respuesta, y la marca vale una vez" {
+    provide { std.sys.Host } {
+        let d = std.test.TempDir.with_prefix("pasa")?
+        defer std.test.TempDir.close_quiet(move d)
+        provide { EnDisco(d.path().clone()) } {
+            let t = en_marcha(d.path(), "{}")?
+            llega(mut t, moderna("1", ""))
+            let r = dato(testarudo.datos.lee_json(t.al_cliente[0]) ?? .Null, "result")
+            assert dato(r, "resultType").as_str() == .Some("input_required")
+            let marca = dato(r, "requestState").as_str() ?? ""
+            // Una marca inventada, o para otra cosa, no vale
+            llega(mut t, moderna("2", vuelta("testigo:00")))
+            assert t.al_servidor.is_empty()
+            let otra = moderna("3", vuelta(marca)).replace("carta.txt", "otra.txt")
+            llega(mut t, otra)
+            assert t.al_servidor.is_empty()
+            limpia(mut t)
+            llega(mut t, moderna("4", ""))
+            marca = dato(dato(testarudo.datos.lee_json(t.al_cliente[0]) ?? .Null, "result"), "requestState").as_str() ?? ""
+            llega(mut t, moderna("5", vuelta(marca)))
+            assert t.al_servidor.len() == 1 && !t.al_servidor[0].contains("testigo") && t.al_servidor[0].contains("\"id\":5")
+            llega(mut t, moderna("6", vuelta(marca)))
+            assert t.al_servidor.len() == 1
+        }
+    }
+}
+
+test "del programa solo pasa lo que es un mensaje esperado" {
+    provide { std.sys.Host } {
+        let d = std.test.TempDir.with_prefix("pasa")?
+        defer std.test.TempDir.close_quiet(move d)
+        provide { EnDisco(d.path().clone()) } {
+            let t = en_marcha(d.path(), "{}")?
+            for mala in ["arrancando...", "{}", r#"{"jsonrpc":"2.0","id":55,"result":{}}"#, r#"{"jsonrpc":"2.0","id":1,"id":2,"result":{}}"#] { contesta(mut t, mala) }
+            assert t.al_cliente.is_empty()
+            // Lo que pide él pasa, y la app solo puede contestar a eso
+            llega(mut t, r#"{"jsonrpc":"2.0","id":9,"result":{}}"#)
+            assert t.al_servidor.is_empty()
+            contesta(mut t, r#"{"jsonrpc":"2.0","id":9,"method":"roots/list"}"#)
+            assert t.al_cliente.len() == 1
+            llega(mut t, r#"{"jsonrpc":"2.0","id":9,"result":{"roots":[]}}"#)
+            assert t.al_servidor.len() == 1 && t.suyas.is_empty()
+        }
+    }
+}
+
+test "si cambian las herramientas hay que volver a conocerlas" {
+    provide { std.sys.Host } {
+        let d = std.test.TempDir.with_prefix("pasa")?
+        defer std.test.TempDir.close_quiet(move d)
+        provide { EnDisco(d.path().clone()) } {
+            let t = en_marcha(d.path(), "{}")?
+            contesta(mut t, r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#)
+            llega(mut t, llama("1", "read_file", CARTA))
+            assert t.al_servidor.is_empty() && preguntas_de_la_pagina(t).len() == 1
+        }
+    }
+}
+
+test "si el programa se cierra, se contesta a todo" {
+    provide { std.sys.Host } {
+        let d = std.test.TempDir.with_prefix("pasa")?
+        defer std.test.TempDir.close_quiet(move d)
+        provide { EnDisco(d.path().clone()) } {
+            let t = en_marcha(d.path(), "{}")?
+            llega(mut t, llama("1", "read_file", CARTA))
+            llega(mut t, llama("2", "delete_file", CARTA))
+            se_cerro_el_servidor(mut t)
+            assert t.al_cliente.len() == 2 && t.vivas.is_empty()
+        }
+    }
+}
+
+test "un siempre vale para la próxima, y solo si se ofreció" {
+    provide { std.sys.Host } {
+        let d = std.test.TempDir.with_prefix("pasa")?
+        defer std.test.TempDir.close_quiet(move d)
+        let c = std.sys.Fs.resolve(d.path())?
+        provide { EnDisco(c.clone()) } {
+            let t = en_marcha(c, "{}")?
+            let datos = "{\"path\":\"$c/a.txt\"}"
+            llega(mut t, llama("1", "write_file", datos))
+            contesta_la_pagina(mut t, preguntas_de_la_pagina(t)[0].num, .Siempre)
+            llega(mut t, llama("2", "write_file", datos.replace("a.txt", "b.txt")))
+            assert t.al_servidor.len() == 2
+            llega(mut t, llama("3", "write_file", CARTA))
+            llega(mut t, llama("4", "delete_file", datos))
+            assert t.al_servidor.len() == 2
+            // Un «siempre» que no se ofreció vale solo por esta vez
+            contesta_la_pagina(mut t, preguntas_de_la_pagina(t)[1].num, .Siempre)
+            llega(mut t, llama("5", "delete_file", datos))
+            assert t.al_servidor.len() == 3
+        }
+    }
+}

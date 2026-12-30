@@ -114,7 +114,7 @@ priv fn una_peticion(mut t: Testigo, v: std.json.Value, id: std.json.Value, meto
     quien_habla(mut t, metodo, datos)
     t.cuenta += 1
     let x = Viva {
-        num: t.cuenta, id, metodo: metodo.clone(), lote, moderna: es_moderno(datos), estado: .Dentro,
+        num: t.cuenta, id: id.clone(), metodo: metodo.clone(), lote, moderna: es_moderno(datos), estado: .Dentro,
         mensaje: v.clone(), hecho: .None, pregunta: .None, vence: 0,
     }
     if metodo == "tools/call" { una_herramienta(mut t, move x, datos) } else if metodo == "resources/read" {

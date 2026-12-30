@@ -128,7 +128,7 @@ priv fn vuelve_con_respuesta(mut t: Testigo, move x: Viva, marca: str) needs { A
     }
     // La marca no vale: se trata como una petición nueva, sin lo que traía para el testigo
     let limpios = con_dato(con_dato(datos, "requestState", .None), "inputResponses", .None)
-    x.mensaje = con_dato(x.mensaje, "params", .Some(limpios))
+    x.mensaje = con_dato(x.mensaje, "params", .Some(limpios.clone()))
     una_herramienta(mut t, move x, limpios)
 }
 
