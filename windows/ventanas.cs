@@ -486,7 +486,7 @@ namespace Testarudo {
         case "teclas": if (Parado) throw new Exception("parado"); Comprueba(d, null); SinClave(d); Vigila(d)(true); Teclas.Pulsa((string)d["texto"]); break;
         case "letras": Comprueba(d, null); SinClave(d); if (Programa.Da(d, "teclado", false)) Teclas.Teclea((string)d["texto"], Programa.Da(d, "cada", 0), Vigila(d)); else Teclas.Escribe((string)d["texto"], Programa.Da(d, "cada", 0), Vigila(d)); break;
         case "rueda": var en = Donde(d); Comprueba(d, en); Teclas.Rueda(en, Programa.Da(d, "cuanto", -5)); sale = new[] { en.X, en.Y }; break;
-        case "puntero": Win.Punto q; Win.GetCursorPos(out q); sale = new { punto = new[] { q.X, q.Y }, portapapeles = Win.GetClipboardSequenceNumber() }; break;
+        case "puntero": Win.Punto q; Win.GetCursorPos(out q); sale = new { punto = new[] { q.X, q.Y }, portapapeles = Win.GetClipboardSequenceNumber(), teclas = Oido.Suyas }; break;
         case "foco": var f0 = AutomationElement.FocusedElement; sale = f0 == null ? null : new { rol = Mira.Rol(f0), nombre = Mira.Limpio(f0.Current.Name), clave = f0.Current.IsPassword, sololee = SoloLee(f0) }; break;
         case "escala": sale = Win.GetAwarenessFromDpiAwarenessContext(Win.GetThreadDpiAwarenessContext()); break; // 2: las coordenadas son los puntos de la pantalla
         case "carpeta": sale = Carpeta(De(d), Programa.Da<string>(d, "nombre", null)); break;
