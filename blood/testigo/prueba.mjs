@@ -47,8 +47,10 @@ async function app(s, { opciones = [], contesta, sabe = contesta ? { elicitation
   if (saluda) { await pide('initialize', { protocolVersion: '2025-11-25', capabilities: sabe, clientInfo: { name: 'claude-ai', version: '1' } }); manda({ jsonrpc: '2.0', method: 'notifications/initialized' }); await pide('tools/list'); }
   return a;
 }
+/** Lo que contesta el PowerShell que trae Windows. Si esto se lanza desde el nuevo, su `PSModulePath` no le deja encontrar sus órdenes. */
+function powershell(orden) { const env = { ...process.env }; for (const k of Object.keys(env)) if (/^psmodulepath$/i.test(k)) delete env[k]; const r = spawnSync('powershell', ['-NoProfile', '-Command', orden], { encoding: 'utf8', env }); return r.stdout || r.stderr; }
 /** Los KB de memoria que ocupa un programa. */
-const ocupa = (pid) => (WINDOWS ? Number(spawnSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${pid}).WorkingSet64`], { encoding: 'utf8' }).stdout) / 1024 : Number(readFileSync(`/proc/${pid}/status`, 'utf8').match(/VmRSS:\s+(\d+)/)[1]));
+const ocupa = (pid) => (WINDOWS ? Number(powershell(`(Get-Process -Id ${pid}).WorkingSet64`)) / 1024 : Number(readFileSync(`/proc/${pid}/status`, 'utf8').match(/VmRSS:\s+(\d+)/)[1]));
 const texto = (m) => m.result?.content?.[0]?.text ?? '', SI = 'Sí, solo esta vez', acepta = (respuesta) => ({ action: 'accept', content: { respuesta } });
 /** Una petición a la página, con las cabeceras que se quieran. */
 const web = (url, { method = 'GET', headers = {}, body } = {}) => new Promise((ok, mal) => { const u = new URL(url), r = request({ host: '127.0.0.1', port: u.port, path: u.pathname, method, headers }, (x) => { let t = ''; x.setEncoding('utf8').on('data', (b) => { t += b; }).on('end', () => ok({ estado: x.statusCode, texto: t, cabeceras: x.headers })); }); r.on('error', mal); r.end(body); });
@@ -266,7 +268,7 @@ test('en Windows: letras de disco, barras de los dos lados, mayúsculas, nombres
   assert.ok(await pasa('read_file', { path: join(C, 'dos.txt') })); for (const path of ['C:\\Users\\ana\\.SSH\\id_rsa', 'C:/Users/ana/.ssh/x', 'C:\\x\\llave.pem::$DATA', 'C:\\Users\\ana\\.env.', 'C:\\Users\\ana\\SSH~1\\x', `${process.env.USERPROFILE}\\.aws\\x`]) assert.ok(!(await pasa('read_file', { path })), path); await a.cierra();
   // En su sitio de siempre, dentro de la carpeta personal, solo la pueden abrir la persona, los administradores y el propio Windows
   const casa = join(s.d, 'casa'), b = sitio(); mkdirSync(casa); Object.assign(b.env, { TESTIGO_CARPETA: '', HOME: '', USERPROFILE: casa }); const otra = await app(b); await otra.usa('read_file', { path: b.archivo('a.txt') }); await otra.cierra();
-  const quien = spawnSync('powershell', ['-NoProfile', '-Command', `(Get-Acl -LiteralPath '${join(casa, '.testigo', 'registro.jsonl')}').Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }`], { encoding: 'utf8' }).stdout.trim().split(/\r?\n/), yo = spawnSync('powershell', ['-NoProfile', '-Command', '[Security.Principal.WindowsIdentity]::GetCurrent().User.Value'], { encoding: 'utf8' }).stdout.trim(); console.log('permisos de la carpeta', quien, 'yo', yo);
+  const quien = powershell(`(Get-Acl -LiteralPath '${join(casa, '.testigo', 'registro.jsonl')}').Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }`).trim().split(/\r?\n/), yo = powershell('[Security.Principal.WindowsIdentity]::GetCurrent().User.Value').trim(); console.log('permisos de la carpeta', quien, 'yo', yo);
   assert.ok(quien.every((x) => [yo, 'S-1-5-18', 'S-1-5-32-544', 'S-1-3-4'].includes(x)), quien.join(' '));
 });
 
@@ -278,7 +280,7 @@ test('en Windows: los acentos se ven bien en una consola de verdad', { skip: !WI
 
 test('en Windows: abre el navegador de verdad', { skip: !WINDOWS && 'solo en Windows' }, async () => {
   const s = sitio(), env = { TESTIGO_NAVEGADOR: '' }, a = await app(s, { env, opciones: ['--espera=0.7'] }), r = a.usa('delete_file', { path: s.archivo('a.txt') });
-  const busca = () => spawnSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match '127.0.0.1:\\d+/entra/' -and $_.Name -notmatch 'powershell|testigo' } | ForEach-Object { $_.Name + ' ' + $_.CommandLine }"], { encoding: 'utf8' }).stdout.trim(), t = await hasta(busca, 'un navegador con la dirección', 35000); console.log('navegador:', t.split('\n')[0].slice(0, 200)); assert.doesNotMatch(texto(await r), /no se ha podido abrir/); await a.cierra();
+  const busca = () => powershell("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match '127.0.0.1:\\d+/entra/' -and $_.Name -notmatch 'powershell|testigo' } | ForEach-Object { $_.Name + ' ' + $_.CommandLine }").trim(), t = await hasta(busca, 'un navegador con la dirección', 35000); console.log('navegador:', t.split('\n')[0].slice(0, 200)); assert.doesNotMatch(texto(await r), /no se ha podido abrir/); await a.cierra();
 });
 
 test('en Windows: un programa que se abre con «cmd /c», como npx', { skip: !WINDOWS && 'solo en Windows' }, async () => {

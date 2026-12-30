@@ -54,3 +54,6 @@ jobs:
         if: ${{ !cancelled() }}
         shell: cmd
         run: node --test --test-reporter=spec blood/testigo/prueba.mjs
+      - name: Lo mismo, desde PowerShell
+        if: ${{ !cancelled() }}
+        run: node --test --test-reporter=spec --test-name-pattern="en Windows|no se acaba|no lee" blood/testigo/prueba.mjs
