@@ -27,17 +27,17 @@ const pregunta = (q) => JSON.parse(spawnSync(programa, ['--json', '--', q], { en
 const plano = (s) => s.toLowerCase().normalize('NFD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 try {
   execFileSync(programa, ['añade', docs], { env });
-  const cuenta = () => ({ n: 0, uno: 0, tres: 0, frase: 0, dos: 0, perdida: 0, peloUno: 0, peloTres: 0 }), mitad = [cuenta(), cuenta()];
+  const cuenta = () => ({ n: 0, uno: 0, tres: 0, frase: 0, dos: 0, perdida: 0, aparte: 0, peloUno: 0, peloTres: 0 }), mitad = [cuenta(), cuenta()];
   PREGUNTAS.forEach(([q, donde, trozo], i) => {
     const m = mitad[+APARTE(i)], vale = [donde].flat().map((d) => d.replace(/^(win|utf16|b64):/, '')), r = pregunta(q), salen = r.documentos.map((d) => path.relative(docs, d.archivo).replaceAll('\\', '/'));
     const pelo = aPelo(q), k = salen.findIndex((s) => vale.includes(s)), dice = (c) => k === 0 && plano(c ?? '').includes(plano(trozo)), frase = dice(r.documentos[0]?.cita), dos = frase || dice(r.documentos[0]?.otra_cita);
-    m.n++; m.uno += k === 0; m.tres += k >= 0 && k < 3; m.frase += frase; m.dos += dos; m.perdida += !r.encontrado; m.peloUno += vale.includes(pelo[0]); m.peloTres += pelo.slice(0, 3).some((s) => vale.includes(s));
+    m.n++; m.uno += k === 0; m.tres += k >= 0 && k < 3; m.frase += frase; m.dos += dos; m.perdida += !r.encontrado && !r.parecido; m.aparte += r.parecido; m.peloUno += vale.includes(pelo[0]); m.peloTres += pelo.slice(0, 3).some((s) => vale.includes(s));
     if (process.argv.includes('--fallos') && !APARTE(i) && !(dos && r.encontrado)) console.log(`${r.encontrado ? '' : 'NO DICE '}${k + 1}º ${q}\n    se quería ${vale[0]}: ${trozo}\n    y sale ${salen[0]}: ${r.documentos[0]?.cita.slice(0, 140)}`);
   });
   const p = (a, n) => `${a}/${n} (${Math.round(100 * a / n)} %)`;
   for (const [i, que] of [[0, 'Con las que se ha ajustado'], [1, 'Con las guardadas aparte']]) {
     const m = mitad[i];
-    console.log(`${que}: el documento, primero ${p(m.uno, m.n)}, entre los tres ${p(m.tres, m.n)}; la frase que contesta, la primera ${p(m.frase, m.n)}, una de las dos ${p(m.dos, m.n)}; dice que no está y sí está: ${m.perdida}`);
+    console.log(`${que}: el documento, primero ${p(m.uno, m.n)}, entre los tres ${p(m.tres, m.n)}; la frase que contesta, la primera ${p(m.frase, m.n)}, una de las dos ${p(m.dos, m.n)}; dice que no está y sí está: ${m.perdida}, y lo enseña aparte, con palabras que se parecen: ${m.aparte}`);
     console.log(`   Con las palabras a pelo: primero ${p(m.peloUno, m.n)}, entre los tres ${p(m.peloTres, m.n)}`);
   }
   const mal = [0, 0], van = [0, 0];

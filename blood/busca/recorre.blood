@@ -2,7 +2,7 @@
 namespace testarudo.busca
 
 /// Un documento que está en el disco. El sello cambia cuando cambia el archivo.
-priv struct Hallado { ruta: str, formato: Formato, len: u64, sello: i64 }
+priv struct Hallado { ruta: str, formato: Formato, len: u64, sello: i64, en_la_nube: bool }
 
 priv struct Paseo {
     hallados: Vec<Hallado>,
@@ -18,7 +18,7 @@ const TOPE_HONDO: u64 = 64
 const TOPE_DOCUMENTOS: u64 = 500_000
 
 /// Mira una carpeta y todo lo que cuelga de ella. Los enlaces no se siguen: podrían llevar a cualquier parte.
-priv fn pasea(raiz: str, mia: str, mut p: Paseo) needs { std.sys.Fs } {
+priv fn pasea(raiz: str, mia: str, mut p: Paseo) needs { std.sys.Fs, Ventanas } {
     let faltan: Vec<(str, u64)> = [(raiz.clone(), 0)]
     while !faltan.is_empty() {
         let (carpeta, hondo) = faltan.pop() ?? return
@@ -46,7 +46,9 @@ priv fn pasea(raiz: str, mia: str, mut p: Paseo) needs { std.sys.Fs } {
                     return
                 }
                 let .Ok(s) = try std.sys.Fs.lstat(ruta) else { continue }
-                if s.kind is .File { p.hallados.push(Hallado { ruta, formato, len: s.len, sello: sello_de(s) }) }
+                if !(s.kind is .File) { continue }
+                let en_la_nube = esta_en_la_nube(ruta)
+                p.hallados.push(Hallado { ruta, formato, len: s.len, sello: sello_de(s), en_la_nube })
             }
         }
     }

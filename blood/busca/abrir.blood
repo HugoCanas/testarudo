@@ -1,0 +1,148 @@
+/// Abrir un documento, o la carpeta en la que está, con el programa de siempre de la persona. Y en qué carpetas suele
+/// tener la gente sus papeles.
+namespace testarudo.busca
+
+/// Lanza un programa y espera un poco a ver si se queja. Los hay que no acaban hasta que se cierran: eso es que sí.
+priv fn abre_con(orden: std.sys.Command) -> bool needs { std.sys.Process } {
+    let como = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+    let hijo = std.sys.spawn_io(orden, como) catch { std.sys.IoError { .. } => return false }
+    let acabo = hijo.wait_within(3_000_000_000) catch { std.sys.IoError { .. } => .None }
+    let r = hijo.detach()
+    if move r is .Err(e) {
+        let std.sys.IoDetachError { child, .. } = move e
+        child.abort()
+        return false
+    }
+    match acabo {
+        .Some(x) => x is .Code { code: 0 },
+        .None => true,
+    }
+}
+
+/// La orden que abre algo en cada sistema. Va como argumento: por medio no hay ninguna terminal que lo pueda entender
+/// de otra manera, así que da igual qué signos lleve el nombre.
+priv fn orden_de_abrir(que: str) -> std.sys.Command {
+    match std.os.target() {
+        .MacOs => con_un_dato("open", que),
+        .Windows => {
+            let o = std.sys.command("rundll32.exe")
+            // Lo que va detrás lo lee entero, con sus espacios y sus comas, y sin comillas
+            o.raw_win_args = .Some("url.dll,FileProtocolHandler $que")
+            o
+        },
+        _ => con_un_dato("xdg-open", que),
+    }
+}
+
+/// La que enseña el archivo en su carpeta. En Linux no hay una que valga para todos: se abre la carpeta.
+priv fn orden_de_ensenar(ruta: str) -> std.sys.Command {
+    match std.os.target() {
+        .MacOs => {
+            let o = std.sys.command("open")
+            o.args = ["-R", ruta.clone()]
+            o
+        },
+        .Windows => {
+            let o = std.sys.command("explorer.exe")
+            // En Windows un nombre no puede llevar comillas, así que las de fuera no se pueden cerrar antes
+            o.raw_win_args = .Some("/select,\"$ruta\"")
+            o
+        },
+        _ => con_un_dato("xdg-open", std.path.parent(ruta) ?? "/"),
+    }
+}
+
+priv fn con_un_dato(programa: str, dato: str) -> std.sys.Command {
+    let o = std.sys.command(programa)
+    o.args = [dato.clone()]
+    o
+}
+
+/// Con BUSCA_ABRE se abre con otro programa. Lo usan las pruebas.
+priv fn con_el_suyo(orden: std.sys.Command, que: str) -> std.sys.Command needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("BUSCA_ABRE") is .Some(p) { con_un_dato(p, que) } else { orden.clone() }
+}
+
+/// Abre un documento de los del índice, o su carpeta. Antes mira otra vez que siga donde estaba: dentro de una carpeta
+/// elegida, y siendo un archivo corriente y no un enlace. Los programas no están nunca en el índice.
+priv fn abre_del_indice(i: Idioma, mia: str, ruta: str, la_carpeta: bool) -> bool
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { testarudo.js.Fallo } {
+    let no = testarudo.js.Fallo { mensaje: di(i, "Ese archivo ya no está ahí, o no es de los que busco.", "That file is no longer there, or it is not one of mine.") }
+    let .Some(x) = abre_indice(mia) else { fail no }
+    if formato_de(ruta) is .None || !x.partes.any({ p => esta_en_la_parte(p, ruta) }) { fail no }
+    let donde = std.sys.Fs.resolve(std.path.parent(ruta) ?? "/") catch { std.sys.IoError { .. } => fail no }
+    if !las_carpetas(mia).any({ c => cuelga_de(donde, c) }) { fail no }
+    let s = std.sys.Fs.lstat(ruta) catch { std.sys.IoError { .. } => fail no }
+    if !(s.kind is .File) { fail no }
+    let orden = if la_carpeta { orden_de_ensenar(ruta) } else { orden_de_abrir(ruta) }
+    let bien = abre_con(con_el_suyo(orden, if la_carpeta { std.path.parent(ruta) ?? "/" } else { ruta }))
+    // El explorador de Windows dice siempre que ha ido mal
+    bien || (la_carpeta && std.os.target() is .Windows)
+}
+
+priv fn esta_en_la_parte(p: Parte, ruta: str) -> bool {
+    for j in 0..p.fichas.len() { if !p.bajas[j] && p.fichas[j].ruta == ruta { return true } }
+    false
+}
+
+/// Una de las carpetas de siempre: cómo se la conoce y dónde está.
+priv struct Usual { nombre: str, ruta: str }
+
+const REGISTRO: str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
+
+/// Documentos, Descargas y Escritorio, estén donde estén: hay quien las tiene en otro disco o en OneDrive.
+priv fn las_usuales(i: Idioma) -> Vec<Usual> needs { std.sys.Env, std.sys.Fs, Ventanas } {
+    let casa = std.sys.home_dir() ?? return []
+    let dichas = testarudo.datos.lee_texto(std.path.join(std.path.join(casa, ".config"), "user-dirs.dirs")) ?? ""
+    let r: Vec<Usual> = []
+    let tres = [
+        (di(i, "Documentos", "Documents"), "Personal", "XDG_DOCUMENTS_DIR", ["Documents", "Documentos"]),
+        (di(i, "Descargas", "Downloads"), "{374DE290-123F-4565-9164-39C4925E467B}", "XDG_DOWNLOAD_DIR", ["Downloads", "Descargas"]),
+        (di(i, "Escritorio", "Desktop"), "Desktop", "XDG_DESKTOP_DIR", ["Desktop", "Escritorio"]),
+    ]
+    for (nombre, en_registro, en_linux, como_se_llaman) in tres {
+        let puede: Vec<str> = []
+        if del_registro_suyo(REGISTRO, en_registro) is .Some(d) { puede.push(d) }
+        if la_de_linux(dichas, en_linux, casa) is .Some(d) { puede.push(d) }
+        for n in como_se_llaman { puede.push(std.path.join(casa, n)) }
+        for d in puede {
+            let .Ok(c) = try std.sys.Fs.resolve(d) else { continue }
+            // Si en Linux no hay Escritorio, dice que es la carpeta de la persona entera
+            if c == casa || !(testarudo.datos.clase_de(c) is .Some(.Dir)) || r.any({ u => u.ruta == c }) { continue }
+            r.push(Usual { nombre: nombre.clone(), ruta: c })
+            break
+        }
+    }
+    r
+}
+
+/// Lo que dice `XDG_DOCUMENTS_DIR="$HOME/Papeles"`.
+priv fn la_de_linux(dichas: str, cual: str, casa: str) -> Option<str> {
+    for l in dichas.lines() {
+        let .Some((antes, detras)) = dos_lados(l, "=") else { continue }
+        if antes.trim() != cual { continue }
+        let d = std.text.replace(detras.trim(), "\"", "")
+        return .Some(if d.starts_with("$$HOME") { "$casa${d[5..]}" } else { d })
+    }
+    .None
+}
+
+/// Lo que ha escrito la persona, listo para usarse: sin las comillas que pone Windows al copiar una ruta, y con su
+/// carpeta donde pone `~`. `.None` si no es una ruta entera.
+priv fn ruta_escrita(t: str, casa: str) -> Option<str> {
+    let s = t.trim()
+    let r = if s.len() > 1 && s.starts_with("\"") && s.ends_with("\"") { s[1..s.len() - 1].trim().clone() } else { s.clone() }
+    if r == "~" || r.starts_with("~/") || r.starts_with("~\\") {
+        let detras: str = if r.len() < 3 { "" } else { r[2..].clone() }
+        return .Some(if detras.is_empty() { casa.clone() } else { std.path.join(casa, detras).clone() })
+    }
+    if std.path.is_abs_in(std.path.host_flavor(), r) { .Some(r) } else { .None }
+}
+
+test "las rutas que escribe la gente" {
+    assert la_de_linux("# nada\nXDG_DESKTOP_DIR=\"$$HOME/\"\nXDG_DOCUMENTS_DIR=\"$$HOME/Mis papeles\"\n", "XDG_DOCUMENTS_DIR", "/casa/ana") == .Some("/casa/ana/Mis papeles")
+    assert la_de_linux("XDG_DOCUMENTS_DIR=\"/otro/disco\"", "XDG_DOCUMENTS_DIR", "/casa/ana") == .Some("/otro/disco") && la_de_linux("", "X", "/") is .None
+    if std.os.target() is .Windows { return () }
+    assert ruta_escrita("  \"/casa/ana/Mis papeles\" ", "/casa/ana") == .Some("/casa/ana/Mis papeles") && ruta_escrita("~/Papeles", "/casa/ana") == .Some("/casa/ana/Papeles")
+    for x in ["", "Documentos", "\"", "../x"] { assert ruta_escrita(x, "/casa/ana") is .None }
+}

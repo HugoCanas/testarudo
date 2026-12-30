@@ -1,0 +1,289 @@
+/// Lo que contesta la ventana. Solo a la página que ha abierto la persona: hace falta la llave, y nada vale si viene de
+/// otra web o de otro usuario de este ordenador.
+namespace testarudo.busca
+
+pub layer LaPagina(sitio: view Ventanilla): http.App needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, Ventanas } {
+    /// Las direcciones se miran en `handle`, después de ver de dónde viene la petición.
+    fn routes(mut _b: http.RouterBuilder) fails { http.RouteConflict } {}
+
+    fn handle(mut req: http.Request) -> http.Response {
+        contesta_ventana(sitio, req).with_header("cache-control", "no-store").with_header("x-content-type-options", "nosniff")
+            .with_header("referrer-policy", "no-referrer").with_header("cross-origin-opener-policy", "same-origin").with_header("cross-origin-resource-policy", "same-origin")
+    }
+}
+
+priv fn contesta_ventana(s: Ventanilla, req: http.Request) -> http.Response
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, Ventanas } {
+    let yo = "127.0.0.1:${s.puerto}"
+    // Una web de fuera puede hacer que su nombre lleve a este ordenador, pero no cambiar estas cabeceras
+    if req.header("host") != .Some(yo.clone()) { return http.Response.empty(403) }
+    let origen = req.header("origin") ?? ""
+    if !origen.is_empty() && origen != "http://$yo" { return http.Response.empty(403) }
+    if hay_otro_usuario(s.puerto) { return http.Response.empty(403) }
+    let i = idioma_de_quien_mira(req.header("accept-language") ?? "")
+    let ruta = la_direccion(req)
+    if req.method() is .Get {
+        if ruta == "/" { return la_pagina(i, "") }
+        if ruta.starts_with("/entra/") { return la_pagina(i, if vale_el_codigo(s, ruta[7..]) { s.llave } else { "" }) }
+        return http.Response.empty(404)
+    }
+    // Al enviar algo, el navegador siempre dice desde qué página: sin eso no vale. La llave se compara tardando siempre
+    // lo mismo, para que no se pueda ir adivinando
+    if !(req.method() is .Post) { return http.Response.empty(405) }
+    if origen.is_empty() || req.header("content-type") != .Some("application/json") || !std.crypto.ct_eq(req.header("x-busca") ?? "", s.llave) { return http.Response.empty(403) }
+    let .Some(pide) = testarudo.datos.lee_json(std.text.from_utf8_lossy(req.body_bytes())) else { return http.Response.empty(400) }
+    let r = try { lo_que_pide(i, s, ruta, pide)? } catch {
+        testarudo.js.Fallo { mensaje } => un_fallo(mensaje),
+        std.sys.IoError { kind, .. } => un_fallo(lo_que_ha_pasado(i, kind)),
+    }
+    http.Response.text(200, r.encode()).with_content_type("application/json")
+}
+
+/// El idioma que pide TESTARUDO_IDIOMA o, si no, el del navegador.
+priv fn idioma_de_quien_mira(acepta: str) -> Idioma needs { std.sys.Env, Ventanas } {
+    if acepta.is_empty() || std.sys.Env.var_non_empty("TESTARUDO_IDIOMA") is .Some(_) { return idioma_de_aqui() }
+    idioma_de(acepta)
+}
+
+priv fn la_direccion(req: http.Request) -> str {
+    let r: [u8] = req.rx.view_of()
+    let t = req.head.target
+    std.text.from_utf8_lossy(r[t.off.to_u64()..t.off.to_u64() + t.len.to_u64()])
+}
+
+/// El código de la dirección vale una vez: después, deja de valer.
+priv fn vale_el_codigo(s: Ventanilla, codigo: str) -> bool {
+    s.vida.with_mutex { mut v =>
+        let si = !v.codigo.is_empty() && std.crypto.ct_eq(v.codigo, codigo)
+        if si { v.codigo = "" }
+        si
+    }
+}
+
+priv fn un_fallo(que: str) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "fallo", .Str(que.clone()))
+    o.finish()
+}
+
+priv fn lo_que_ha_pasado(i: Idioma, k: std.sys.IoKind) -> str {
+    match k {
+        .NotFound => di(i, "No encuentro esa carpeta. Mira que esté bien escrita.", "I cannot find that folder. Check the spelling."),
+        .Denied => di(i, "El ordenador no me deja entrar ahí.", "The computer does not let me in there."),
+        _ => di(i, "No se ha podido: ${k.message()}.", "It could not be done: ${k.message()}."),
+    }
+}
+
+/// Cada cosa que se puede pedir desde la página. Todas dicen de qué página son, para saber cuándo se cierra la última.
+priv fn lo_que_pide(i: Idioma, s: Ventanilla, ruta: str, pide: std.json.Value) -> std.json.Value
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, Ventanas } fails { std.sys.IoError, testarudo.js.Fallo } {
+    let ahora = en_milesimas()
+    let pagina = corto(testarudo.datos.texto_de(pide, "pagina") ?? "", 60)
+    if ruta == "/adios" {
+        s.vida.with_mutex { mut v => se_va(mut v, pagina, ahora) }
+        return testarudo.js.indefinido()
+    }
+    s.vida.with_mutex { mut v =>
+        sigue_ahi(mut v, pagina, ahora)
+        if ruta != "/estado" { v.uso = ahora }
+    }
+    match ruta {
+        "/estado" => el_estado(i, s.mia, false),
+        "/busca" => lo_encontrado(i, s.mia, pide)?,
+        "/al-dia" => {
+            pon_al_dia_por_detras(i, s.mia)?
+            el_estado(i, s.mia, false)
+        },
+        "/anade" => {
+            let casa = std.sys.home_dir() ?? ""
+            let .Some(c) = ruta_escrita(testarudo.datos.texto_de(pide, "carpeta") ?? "", casa) else {
+                fail testarudo.js.Fallo { mensaje: di(i, "Escribe la ruta entera, como ${ejemplo(casa)}.", "Type the whole path, like ${ejemplo(casa)}.") }
+            }
+            let e = elige_carpeta(i, s.mia, c)?
+            if e.ya { fail testarudo.js.Fallo { mensaje: di(i, "Ahí ya busco, porque está en «${e.carpeta}».", "I already search there, because it is in \"${e.carpeta}\".") } }
+            pon_al_dia_por_detras(i, s.mia)?
+            el_estado(i, s.mia, false)
+        },
+        "/olvida" => {
+            if quita_carpeta(s.mia, testarudo.datos.texto_de(pide, "carpeta") ?? "")? is .Some(_) { pon_al_dia_por_detras(i, s.mia)? }
+            el_estado(i, s.mia, false)
+        },
+        "/sin-leer" => el_estado(i, s.mia, true),
+        "/abre" => {
+            let f = testarudo.datos.texto_de(pide, "archivo") ?? ""
+            if !abre_del_indice(i, s.mia, f, testarudo.datos.cierto(pide, "carpeta"))? {
+                fail testarudo.js.Fallo { mensaje: di(i, "No he podido abrirlo. Puede que no haya ningún programa para ese tipo de archivo.", "I could not open it. There may be no program for that kind of file.") }
+            }
+            testarudo.js.indefinido()
+        },
+        _ => fail testarudo.js.Fallo { mensaje: "?" },
+    }
+}
+
+priv fn ejemplo(casa: str) -> str { std.path.join(if casa.is_empty() { "/" } else { casa }, "Documents") }
+
+priv fn pon_al_dia_por_detras(i: Idioma, mia: str) needs { std.sys.Fs, std.sys.Process } fails { testarudo.js.Fallo } {
+    if !empieza_a_ponerse_al_dia(mia) { fail testarudo.js.Fallo { mensaje: di(i, "No he podido ponerme al día.", "I could not update.") } }
+}
+
+/// Qué carpetas hay, cuántos documentos, cómo va lo de ponerse al día y, si se pide, qué no se ha podido leer.
+priv fn el_estado(i: Idioma, mia: str, con_los_sin_leer: bool) -> std.json.Value needs { std.sys.Clock, std.sys.Env, std.sys.Fs, Ventanas } {
+    let l = las_carpetas(mia)
+    let x = abre_indice(mia) ?? Indice { partes: [], cuando: 0 }
+    let o = std.json.object()
+    let carpetas: Vec<std.json.Value> = []
+    for c in l {
+        let (hay, sin) = cuantos_en(x, c)
+        let k = std.json.object()
+        testarudo.js.pon(mut k, "ruta", .Str(c.clone()))
+        testarudo.js.pon(mut k, "documentos", std.json.Value.from_u64(hay))
+        testarudo.js.pon(mut k, "sin_leer", std.json.Value.from_u64(sin))
+        testarudo.js.pon(mut k, "esta", .Bool(testarudo.datos.clase_de(c) is .Some(.Dir)))
+        carpetas.push(k.finish())
+    }
+    testarudo.js.pon(mut o, "carpetas", testarudo.js.de_lista(move carpetas))
+    let usuales: Vec<std.json.Value> = []
+    for u in las_usuales(i) {
+        if l.any({ c => cuelga_de(u.ruta, c) }) { continue }
+        let k = std.json.object()
+        testarudo.js.pon(mut k, "nombre", .Str(u.nombre.clone()))
+        testarudo.js.pon(mut k, "ruta", .Str(u.ruta.clone()))
+        usuales.push(k.finish())
+    }
+    testarudo.js.pon(mut o, "usuales", testarudo.js.de_lista(move usuales))
+    testarudo.js.pon(mut o, "cuando", std.json.Value.from_u64(std.num.max(x.cuando / 1_000_000_000, 0).to_u64()))
+    testarudo.js.pon(mut o, "marcha", la_marcha(como_va(mia)))
+    testarudo.js.pon(mut o, "ejemplo", .Str(ejemplo(std.sys.home_dir() ?? "")))
+    if con_los_sin_leer { testarudo.js.pon(mut o, "lista", testarudo.js.de_lista(los_que_faltan(i, x, l))) }
+    o.finish()
+}
+
+priv fn la_marcha(m: Marcha) -> std.json.Value {
+    let o = std.json.object()
+    match m {
+        .Nunca => testarudo.js.pon(mut o, "que", .Str("nunca")),
+        .Cortado => testarudo.js.pon(mut o, "que", .Str("cortado")),
+        .Va { van, de } => {
+            testarudo.js.pon(mut o, "que", .Str("va"))
+            testarudo.js.pon(mut o, "van", std.json.Value.from_u64(van))
+            testarudo.js.pon(mut o, "de", std.json.Value.from_u64(de))
+        },
+        .Hecho { nuevos, quitados, secretos, cerradas } => {
+            testarudo.js.pon(mut o, "que", .Str("hecho"))
+            testarudo.js.pon(mut o, "nuevos", std.json.Value.from_u64(nuevos))
+            testarudo.js.pon(mut o, "quitados", std.json.Value.from_u64(quitados))
+            testarudo.js.pon(mut o, "secretos", std.json.Value.from_u64(secretos))
+            testarudo.js.pon(mut o, "cerradas", std.json.Value.from_u64(cerradas))
+        },
+    }
+    o.finish()
+}
+
+/// Los que no se han podido leer, o no del todo. Con mil sobra para hacerse una idea.
+const TOPE_SIN_LEER: u64 = 1000
+priv fn los_que_faltan(i: Idioma, x: Indice, carpetas: Vec<str>) -> Vec<std.json.Value> {
+    let r: Vec<std.json.Value> = []
+    for p in x.partes {
+        for j in 0..p.fichas.len() {
+            let f = p.fichas[j]
+            if p.bajas[j] || f.falta == .Nada || r.len() >= TOPE_SIN_LEER || !carpetas.any({ c => cuelga_de(f.ruta, c) }) { continue }
+            let o = std.json.object()
+            testarudo.js.pon(mut o, "archivo", .Str(f.ruta.clone()))
+            testarudo.js.pon(mut o, "porque", .Str(como_quedo(i, f)))
+            r.push(o.finish())
+        }
+    }
+    r
+}
+
+/// Busca, y lo deja listo para la página. Las frases van en trozos, y es ella quien los pone como texto.
+priv fn lo_encontrado(i: Idioma, mia: str, pide: std.json.Value) -> std.json.Value
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, testarudo.js.Fallo } {
+    let o = std.json.object()
+    let pregunta = corto(testarudo.datos.texto_de(pide, "pregunta") ?? "", 2000)
+    let e = Encargo { pregunta, cuantos: std.num.clamp(numero_en(pide, "cuantos"), 1, 50), parecidas: testarudo.datos.cierto(pide, "parecidas") }
+    let .Some((r, _)) = pregunta_a(i, mia, move e)? else {
+        testarudo.js.pon(mut o, "sin_indice", .Bool(true))
+        return o.finish()
+    }
+    testarudo.js.pon(mut o, "claro", .Bool(r.claro))
+    testarudo.js.pon(mut o, "parecido", .Bool(r.parecido))
+    testarudo.js.pon(mut o, "hay_parecidas", .Bool(r.hay_parecidas))
+    testarudo.js.pon(mut o, "no_estan", testarudo.js.de_textos(r.no_estan))
+    testarudo.js.pon(mut o, "adivinadas", testarudo.js.de_textos(r.adivinadas))
+    let l: Vec<std.json.Value> = []
+    for a in r.aciertos {
+        let k = std.json.object()
+        testarudo.js.pon(mut k, "archivo", .Str(a.ruta.clone()))
+        testarudo.js.pon(mut k, "nombre", .Str(a_la_vista(std.path.file_name(a.ruta) ?? a.ruta)))
+        testarudo.js.pon(mut k, "carpeta", .Str(a_la_vista(std.path.parent(a.ruta) ?? "")))
+        testarudo.js.pon(mut k, "fecha", std.json.Value.from_u64(std.num.max(a.fecha, 0).to_u64()))
+        testarudo.js.pon(mut k, "donde", .Str(donde_dicho(i, a)))
+        if a.cita.is_empty() { testarudo.js.pon(mut k, "aviso", .Str(por_que_sin_cita(i, a))) } else { testarudo.js.pon(mut k, "cita", testarudo.js.de_textos(frase_corta(a.cita, a.marcas))) }
+        if a.otra is .Some(c) {
+            testarudo.js.pon(mut k, "otra", testarudo.js.de_textos(frase_corta(c.texto, c.marcas)))
+            testarudo.js.pon(mut k, "otro_donde", .Str(sitio_dicho(i, c.lugar)))
+        }
+        if a.falta != .Nada && !a.cita.is_empty() { testarudo.js.pon(mut k, "a_medias", .Str(porque_dicho(i, a.falta))) }
+        l.push(k.finish())
+    }
+    testarudo.js.pon(mut o, "documentos", testarudo.js.de_lista(move l))
+    o.finish()
+}
+
+/// Una frase larguísima se corta alrededor de la primera palabra buscada, para que se vea.
+const LARGO_FRASE: u64 = 600
+priv fn frase_corta(t: str, marcas: Vec<(u64, u64)>) -> Vec<str> {
+    if t.len() <= LARGO_FRASE { return en_trozos(t, marcas) }
+    let primera = if marcas.is_empty() { 0 } else { marcas[0].0 }
+    let desde = if primera < LARGO_FRASE / 2 { 0 } else { donde_partir(t, primera - LARGO_FRASE / 2, LARGO_FRASE / 4) }
+    let hasta = donde_partir(t, desde, LARGO_FRASE)
+    let dentro: Vec<(u64, u64)> = []
+    for (a, b) in marcas { if a >= desde && b <= hasta { dentro.push((a - desde, b - desde)) } }
+    let r = en_trozos(t[desde..hasta].clone(), dentro)
+    if desde > 0 { r[0] = "…${r[0].trim_start()}" }
+    let fin = r.len() - 1
+    if hasta < t.len() { r[fin] = "${r[fin]}…" }
+    r
+}
+
+/// La página, con la llave dentro o sin ella. Nada de lo que se enseña en ella va escrito aquí: lo pide después, y lo
+/// pone como texto, nunca como HTML. Lo único que puede ejecutar es su propio programa.
+priv fn la_pagina(i: Idioma, llave: str) -> http.Response needs { std.sys.Random } {
+    let azar = std.sys.Random.bytes(16) catch { std.os.Errno { .. } => return http.Response.empty(500) }
+    let marca = std.enc.hex_str(azar)
+    let t = std.text.replace(if i is .En { en_ingles(PLANTILLA) } else { en_espanol(PLANTILLA) }, "@MARCA@", marca)
+    http.Response.text(200, std.text.replace(t, "@LLAVE@", llave)).with_content_type("text/html; charset=utf-8")
+        .with_header("content-security-policy", "default-src 'none'; script-src 'nonce-$marca'; style-src 'nonce-$marca'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'")
+}
+
+/// En la plantilla cada frase va en los dos idiomas: `{{Buscar||Search}}`. Se deja uno.
+priv fn en_espanol(t: str) -> str { con_un_idioma(t, 0) }
+priv fn en_ingles(t: str) -> str { con_un_idioma(t, 1) }
+priv fn con_un_idioma(t: str, cual: u64) -> str {
+    let r = ""
+    let trozos = t.split("{{")
+    r.push(trozos[0])
+    for k in 1..trozos.len() {
+        let .Some((frase, detras)) = dos_lados(trozos[k], "}}") else { continue }
+        let .Some((es, en)) = dos_lados(frase, "||") else { continue }
+        r.push(if cual == 0 { es } else { en })
+        r.push(detras)
+    }
+    r
+}
+
+test "la frase larga se corta por donde se vea lo buscado" {
+    let relleno = "palabra ".repeat(200)
+    let t = "${relleno}tesoro ${relleno}"
+    let r = frase_corta(t, [(relleno.len(), relleno.len() + 6)])
+    assert r.len() == 3 && r[1] == "tesoro" && r[0].starts_with("…palabra") && r[2].ends_with("…") && r[0].len() + r[2].len() < 700
+    assert frase_corta("corta", []) == ["corta"]
+}
+
+test "la plantilla tiene cada frase en los dos idiomas" {
+    assert con_un_idioma("a{{sí||yes}}b{{no||not}}", 0) == "asíbno" && con_un_idioma("a{{sí||yes}}b{{no||not}}", 1) == "ayesbnot"
+    let abre = PLANTILLA.split("{{").len()
+    assert abre > 40 && PLANTILLA.split("}}").len() == abre
+    for t in [en_espanol(PLANTILLA), en_ingles(PLANTILLA)] { assert !t.contains("||") && !t.contains("{{") }
+}

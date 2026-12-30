@@ -33,7 +33,7 @@ priv fn las_citas(l: Vec<Acierto>) -> Vec<str> {
         let de = std.path.file_name(a.ruta) ?? ""
         if a.cita.is_empty() { continue }
         r.push("$de${if a.seccion.is_empty() { "" } else { " (${a.seccion})" }}: ${corto(a.cita, 800)}")
-        if a.otra is .Some((otra, _)) { r.push("$de: ${corto(otra, 800)}") }
+        if a.otra is .Some(otra) { r.push("$de: ${corto(otra.texto, 800)}") }
     }
     r
 }

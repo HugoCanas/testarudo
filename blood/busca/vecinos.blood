@@ -1,0 +1,32 @@
+/// Saber si quien se conecta a la ventana es otro usuario del mismo ordenador.
+///
+/// En Linux cualquiera ve las órdenes de los demás, y en la de abrir el navegador va el código para entrar: podría llegar
+/// antes que él. El sistema dice de quién es cada conexión. En Windows las órdenes de otro no se ven, y en Mac no hay
+/// dónde mirarlo. Es lo mismo que hace el testigo.
+namespace testarudo.busca
+
+priv fn hay_otro_usuario(puerto: u16) -> bool needs { std.sys.Fs } {
+    if !(std.os.target() is .Linux) { return false }
+    es_de_otro("${testarudo.datos.lee_texto("/proc/net/tcp") ?? ""}\n${testarudo.datos.lee_texto("/proc/net/tcp6") ?? ""}", puerto)
+}
+
+/// Cada línea es una conexión: de dónde sale, adónde va, en qué está (`0A` es escuchando) y, en la octava, de quién es.
+/// Las que ya se han cerrado salen como del usuario 0.
+priv fn es_de_otro(tabla: str, puerto: u16) -> bool {
+    let fin = ":${std.text.ascii_upper_str(std.enc.hex_str([(puerto >> 8).to_u8(), (puerto & 255).to_u8()]))}"
+    let mio = ""
+    let de_quien: Vec<str> = []
+    for linea in tabla.split("\n") {
+        let l = linea.split(" ").filter { x => !x.is_empty() }
+        if l.len() < 8 { continue }
+        if l[3] == "0A" && l[1] == "0100007F$fin" { mio = l[7].clone() }
+        if l[2].ends_with(fin) { de_quien.push(l[7].clone()) }
+    }
+    !mio.is_empty() && de_quien.any { x => x != "0" && x != mio }
+}
+
+test "se nota si se ha conectado otro usuario" {
+    let tabla = "  sl  local_address rem_address   st\n   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1\n   1: 0100007F:C001 0100007F:1F90 01 00000000:00000000 00:00000000 00000000  1000        0 2\n   2: 0100007F:C002 0100007F:1F90 06 00000000:00000000 00:00000000 00000000     0        0 3\n"
+    assert !es_de_otro(tabla, 8080) && !es_de_otro("", 80)
+    assert es_de_otro("$tabla   3: 0100007F:C003 0100007F:1F90 01 00000000:00000000 00:00000000 00000000  1001        0 4\n", 8080)
+}

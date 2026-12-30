@@ -7,7 +7,7 @@ const CONSEJO: str = "Busca en los documentos de la persona, que están en su or
 /// Lo más que se da de un documento cada vez.
 const TOPE_LEIDO: u64 = 12_000
 
-priv fn atiende_ia(i: Idioma, mia: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Stdio }
+priv fn atiende_ia(i: Idioma, mia: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
     fails { mcp.Error, mcp.stdio.Error } {
     let ofrece = mcp.Catalog.new(tools: las_herramientas()?)?
     let yo = mcp.Session.Config { instructions: .Some(CONSEJO.clone()), ..mcp.Session.Config.new("busca", "0.1.0") }
@@ -66,34 +66,46 @@ priv fn una_herramienta(o: Ofrece) -> mcp.Tool fails { mcp.Error } {
 }
 
 priv fn usa(i: Idioma, mia: str, cual: str, con: std.json.Value) -> str
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } fails { testarudo.js.Fallo, std.sys.IoError } {
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random } fails { testarudo.js.Fallo, std.sys.IoError } {
     let carpetas = las_carpetas(mia)
     if carpetas.is_empty() { fail testarudo.js.Fallo { mensaje: ninguna_carpeta(i) } }
-    let .Some(x) = abre_indice(mia) else {
-        fail testarudo.js.Fallo { mensaje: di(i, "El índice no está hecho. La persona tiene que abrir una terminal y escribir: busca pone-al-dia", "The index is not ready. The person has to open a terminal and type: busca update") }
-    }
     match cual {
         "busca_en_documentos" => {
             let pregunta = corto(testarudo.datos.texto_de(con, "pregunta") ?? "", 2000)
             let cuantas = std.num.clamp(testarudo.datos.numero_de(con, "cuantas") ?? 5.0, 1.0, 20.0).to_i64().to_u64()
-            let p = entiende(pregunta, x, las_vacias())
-            como_datos(i, "${respuesta_dicha(i, p, encuentra(x, p, carpetas, cuantas))}${ultima_vez(i, x)}")?
+            let .Some((r, cuando)) = pregunta_a(i, mia, Encargo { pregunta, cuantos: cuantas })? else { fail sin_indice(i) }
+            como_datos(i, "${respuesta_dicha(i, r)}${ultima_vez(i, cuando)}")?
         },
         "lee_documento" => {
             let ruta = testarudo.datos.texto_de(con, "archivo") ?? ""
+            if ruta.is_empty() { fail no_es_de_los_leidos(i) }
             let desde = std.num.clamp(testarudo.datos.numero_de(con, "desde") ?? 1.0, 1.0, 1.0e9).to_i64().to_u64()
-            como_datos(i, un_documento(i, x, carpetas, ruta, desde)?)?
+            let .Some(v) = encarga(i, mia, Encargo { archivo: ruta, desde })? else { fail sin_indice(i) }
+            como_datos(i, testarudo.datos.texto_de(v, "texto") ?? "")?
         },
-        "que_hay" => como_datos(i, "${lo_que_hay(i, x, carpetas)}\n${los_sin_leer(i, x, 100)}")?,
+        "que_hay" => {
+            let .Some(x) = abre_indice(mia) else { fail sin_indice(i) }
+            como_datos(i, "${lo_que_hay(i, x, carpetas)}\n${los_sin_leer(i, x, 100)}")?
+        },
         _ => fail testarudo.js.Fallo { mensaje: di(i, "No hay ninguna herramienta «$cual»", "There is no tool \"$cual\"") },
     }
 }
 
+/// De los demás ni se dice si existen.
+priv fn no_es_de_los_leidos(i: Idioma) -> testarudo.js.Fallo {
+    testarudo.js.Fallo { mensaje: di(i, "Ese archivo no está entre los que se han leído. Usa la ruta tal como la da busca_en_documentos.", "That file is not among the ones that were read. Use the path as busca_en_documentos gives it.") }
+}
+
+priv fn sin_indice(i: Idioma) -> testarudo.js.Fallo {
+    testarudo.js.Fallo { mensaje: di(i, "El índice no está hecho. La persona tiene que abrir busca, o escribir en una terminal: busca pone-al-dia", "The index is not ready. The person has to open busca, or type in a terminal: busca update") }
+}
+
 /// Un trozo de un documento que ya está en el índice. De los demás ni se dice si existen.
-priv fn un_documento(i: Idioma, x: Indice, carpetas: Vec<str>, ruta: str, desde: u64) -> str needs { std.sys.Fs } fails { testarudo.js.Fallo, std.sys.IoError } {
+priv fn un_documento(i: Idioma, x: Indice, carpetas: Vec<str>, ruta: str, desde: u64) -> str needs { std.sys.Fs, Ventanas } fails { testarudo.js.Fallo, std.sys.IoError } {
     let esta = false
     for p in x.partes { for j in 0..p.fichas.len() { if !p.bajas[j] && p.fichas[j].ruta == ruta && p.fichas[j].largo > 0 { esta = true } } }
-    if !esta { fail testarudo.js.Fallo { mensaje: di(i, "Ese archivo no está entre los que se han leído. Usa la ruta tal como la da busca_en_documentos.", "That file is not among the ones that were read. Use the path as busca_en_documentos gives it.") } }
+    if !esta { fail no_es_de_los_leidos(i) }
+    if esta_en_la_nube(ruta) { fail testarudo.js.Fallo { mensaje: porque_dicho(i, .EnLaNube) } }
     let l = lee_formato(formato_de(ruta) ?? .Texto, abre_documento(ruta, carpetas)?)
     if lleva_una_llave(l) { fail testarudo.js.Fallo { mensaje: porque_dicho(i, .ConLlave) } }
     let s = "$ruta\n\n"

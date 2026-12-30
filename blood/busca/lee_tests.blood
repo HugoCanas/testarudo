@@ -100,7 +100,7 @@ test "un índice cortado o cambiado no se abre" {
 
 /// El primero de los posibles, o nada.
 priv fn mejor(x: Indice, q: str) -> str {
-    let l = los_posibles(x, entiende(q, x, las_vacias()))
+    let l = los_posibles(x, entiende(q, x, las_vacias(), false))
     if l.is_empty() { "" } else { x.partes[0].fichas[l[0].doc].ruta.clone() }
 }
 
@@ -109,6 +109,32 @@ test "se entiende la pregunta aunque esté mal escrita" {
         let x = indice_de([("/d/lavadora.txt", "La garantía de la lavadora"), ("/d/coche.txt", "El seguro del coche")])?
         assert mejor(x, "¿dónde estaba lo de la GARANTIA de la labadora?") == "/d/lavadora.txt"
         assert mejor(x, "los coches") == "/d/coche.txt" && mejor(x, "dromedario") == ""
+    }
+}
+
+test "lo que solo se parece se busca aparte, y solo si se pide" {
+    provide { std.sys.Host } {
+        let x = indice_de([("/d/nomina.txt", "El banco paga la nómina"), ("/d/coche.txt", "El seguro del coche")])?
+        let p = entiende("barco", x, las_vacias(), false)
+        assert !p.terminos[0].esta && p.terminos[0].hay_parecidas && !p.terminos[0].adivinada && los_posibles(x, p).is_empty()
+        let q = entiende("barco", x, las_vacias(), true)
+        assert q.terminos[0].adivinada && los_posibles(x, q).len() == 1
+    }
+}
+
+test "la respuesta pasa de un proceso a otro sin cambiar, y las marcas caen en su sitio" {
+    provide { std.sys.Host } {
+        let x = indice_de([("/d/a.txt", "La garantía cubre")])?
+        let cita = "Ñu: la GARANTÍA cubre… ¿garantias?"
+        let m = las_marcas(cita, entiende("garantía", x, las_vacias(), false))
+        assert en_trozos(cita, m) == ["Ñu: la ", "GARANTÍA", " cubre… ¿", "garantias", "?"]
+        let c = Cita { texto: cita.clone(), marcas: m.clone(), lugar: .Fila(7) }
+        let a = Acierto { ruta: "/d/ñ \"<b>.txt", titulo: "", cita: cita.clone(), marcas: m.clone(), otra: .Some(move c), lugar: .Pagina(3), seccion: "s", falta: .Grande, se_resiste: true, fecha: 1_700_000_000, nota: 0.0, cubre: 0.0 }
+        let r = respuesta_de_json(respuesta_en_json(Respuesta { claro: true, parecido: false, no_estan: ["x"], adivinadas: [], hay_parecidas: true, aciertos: [move a] }))
+        let b = r.aciertos[0]
+        assert r.claro && !r.parecido && r.hay_parecidas && r.no_estan == ["x"] && b.cita == cita && b.marcas == m && b.lugar == .Pagina(3) && b.falta == .Grande && b.se_resiste && b.fecha == 1_700_000_000
+        let .Some(o) = b.otra else { fail std.sys.IoError { path: "", kind: .Invalid } }
+        assert o.lugar == .Fila(7) && o.texto == cita && en_trozos("hola", []) == ["hola"]
     }
 }
 

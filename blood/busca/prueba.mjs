@@ -13,7 +13,8 @@ import { deflateRawSync, deflateSync } from 'node:zlib';
 import { docx, eml, html, odt, utf16, win, xlsx, zip } from './medidas/archivos.mjs';
 
 const windows = process.platform === 'win32', BUSCA = fileURLToPath(new URL(`../salida/busca${windows ? '.exe' : ''}`, import.meta.url)), raiz = realpathSync(mkdtempSync(join(tmpdir(), 'busca-')));
-after(() => rmSync(raiz, { recursive: true, force: true }));
+const abiertos = new Set(); // los que se quedan en marcha, por si una prueba falla a la mitad
+after(() => { for (const p of abiertos) p.kill('SIGKILL'); rmSync(raiz, { recursive: true, force: true, maxRetries: 10 }); });
 
 let van = 0;
 /** Una carpeta de documentos y un índice para cada prueba. */
@@ -32,6 +33,13 @@ test('se pregunta con palabras corrientes y contesta con el archivo, la frase ta
   assert.match(s.uno('CUANTO COSTO LA LAVADROA').archivo, /lavadora\.txt$/); assert.match(s.uno('how much was the oil change... aceite').cita, /90 €/);
   const casi = s.di('garantía de la labadora'); assert.equal(casi.status, 0); assert.match(casi.stdout, /^«labadora» no sale escrito así: he buscado lo que más se le parece\./); assert.match(s.di('garantía de la motosierra').stdout, /En ninguno sale «motosierra»/);
   const no = s.di('¿cuánto mide el dromedario?'); assert.equal(no.status, 1); assert.match(no.stdout, /No lo encuentro en tus documentos\. En ninguno sale «mide», «dromedario»/);
+});
+
+test('una palabra que solo se parece no se cuela: se dice que no está y se enseña aparte', () => {
+  const s = sitio({ 'nomina.txt': 'El banco ha pagado la nómina de marzo: 1.480 euros.', 'coche.txt': 'El seguro del coche vence en mayo.' }), r = s.di('barco'); assert.equal(r.status, 1);
+  assert.match(r.stdout, /^No lo encuentro en tus documentos\. En ninguno sale «barco»\.\nPor si querías decir otra cosa, esto lleva palabras que se parecen a «barco»:\n\n.*nomina\.txt/); const j = s.json('barco'); assert.equal(j.encontrado, false); assert.equal(j.parecido, true); assert.deepEqual(j.no_estan, ['barco']);
+  // Con algo que sí está, el banco no aparece por parecerse a «barco»
+  s.pon('puerto.txt', 'El seguro del amarre vence en junio.'); for (let i = 0; i < 10; i++) s.pon(`n${i}.txt`, `Nota ${i} del jardín.`); s.alDia(); const l = s.json('seguro coche vence barco'); assert.equal(l.encontrado, true); assert.ok(!l.documentos.some((x) => /nomina/.test(x.archivo))); assert.match(s.di('--parecidas', 'seguro coche barco').stdout, /Por si querías decir otra cosa/);
 });
 
 test('todos los formatos, y las letras de antes de Windows', () => {
@@ -67,6 +75,16 @@ test('si un archivo hace caer al que lee, se apunta cuál era y se sigue con los
   process.kill(Number(hijos()[0]), 'SIGKILL'); assert.equal(await fin, 0); assert.match(s.di('carpetas').stdout, /6001 documentos, 1 sin leer/); assert.match(s.di('sin-leer').stdout, /\d+\.txt\n {4}sin leer: hacía caer al programa/);
 });
 
+test('si un documento hace caer al que lo enseña, la búsqueda sigue sin él y lo dice', { skip: process.platform !== 'linux' && 'hace falta /proc para dar con el hijo' }, async () => {
+  const s = sitio({ 'gordo.txt': `El tesoro está en la cueva.\n${'Renglones y más renglones sobre el tesoro de la isla.\n'.repeat(150000)}`, 'bueno.txt': 'El tesoro está bajo la palmera.' });
+  const p = spawn(BUSCA, ['--json', 'tesoro'], { env: s.env }), hijos = () => { try { return readFileSync(`/proc/${p.pid}/task/${p.pid}/children`, 'utf8').trim(); } catch { return ''; } }; let t = '', cual; p.stdout.setEncoding('utf8').on('data', (x) => { t += x; });
+  for (let i = 0; i < 5000 && !cual; i++) { cual = hijos(); if (!cual) await new Promise((ok) => { setTimeout(ok, 1); }); }
+  // Con ocho megas tarda en leerlo: da tiempo a pillarlo
+  await new Promise((ok) => { setTimeout(ok, 60); }); process.kill(Number(cual), 'SIGKILL'); await new Promise((ok) => { p.on('exit', ok); });
+  const l = JSON.parse(t).documentos, malo = l.find((x) => /gordo/.test(x.archivo)), bueno = l.find((x) => /bueno/.test(x.archivo)); assert.equal(bueno.cita, 'El tesoro está bajo la palmera.'); assert.equal(malo.cita, ''); assert.match(s.di('tesoro').stdout, /gordo\.txt\n {2}Puede que esté aquí, pero no se ha podido volver a leer: hacía caer al programa/);
+  s.pon('gordo.txt', 'El tesoro, ahora en un papel pequeño.'); s.alDia(); assert.equal(s.json('tesoro').documentos.find((x) => /gordo/.test(x.archivo)).cita, 'El tesoro, ahora en un papel pequeño.');
+});
+
 test('los archivos hechos a mala idea ni lo cuelgan ni se comen la memoria, y se dice cuáles no se han leído', () => {
   const cabeza = '<w:document xmlns:w="x"><w:body>', bomba = zip([['word/document.xml', 'x']]), W = (x) => zip([['word/document.xml', x]]), F = (n) => `<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Resources << /XObject << /X ${n} 0 R >> >> /Length 40 >>`;
   const miles = deflateRawSync(Buffer.alloc(300e6, 97)), s = sitio({
@@ -74,9 +92,10 @@ test('los archivos hechos a mala idea ni lo cuelgan ni se comen la memoria, y se
     'cortado.docx': docx('Hola que tal').subarray(0, 200), 'vacio.docx': '', 'vacio.txt': '', 'no.docx': 'no soy un zip', 'antiguo.docx': Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), 'foto.txt': Buffer.from(Array.from({ length: 5000 }, (_, i) => (i * 7919) % 256)),
     'abierto.html': `<p>antes<!-- ${'<div '.repeat(4e5)}`, 'comilla.html': `<p>primero</p><a href="${'x>'.repeat(4e5)}`, 'abierta.csv': `a;"${'b;c\n'.repeat(4e5)}`, 'mil.eml': `${'Content-Type: multipart/mixed; boundary=a\n\n--a\n'.repeat(2000)}fin`, 'linea.txt': 'palabra '.repeat(1e6), 'pegado.txt': 'a'.repeat(5e6), 'tildes.txt': `a${'\u0301'.repeat(1e6)}`,
     'vuelta.pdf': unPdf('/X Do', { mas: [F(6) + '\nstream\n/X Do /X Do /X Do /X Do /X Do /X Do\nendstream'], recursos: '/XObject << /X 6 0 R >>' }), 'bomba.pdf': unPdf(null, { crudo: deflateSync(Buffer.alloc(200e6, 32)) }), 'cortado.pdf': unPdf('BT ET').subarray(0, 150), 'basura.pdf': `%PDF-1.4\n${'<<'.repeat(1e5)}`, 'viejo.doc': 'x', 'bien.txt': 'El tesoro sigue aquí.' });
-  const enorme = s.pon('enorme.txt', 'El principio del archivo enorme.\n'); truncateSync(enorme, 5e9); if (!windows) execFileSync('mkfifo', [join(s.docs, 'tubo.txt')]);
+  // En Windows ocuparía los cinco gigas de verdad
+  const enorme = s.pon('enorme.txt', 'El principio del archivo enorme.\n'); if (windows) rmSync(enorme); else truncateSync(enorme, 5e9); if (!windows) execFileSync('mkfifo', [join(s.docs, 'tubo.txt')]);
   const r = spawnSync(windows ? BUSCA : 'sh', windows ? ['pone-al-dia'] : ['-c', 'ulimit -v 3000000; exec "$0" pone-al-dia', BUSCA], { env: s.env, encoding: 'utf8', timeout: 100000 }); assert.equal(r.status, 0, r.stderr);
-  assert.match(s.uno('tesoro').cita, /sigue aquí/); const sin = s.di('sin-leer').stdout; for (const n of ['bomba.docx', 'mentirosa.docx', 'cortado.docx', 'vacio.docx', 'no.docx', 'antiguo.docx', 'foto.txt', 'enorme.txt', 'cortado.pdf', 'basura.pdf', 'viejo.doc']) assert.match(sin, new RegExp(`${n.replace('.', '\\.')}\\n`), n); assert.doesNotMatch(sin, /hacía caer/); assert.match(s.di('carpetas').stdout, /docs: 25 documentos/);
+  assert.match(s.uno('tesoro').cita, /sigue aquí/); const sin = s.di('sin-leer').stdout; for (const n of ['bomba.docx', 'mentirosa.docx', 'cortado.docx', 'vacio.docx', 'no.docx', 'antiguo.docx', 'foto.txt', ...(windows ? [] : ['enorme.txt']), 'cortado.pdf', 'basura.pdf', 'viejo.doc']) assert.match(sin, new RegExp(`${n.replace('.', '\\.')}\\n`), n); assert.doesNotMatch(sin, /hacía caer/); assert.match(s.di('carpetas').stdout, /docs: 25 documentos/);
   assert.equal(s.uno('fondo pozo').cita, 'fondo del pozo');
 });
 
@@ -90,7 +109,7 @@ test('las contraseñas y las llaves ni se guardan ni se enseñan, y no se sale d
 
 /** Una IA que se conecta por MCP. */
 async function ia(s) {
-  const p = spawn(BUSCA, ['mcp'], { env: s.env, stdio: ['pipe', 'pipe', 'inherit'] }), esperan = new Map(); let resto = '', n = 0;
+  const p = spawn(BUSCA, ['mcp'], { env: s.env, stdio: ['pipe', 'pipe', 'inherit'] }), esperan = new Map(); let resto = '', n = 0; abiertos.add(p);
   p.stdout.setEncoding('utf8').on('data', (t) => { resto += t; const l = resto.split('\n'); resto = l.pop(); for (const x of l) { const m = JSON.parse(x); esperan.get(m.id)?.(m); } });
   const pide = (method, params) => new Promise((ok) => { esperan.set(++n, ok); p.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: n, method, params })}\n`); });
   const saludo = await pide('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'prueba', version: '1' } }); p.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
@@ -124,7 +143,7 @@ test('con una IA de este ordenador, lo redacta solo con las frases encontradas, 
 
 test('en inglés, y con órdenes que se equivocan', () => {
   const s = sitio({ 'lease.txt': 'The deposit is 1,200 pounds and is returned within ten days.' }); s.env.TESTARUDO_IDIOMA = 'en'; assert.match(s.di('how much is the deposit?').stdout, /“?"?«?The deposit is 1,200 pounds/); assert.match(s.di('folders').stdout, /Searching in/); assert.match(s.di('quantum').stdout, /I cannot find it/);
-  s.env.TESTARUDO_IDIOMA = 'es'; assert.equal(s.di().status, 2); assert.equal(s.di('ayuda').status, 0); assert.equal(s.di('--rara', 'x').status, 2); assert.equal(s.di('añade').status, 2); assert.equal(s.di('añade', join(s.d, 'no-esta')).status, 1); assert.equal(s.di('añade', join(s.docs, 'lease.txt')).status, 2); assert.equal(s.di('olvida', '/nada').status, 2); assert.equal(s.di('¿?').status, 1);
+  s.env.TESTARUDO_IDIOMA = 'es'; assert.equal(s.di('ayuda').status, 0); assert.equal(s.di('--rara', 'x').status, 2); assert.equal(s.di('añade').status, 2); assert.equal(s.di('añade', join(s.d, 'no-esta')).status, 1); assert.equal(s.di('añade', join(s.docs, 'lease.txt')).status, 2); assert.equal(s.di('olvida', '/nada').status, 2); assert.equal(s.di('¿?').status, 1);
   chmodSync(s.docs, 0o755);
 });
 

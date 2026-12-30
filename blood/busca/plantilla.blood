@@ -1,0 +1,211 @@
+/// La página de la ventana. Cada frase va en los dos idiomas, `{{español||inglés}}`; `@MARCA@` y `@LLAVE@` se ponen al
+/// darla. Los colores son los de la página principal de Testarudo. Lo que sale de un documento va siempre en letra de
+/// papel, para que se distinga de lo que dice el programa, y siempre como texto, nunca como HTML.
+///
+/// En esta página no puede haber dos llaves seguidas ni dos barras fuera de las frases.
+namespace testarudo.busca
+
+const PLANTILLA: str = r#"<!DOCTYPE html>
+<html lang="{{es||en}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f4fd1'/%3E%3Ccircle cx='14' cy='14' r='6.500' fill='none' stroke='%23fff' stroke-width='3.500'/%3E%3Cpath d='M19 19l6 6' stroke='%23fff' stroke-width='3.500' stroke-linecap='round'/%3E%3C/svg%3E">
+<title>{{Busca en tus documentos||Search your documents}}</title>
+<style nonce="@MARCA@">
+:root { color-scheme: light dark; --fondo: light-dark(#fff, #14161b); --tinta: light-dark(#1a1d24, #eceef2); --floja: light-dark(#555b68, #a7adba); --raya: light-dark(#d8dbe2, #30343f); --borde: light-dark(#868d9b, #6b7382); --plano: light-dark(#f2f4f7, #1d2129); --marca: light-dark(#1f4fd1, #3d6cf0); --enlace: light-dark(#1f4fd1, #9db7ff); --rojo: light-dark(#c4231a, #ff7d72); --rotula: light-dark(#ffe684, #6a5200); --papel: Cambria, Georgia, "Noto Serif", "Liberation Serif", serif; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fondo); color: var(--tinta); font: 1.0625rem/1.55 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+main { width: min(54rem, 100% - 2.5rem); margin-inline: auto; padding-block: clamp(1.75rem, 6vw, 4rem) 4rem; }
+[hidden] { display: none !important; }
+.oido { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+h1 { font: 700 clamp(2.1rem, 6vw, 3.5rem)/1.05 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -.03em; margin: 0; text-wrap: balance; }
+h2 { font: 650 1.4rem/1.25 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -.015em; margin: 0 0 .75rem; text-wrap: balance; }
+h2:focus { outline: none; }
+section, details { margin-top: clamp(2.25rem, 6vw, 3.5rem); }
+p { margin: 0 0 .75rem; max-width: 42rem; }
+ul, ol { padding: 0; margin: 0; list-style: none; }
+.floja { color: var(--floja); }
+.mal { color: var(--rojo); font-weight: 600; margin-top: .75rem; }
+.largo { overflow-wrap: anywhere; }
+button, input { font: inherit; color: inherit; touch-action: manipulation; }
+button { min-height: 2.75rem; padding: .5rem 1rem; border-radius: 9px; border: 1px solid var(--borde); background: var(--fondo); cursor: pointer; text-align: start; }
+button:hover { background: var(--plano); border-color: var(--tinta); }
+button.si { background: var(--marca); border-color: var(--marca); color: #fff; font-weight: 600; }
+button.si:hover { background: color-mix(in srgb, var(--marca) 85%, #000); }
+button.enlace { border: 0; padding: .25rem 0; min-height: 1.75rem; background: none; color: var(--enlace); text-decoration: underline; text-underline-offset: .2em; }
+button.enlace:hover { text-decoration-thickness: 2px; }
+button:disabled, input:disabled { opacity: .55; cursor: default; }
+input { width: 100%; min-height: 2.75rem; padding: .5rem .85rem; background: var(--fondo); border: 2px solid var(--borde); border-radius: 9px; }
+input:hover { border-color: var(--floja); }
+input::placeholder { color: var(--floja); opacity: 1; }
+:focus-visible { outline: 3px solid var(--enlace); outline-offset: 2px; }
+.fila { display: flex; flex-wrap: wrap; gap: .6rem; align-items: stretch; }
+.fila input { flex: 1 1 14rem; width: auto; min-width: 0; }
+label { display: block; font-weight: 600; margin-bottom: .4rem; }
+#busca { margin-top: clamp(1.25rem, 4vw, 2.25rem); }
+#busca input { font-size: clamp(1.15rem, 2.6vw, 1.45rem); min-height: 3.6rem; padding-inline: 1.1rem; border-radius: 12px; }
+#busca button { font-size: 1.125rem; padding-inline: 1.6rem; border-radius: 12px; }
+#busca + p { margin-top: .6rem; }
+#marcha { margin-top: 1.25rem; }
+#marcha p { margin: 0; }
+#marcha progress { display: block; width: min(100%, 20rem); height: .6rem; margin: .4rem 0; accent-color: var(--marca); }
+#lista > li { padding-block: 1.5rem; border-top: 1px solid var(--raya); }
+blockquote { margin: 0 0 .85rem; font: 1.3rem/1.5 var(--papel); overflow-wrap: anywhere; }
+blockquote.otra { font-size: 1.1rem; color: var(--floja); }
+mark { background: var(--rotula); color: inherit; border-radius: 3px; padding-inline: .1em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.otra mark { color: var(--tinta); }
+h3 { font-size: 1.0625rem; margin: 0; overflow-wrap: anywhere; }
+.datos { color: var(--floja); font-size: .9375rem; margin: .1rem 0 .7rem; max-width: none; overflow-wrap: anywhere; }
+#nota { margin-bottom: 1.25rem; }
+.pasos { counter-reset: paso; margin-top: 1.5rem; }
+.pasos > li { counter-increment: paso; position: relative; padding: 0 0 1.75rem 3rem; }
+.pasos > li::before { content: counter(paso); position: absolute; left: 0; top: -.1rem; width: 2rem; height: 2rem; display: grid; place-items: center; border-radius: 50%; background: var(--plano); font-weight: 700; }
+.pasos h2 { font-size: 1.15rem; letter-spacing: 0; margin-bottom: .4rem; }
+#elegidas li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .25rem 1.5rem; padding-block: .6rem; border-top: 1px solid var(--raya); }
+#elegidas li > div { flex: 1 1 18rem; min-width: 0; }
+#usuales { margin-bottom: 1.1rem; }
+#usuales button { max-width: 100%; }
+#usuales small { display: block; font-size: .875rem; color: var(--floja); overflow-wrap: anywhere; }
+#anadir { margin-top: 1rem; }
+#anadir p { margin-top: .5rem; }
+summary { font-weight: 600; cursor: pointer; padding-block: .5rem; border-radius: 4px; }
+#faltan li { padding-block: .6rem; border-top: 1px solid var(--raya); overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 5rem; }
+#faltan li p { margin: 0; max-width: none; }
+#faltan .fila { margin-top: .6rem; }
+.pie { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--raya); color: var(--floja); max-width: none; }
+#aviso { background: var(--plano); border-inline-start: 4px solid var(--rojo); padding: 1rem 1.25rem; margin-top: 1.5rem; border-radius: 0 9px 9px 0; }
+@media (forced-colors: active) { mark { background: Mark; color: MarkText; } button.si { border-width: 2px; } }
+@media (max-width: 30rem) { #busca button { flex: 1; text-align: center; } }
+</style></head><body><main>
+<h1>{{Busca en tus documentos||Search your documents}}</h1>
+<div id="aviso" role="alert" hidden></div>
+<section id="primera" hidden>
+  <p>{{Pregunta con tus palabras y te enseño la frase exacta y en qué archivo está. Todo pasa en este ordenador: no se envía nada, y tus archivos no se tocan.||Ask in your own words and I show you the exact sentence and which file it is in. Everything happens on this computer: nothing is sent, and your files are not touched.}}</p>
+  <ol class="pasos">
+    <li id="paso-1"><h2>{{Elige dónde tienes tus papeles||Choose where you keep your papers}}</h2><p>{{Miro en esa carpeta y en las que tenga dentro. Puedes elegir varias, y quitarlas cuando quieras.||I look in that folder and the ones inside it. You can choose several, and remove them whenever you like.}}</p></li>
+    <li><h2>{{Los leo una vez||I read them once}}</h2><p>{{La primera vez puede tardar unos minutos si hay muchos. Los que parecen guardar contraseñas no los abro.||The first time it may take a few minutes if there are many. I do not open the ones that seem to keep passwords.}}</p></li>
+    <li><h2>{{Pregunta||Ask}}</h2><p>{{Por ejemplo: «¿cuándo caduca el pasaporte?» o «garantía de la lavadora».||For example: “when does my passport expire?” or “washing machine warranty”.}}</p></li>
+  </ol>
+</section>
+<form id="busca" role="search" hidden><label for="q">{{¿Qué buscas?||What are you looking for?}}</label><div class="fila"><input id="q" name="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" maxlength="1000" placeholder="{{¿cuándo caduca el pasaporte?…||when does my passport expire?…}}"><button class="si">{{Buscar||Search}}</button></div></form>
+<div id="marcha" class="floja" hidden><p></p><progress aria-label="{{Documentos leídos||Documents read}}" hidden></progress><button type="button" class="enlace">{{Mirar si ha cambiado algo||Check for changes}}</button></div>
+<section id="resultados" aria-labelledby="titulo" hidden><h2 id="titulo" tabindex="-1"></h2><p id="nota" hidden></p><button type="button" id="otra-vez" hidden>{{Han cambiado tus documentos: buscar otra vez||Your documents have changed: search again}}</button><ol id="lista"></ol><div class="fila"><button type="button" id="mas" hidden>{{Enseñar más||Show more}}</button><button type="button" id="parecidas" hidden>{{Buscar también palabras parecidas||Also search for similar words}}</button></div></section>
+<section id="carpetas" hidden aria-labelledby="t-carpetas"><h2 id="t-carpetas">{{Dónde busco||Where I search}}</h2><ul id="elegidas"></ul><div id="anadir"><p id="tambien" hidden>{{Añadir otra:||Add another:}}</p><div id="usuales" class="fila"></div><form id="otra"><label for="ruta">{{Otra carpeta||Another folder}}</label><div class="fila"><input id="ruta" name="ruta" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="como"><button>{{Buscar ahí||Search there}}</button></div><p id="como" class="floja">{{Escribe o pega la ruta entera. En Windows la copias pulsando la barra de arriba de la carpeta.||Type or paste the whole path. On Windows, click the bar at the top of the folder to copy it.}}</p></form><p id="mal-carpeta" class="mal" role="alert" hidden></p></div></section>
+<details id="faltan" hidden><summary></summary><ul></ul></details>
+<p class="pie">{{Cierra esta pestaña cuando acabes: el programa se cierra solo.||Close this tab when you finish: the program closes by itself.}}</p>
+<p id="dice" class="oido" role="status"></p>
+</main>
+<script nonce="@MARCA@">
+'use strict';
+const $ = (x) => document.querySelector(x), nuevo = (que, mas, ...dentro) => { const e = Object.assign(document.createElement(que), mas); e.append(...dentro); return e; };
+const lengua = document.documentElement.lang, ingles = lengua === 'en', numero = new Intl.NumberFormat(lengua), dia = new Intl.DateTimeFormat(lengua, { dateStyle: 'long' }), momento = new Intl.DateTimeFormat(lengua, { dateStyle: 'medium', timeStyle: 'short' });
+const pagina = Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => n.toString(16)).join('');
+let llave = '@LLAVE@', estado, buscado = null, turno = 0, reloj = 0, fallos = 0, cerrada = false, esperando = false, antes = '';
+// La llave se queda en esta pestaña: en la dirección no se ve, y al recargar sigue valiendo
+if (llave) { sessionStorage.llave = llave; history.replaceState(null, '', '/'); } else llave = sessionStorage.llave ?? '';
+
+const documentos = (n) => (ingles ? `${numero.format(n)} document${n === 1 ? '' : 's'}` : `${numero.format(n)} documento${n === 1 ? '' : 's'}`);
+const comillas = (l) => new Intl.ListFormat(lengua).format(l.map((x) => (ingles ? `“${x}”` : `«${x}»`)));
+const anuncia = (t) => { $('#dice').textContent = ''; setTimeout(() => { $('#dice').textContent = t; }, 60); };
+function pon(donde, t) { const e = $(donde); e.textContent = t ?? ''; e.hidden = !t; }
+
+/** Pide algo al programa. Si ya no está, lo dice y deja la página quieta. */
+async function pide(que, datos = {}) {
+  let r;
+  try { r = await fetch(`/${que}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-busca': llave }, body: JSON.stringify({ ...datos, pagina }) }); } catch { r = null; }
+  if (!r) { if (que !== 'estado') cierra(); else if (++fallos > 1) cierra(); throw new Error('{{El programa se ha cerrado.||The program has closed.}}'); }
+  if (!r.ok) { cierra(); throw new Error('{{Esta página ya no vale.||This page is no longer valid.}}'); }
+  fallos = 0; const x = await r.json(); if (x?.fallo) throw new Error(x.fallo); return x;
+}
+function cierra() {
+  if (cerrada) return; cerrada = true; clearTimeout(reloj); for (const e of document.querySelectorAll('button, input')) e.disabled = true;
+  $('#aviso').replaceChildren(nuevo('p', {}, nuevo('strong', {}, '{{El programa se ha cerrado.||The program has closed.}}')), nuevo('p', {}, '{{Para seguir buscando, ábrelo otra vez como la primera. Esta pestaña ya la puedes cerrar.||To keep searching, open it again as you did before. You can close this tab.}}')); $('#aviso').hidden = false;
+}
+
+/** Las palabras buscadas van en los sitios impares. */
+const frase = (trozos) => trozos.map((t, i) => (i % 2 ? nuevo('mark', {}, t) : t));
+function boton(texto, de, hace, clase = '') {
+  const b = nuevo('button', { type: 'button', className: clase }, texto); if (de) b.setAttribute('aria-label', `${texto}: ${de}`);
+  b.onclick = async () => { b.disabled = true; try { await hace(b); } catch (e) { if (!cerrada) queja(b, e.message); } finally { if (!cerrada) b.disabled = false; } }; return b;
+}
+/** Lo que ha ido mal, justo debajo de donde se ha pulsado. */
+function queja(b, t) { const caja = b.closest('li, section, div'); caja.querySelector(':scope > .mal.suya')?.remove(); const p = nuevo('p', { className: 'mal suya' }, t); p.setAttribute('role', 'alert'); caja.append(p); }
+const abre = (archivo, carpeta) => async (b) => { b.closest('li').querySelector(':scope > .mal.suya')?.remove(); await pide('abre', { archivo, carpeta }); anuncia(carpeta ? '{{Carpeta abierta||Folder opened}}' : '{{Archivo abierto||File opened}}'); };
+const botones = (archivo, nombre) => nuevo('div', { className: 'fila' }, boton('{{Abrir el archivo||Open the file}}', nombre, abre(archivo, false)), boton('{{Abrir su carpeta||Open its folder}}', nombre, abre(archivo, true)));
+
+function uno(d) {
+  const li = nuevo('li'), nombre = nuevo('h3', {}, d.nombre); nombre.translate = false;
+  if (d.cita) li.append(nuevo('blockquote', {}, ...frase(d.cita)));
+  if (d.otra) li.append(nuevo('blockquote', { className: 'otra' }, ...frase(d.otra), d.otro_donde ? ` (${d.otro_donde})` : ''));
+  li.append(nombre, nuevo('p', { className: 'datos' }, [d.donde && d.donde[0].toUpperCase() + d.donde.slice(1), d.fecha && `{{cambiado el||changed on}} ${dia.format(d.fecha * 1000)}`].filter(Boolean).join(', '), nuevo('br'), nuevo('span', { translate: false }, d.carpeta)));
+  if (d.aviso) li.append(nuevo('p', {}, `${d.aviso}.`)); if (d.a_medias) li.append(nuevo('p', { className: 'floja' }, `{{De este solo se ha leído una parte||Only part of this one was read}}: ${d.a_medias}.`));
+  li.append(botones(d.archivo, d.nombre)); return li;
+}
+/** Qué se dice antes de los resultados. */
+function resumen(r) {
+  const n = r.documentos.length, faltan = r.no_estan.length ? `{{En ninguno sale||None of them says}} ${comillas(r.no_estan)}.` : '', corregido = r.adivinadas.length ? `${comillas(r.adivinadas)} {{no sale escrito así: he buscado lo que más se le parece.||is not written that way: I looked for the closest spelling.}}` : '';
+  if (r.parecido) return ['{{No lo encuentro en tus documentos||I cannot find it in your documents}}', `${faltan} {{Por si querías decir otra cosa, esto lleva palabras que se parecen:||In case you meant something else, this has words that look similar:}}`];
+  if (!n) return ['{{No lo encuentro en tus documentos||I cannot find it in your documents}}', `${faltan} {{Prueba con otras palabras, como las que pondría en el papel.||Try other words, like the ones the paper would use.}}`];
+  if (!r.claro) return ['{{No lo encuentro en tus documentos||I cannot find it in your documents}}', `${faltan} {{Lo que más se acerca es esto:||This is the closest:}}`];
+  return [`{{Está en||Found in}} ${documentos(n)}${n < buscado.cuantos ? '' : ' {{o más||or more}}'}`, [faltan && `${faltan} {{De lo demás hay esto.||About the rest there is this.}}`, corregido].filter(Boolean).join(' ')];
+}
+async function busca(pregunta, mas = {}) {
+  const yo = ++turno, tarda = setTimeout(() => anuncia('{{Buscando…||Searching…}}'), 500); buscado = { pregunta, cuantos: 5, ...mas }; $('#resultados').setAttribute('aria-busy', 'true');
+  try {
+    const r = await pide('busca', buscado); if (yo !== turno) return;
+    $('#otra-vez').hidden = true; $('#resultados').hidden = false;
+    if (r.sin_indice) { esperando = true; pon('#titulo', '{{Todavía estoy leyendo tus documentos||I am still reading your documents}}'); pon('#nota', '{{En cuanto acabe te enseño lo que hay.||As soon as I finish I will show you what there is.}}'); $('#lista').replaceChildren(); $('#mas').hidden = $('#parecidas').hidden = true; $('#titulo').focus(); mira(); return; }
+    esperando = false; const [titulo, nota] = resumen(r); pon('#titulo', titulo); pon('#nota', nota.trim()); $('#lista').replaceChildren(...r.documentos.map(uno));
+    $('#mas').hidden = r.documentos.length < buscado.cuantos; $('#parecidas').hidden = !(r.claro && r.hay_parecidas);
+    if (mas.cuantos) $(`#lista > li:nth-child(${Math.min(6, r.documentos.length)}) button`)?.focus(); else $('#titulo').focus();
+  } catch (e) { if (yo === turno && !cerrada) { $('#resultados').hidden = false; pon('#titulo', '{{La búsqueda no ha salido||The search did not work}}'); pon('#nota', e.message); $('#lista').replaceChildren(); $('#titulo').focus(); } } finally { clearTimeout(tarda); $('#resultados').removeAttribute('aria-busy'); }
+}
+
+/** Cómo va lo de ponerse al día, en una frase. */
+function dicho(e) {
+  const m = e.marcha, cuando = e.cuando ? momento.format(e.cuando * 1000) : '';
+  if (m.que === 'va') return m.de ? `{{Leyendo||Reading}} ${numero.format(m.van)} {{de||of}} ${numero.format(m.de)}… {{Ya puedes buscar en los que están leídos.||You can already search in the ones that are read.}}` : '{{Mirando qué ha cambiado en tus carpetas…||Looking for changes in your folders…}}';
+  if (m.que === 'cortado') return '{{No he acabado de ponerme al día. Lo que ya había leído sigue valiendo.||I did not finish updating. What I had already read is still valid.}}';
+  const l = [`{{Al día||Up to date}}${cuando ? `, ${cuando}` : ''}.`]; if (m.nuevos) l.push(`{{Leídos ahora||Read just now}}: ${numero.format(m.nuevos)}.`); if (m.quitados) l.push(`{{Ya no están||No longer there}}: ${numero.format(m.quitados)}.`);
+  if (m.secretos) l.push(`{{Sin abrir, porque parecen guardar contraseñas||Not opened, because they seem to keep passwords}}: ${numero.format(m.secretos)}.`); if (m.cerradas) l.push(`{{Carpetas en las que no he podido entrar||Folders I could not open}}: ${numero.format(m.cerradas)}.`); return l.join(' ');
+}
+function pinta(e) {
+  const era = estado; estado = e; const hay = e.carpetas.length > 0, va = hay && e.marcha.que === 'va';
+  $('#primera').hidden = hay; $('#busca').hidden = $('#carpetas').hidden = !hay; $('#marcha').hidden = !hay;
+  if (hay) { if (!$('#carpetas').contains($('#anadir'))) $('#carpetas').append($('#anadir')); } else { $('#paso-1').append($('#anadir')); $('#resultados').hidden = true; buscado = null; }
+  $('#tambien').hidden = !(hay && e.usuales.length); $('#ruta').placeholder = `${e.ejemplo}…`; $('#marcha p').textContent = dicho(e); const barra = $('#marcha progress'); barra.hidden = !(va && e.marcha.de); if (!barra.hidden) { barra.max = e.marcha.de; barra.value = e.marcha.van; } $('#marcha button').hidden = va;
+  // Solo se vuelve a pintar lo que cambia: si no, se perdería el sitio en el que está el teclado
+  const lista = JSON.stringify([e.carpetas, e.usuales]);
+  if (lista !== antes) {
+    antes = lista;
+    $('#elegidas').replaceChildren(...e.carpetas.map((c) => nuevo('li', {}, nuevo('div', { className: 'largo' }, c.ruta, nuevo('div', { className: 'floja' }, c.esta ? documentos(c.documentos) : '{{Ahora mismo no está: puede que sea de un disco sin conectar.||It is not there right now: it may be on a disk that is not connected.}}')), boton('{{Dejar de buscar aquí||Stop searching here}}', c.ruta, async () => { pinta(await pide('olvida', { carpeta: c.ruta })); mira(); if (!estado.usuales.some((u) => u.ruta === c.ruta)) $('#ruta').value = c.ruta; anuncia('{{Quitada. Tus archivos siguen donde estaban.||Removed. Your files are still where they were.}}'); ($('#carpetas').hidden ? $('#usuales button') ?? $('#ruta') : $('#t-carpetas')).focus(); }, 'enlace'))));
+    $('#usuales').replaceChildren(...e.usuales.map((u) => boton(nuevo('span', {}, u.nombre, nuevo('small', {}, u.ruta)), '', () => anade(u.ruta))));
+  }
+  const sin = e.carpetas.reduce((n, c) => n + c.sin_leer, 0); $('#faltan').hidden = !sin; $('#faltan summary').textContent = `{{Lo que no he podido leer, y por qué||What I could not read, and why}} (${numero.format(sin)})`;
+  if (era?.marcha.que === 'va' && !va && hay) { anuncia(dicho(e)); if ($('#faltan').open) abre_faltan(); if (esperando && buscado) busca(buscado.pregunta); else if (buscado && (e.marcha.nuevos + e.marcha.quitados)) $('#otra-vez').hidden = false; }
+}
+async function anade(carpeta) {
+  pon('#mal-carpeta', '');
+  try { const primera = !estado.carpetas.length; pinta(await pide('anade', { carpeta })); $('#ruta').value = ''; anuncia('{{Añadida. Estoy leyendo lo que hay.||Added. I am reading what is there.}}'); if (primera) $('#q').focus(); mira(); return true; } catch (e) { if (!cerrada) pon('#mal-carpeta', e.message); return false; }
+}
+/** Pregunta cómo va todo: cada segundo mientras lee y, si no, de vez en cuando, para que se sepa que la página sigue abierta. */
+async function mira(que = 'estado') {
+  clearTimeout(reloj); if (cerrada) return;
+  try { pinta(await pide(que)); } catch { /* si se ha cerrado, ya lo dice la página */ }
+  clearTimeout(reloj); if (!cerrada) reloj = setTimeout(mira, estado?.carpetas.length && estado.marcha.que === 'va' ? 1000 : fallos ? 2000 : 20000);
+}
+async function abre_faltan() {
+  try { const { lista } = await pide('sin-leer'); $('#faltan ul').replaceChildren(...lista.map((x) => nuevo('li', {}, nuevo('p', {}, x.archivo), nuevo('p', { className: 'floja' }, x.porque), botones(x.archivo, x.archivo)))); } catch { /* ya lo dice la página */ }
+}
+$('#busca').onsubmit = (e) => { e.preventDefault(); const t = $('#q').value.trim(); if (t) busca(t); else $('#q').focus(); };
+$('#otra').onsubmit = async (e) => { e.preventDefault(); if (!await anade($('#ruta').value)) $('#ruta').focus(); };
+$('#mas').onclick = () => busca(buscado.pregunta, { ...buscado, cuantos: 20 });
+$('#parecidas').onclick = () => busca(buscado.pregunta, { parecidas: true });
+$('#otra-vez').onclick = () => busca(buscado.pregunta);
+$('#marcha button').onclick = () => { anuncia('{{Mirando qué ha cambiado…||Looking for changes…}}'); mira('al-dia'); };
+$('#faltan').ontoggle = () => { if ($('#faltan').open) abre_faltan(); };
+// Al volver a la página después de un rato, se pone al día sola
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; const viejo = estado?.carpetas.length && estado.marcha.que !== 'va' && Date.now() / 1000 - estado.cuando > 600; mira(viejo ? 'al-dia' : 'estado'); });
+addEventListener('pagehide', () => { if (!cerrada && llave) fetch('/adios', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', 'x-busca': llave }, body: JSON.stringify({ pagina }) }).catch(() => {}); });
+addEventListener('pageshow', (e) => { if (e.persisted) mira(); });
+if (llave) mira().then(() => { if (!$('#busca').hidden) $('#q').focus(); }); else { cerrada = true; $('#aviso').append(nuevo('p', {}, '{{Esta página solo se abre desde el programa. Ábrelo otra vez.||This page only opens from the program. Open it again.}}')); $('#aviso').hidden = false; }
+</script></body></html>
+"#

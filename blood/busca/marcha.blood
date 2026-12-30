@@ -1,0 +1,79 @@
+/// Ponerse al día por detrás, sin hacer esperar a quien está buscando, y saber desde la ventana cómo va.
+namespace testarudo.busca
+
+/// Cómo va lo de ponerse al día. Lo escribe quien lo hace, en `marcha.json`, y lo lee la ventana.
+@derive(Copy)
+priv enum Marcha {
+    Nunca,
+    Va { van: u64, de: u64 },
+    Hecho { nuevos: u64, quitados: u64, secretos: u64, cerradas: u64 },
+    /// Se ha parado a la mitad.
+    Cortado,
+}
+
+/// Si pasa este rato sin que se mueva, se mira si de verdad hay alguien haciéndolo.
+const QUIETO: i64 = 5_000_000_000
+
+/// Deja escrito por dónde va. Si no se puede, no pasa nada: solo es para contarlo.
+priv fn escribe_marcha(mia: str, l: [(str, u64)]) needs { std.sys.Fs } {
+    let o = std.json.object()
+    for (k, n) in l { testarudo.js.pon(mut o, k, std.json.Value.from_u64(n)) }
+    if (try std.sys.Fs.write(en_casa(mia, "marcha.json"), std.bytes.of_str(o.finish().encode()))) is .Err(_) { return }
+}
+
+priv fn dice_por_donde_va(mia: str, van: u64, de: u64) needs { std.sys.Fs } { escribe_marcha(mia, [("van", van), ("de", de)]) }
+
+priv fn dice_que_ha_acabado(mia: str, c: Cambios) needs { std.sys.Fs } {
+    escribe_marcha(mia, [("hecho", 1), ("nuevos", c.nuevos), ("quitados", c.quitados), ("secretos", c.secretos), ("cerradas", c.cerradas)])
+}
+
+priv fn como_va(mia: str) -> Marcha needs { std.sys.Clock, std.sys.Fs } {
+    let f = en_casa(mia, "marcha.json")
+    let v = testarudo.datos.lee_json(testarudo.datos.lee_texto(f) ?? return .Nunca) ?? testarudo.js.indefinido()
+    if numero_en(v, "hecho") == 1 { return .Hecho { nuevos: numero_en(v, "nuevos"), quitados: numero_en(v, "quitados"), secretos: numero_en(v, "secretos"), cerradas: numero_en(v, "cerradas") } }
+    let s = try std.sys.Fs.lstat(f)
+    if s is .Ok(x) && std.sys.Clock.wall().ns - x.modified.ns > QUIETO && nadie_lo_hace(mia) { return .Cortado }
+    .Va { van: numero_en(v, "van"), de: numero_en(v, "de") }
+}
+
+/// El que se está poniendo al día tiene el cerrojo. Si está libre, no hay nadie.
+priv fn nadie_lo_hace(mia: str) -> bool needs { std.sys.Fs } {
+    let suyo = std.sys.Fs.try_lock_path(en_casa(mia, "cerrojo")) catch { std.sys.IoError { .. } => return false }
+    let .Some(c) = move suyo else { return false }
+    std.sys.Fs.Lock.release(move c)
+    true
+}
+
+/// Empieza a ponerse al día en otro proceso, que sigue aunque se cierre la ventana. Dice si ha podido.
+priv fn empieza_a_ponerse_al_dia(mia: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    dice_por_donde_va(mia, 0, 0)
+    let yo = std.sys.Process.self_path() catch { std.sys.IoError { .. } => return false }
+    let orden = std.sys.command(yo)
+    orden.args = ["--al-dia"]
+    suelta(orden)
+}
+
+/// Lanza un programa y no lo espera. Dice si ha arrancado.
+priv fn suelta(orden: std.sys.Command) -> bool needs { std.sys.Process } {
+    let como = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+    let hijo = std.sys.spawn_io(orden, como) catch { std.sys.IoError { .. } => return false }
+    let r = hijo.detach()
+    if move r is .Err(e) {
+        let std.sys.IoDetachError { child, .. } = move e
+        child.abort()
+        return false
+    }
+    true
+}
+
+/// `busca --al-dia`: lo que se lanza por detrás. Si ya hay otro, espera a que acabe: puede haber una carpeta nueva.
+const ESPERA_AL_OTRO: i64 = 1800
+priv fn al_dia_aparte(i: Idioma, mia: str) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let suyo = std.sys.Fs.lock_path_within(en_casa(mia, "cerrojo"), std.time.seconds(ESPERA_AL_OTRO))?
+    dice_por_donde_va(mia, 0, 0)
+    let r = try trabaja_vigilado(i, mia, true)
+    // Si ha acabado bien, ya lo ha escrito él
+    if !(r is .Ok(0)) { escribe_marcha(mia, [("hecho", 0)]) }
+    std.sys.Fs.Lock.release(move suyo)
+    r?
+}

@@ -7,7 +7,7 @@ pub enum Lugar { Entero, Linea(u64), Parrafo(u64), Fila(u64), Pagina(u64) }
 
 /// Por qué no se ha podido leer un archivo, o solo se ha leído una parte. El número es el que se guarda en el índice.
 @derive(Copy, Eq, Show)
-pub enum Porque { Nada, Grande, Roto, ConLlave, SinTexto, LetrasRaras, NoSeLeerlo, SinPermiso, SeCuelga }
+pub enum Porque { Nada, Grande, Roto, ConLlave, SinTexto, LetrasRaras, NoSeLeerlo, SinPermiso, SeCuelga, EnLaNube }
 
 pub struct Trozo {
     pub texto: str,
@@ -141,9 +141,9 @@ priv fn guarda_secreto(antes: [u8]) -> bool {
 }
 
 priv fn codigo_de(p: Porque) -> u8 {
-    match p { .Nada => 0, .Grande => 1, .Roto => 2, .ConLlave => 3, .SinTexto => 4, .LetrasRaras => 5, .NoSeLeerlo => 6, .SinPermiso => 7, .SeCuelga => 8 }
+    match p { .Nada => 0, .Grande => 1, .Roto => 2, .ConLlave => 3, .SinTexto => 4, .LetrasRaras => 5, .NoSeLeerlo => 6, .SinPermiso => 7, .SeCuelga => 8, .EnLaNube => 9 }
 }
 
 priv fn porque_de(n: u8) -> Porque {
-    match n { 0 => .Nada, 1 => .Grande, 3 => .ConLlave, 4 => .SinTexto, 5 => .LetrasRaras, 6 => .NoSeLeerlo, 7 => .SinPermiso, 8 => .SeCuelga, _ => .Roto }
+    match n { 0 => .Nada, 1 => .Grande, 3 => .ConLlave, 4 => .SinTexto, 5 => .LetrasRaras, 6 => .NoSeLeerlo, 7 => .SinPermiso, 8 => .SeCuelga, 9 => .EnLaNube, _ => .Roto }
 }
