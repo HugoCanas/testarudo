@@ -171,7 +171,7 @@ function pinta(e) {
   const era = estado; estado = e; const hay = e.carpetas.length > 0, va = hay && e.marcha.que === 'va';
   $('#primera').hidden = hay; $('#busca').hidden = $('#carpetas').hidden = !hay; $('#marcha').hidden = !hay;
   if (hay) { if (!$('#carpetas').contains($('#anadir'))) $('#carpetas').append($('#anadir')); } else { $('#paso-1').append($('#anadir')); $('#resultados').hidden = true; buscado = null; }
-  $('#tambien').hidden = !hay || !e.usuales.length; $('#ruta').placeholder = `${e.ejemplo}…`; $('#marcha p').textContent = dicho(e); const barra = $('#marcha progress'); barra.hidden = !(va && e.marcha.de); if (!barra.hidden) { barra.max = e.marcha.de; barra.value = e.marcha.van; } $('#marcha button').hidden = va;
+  $('#tambien').hidden = !(hay && e.usuales.length); $('#ruta').placeholder = `${e.ejemplo}…`; $('#marcha p').textContent = dicho(e); const barra = $('#marcha progress'); barra.hidden = !(va && e.marcha.de); if (!barra.hidden) { barra.max = e.marcha.de; barra.value = e.marcha.van; } $('#marcha button').hidden = va;
   // Solo se vuelve a pintar lo que cambia: si no, se perdería el sitio en el que está el teclado
   const lista = JSON.stringify([e.carpetas, e.usuales]);
   if (lista !== antes) {
