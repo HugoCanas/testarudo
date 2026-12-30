@@ -1,0 +1,61 @@
+/// La llave de la persona y lo que se hace con ella. Es la parte de servidor.mjs que no abre ninguna página.
+/// `mio` es siempre la carpeta de las cosas de la persona.
+namespace testarudo.servidor
+
+const LARGO_LLAVE: u64 = 43
+
+/// Si tiene forma de llave: 43 letras, cifras, `-` o `_`.
+priv fn es_llave(t: str) -> bool {
+    for c: u32 in t.chars() {
+        if c != '-' && !testarudo.js.es_de_palabra(c) { return false }
+    }
+    t.len() == LARGO_LLAVE
+}
+
+/// La que ya está guardada. Si no hay, o no se entiende, `.None`.
+pub fn llave_guardada(mio: str) -> Option<str> needs { std.sys.Fs } {
+    let t = testarudo.datos.lee_texto(archivo_de(mio))?
+    if es_llave(t) { .Some(t) } else { .None }
+}
+
+priv fn archivo_de(mio: str) -> str { testarudo.datos.dentro_de(mio, "llave") }
+
+/// La llave de la persona. No sale de su archivo: lo que se enseña son cosas hechas con ella. Es siempre la
+/// misma, para que la página abierta siga valiendo al volver a abrir Testarudo.
+pub fn llave(mio: str) -> str needs { std.sys.Fs, std.sys.Random } fails { std.sys.IoError, std.os.Errno } {
+    if llave_guardada(mio) is .Some(hay) { return hay }
+    testarudo.datos.carpeta_privada(mio)?
+    let f = archivo_de(mio)
+    testarudo.datos.borra(f)? // la que había no se entiende
+    let nueva = std.enc.base64_str(std.sys.Random.bytes(32)?, .UrlNoPad)
+    try { testarudo.datos.escribe_privado(f, nueva)? } catch {
+        // la acaba de poner otro Testarudo
+        std.sys.IoError { path, kind } => return llave_guardada(mio) ?? fail std.sys.IoError { path, kind },
+    }
+    nueva
+}
+
+/// Con esto se sabe si el que contesta en ese puerto tiene la misma llave, sin enseñársela. El puerto va
+/// dentro: así no vale lo que conteste el Testarudo de al lado y otro programa traiga aquí.
+pub fn firma(llave: str, reto: str, puerto: str) -> str {
+    let m = std.crypto.HmacSha256.new(llave)
+    m.update("$reto $puerto")
+    std.enc.base64_str(m.finish(), .UrlNoPad)
+}
+
+/// Lo que va en la dirección de la página: sin ello no contesta a otra persona que use el mismo ordenador.
+/// Cada puerto tiene el suyo: el que se escape de uno no abre los demás.
+pub fn llave_de(llave: str, puerto: str) -> str { firma(llave, "página", puerto) }
+
+/// Lo que hay que abrir para entrar en la página. En Linux y en Mac cualquiera ve con qué se ha abierto cada
+/// programa, así que va un archivo que solo puede leer la persona y que lleva a ella.
+pub fn entrada(mio: str, url: str, sistema: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    if sistema == "win32" { return url.clone() }
+    let f = testarudo.datos.dentro_de(mio, "abre.html")
+    testarudo.datos.carpeta_privada(mio)?
+    testarudo.datos.borra(f)?
+    let cabeza = "<!DOCTYPE html><meta charset=\"utf-8\"><title>Testarudo</title>"
+    let salta = "<meta http-equiv=\"refresh\" content=\"0;url=$url\">"
+    testarudo.datos.escribe_privado(f, "$cabeza$salta<a href=\"$url\">Testarudo</a>")?
+    f
+}

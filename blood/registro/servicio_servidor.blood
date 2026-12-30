@@ -1,0 +1,99 @@
+/// Las funciones de servidor/ y reloj/ que se comparan con las de JavaScript.
+namespace testarudo.registro
+
+/// La carpeta de las cosas de la persona que ha preparado iguales.mjs.
+priv fn mio() -> str needs { std.sys.Env } { std.sys.Env.var_non_empty("TESTARUDO_MIO") ?? "" }
+
+/// Un fallo al leer o escribir es un fallo de la prueba, no del módulo.
+priv fn no_se_puede(e: std.sys.IoError) -> testarudo.js.MalPedido {
+    testarudo.js.MalPedido { que: "no he podido con ${e.path}: ${e.kind}" }
+}
+
+priv fn de_servidor(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Env, std.sys.Fs }
+    fails { testarudo.js.MalPedido } {
+    let suya = mio()
+    match f {
+        // La llave la pone la prueba; el primer argumento es lo que hay en su archivo
+        "servidor.firma" => {
+            let llave = testarudo.js.texto_en(a, 0)?
+            let reto = testarudo.js.texto_en(a, 1)?
+            .Some(testarudo.js.de_texto(testarudo.servidor.firma(llave, reto, testarudo.js.texto_en(a, 2)?)))
+        },
+        "servidor.llaveDe" => {
+            let llave = testarudo.js.texto_en(a, 0)?
+            .Some(testarudo.js.de_texto(testarudo.servidor.llave_de(llave, testarudo.js.texto_en(a, 1)?)))
+        },
+        "servidor.guardada" => {
+            let llave = testarudo.js.texto_en(a, 0)?
+            let hay = con_llave(suya, llave) catch { e => fail no_se_puede(e) }
+            .Some(testarudo.js.de_logico(hay))
+        },
+        "servidor.entrada" => {
+            let url = testarudo.js.texto_en(a, 0)?
+            let sistema = testarudo.js.texto_en(a, 1)?
+            let r = lo_que_abre(suya, url, sistema) catch { e => fail no_se_puede(e) }
+            .Some(testarudo.js.de_lista(move r))
+        },
+        _ => .None,
+    }
+}
+
+/// Si esa llave, puesta en su archivo, se da por buena.
+priv fn con_llave(suya: str, llave: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let f = testarudo.datos.dentro_de(suya, "llave")
+    testarudo.datos.carpeta_privada(suya)?
+    testarudo.datos.borra(f)?
+    testarudo.datos.escribe_privado(f, llave)?
+    let vale = testarudo.servidor.llave_guardada(suya) is .Some(_)
+    testarudo.datos.borra(f)?
+    vale
+}
+
+/// Lo que devuelve `entrada`, lo que pone en el archivo y sus permisos.
+priv fn lo_que_abre(suya: str, url: str, sistema: str) -> Vec<std.json.Value>
+    needs { std.sys.Fs }
+    fails { std.sys.IoError } {
+    let f = testarudo.servidor.entrada(suya, url, sistema)?
+    if sistema == "win32" { return [testarudo.js.de_texto(f)] }
+    let e = std.sys.Fs.stat(f)?
+    let permisos = std.json.Value.from_u64(e.mode.to_u64() & 0o777)
+    let r = [testarudo.js.de_texto(f), testarudo.datos.o_nada(testarudo.datos.lee_texto(f)), permisos]
+    testarudo.datos.borra(f)?
+    r
+}
+
+/// Los argumentos son el sistema, la carpeta de lo que se hace, el Node, avisame.mjs, la casa, los ajustes
+/// y el número de la persona.
+priv fn de_reloj(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
+    let carpeta = testarudo.js.texto_en(a, 1)?
+    let s = testarudo.reloj.Sitio {
+        sistema: testarudo.js.texto_en(a, 0)?,
+        casa: testarudo.js.texto_en(a, 4)?,
+        ajustes: testarudo.js.texto_en(a, 5)?,
+        usuario: testarudo.js.entero_en(a, 6)?.to_u64(),
+    }
+    let que = testarudo.reloj.orden(testarudo.js.texto_en(a, 2)?, testarudo.js.texto_en(a, 3)?, "es", carpeta)
+    match f {
+        "reloj.orden" => .Some(testarudo.js.de_textos(que)),
+        "reloj.pon" => .Some(en_valor(testarudo.reloj.pon(s, que))),
+        "reloj.quita" => .Some(en_valor(testarudo.reloj.quita(s))),
+        _ => .None,
+    }
+}
+
+priv fn en_valor(p: Option<testarudo.reloj.Plan>) -> std.json.Value {
+    let .Some(plan) = p else { return testarudo.js.indefinido() }
+    let o = std.json.object()
+    let archivos = [testarudo.js.de_textos([x.ruta.clone(), x.texto.clone()]) for x in plan.escribe]
+    let ordenes: Vec<std.json.Value> = []
+    for x in plan.ejecuta {
+        let l: Vec<str> = [x.programa.clone()]
+        for c in x.con { l.push(c.clone()) }
+        ordenes.push(testarudo.js.de_textos(l))
+    }
+    testarudo.js.pon(mut o, "escribe", testarudo.js.de_lista(move archivos))
+    testarudo.js.pon(mut o, "ejecuta", testarudo.js.de_lista(move ordenes))
+    testarudo.js.pon(mut o, "borra", testarudo.js.de_textos(plan.borra))
+    o.finish()
+}
