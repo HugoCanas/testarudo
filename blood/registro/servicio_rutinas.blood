@@ -15,7 +15,7 @@ priv fn de_rutinas(f: str, a: std.json.Value) -> Option<std.json.Value>
         },
         "rutinas.siguiente" => {
             let z = testarudo.js.zona_de_aqui()
-            let .Some(v) = la_vez_de(dato_en(a, 0), z) else { return .Some(testarudo.js.indefinido()) }
+            let .Some(v) = testarudo.rutinas.vez_de(dato_en(a, 0), z) else { return .Some(testarudo.js.indefinido()) }
             match testarudo.rutinas.siguiente(v, z, testarudo.js.entero_en(a, 1)?) {
                 .Some(n) => .Some(std.json.Value.from_i64(n)),
                 .None => .Some(testarudo.js.indefinido()),
@@ -23,7 +23,7 @@ priv fn de_rutinas(f: str, a: std.json.Value) -> Option<std.json.Value>
         },
         "rutinas.diceCuando" => {
             let z = testarudo.js.zona_de_aqui()
-            let .Some(v) = la_vez_de(dato_en(a, 0), z) else { return .Some(testarudo.js.indefinido()) }
+            let .Some(v) = testarudo.rutinas.vez_de(dato_en(a, 0), z) else { return .Some(testarudo.js.indefinido()) }
             .Some(testarudo.js.de_texto(testarudo.rutinas.dice_cuando(v, z)))
         },
         "rutinas.loNuevo" => {
@@ -57,15 +57,4 @@ priv fn lo_dicho(d: testarudo.rutinas.Dicho) -> std.json.Value {
     }
     testarudo.js.pon(mut o, "que", testarudo.js.de_texto(d.que))
     o.finish()
-}
-
-priv fn la_vez_de(v: std.json.Value, z: time.TimeZone) -> Option<testarudo.rutinas.Vez> {
-    if testarudo.datos.texto_de(v, "una") is .Some(una) {
-        return .Some(.Una { momento: testarudo.js.lee_fecha(z, una)? })
-    }
-    if testarudo.datos.numero_de(v, "cada") is .Some(minutos) { return .Some(.Cada { minutos }) }
-    .Some(.Dias {
-        hora: testarudo.datos.texto_de(v, "hora") ?? "",
-        dias: [x.as_f64() ?? -1.0 for x in testarudo.datos.lista_de(v, "dias")],
-    })
 }

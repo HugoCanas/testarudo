@@ -45,7 +45,7 @@ priv fn un_paso(p: std.json.Value) -> std.json.Value
         "rutinas" => testarudo.js.de_lista(testarudo.rutinas.rutinas(mio())),
         "quitaRutina" => testarudo.js.de_logico(testarudo.rutinas.quita_rutina(mio(), testarudo.js.texto_en(p, 1)?)),
         "nuevaRutina" => {
-            let r = testarudo.rutinas.nueva_rutina(mio(), la_pedida(dato_en(p, 2)), testarudo.js.entero_en(p, 1)?)?
+            let r = testarudo.rutinas.nueva_rutina(mio(), testarudo.rutinas.pedida_de(dato_en(p, 2)), testarudo.js.entero_en(p, 1)?)?
             testarudo.js.de_lista([r.x.clone(), testarudo.js.de_texto(r.dice)])
         },
         "apunta" => {
@@ -59,23 +59,5 @@ priv fn un_paso(p: std.json.Value) -> std.json.Value
             testarudo.js.indefinido()
         },
         _ => fail testarudo.js.MalPedido { que: "no sé hacer «$que»" },
-    }
-}
-
-/// En JavaScript, `cada: 0` y `una: ''` son como no decirlos.
-priv fn la_pedida(v: std.json.Value) -> testarudo.rutinas.Pedida {
-    let cada = testarudo.datos.numero_de(v, "cada")
-    if cada == .Some(0.0) { cada = .None }
-    let una = testarudo.datos.texto_de(v, "una")
-    if una == .Some("") { una = .None }
-    testarudo.rutinas.Pedida {
-        que: testarudo.datos.texto_de(v, "que") ?? "",
-        suyo: testarudo.datos.texto_de(v, "suyo"),
-        guia: testarudo.datos.texto_de(v, "guia"),
-        valores: testarudo.datos.copia_de(v, "valores"),
-        hora: testarudo.datos.texto_de(v, "hora") ?? "",
-        dias: [x.as_f64() ?? -1.0 for x in testarudo.datos.lista_de(v, "dias")],
-        cada,
-        una,
     }
 }
