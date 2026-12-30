@@ -1,0 +1,154 @@
+/// Lo de dentro de unos corchetes. Con la `u` es una lista de letras y tramos; con la `v` además hay letras que
+/// no pueden ir sueltas, y clases dentro de otras que se pueden restar (`--`) o cruzar (`&&`).
+namespace testarudo.patron
+
+/// Más corchetes unos dentro de otros no los pone nadie.
+const LO_MAS_HONDO: u64 = 200
+
+/// Una clase entera, desde su corchete. Dice si puede llevar palabras, como con `\q{abc}`: esas no se pueden negar.
+priv fn lee_clase(mut l: Lector, hondo: u64) -> bool fails { Mal } {
+    if hondo > LO_MAS_HONDO { fail Mal {} }
+    l.at += 1
+    let negada = ve(l, 0) == '^'
+    if negada { l.at += 1 }
+    let con_palabras = if l.conjuntos {
+        lee_conjuntos(mut l, hondo)?
+    } else {
+        lee_tramos(mut l)?
+        false
+    }
+    pasa(mut l, ']')?
+    if negada && con_palabras { fail Mal {} }
+    con_palabras
+}
+
+/// Lo que se ha leído dentro de una clase de la `v`.
+@derive(Copy, Eq)
+priv enum Pieza { Letra, Tramo, Palabras }
+
+/// Con la `u`: letras sueltas y tramos `a-z`.
+priv fn lee_tramos(mut l: Lector) fails { Mal } {
+    while !acaba(l) && ve(l, 0) != ']' {
+        let desde = lee_suelta(mut l)?
+        if ve(l, 0) != '-' || ve(l, 1) == ']' || l.at + 1 >= l.letras.len() { continue }
+        l.at += 1
+        mira_tramo(desde, lee_suelta(mut l)?)?
+    }
+}
+
+/// Un tramo va de una letra a otra que esté detrás. `.None` es algo como `\d`, que no es una letra.
+priv fn mira_tramo(desde: Option<u32>, hasta: Option<u32>) fails { Mal } {
+    let .Some(a) = desde else { fail Mal {} }
+    let .Some(b) = hasta else { fail Mal {} }
+    if a > b { fail Mal {} }
+}
+
+/// Una letra de dentro de una clase, con la `u`.
+priv fn lee_suelta(mut l: Lector) -> Option<u32> fails { Mal } {
+    let c = ve(l, 0)
+    if c != '\\' {
+        l.at += 1
+        return .Some(c)
+    }
+    if ve(l, 1) == '-' || ve(l, 1) == 'b' {
+        l.at += 2
+        return .Some(if ve_atras(l) == 'b' { 8 } else { '-' })
+    }
+    if lee_juego(mut l)? { return .None }
+    .Some(lee_letra_con_barra(mut l)?)
+}
+
+/// La letra que se acaba de pasar.
+priv fn ve_atras(l: Lector) -> u32 { l.letras[l.at - 1] }
+
+/// Con la `v`: todo junto, todo restado o todo cruzado, sin mezclar. Dice si puede llevar palabras.
+priv fn lee_conjuntos(mut l: Lector, hondo: u64) -> bool fails { Mal } {
+    let trozos: u64 = 0
+    let signo: u32 = 0
+    let con_palabras = false
+    while !acaba(l) && ve(l, 0) != ']' {
+        if trozos > 0 {
+            let este = lee_signo(mut l)
+            if trozos > 1 && este != signo { fail Mal {} }
+            signo = este
+        }
+        let pieza = lee_conjunto(mut l, hondo)?
+        // Un tramo no se puede restar ni cruzar
+        if pieza == .Tramo && (signo != 0 || es_signo(l)) { fail Mal {} }
+        let suyas = pieza == .Palabras
+        con_palabras = if trozos == 0 {
+            suyas
+        } else if signo == '-' {
+            con_palabras
+        } else if signo == '&' {
+            con_palabras && suyas
+        } else {
+            con_palabras || suyas
+        }
+        trozos += 1
+    }
+    con_palabras
+}
+
+/// Si lo siguiente es `--` o `&&`.
+priv fn es_signo(l: Lector) -> bool { (ve(l, 0) == '-' || ve(l, 0) == '&') && ve(l, 0) == ve(l, 1) }
+
+/// Pasa un `--` o un `&&` y dice cuál. Si no hay ninguno, 0.
+priv fn lee_signo(mut l: Lector) -> u32 {
+    if !es_signo(l) { return 0 }
+    l.at += 2
+    ve_atras(l)
+}
+
+/// Una letra, un tramo, otra clase o `\q{abc|d}`, y qué era.
+priv fn lee_conjunto(mut l: Lector, hondo: u64) -> Pieza fails { Mal } {
+    let c = ve(l, 0)
+    if c == '[' { return if lee_clase(mut l, hondo + 1)? { .Palabras } else { .Letra } }
+    if c == '\\' && ve(l, 1) == 'q' { return if lee_palabras(mut l)? { .Palabras } else { .Letra } }
+    if c == '\\' && lee_juego(mut l)? { return .Letra }
+    let desde = lee_de_conjunto(mut l)?
+    if ve(l, 0) != '-' || ve(l, 1) == '-' { return .Letra }
+    l.at += 1
+    mira_tramo(.Some(desde), .Some(lee_de_conjunto(mut l)?))?
+    .Tramo
+}
+
+/// Una letra de dentro de una clase, con la `v`.
+priv fn lee_de_conjunto(mut l: Lector) -> u32 fails { Mal } {
+    let c = ve(l, 0)
+    if acaba(l) { fail Mal {} }
+    if c == '\\' {
+        let que = ve(l, 1)
+        if que == 'b' || esta_en(que, "&-!#%,:;<=>@`~") {
+            l.at += 2
+            return if que == 'b' { 8 } else { que }
+        }
+        return lee_letra_con_barra(mut l)?
+    }
+    if esta_en(c, r"()[]{}/-\|") { fail Mal {} }
+    if c == ve(l, 1) && esta_en(c, "&!#$%*+,.:;<=>?@^`~") { fail Mal {} }
+    l.at += 1
+    c
+}
+
+/// `\q{abc|d}`: palabras enteras dentro de una clase. Dice si alguna no es de una sola letra.
+priv fn lee_palabras(mut l: Lector) -> bool fails { Mal } {
+    l.at += 2
+    pasa(mut l, '{')?
+    let alguna = false
+    let largo: u64 = 0
+    while !acaba(l) && ve(l, 0) != '}' {
+        if ve(l, 0) == '|' {
+            alguna = alguna || largo != 1
+            largo = 0
+            l.at += 1
+        } else {
+            lee_de_conjunto(mut l)?
+            largo += 1
+        }
+    }
+    pasa(mut l, '}')?
+    alguna || largo != 1
+}
+
+priv fn esta_en(c: u32, letras: str) -> bool { c != 0 && c < 0x80 && letras.contains(std.text.from_scalar(c)) }

@@ -1,0 +1,21 @@
+/// Unas pocas casillas. La prueba de verdad es la comparación (casos/casillas.mjs).
+namespace testarudo.casillas
+
+/// El 27 de diciembre de 2026 a mediodía, hora de Londres.
+const HOY: i64 = 1_798_372_800_000
+
+priv fn prueba(c: Campo) -> Relleno { con_que(Reglas.new(), c, time.TimeZone.utc(), HOY, .Normal) }
+
+test "el correo y la fecha de la semana que viene" {
+    assert prueba(Campo { tipo: "email" }) == Relleno.Escribe("prueba@example.com")
+    assert prueba(Campo { tipo: "date" }) == Relleno.Escribe("2027-01-03")
+}
+
+test "cumple la forma que pide la casilla" {
+    assert prueba(Campo { nombre: "Código", patron: "[0-9]{5}" }) == Relleno.Escribe("28001")
+}
+
+test "la propaganda no se marca" {
+    assert prueba(Campo { tipo: "checkbox", nombre: "Quiero ofertas" }) == Relleno.Nada
+    assert prueba(Campo { tipo: "checkbox", nombre: "Acepto las condiciones" }) == Relleno.Marca
+}

@@ -1,0 +1,181 @@
+/// Con qué se rellena cada casilla de una página, como en casillas.mjs. Lo que mira la página por dentro
+/// (`losQueHay`, `pon` y `vacia`) se queda en JavaScript, porque se mete en el navegador.
+namespace testarudo.casillas
+
+/// Una casilla, con lo que la página dice de ella.
+pub struct Campo {
+    pub tipo: str = "text"
+    pub nombre: str = ""
+    pub auto: str = ""
+    pub min: str = ""
+    pub max: str = ""
+    pub paso: str = ""
+    pub corto: f64 = 0.0
+    pub largo: f64 = std.f64.INFINITY
+    pub patron: str = ""
+    pub opciones: Vec<str> = []
+    pub hace: bool = false
+}
+
+/// Lo que se hace con ella.
+@derive(Eq, Show)
+pub enum Relleno {
+    /// Se deja como está
+    Nada
+    Marca
+    Escribe(str)
+}
+
+/// Para ver qué aguanta: con lo de siempre, con textos larguísimos o con letras raras.
+@derive(Copy, Eq)
+pub enum Modo { Normal, Largo, Raro }
+
+/// Los días de una semana, en milisegundos.
+const UNA_SEMANA: i64 = 604_800_000
+
+/// Con qué se rellena un campo. `momento` es ahora y `z`, el reloj de este ordenador: las fechas son de dentro
+/// de una semana.
+pub fn con_que(r: Reglas, c: Campo, z: time.TimeZone, momento: i64, modo: Modo) -> Relleno {
+    let cual = "${c.nombre} ${c.auto}"
+    match c.tipo {
+        "checkbox" => return if c.hace || r.acepta.prueba(c.nombre) { .Marca } else { .Nada },
+        "radio" => return .Marca,
+        "select" => return primera_opcion(c.opciones),
+        _ => {},
+    }
+    let dia = en_dia(testarudo.js.partes_de(z, momento + UNA_SEMANA))
+    let nacio = r.nacio.prueba(cual)
+    if es_de_fecha(c.tipo) { return de_fecha(c, if nacio { "1990-05-15" } else { dia }) }
+    if c.patron.is_empty() && lo_peor(c, modo) is .Some(peor) { return .Escribe(peor) }
+    match c.tipo {
+        "number" | "range" => .Escribe(un_numero(r, c, cual)),
+        "color" => .Escribe("#336699"),
+        "password" => .Escribe(recortado(rellena_con_x("Prueba-1234", c.corto), c.largo)),
+        _ => un_texto(c, lo_corriente(r, c, cual, dia, nacio)),
+    }
+}
+
+/// La primera opción que no esté vacía.
+priv fn primera_opcion(opciones: Vec<str>) -> Relleno {
+    for o in opciones { if !o.is_empty() { return .Escribe(o.clone()) } }
+    .Nada
+}
+
+/// `2026-12-30`
+priv fn en_dia(p: testarudo.js.Partes) -> str {
+    "${p.ano}-${testarudo.js.con_ceros(p.mes + 1, 2)}-${testarudo.js.con_ceros(p.dia, 2)}"
+}
+
+priv fn es_de_fecha(tipo: str) -> bool {
+    match tipo {
+        "date" | "month" | "week" | "datetime-local" | "time" => true,
+        _ => false,
+    }
+}
+
+/// Las casillas en las que el navegador pone un calendario o un reloj.
+priv fn de_fecha(c: Campo, dia: str) -> Relleno {
+    match c.tipo {
+        "time" => .Escribe(entre_los_topes(c, "12:00")),
+        "week" => .Nada,
+        "date" => .Escribe(entre_los_topes(c, dia)),
+        "month" => {
+            let mes: str = dia[..7].clone()
+            .Escribe(entre_los_topes(c, mes))
+        },
+        _ => .Escribe(entre_los_topes(c, "${dia}T12:00")),
+    }
+}
+
+/// El valor, sin pasarse de lo que deja la casilla. Son textos como `2026-12-30`: por orden alfabético también valen.
+priv fn entre_los_topes(c: Campo, valor: str) -> str {
+    if !c.min.is_empty() && valor < c.min { return c.min.clone() }
+    if !c.max.is_empty() && valor > c.max { return c.max.clone() }
+    valor.clone()
+}
+
+/// Lo que peor le sienta a esa clase de casilla, si se ha pedido y hay algo.
+priv fn lo_peor(c: Campo, modo: Modo) -> Option<str> {
+    let como = if c.tipo == "textarea" || c.tipo == "search" { "text" } else { c.tipo }
+    let peor = match modo {
+        .Normal => return .None,
+        .Largo => larguisimo(como) ?? return .None,
+        .Raro => rarisimo(como) ?? return .None,
+    }
+    if c.tipo == "number" {
+        let tope = if modo == .Largo { c.max } else { c.min }
+        return .Some(if tope.is_empty() { peor } else { tope.clone() })
+    }
+    let entero = if c.tipo == "textarea" && modo == .Largo { std.text.join(Vec.filled(15, peor), ". ") } else { peor }
+    .Some(recortado(entero, c.largo))
+}
+
+/// Textos muy largos, por clase de casilla.
+priv fn larguisimo(tipo: str) -> Option<str> {
+    match tipo {
+        "text" => .Some("María de las Mercedes Fernández de Córdoba y Rodríguez-Villanueva de la Santísima Trinidad"),
+        "email" => .Some("una.direccion.larguisima.para.ver.si.cabe.en.la.casilla@un-dominio-tambien-muy-largo.example.com"),
+        "tel" => .Some("+34 612 345 678 ext. 12345"),
+        "url" => .Some("https://example.com/${std.text.repeat("una-direccion-muy-larga/", 6)}"),
+        "number" => .Some("999999999"),
+        _ => .None,
+    }
+}
+
+/// Textos con todo lo que suele romper algo.
+priv fn rarisimo(tipo: str) -> Option<str> {
+    match tipo {
+        "text" => .Some(r#"O'Donnell & Núñez "Ñandú" <b>¿qué?</b> 你好 😀"#),
+        "email" => .Some("ana+prueba_1@example.co.uk"),
+        "tel" => .Some("+34 (612) 34-56-78"),
+        "url" => .Some("https://example.com/?a=1&b=%C3%B1#fin"),
+        "number" => .Some("-1"),
+        _ => .None,
+    }
+}
+
+/// Un número que quepa entre los topes y que caiga en uno de los pasos.
+priv fn un_numero(r: Reglas, c: Campo, cual: str) -> str {
+    let a = testarudo.dicho.numero_de(c.min)
+    let b = testarudo.dicho.numero_de(c.max)
+    let paso = testarudo.dicho.numero_de(c.paso)
+    let base = numero_corriente(r, cual)
+    let n = if !c.min.is_empty() && base < a { a } else if !c.max.is_empty() && base > b { b } else { base }
+    if paso > 0.0 && !c.min.is_empty() { n = a + ((n - a) / paso).ceil() * paso }
+    testarudo.js.de_numero(n)
+}
+
+/// Un texto que cumpla lo que pide la casilla: su forma, y ni corto ni largo.
+priv fn un_texto(c: Campo, corriente: str) -> Relleno {
+    let t = corriente.clone()
+    if !c.patron.is_empty() {
+        // Si la web lo ha escrito mal, el navegador tampoco le hace caso
+        let .Some(forma) = testarudo.patron.de_casilla(c.patron, true) else { return .Escribe(t) }
+        t = el_que_cumple(forma, corriente) ?? return .Nada
+    }
+    while testarudo.js.largo(t).to_f64() < c.corto { t = "$t $t" }
+    .Escribe(recortado(t, c.largo))
+}
+
+/// Lo que se prueba cuando la casilla quiere una forma concreta: teléfonos, matrículas, códigos…
+const DE_PRUEBA: [str; 21] = [
+    "612345678", "+34612345678", "612 345 678", "12345678Z", "28001", "1234BCD", "1234 BCD", "ABC123", "ABC", "abc",
+    "Ana", "1", "10", "123", "1234", "12345", "123456", "1234567890", "15/05/2030", "2030-05-15", "12:00",
+]
+
+/// El primero que tiene esa forma.
+priv fn el_que_cumple(forma: testarudo.js.Regla, corriente: str) -> Option<str> {
+    if forma.prueba(corriente) { return .Some(corriente.clone()) }
+    for t in DE_PRUEBA { if forma.prueba(t) { return .Some(t.clone()) } }
+    .None
+}
+
+/// `s.padEnd(n, 'x')`, para textos sin acentos.
+priv fn rellena_con_x(s: str, n: f64) -> str {
+    let r = s.clone()
+    while r.len().to_f64() < n { r.push("x") }
+    r
+}
+
+/// `s.slice(0, largo)`, y entero si no hay tope.
+priv fn recortado(s: str, largo: f64) -> str { testarudo.js.corta(s, 0, largo.to_i64()) }

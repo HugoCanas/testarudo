@@ -1,0 +1,79 @@
+/// Lo que pondría una persona, según cómo se llama el campo. Son datos de mentira: el correo es de un dominio
+/// reservado para ejemplos, y el DNI, la cuenta y la tarjeta son los que salen en todos los ejemplos.
+namespace testarudo.casillas
+
+/// Cómo se reconoce cada campo. Se hacen una vez y se guardan, que hacerlas cuesta más que usarlas.
+pub struct Reglas {
+    priv segun: Vec<(testarudo.js.Regla, str)>
+    priv acepta: testarudo.js.Regla
+    priv nacio: testarudo.js.Regla
+}
+
+pub fn Reglas.new() -> Reglas {
+    Reglas {
+        segun: segun(),
+        acepta: testarudo.js.regla(r"acept|acuerdo|privacidad|condiciones|t[eé]rminos|consent|agree|accept|terms|privacy", "i"),
+        nacio: testarudo.js.regla(r"nac(i|er)|birth", "i"),
+    }
+}
+
+/// Vale la primera que se cumple: por eso «número de la tarjeta» va antes que «nombre».
+priv fn segun() -> Vec<(testarudo.js.Regla, str)> {
+    [
+        (testarudo.js.regla(r"cc-number|card.?num|n[uú]mero.*tarjeta", "i"), "4242 4242 4242 4242"),
+        (testarudo.js.regla(r"cc-exp\b|caducidad|expir", "i"), "12/34"),
+        (testarudo.js.regla(r"cc-csc|\bcv[cv]\b|\bcsc\b", "i"), "123"),
+        (testarudo.js.regla(r"e-?mail|correo", "i"), "prueba@example.com"),
+        (testarudo.js.regla(r"tel[eé]?f|m[oó]vil|phone|whatsapp|\btel\b", "i"), "612345678"),
+        (testarudo.js.regla(r"(c[oó]digo|cod\.?)[ _-]?postal|\bc\.?p\.?\b|\bzip|post.?code", "i"), "28001"),
+        (testarudo.js.regla(r"\b(dni|nif|cif|nie)\b", "i"), "12345678Z"),
+        (testarudo.js.regla(r"\biban\b|cuenta bancaria", "i"), "ES9121000418450200051332"),
+        (testarudo.js.regla(r"apellido|last.?name|surname", "i"), "Prueba Ejemplo"),
+        (testarudo.js.regla(r"usuario|user.?name|\bnick|alias", "i"), "ana_prueba"),
+        (testarudo.js.regla(r"empresa|compa[nñ][ií]a|company|organi[sz]a", "i"), "Empresa de prueba"),
+        (testarudo.js.regla(r"asunto|subject|motivo|t[ií]tulo|title", "i"), "Prueba"),
+        (testarudo.js.regla(r"mensaje|comentario|message|comment|consulta|descripci|detalle|nota|notes|observaci|cu[eé]nta", "i"), "Esto es una prueba."),
+        (testarudo.js.regla(r"nombre|name\b", "i"), "Ana"),
+        (testarudo.js.regla(r"direcci[oó]n|address|calle|street", "i"), "Calle Mayor 1"),
+        (testarudo.js.regla(r"ciudad|localidad|poblaci[oó]n|municipio|provincia|city|town|state", "i"), "Madrid"),
+        (testarudo.js.regla(r"pa[ií]s|country", "i"), "España"),
+        (testarudo.js.regla(r"edad|\bage\b", "i"), "30"),
+        (testarudo.js.regla(r"cantidad|personas|comensales|unidades|cu[aá]nt|quantity|people|guests", "i"), "2"),
+        (testarudo.js.regla(r"precio|importe|price|presupuesto|budget|amount", "i"), "10"),
+        (testarudo.js.regla(r"\burl\b|p[aá]gina web|website|enlace|\blink", "i"), "https://example.com"),
+        (testarudo.js.regla(r"fecha|\bd[ií]a\b|\bdate\b", "i"), "FECHA"),
+        (testarudo.js.regla(r"\bhora\b|\btime\b", "i"), "12:00"),
+    ]
+}
+
+/// Lo primero de la lista que le va a ese campo.
+priv fn segun_el_nombre(r: Reglas, cual: str) -> Option<str> {
+    for (regla, valor) in r.segun { if regla.prueba(cual) { return .Some(valor.clone()) } }
+    .None
+}
+
+/// Lo que se escribe en una casilla de texto normal.
+priv fn lo_corriente(r: Reglas, c: Campo, cual: str, dia: str, nacio: bool) -> str {
+    match c.tipo {
+        "email" => return "prueba@example.com",
+        "tel" => return "612345678",
+        "url" => return "https://example.com",
+        _ => {},
+    }
+    let t = segun_el_nombre(r, cual) ?? "Esto es una prueba"
+    if t != "FECHA" { return t }
+    if nacio { "15/05/1990" } else { "${dia[dia.len() - 2..]}/${dia[dia.len() - 5..dia.len() - 3]}/${dia[..dia.len() - 6]}" }
+}
+
+/// El número de siempre para ese campo: solo cuentan los que tienen tres cifras o menos. Si no hay, 2.
+priv fn numero_corriente(r: Reglas, cual: str) -> f64 {
+    for (regla, valor) in r.segun {
+        if valor.len() < 4 && testarudo.js.son_cifras(valor) && regla.prueba(cual) { return testarudo.dicho.numero_de(valor) }
+    }
+    2.0
+}
+
+/// Si un botón es de los que mandan lo escrito.
+pub fn regla_envia() -> testarudo.js.Regla {
+    testarudo.js.regla(r"env[ií]|mand|a[ñn]ad|agreg|crea|guard|reserv|apunt|suscri|regist|contact|ped(ir|ido)|solicit|calcul|publica|aceptar|send|submit|\badd\b|save|create|\bbook\b|sign.?up|subscribe|\bpost\b|request|join", "i")
+}

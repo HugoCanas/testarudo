@@ -1,0 +1,187 @@
+/// Un patrón que JavaScript da por bueno, escrito para el motor de Blood. Hay tres cosas que no se dicen igual:
+/// los nombres con acentos, las repeticiones enormes y las clases de la bandera `v`, que se pueden restar y
+/// cruzar: `[a-z--b]` es `(?:(?![b])[a-z])`, y `[a-z&&\w]`, `(?:(?=[\w])[a-z])`.
+namespace testarudo.patron
+
+/// Más veces que esto es como no tener tope: lo que se mira aquí son textos de una casilla.
+const LO_MAS_REPETIDO: u64 = 1000
+
+/// Lo que cabe en una clase: letras sueltas, escritas como un trozo de patrón, y con `\q{…}`, palabras.
+priv struct Clase { priv letras: str = "", priv palabras: Vec<str> = [] }
+
+/// El mismo patrón, para `testarudo.js.regla_de_fuera`. Tiene que estar bien escrito.
+priv fn escrito_en_blood(patron: str, conjuntos: bool) -> str fails { Mal } {
+    let letras: Vec<u32> = []
+    for c: u32 in patron.chars() { letras.push(c) }
+    let l = Lector { letras, conjuntos }
+    let r = ""
+    while !acaba(l) {
+        let c = ve(l, 0)
+        if c == '[' {
+            if conjuntos { r.push(en_patron(una_clase(mut l)?)) } else { copia_clase(mut l, mut r) }
+        } else if c == '{' {
+            pon_veces(mut l, mut r)?
+        } else if c == '(' && ve(l, 1) == '?' && ve(l, 2) == '<' && ve(l, 3) != '=' && ve(l, 3) != '!' {
+            l.at += 3
+            r.push("(?<${sin_acentos_raros(lee_nombre(mut l)?)}>")
+        } else if c == '\\' && ve(l, 1) == 'k' {
+            l.at += 3
+            r.push(r"\k<")
+            r.push("${sin_acentos_raros(lee_nombre(mut l)?)}>")
+        } else {
+            if c == '\\' { copia(mut l, mut r) }
+            if ve_atras_es(l, '\\') && (ve(l, 0) == 'p' || ve(l, 0) == 'P' || ve(l, 0) == 'u') {
+                copia_con_llaves(mut l, mut r)
+            } else {
+                copia(mut l, mut r)
+            }
+        }
+    }
+    r
+}
+
+/// Pasa la letra siguiente tal cual.
+priv fn copia(mut l: Lector, mut r: str) {
+    if acaba(l) { return }
+    testarudo.js.pon_letra(mut r, ve(l, 0))
+    l.at += 1
+}
+
+priv fn ve_atras_es(l: Lector, c: u32) -> bool { l.at > 0 && ve_atras(l) == c }
+
+/// Pasa la letra de `\p{L}` o `\u{41}` y sus llaves, si las lleva.
+priv fn copia_con_llaves(mut l: Lector, mut r: str) {
+    copia(mut l, mut r)
+    if ve(l, 0) != '{' { return }
+    while ve(l, 0) != '}' && !acaba(l) { copia(mut l, mut r) }
+    copia(mut l, mut r)
+}
+
+/// Pasa una clase de la `u`, que en Blood se escribe igual.
+priv fn copia_clase(mut l: Lector, mut r: str) {
+    while ve(l, 0) != ']' && !acaba(l) {
+        if ve(l, 0) == '\\' { copia(mut l, mut r) }
+        copia(mut l, mut r)
+    }
+    copia(mut l, mut r)
+}
+
+/// `{2,5}`, sin pasarse de lo que admite el motor.
+priv fn pon_veces(mut l: Lector, mut r: str) fails { Mal } {
+    l.at += 1
+    r.push("{")
+    r.push_u64(std.num.min(lee_cifras(mut l)?, LO_MAS_REPETIDO))
+    if ve(l, 0) == ',' {
+        copia(mut l, mut r)
+        if ve(l, 0) != '}' { r.push_u64(std.num.min(lee_cifras(mut l)?, LO_MAS_REPETIDO)) }
+    }
+    copia(mut l, mut r)
+}
+
+/// Un nombre de grupo solo con letras de la a a la z y números: `año` es `g61_f1_6f_`.
+priv fn sin_acentos_raros(nombre: str) -> str {
+    let r = "g"
+    for c: u32 in nombre.chars() {
+        r.push_hex_u64(c.to_u64(), 1)
+        r.push("_")
+    }
+    r
+}
+
+/// Una clase entera, con lo que lleve dentro.
+priv fn una_clase(mut l: Lector) -> Clase fails { Mal } {
+    l.at += 1
+    let negada = ve(l, 0) == '^'
+    if negada { l.at += 1 }
+    let clase = Clase {}
+    let trozos: u64 = 0
+    while ve(l, 0) != ']' {
+        let signo = lee_signo(mut l)
+        let otra = un_conjunto(mut l)?
+        clase = if trozos == 0 { otra } else { junta(clase, otra, signo) }
+        trozos += 1
+    }
+    l.at += 1
+    if !negada { return clase }
+    Clase { letras: if clase.letras.is_empty() { "[^]" } else { "(?:(?!${clase.letras})[^])" } }
+}
+
+/// Lo que se junta, se resta o se cruza: una letra, un tramo, un `\d`, otra clase o unas palabras.
+priv fn un_conjunto(mut l: Lector) -> Clase fails { Mal } {
+    if ve(l, 0) == '[' { return una_clase(mut l)? }
+    if ve(l, 0) == '\\' && ve(l, 1) == 'q' { return unas_palabras(mut l)? }
+    let desde = l.at
+    if ve(l, 0) != '\\' || !lee_juego(mut l)? { lee_conjunto(mut l, 0)? }
+    let r = if l.letras[desde] == '^' { r"[\" } else { "[" } // `[^` querría decir otra cosa
+    for i in desde..l.at { testarudo.js.pon_letra(mut r, l.letras[i]) }
+    Clase { letras: "$r]" }
+}
+
+/// `\q{a|abc}`: las de una sola letra son como las demás letras.
+priv fn unas_palabras(mut l: Lector) -> Clase fails { Mal } {
+    l.at += 3
+    let clase = Clase {}
+    let palabra = ""
+    while true {
+        let c = ve(l, 0)
+        if c == '|' || c == '}' {
+            clase = junta(clase, de_palabra(palabra), 0)
+            palabra = ""
+            l.at += 1
+            if c == '}' { break }
+        } else {
+            testarudo.js.pon_letra(mut palabra, lee_de_conjunto(mut l)?)
+        }
+    }
+    clase
+}
+
+priv fn de_palabra(palabra: str) -> Clase {
+    let cuantas: u64 = 0
+    for _ in palabra.char_indices() { cuantas += 1 }
+    if cuantas == 1 { Clase { letras: literal(palabra) } } else { Clase { palabras: [palabra.clone()] } }
+}
+
+/// Una palabra en la que nada quiere decir otra cosa.
+priv fn literal(palabra: str) -> str {
+    let r = ""
+    for c: u32 in palabra.chars() {
+        r.push(r"\u{")
+        r.push_hex_u64(c.to_u64(), 1)
+        r.push("}")
+    }
+    r
+}
+
+/// Suma dos clases o, si había un `--` o un `&&` en medio, las resta o las cruza.
+priv fn junta(a: Clase, b: Clase, signo: u32) -> Clase {
+    if signo == 0 {
+        let palabras = a.palabras.clone()
+        for p in b.palabras { if !palabras.contains(p) { palabras.push(p.clone()) } }
+        return Clase { letras: una_u_otra(a.letras, b.letras), palabras }
+    }
+    let quedan = signo == '&' // de las palabras que también están en la otra, si se quedan o se van
+    Clase {
+        letras: if signo == '&' { cruzadas(a.letras, b.letras) } else { restadas(a.letras, b.letras) },
+        palabras: [p.clone() for p in a.palabras if b.palabras.contains(p) == quedan],
+    }
+}
+
+priv fn una_u_otra(a: str, b: str) -> str {
+    if a.is_empty() { return b.clone() }
+    if b.is_empty() { a.clone() } else { "(?:$a|$b)" }
+}
+
+priv fn cruzadas(a: str, b: str) -> str { if a.is_empty() || b.is_empty() { "" } else { "(?:(?=$b)$a)" } }
+
+priv fn restadas(a: str, b: str) -> str { if a.is_empty() || b.is_empty() { a.clone() } else { "(?:(?!$b)$a)" } }
+
+/// La clase como un trozo de patrón. JavaScript prueba primero las palabras más largas, y la vacía al final.
+priv fn en_patron(clase: Clase) -> str {
+    let largas = [p.clone() for p in clase.palabras if !p.is_empty()]
+    largas.sort_by { a, b => testarudo.js.largo(b).cmp(testarudo.js.largo(a)) }
+    let trozos = [literal(p) for p in largas]
+    if !clase.letras.is_empty() { trozos.push(clase.letras.clone()) }
+    if clase.palabras.contains("") { trozos.push("") }
+    if trozos.is_empty() { "[]" } else { "(?:${std.text.join(trozos, "|")})" }
+}

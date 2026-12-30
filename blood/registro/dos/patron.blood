@@ -1,0 +1,19 @@
+/// Si un patrón de fuera está bien escrito.
+namespace testarudo.registro.dos
+
+pub fn de_patron(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
+    let p = testarudo.js.texto_en(a, 0)?
+    match f {
+        "patron.valeConU" => .Some(testarudo.js.de_logico(testarudo.patron.es_valido(p, false))),
+        "patron.valeConV" => .Some(testarudo.js.de_logico(testarudo.patron.es_valido(p, true))),
+        "patron.cumplen" => {
+            // Los textos que cumplen enteros el patrón. Si está mal escrito, nada
+            let l = textos_de(testarudo.js.dado(a, 1) ?? std.json.Value.Null)
+            match testarudo.patron.de_casilla(p, true) {
+                .Some(r) => .Some(testarudo.js.de_textos([t.clone() for t in l if r.prueba(t)])),
+                .None => .Some(testarudo.js.indefinido()),
+            }
+        },
+        _ => .None,
+    }
+}
