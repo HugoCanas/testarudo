@@ -29,6 +29,8 @@ pub struct Letra {
 pub struct Pagina {
     pub titulo: str = ""
     pub sitio: str = ""
+    /// El titular más grande
+    pub h1: str = ""
     pub arriba: Vec<str> = []
     pub campos: Vec<CasillaVista> = []
     pub formularios: Vec<FormularioVisto> = []

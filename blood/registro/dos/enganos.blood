@@ -98,9 +98,12 @@ pub fn de_enganos(f: str, a: std.json.Value) -> Option<std.json.Value>
 
 /// Lo que devuelve `mirada`, del primer argumento.
 priv fn pagina_en(a: std.json.Value) -> testarudo.enganos.Pagina {
-    let p = a.at_view(0) ?? return testarudo.enganos.Pagina {}
+    pagina_de(a.at_view(0) ?? return testarudo.enganos.Pagina {})
+}
+
+priv fn pagina_de(p: std.json.Value) -> testarudo.enganos.Pagina {
     testarudo.enganos.Pagina {
-        titulo: texto(p, "titulo"), sitio: texto(p, "sitio"), arriba: textos_o_nada(p, "arriba") ?? [],
+        titulo: texto(p, "titulo"), sitio: texto(p, "sitio"), h1: texto(p, "h1"), arriba: textos_o_nada(p, "arriba") ?? [],
         campos: [testarudo.enganos.CasillaVista {
             tipo: texto(c, "tipo"), auto: texto(c, "auto"), nombre: texto(c, "nombre"), rotulo: texto(c, "rotulo"),
             marcada: es_cierto(c, "marcada"), sel: texto_o_nada(c, "sel"),
@@ -188,7 +191,7 @@ priv fn un_juicio(a: std.json.Value, i: testarudo.dicho.Idioma) -> std.json.Valu
     ])
 }
 
-/// De un hecho, lo que mira el juicio.
+/// Un hecho, de vuelta: lo que miran el juicio y el informe.
 priv fn hecho_de(x: std.json.Value) -> testarudo.enganos.Hecho {
     testarudo.enganos.Hecho {
         id: texto(x, "id"),
@@ -198,8 +201,10 @@ priv fn hecho_de(x: std.json.Value) -> testarudo.enganos.Hecho {
             "bien" => .Bien,
             _ => .Dato,
         },
-        dice: "",
+        dice: texto(x, "dice"),
+        porque: texto(x, "porque"),
         marca: texto_o_nada(x, "marca"),
+        cita: texto_o_nada(x, "cita"),
         cuento: es_cierto(x, "cuento"),
     }
 }
