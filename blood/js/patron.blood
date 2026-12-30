@@ -7,6 +7,8 @@ const DENTRO_S: str = r"\x{9}-\x{d}\x{20}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}
 const DENTRO_NO_S: str = r"\x{0}-\x{8}\x{e}-\x{1f}\x{21}-\x{9f}\x{a1}-\x{167f}\x{1681}-\x{1fff}\x{200b}-\x{2027}\x{202a}-\x{202e}\x{2030}-\x{205e}\x{2060}-\x{2fff}\x{3001}-\x{fefe}\x{ff00}-\x{10ffff}"
 const DENTRO_W: str = "0-9A-Z_a-z"
 const DENTRO_NO_W: str = r"\x{0}-\x{2f}\x{3a}-\x{40}\x{5b}-\x{5e}\x{60}\x{7b}-\x{10ffff}"
+// Sin mirar mayúsculas no pueden ir ni la `ſ` ni el signo de los kelvin: arrastrarían a sus parejas, la s y la k
+const DENTRO_NO_W_NI_PAREJAS: str = r"\x{0}-\x{2f}\x{3a}-\x{40}\x{5b}-\x{5e}\x{60}\x{7b}-\x{17e}\x{180}-\x{2129}\x{212b}-\x{10ffff}"
 const DENTRO_D: str = "0-9"
 const DENTRO_NO_D: str = r"\x{0}-\x{2f}\x{3a}-\x{10ffff}"
 
@@ -18,18 +20,18 @@ const NO_BORDE: str = "(?:(?<=[0-9A-Z_a-z])(?=[0-9A-Z_a-z])|(?<![0-9A-Z_a-z])(?!
 const FIN_DE_LINEA: str = r"\x{a}\x{d}\x{2028}\x{2029}"
 
 /// El patrón por el que se va leyendo.
-priv struct Lector { priv letras: Vec<u32>, priv at: u64, priv lineas: bool, priv todo: bool }
+priv struct Lector { priv letras: Vec<u32>, priv at: u64, priv lineas: bool, priv todo: bool, priv mayus: bool }
 
 /// La letra que está `n` más allá, o 0 si ya no hay.
 priv fn mira(l: Lector, n: u64) -> u32 {
     if l.at + n < l.letras.len() { l.letras[l.at + n] } else { 0 }
 }
 
-/// El patrón, escrito para el motor de Blood. `lineas` es la bandera `m` y `todo`, la `s`.
-priv fn traduce(patron: str, lineas: bool, todo: bool) -> str {
+/// El patrón, escrito para el motor de Blood. `lineas` es la bandera `m`; `todo`, la `s`, y `mayus`, la `i`.
+priv fn traduce(patron: str, lineas: bool, todo: bool, mayus: bool) -> str {
     let letras: Vec<u32> = []
     for c: u32 in patron.chars() { letras.push(c) }
-    let l = Lector { letras, at: 0, lineas, todo }
+    let l = Lector { letras, at: 0, lineas, todo, mayus }
     let r = ""
     while l.at < l.letras.len() { trozo(mut l, mut r) }
     r
@@ -105,7 +107,7 @@ priv fn escapado(mut l: Lector, mut r: str, dentro: bool) {
         's' => r.push(si_dentro(DENTRO_S, dentro)),
         'S' => r.push(si_dentro(DENTRO_NO_S, dentro)),
         'w' => r.push(si_dentro(DENTRO_W, dentro)),
-        'W' => r.push(si_dentro(DENTRO_NO_W, dentro)),
+        'W' => r.push(si_dentro(if l.mayus { DENTRO_NO_W_NI_PAREJAS } else { DENTRO_NO_W }, dentro)),
         'd' => r.push(si_dentro(DENTRO_D, dentro)),
         'D' => r.push(si_dentro(DENTRO_NO_D, dentro)),
         'b' => r.push(if dentro { r"\x{8}" } else { BORDE }),

@@ -36,7 +36,7 @@ pub fn regla(patron: str, banderas: str) -> Regla {
 /// Lo mismo para un patrón que no está en el código: si está mal, falla en vez de pararse.
 pub fn regla_de_fuera(patron: str, banderas: str) -> Regla fails { Fallo } {
     let mayus = banderas.contains("i")
-    let traducido = traduce(patron, banderas.contains("m"), banderas.contains("s"))
+    let traducido = traduce(patron, banderas.contains("m"), banderas.contains("s"), mayus)
     let motor = try { regex.compile_pcre_with(traducido, regex.PcreOptions { case_insensitive: mayus })? } catch {
         regex.Refused { why, .. } => fail Fallo { mensaje: "Expresión mal escrita: $why" },
     }
