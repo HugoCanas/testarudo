@@ -330,6 +330,7 @@ test('una letra escondida no tapa un verbo, y mandar un dibujo al fondo no es en
   const que = (nombre) => alPulsar({ rol: 'button', nombre, valor: '', estado: [], pista: '', id: '', lugar: '' }).que;
   for (const x of ['Eli\u00ADminar', 'Elimi\u200Bnar', 'Permanently delete', 'Quick send', 'Select & send', '1. Delete', 'Súbelo']) assert.ok(que(x), x); for (const x of ['Enviar al fondo', 'Send Backward', 'Purchase order', 'Call notes', 'Entrega']) assert.equal(que(x), undefined, x);
 });
+test('un menú desplegado sale una sola vez, aunque Windows lo cuente también dentro de la ventana', () => conMentira({ exe: 'notepad', arbol: () => [aparte2('', n(2, 'menuitem', 'Guardar como')), ...una(n(1, 'menuitem', 'Archivo', { es: ['expanded'] }), n(2, 'menuitem', 'Guardar como', { nivel: 2 }), n(3, 'menuitem', 'Ayuda'))()] }, async (w) => { const r = await sigue(w, pulsa('Guardar como'), ['clic 2']); assert.doesNotMatch(r.texto, /Hay 2/); await sigue(w, pulsa('Ayuda')); }));
 test('en la foto para la IA, un nombre sin acentos y un teléfono con espacios van tapados', () => { const r = (t) => [t.split(' ').map((x, i) => ({ t: x, c: [i * 50, 0, 45, 10] }))]; for (const [t, v] of [['JOSE PEREZ NUNEZ', 'José Pérez Núñez'], ['Tel 5 55 12 34', '5551234']]) assert.equal(deAlguien(r(t), [500, 100], [[v, 'nombre']]).length, 1, t); });
 
 // Con programas de verdad. Hace falta Windows

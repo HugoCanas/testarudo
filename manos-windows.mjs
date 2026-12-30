@@ -21,13 +21,13 @@ const datoDe = (texto) => { const [, pedido] = /^\s*\[(.+)\]\s*$/.exec(texto ?? 
 /** Lo que hay en la ventana, como una pantalla de pantalla.mjs. Los cuadros y menús que se le han abierto encima van detrás, cada uno en su sitio. Lo que está fuera de la vista no se cuenta. */
 export function deArbol(sueltos, principal) {
   // Windows los da por orden de cuál está más arriba: la principal tiene que ir primero, o un «¿Eliminar?» pasaría por la ventana de siempre
-  const l = [], suya = sueltos.findIndex((x) => x.ventana === principal), trozos = suya < 0 ? sueltos : [sueltos[suya], ...sueltos.toSpliced(suya, 1)], titulos = trozos.map((x) => x.titulo); let fuera = 0;
+  const l = [], suya = sueltos.findIndex((x) => x.ventana === principal), trozos = suya < 0 ? sueltos : [sueltos[suya], ...sueltos.toSpliced(suya, 1)], titulos = trozos.map((x) => x.titulo), cual = (n) => `${n.rol}|${n.nombre}|${n.caja}`, deMenu = new Set(trozos.slice(1).filter((x) => !x.titulo).flatMap((x) => x.nodos.filter((n) => n.nivel && n.nombre && n.caja).map(cual))); let fuera = 0; // un menú desplegado sale dos veces: suelto y dentro de la ventana
   for (const [i, { ventana, titulo = '', nodos }] of trozos.entries()) {
     const k = principal === undefined ? i : ventana !== principal; let salta = Infinity; // un cuadro sale también dentro de la ventana de la que cuelga: con una vez basta
     const menu = !titulo, lugar = k ? (menu ? 'menu' : `dialog "${corta(titulo, 60)}"`) : ''; if (k) l.push({ nivel: 0, rol: menu ? 'menu' : 'dialog', nombre: titulo, estado: [], valor: '', lugar: '', pista: '', ventana }); const dentro = [];
     for (const [j, n] of nodos.entries()) {
       dentro.length = n.nivel ?? 0; const yo = `${i}:${j}`, padres = dentro.filter(Boolean); dentro.push(yo);
-      if (n.nivel > salta) continue; salta = Infinity; if (n.nivel && n.rol === 'dialog' && n.nombre && titulos.some((t, j) => j !== i && t === n.nombre)) { salta = n.nivel; continue; }
+      if (n.nivel > salta) continue; salta = Infinity; if (n.nivel && n.rol === 'dialog' && n.nombre && titulos.some((t, j) => j !== i && t === n.nombre)) { salta = n.nivel; continue; } if (!k && deMenu.has(cual(n))) { salta = n.nivel; continue; }
       if (!n.nivel) continue; const es = n.es ?? [], rol = n.rol || (n.nombre && !n.nombre.endsWith(titulo || '\0') && 'group'); if (!rol) continue; if (es.includes('fuera') && !es.includes('focused')) { fuera++; continue; }
       l.push({ nivel: n.nivel - (k ? 0 : 1), rol, nombre: n.nombre ?? '', estado: es.filter((x) => !['fuera', 'clave', 'plegado'].includes(x)), valor: n.valor && n.valor !== n.nombre ? n.valor : '', lugar, pista: n.pista && n.pista !== n.nombre ? n.pista : '', id: n.id, i: n.i, caja: n.caja, ventana, clave: es.includes('clave'), abre: es.includes('plegado') || es.includes('expanded'), delante: !k, yo, dentro: padres });
     }
