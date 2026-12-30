@@ -133,13 +133,13 @@ layer IaDePrueba(texto: str): testarudo.ia.Red {
     }
 }
 
-priv fn una_ia() -> testarudo.ia.Ia {
-    testarudo.ia.Ia.new(testarudo.datos.lee_json(r#"{"url":"http://localhost/v1","modelo":"x","nombre":"La mía","casa":true,"memoria":8000}"#) ?? .Null)
+priv fn una_ia(i: testarudo.dicho.Idioma) -> testarudo.ia.Ia {
+    testarudo.ia.Ia.new(testarudo.datos.lee_json(r#"{"url":"http://localhost/v1","modelo":"x","nombre":"La mía","casa":true,"memoria":8000}"#) ?? .Null, i.clone())
 }
 
 /// Los argumentos: el mensaje y lo que contesta la IA. Sale lo que opina y lo que se le ha preguntado.
 priv fn una_opinion(x: std.json.Value, i: testarudo.dicho.Idioma) -> std.json.Value {
-    let ia = una_ia()
+    let ia = una_ia(i)
     let mensaje = testarudo.js.texto_en(x, 0) ?? ""
     let (url, cuerpo) = testarudo.ia.lo_que_se_manda(ia, testarudo.mefio.la_pregunta(mensaje, i))
     match try con_ella(mut ia, mensaje, testarudo.js.texto_en(x, 1) ?? "", i) {
@@ -179,7 +179,7 @@ priv fn mirado(
     m: testarudo.enganos.Mensajes, s: testarudo.enganos.Sitios, mensaje: str, dicho: Option<str>, i: testarudo.dicho.Idioma,
 ) -> testarudo.mefio.SinAbrir fails { testarudo.js.Fallo } {
     let t = dicho ?? return testarudo.mefio.sin_abrir(m, s, mensaje, i)?
-    let ia = una_ia()
+    let ia = una_ia(i)
     provide { IaDePrueba(t) } { testarudo.mefio.sin_abrir_con_ia(m, s, mensaje, mut ia, i)? }
 }
 

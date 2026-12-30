@@ -20,7 +20,7 @@ layer RedDePrueba(quedan: Vec<std.json.Value>): testarudo.ia.Red {
 }
 
 priv fn de_ia(f: str, a: std.json.Value) -> Option<std.json.Value>
-    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    needs { std.sys.Clock, std.sys.Random } fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
     match f {
         "ia.flojo" => .Some(testarudo.ia.flojo(testarudo.js.texto_en(a, 0)?)?),
         "ia.leeJSON" => .Some(testarudo.ia.lee_json(testarudo.js.texto_en(a, 0)?) ?? testarudo.js.indefinido()),
@@ -46,12 +46,12 @@ priv fn de_ia(f: str, a: std.json.Value) -> Option<std.json.Value>
             .Some(testarudo.js.de_lista([testarudo.js.de_logico(si), testarudo.js.de_lista(move l)]))
         },
         "ia.manda" => {
-            let ia = la_ia(dato_en(a, 0))
+            let ia = la_ia(dato_en(a, 0), "es")
             let (url, cuerpo) = testarudo.ia.lo_que_se_manda(ia, la_peticion(a))
             .Some(testarudo.js.de_textos([url, testarudo.datos.en_json(cuerpo)]))
         },
         "ia.turno" => {
-            let ia = la_ia(dato_en(a, 0))
+            let ia = la_ia(dato_en(a, 0), "es")
             let quedan = testarudo.datos.en_lista(dato_en(a, 3))
             let d = provide { RedDePrueba(quedan) } { testarudo.ia.turno(mut ia, la_peticion(a))? }
             let o = std.json.object()
@@ -66,12 +66,71 @@ priv fn de_ia(f: str, a: std.json.Value) -> Option<std.json.Value>
                 testarudo.js.de_textos(ia.quita),
             ]))
         },
+        "ia.encarga" => .Some(un_encargo(a)?),
         _ => .None,
     }
 }
 
-priv fn la_ia(v: std.json.Value) -> testarudo.ia.Ia {
+/// Para leer lo que se ha ido apuntando en el registro.
+service Apuntado { fn lineas() -> Vec<str> }
+
+/// Hace lo que la IA pide contestando lo que trae cada caso, y se queda con lo que se apunta.
+layer ManosDePrueba(hechos: Vec<std.json.Value>, resumen: str): testarudo.ia.Manos, Apuntado {
+    let apuntes: std.sync.Shared<std.sync.Mutex<Vec<str>>> = std.sync.Shared.new_mutex<Vec<str>>([])
+    let vez: std.sync.Shared<std.sync.Mutex<u64>> = std.sync.Shared.new_mutex<u64>(0)
+
+    fn usa(nombre: str, _argumentos: std.json.Value, quedan: i64) -> testarudo.ia.Hecho fails { testarudo.js.Fallo } {
+        let i = std.sync.Shared.with_mutex(vez, { mut n =>
+            n += 1
+            n - 1
+        })
+        let h = if hechos.is_empty() { testarudo.js.indefinido() } else { hechos[i % hechos.len()].clone() }
+        if testarudo.datos.texto_de(h, "fallo") is .Some(m) { fail testarudo.js.Fallo { mensaje: m.clone() } }
+        testarudo.ia.Hecho {
+            texto: "$nombre, quedan $quedan: ${testarudo.datos.texto_de(h, "texto") ?? ""}",
+            foto: testarudo.datos.texto_de(h, "foto") ?? "",
+        }
+    }
+    fn resumen() -> str { resumen.clone() }
+    fn anota(linea: str) { std.sync.Shared.with_mutex(apuntes, { mut l => l.push(linea.clone()) }) }
+    fn lineas() -> Vec<str> { std.sync.Shared.with_mutex(apuntes, { mut l => l.clone() }) }
+}
+
+/// Los argumentos: la IA, el encargo, los turnos, lo que se puede usar y lo demás, lo que contesta la IA y el idioma.
+priv fn un_encargo(a: std.json.Value) -> std.json.Value
+    needs { std.sys.Clock, std.sys.Random } fails { testarudo.js.MalPedido } {
+    let ia = la_ia(dato_en(a, 0), testarudo.js.texto_en(a, 5)?)
+    let mas = dato_en(a, 3)
+    let e = testarudo.ia.Encargo {
+        texto: testarudo.js.texto_en(a, 1)?,
+        herramientas: testarudo.datos.lista_de(mas, "herramientas"),
+        turnos: testarudo.js.entero_en(a, 2)?,
+        tope_ms: testarudo.datos.entero_de(mas, "tope"),
+    }
+    let quedan = testarudo.datos.en_lista(dato_en(a, 4))
+    let hechos = testarudo.datos.lista_de(mas, "hechos")
+    let resumen = testarudo.datos.texto_de(mas, "resumen") ?? ""
+    let (hecho, l) = provide { RedDePrueba(quedan), ManosDePrueba(hechos, resumen) } {
+        let r = (try testarudo.ia.encarga(mut ia, e)).ok()
+        (r, Apuntado.lineas())
+    }
+    let r = hecho ?? fail testarudo.js.MalPedido { que: "el ordenador no da números al azar" }
+    // Lo que ha costado solo se cuenta si el servidor dice cuánto tarda en escribir
+    let cuenta = testarudo.js.de_texto("sin contar")
+    if r.cuenta[4].1 != 0.0 {
+        let o = std.json.object()
+        for (k, n) in r.cuenta { testarudo.js.pon(mut o, k, testarudo.js.de_decimal(n)) }
+        cuenta = o.finish()
+    }
+    testarudo.js.de_lista([
+        testarudo.js.de_textos([r.dice, r.medias, r.corte]), cuenta, testarudo.js.de_decimal(r.usadas.to_f64()),
+        testarudo.js.de_textos(l),
+    ])
+}
+
+priv fn la_ia(v: std.json.Value, idioma: str) -> testarudo.ia.Ia {
     testarudo.ia.Ia {
+        habla: testarudo.idioma.tabla(idioma),
         datos: v.clone(),
         sin_manos: testarudo.datos.cierto(v, "sinManos"),
         sin_ojos: testarudo.datos.cierto(v, "sinOjos"),

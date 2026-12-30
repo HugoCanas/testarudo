@@ -1,18 +1,36 @@
 // ia.mjs contra ia/. No se habla con ninguna IA: en el sitio de la red contesta lo que trae cada caso. Con un servidor de verdad, en ../servicio-ia.mjs.
 import * as ia from '../../ia.mjs';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { TEXTOS } from '../azar.mjs';
+import { enIdioma } from '../otro_idioma.mjs';
 
 const bien = (v) => (typeof v === 'string' ? v.toWellFormed() : Array.isArray(v) ? v.map(bien) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [bien(k), bien(x)])) : v);
 /** Lo que se le mandaría en el primer turno, sin mandarlo. */
 const manda = async (x, m, mas) => { let va; await ia.turno(x, m, { ...mas, trae: async (url, cuerpo) => { va = [url, JSON.stringify(cuerpo)]; throw new Error('ya'); } }).catch((e) => { if (e.message !== 'ya') throw e; }); return va; };
+let carpeta; const registro = () => join(carpeta ??= mkdtempSync(join(tmpdir(), 'encarga-')), 'registro.txt');
+/** Un encargo entero, con una IA y unas manos de mentira. Se mira también lo que queda en el registro. Los tiempos no: nunca son iguales. */
+export const suyas = {
+  encarga: async (x, texto, turnos, { hechos, resumen, ...mas }, quedan) => {
+    let i = 0, n = 0; const f = registro(), r = await ia.encarga(x, texto, turnos, {
+      ...mas, registro: f, resumen: () => resumen, trae: async () => { if (i >= quedan.length) throw new Error('se acabó'); return quedan[i++]; },
+      usa: async ({ name, quedan: q }) => { const h = hechos[n++ % hechos.length]; if (h.fallo) throw new Error(h.fallo); return { texto: `${name}, quedan ${q}: ${h.texto}`, foto: h.foto && Buffer.from(h.foto, 'base64') }; },
+    });
+    const { leido = 0, recordado = 0, escrito = 0, leyendo = 0, escribiendo = 0 } = r.tiempo, lineas = readFileSync(f, 'utf8').trimEnd().split('\n');
+    return bien([[r.dice, r.medias, r.corte], escribiendo ? { leido, recordado, escrito, leyendo, escribiendo } : 'sin contar', lineas.filter((l) => l.startsWith('{"type":"usa"')).length, lineas]);
+  },
+};
+const enIngles = enIdioma('en', import.meta.url);
 export const funciones = {
+  encarga: (x, texto, turnos, mas, quedan, idioma) => (idioma === 'en' ? enIngles('encarga', x, texto, turnos, mas, quedan) : suyas.encarga(x, texto, turnos, mas, quedan)),
   flojo: (t) => bien(ia.flojo(t)), leeJSON: (t) => bien(ia.leeJSON(t)), delTexto: (t, n) => bien(ia.delTexto(t, n)), endereza: (a, f) => bien(ia.endereza(a, f)), elige: ia.elige, prepara: ia.prepara,
   encoge: (l, tope, nota) => { const si = ia.encoge(l, tope, nota); return bien([si, l]); }, manda,
   turno: async (x, m, mas, quedan) => { let i = 0; const r = await ia.turno(x, m, { ...mas, trae: async () => { if (i >= quedan.length) throw new Error('se acabó'); return quedan[i++]; } }); return bien([r, !!x.sinManos, !!x.sinOjos, x.quita ?? []]); },
 };
 export const conocidas = [
-  { porque: 'un objeto con «__proto__»: en JavaScript cambia de dónde hereda, y sus campos aparecen sin ser suyos', es: (f, a) => ['flojo', 'leeJSON', 'delTexto', 'endereza', 'turno'].includes(f) && JSON.stringify(a).includes('__proto__') },
-  { porque: 'una respuesta que no es JSON: JavaScript enseña el error del motor, y Blood dice que no se entiende', es: (f, a) => f === 'turno' && a[3].some((r) => r.estado < 300 && !vale(r.texto)) },
+  { porque: 'un objeto con «__proto__»: en JavaScript cambia de dónde hereda, y sus campos aparecen sin ser suyos', es: (f, a) => ['flojo', 'leeJSON', 'delTexto', 'endereza', 'turno', 'encarga'].includes(f) && JSON.stringify(a).includes('__proto__') },
+  { porque: 'una respuesta que no es JSON: JavaScript enseña el error del motor, y Blood dice que no se entiende', es: (f, a) => ['turno', 'encarga'].includes(f) && a[f === 'turno' ? 3 : 4].some((r) => r.estado < 300 && !vale(r.texto)) },
   { porque: 'algo metido más de dos mil veces dentro de otra cosa: JavaScript aguanta algo más antes de quedarse sin sitio', es: (f, a) => typeof a[0] === 'string' && /(?:[[{]\s*){1500}/.test(a[0]) },
 ];
 const vale = (t) => { try { JSON.parse(t); return true; } catch { return false; } };
@@ -37,10 +55,16 @@ export function* casos({ elige, entero, uno, texto, varias }, cuantos) {
   const queja = () => ({ estado: elige([400, 401, 404, 500]), texto: elige([JSON.stringify({ error: { message: 'model does not support tools' } }), JSON.stringify({ error: 'unknown field chat_template_kwargs' }), JSON.stringify({ message: 'this model has no vision' }), 'temperature is   not\nallowed', '{"error":{}}', 'null', '{"error":{"message":"max_tokens no"}}', 'think', 'tool_choice', 'response_format is bad', '<html>', '', '[]', 'x'.repeat(400)]) });
   const contesta = (o) => { const m = elige([() => ({ role: 'assistant', content: dicho() }), () => ({ content: elige([null, '', [{ type: 'text', text: 'ho' }, { text: 'la' }, {}]]), tool_calls: varias(entero(0, 2), () => ({ ...(uno() < 0.6 && { id: elige(['c1', '']) }), function: { name: elige(['usa', 'apunta', 'mcp__t__usa', 'otra']), arguments: elige([args(), JSON.stringify(args())]) } })) }), () => undefined])(), largo = elige(['stop', 'length', undefined]); return { estado: 200, texto: uno() < 0.03 ? '<html>' : JSON.stringify(o ? { message: m, done_reason: largo, ...(uno() < 0.6 && { prompt_eval_count: 12, eval_count: 5, prompt_eval_duration: 1234567, eval_duration: 9e6 }) } : { choices: m ? [{ message: m, finish_reason: largo }] : elige([[], undefined]), ...(uno() < 0.6 && { usage: { prompt_tokens: 20, completion_tokens: 3, ...(uno() < 0.5 && { prompt_tokens_details: { cached_tokens: 9 } }) } }), ...(uno() < 0.4 && { timings: { cache_n: 4, prompt_ms: 12.5, predicted_ms: 7 } }) }) }; };
   for (const t of [...ROTOS, ...TEXTOS.map(limpio)]) { yield ['flojo', t]; yield ['leeJSON', `Toma: ${t}`]; yield ['delTexto', t, ['usa']]; for (const f of FORMAS) yield ['endereza', t, f]; }
+  /** Lo que contesta la IA en cada turno de un encargo. Muchas veces repite, o habla sin hacer nada. */
+  const marcha = (o) => { const fijo = contesta(o), dilo = (t, llama) => ({ estado: 200, texto: JSON.stringify((() => { const m = { content: t, ...(llama && { tool_calls: llama }) }, usage = { prompt_tokens: elige([0, 300, 900, 4000]), completion_tokens: 3 }; return o ? { message: m, done_reason: 'stop', prompt_eval_count: usage.prompt_tokens, eval_duration: 9e6 } : { choices: [{ message: m, finish_reason: elige(['stop', 'length']) }], usage, timings: { predicted_ms: 7 } }; })()) });
+    const uno1 = (n) => ({ id: `c${n}`, function: { name: 'usa', arguments: JSON.stringify({ pasos: [{ accion: 'pulsa', en: `b${n}` }] }) } }), repetido = entero(0, 2);
+    return varias(entero(0, 12), () => elige([() => contesta(o), () => fijo, () => dilo('', [uno1(repetido)]), () => dilo('', [uno1(repetido)]), () => dilo('Voy', [uno1(entero(0, 9))]), () => dilo('Voy', [uno1(entero(0, 3)), uno1(entero(0, 3))]), () => dilo(elige(['FIN', 'Ya está. FIN', 'FINAL', '', 'Hola']))])()); };
   yield ['flojo', '['.repeat(3000)]; yield ['flojo', '['.repeat(900)];
   for (let i = 0; i < cuantos; i++) {
     yield ['flojo', roto()]; yield ['leeJSON', elige([roto(), `\`\`\`json\n${roto()}\n\`\`\``])]; yield ['delTexto', dicho(), ['usa', 'apunta', 'otra']]; yield ['endereza', args(), elige(FORMAS)]; yield ['elige', varias(entero(0, 6), modelo), elige([0, 10, 15, 100])];
     if (i % 4) continue; yield ['prepara', { ...una(), ...(uno() < 0.5 && { memoria: undefined }), ...(uno() < 0.4 && { cabe: 4096 }) }, elige([8, 28, 29, 64]) * 2 ** 30]; yield ['encoge', mensajes(entero(0, 20)), elige([0, 200, 1000, 5000, 1e5]), elige(['', 'Lo de antes'])];
     yield ['manda', una(), mensajes(), mas()]; const x = una(); yield ['turno', x, mensajes(), mas(), [...varias(entero(0, 3), queja), contesta(x.ollama)]];
+    const y = { ...una(), memoria: elige([4000, 5000, 8192, 32768]), ...(uno() < 0.2 && { ojos: false }) }; delete y.sinManos;
+    yield ['encarga', y, `Prueba «${limpio(texto(6))}»`, entero(0, 9), { herramientas: MANOS, tope: elige([1e9, 1e9, 1e9, 1e9, -1]), resumen: elige(['', 'Lo de antes']), hechos: varias(entero(1, 4), () => elige([{ texto: 'hecho' }, { texto: 'hecho' }, { texto: 'largo '.repeat(entero(30, 900)) }, { texto: 'mira', foto: elige(['/9j/abcd', 'iVBORw==']) }, ...(uno() < 0.2 ? [{ fallo: 'se ha cerrado' }] : [])])) }, marcha(y.ollama), elige(['es', 'es', 'en'])];
   }
 }

@@ -33,7 +33,7 @@ pub fn main() -> u8 {
 
 /// Hace lo que se pide y contesta con el número con el que acaba el programa.
 priv fn orden(args: Vec<str>) -> u8
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Stdio }
     fails { testarudo.js.Fallo, std.sys.IoError, std.io.TooLong } {
     if args.len() == 1 && args[0] == "--iguales" {
         contesta_todo()?

@@ -1,0 +1,244 @@
+/// Darle un encargo a una IA y dejarla hacer: pide una herramienta, ve lo que ha pasado y pide la siguiente, hasta
+/// que diga FIN, se quede sin turnos o no salga del mismo sitio.
+namespace testarudo.ia
+
+/// Lo que ha pasado al usar una herramienta: lo que se le cuenta y, si la hay, la foto en base64.
+pub struct Hecho { pub texto: str, pub foto: str }
+
+/// Quien hace de verdad lo que la IA pide. En las pruebas, contesta lo que se le diga.
+pub service Manos {
+    /// `quedan` son los turnos que le faltan.
+    fn usa(nombre: str, argumentos: std.json.Value, quedan: i64) -> Hecho fails { testarudo.js.Fallo }
+    /// En pocas líneas, lo que ya se ha hecho: se le recuerda cuando hay que quitarle lo más viejo de la conversación.
+    fn resumen() -> str
+    /// Una línea para el registro, en JSON.
+    fn anota(linea: str)
+}
+
+/// El encargo: qué hay que hacer, con qué, en cuántos turnos y cuántas milésimas se le dejan.
+pub struct Encargo {
+    pub texto: str,
+    pub herramientas: Vec<std.json.Value>,
+    pub turnos: i64,
+    pub tope_ms: i64,
+}
+
+/// Cómo ha acabado. `corte` dice por qué se ha parado, si ha sido por un fallo, y `medias`, lo que quedaba por contar.
+pub struct Acabado {
+    pub dice: str,
+    pub medias: str,
+    pub corte: str,
+    pub usadas: u64,
+    pub cuenta: Vec<(str, f64)>,
+    pub usando_ms: i64,
+    pub total_ms: i64,
+}
+
+/// Lo que cambia de un turno a otro.
+priv struct Marcha {
+    mensajes: Vec<std.json.Value>,
+    /// Lo que ya ha pedido, y cuántas veces
+    hechas: std.SecureMap<str, i64>,
+    /// Cuántas letras son un trozo de palabra para esta IA. Se va afinando con lo que ella misma dice que ha leído.
+    letra: f64,
+    suelta: f64,
+    /// Las veces seguidas que habla sin usar nada, y las que repite lo que ya ha hecho
+    sosas: u64,
+    atascos: u64,
+    va: Acabado,
+}
+
+/// Le da el encargo y la deja hacer. Un fallo no se escapa: se para y se cuenta en `corte`.
+pub fn encarga(mut ia: Ia, e: Encargo) -> Acabado
+    needs { Red, Manos, std.sys.Clock, std.sys.Random } fails { std.sys.IoError } {
+    let empieza = ahora()
+    let m = la_salida(ia, e)?
+    match try hasta_que_acabe(mut ia, e, empieza, mut m) {
+        .Ok(_) => (),
+        .Err(testarudo.js.Fallo { mensaje }) => m.va.corte = mensaje.clone(),
+    }
+    m.va.total_ms = ahora() - empieza
+    Manos.anota(testarudo.datos.en_json(el_final(m.va)))
+    m.va
+}
+
+priv fn ahora() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
+
+/// Cómo empieza la conversación.
+priv fn la_salida(ia: Ia, e: Encargo) -> Marcha needs { std.sys.Random } fails { std.sys.IoError } {
+    let quien = ia.habla.di("Usas programas como una persona hasta encontrar lo que falla. Trabajas solo con las herramientas: en cada mensaje llama a una y espera su resultado. No inventes lo que no hayas visto en un resultado.")
+    let cuenta: Vec<(str, f64)> = [("leido", 0.0), ("recordado", 0.0), ("escrito", 0.0), ("leyendo", 0.0), ("escribiendo", 0.0)]
+    Marcha {
+        mensajes: [un_mensaje("system", "$quien ${ia.habla.di("Contesta siempre en español.")}"), un_mensaje("user", e.texto)],
+        hechas: std.SecureMap.new()?,
+        letra: 3.0,
+        suelta: 0.2,
+        sosas: 0,
+        atascos: 0,
+        va: Acabado { dice: "", medias: "", corte: "", usadas: 0, cuenta, usando_ms: 0, total_ms: 0 },
+    }
+}
+
+priv fn un_mensaje(papel: str, texto: str) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "role", testarudo.js.de_texto(papel))
+    testarudo.js.pon(mut o, "content", testarudo.js.de_texto(texto))
+    o.finish()
+}
+
+priv fn hasta_que_acabe(mut ia: Ia, e: Encargo, empieza: i64, mut m: Marcha)
+    needs { Red, Manos, std.sys.Clock } fails { testarudo.js.Fallo } {
+    let van: i64 = 0
+    loop {
+        if van >= e.turnos || ahora() - empieza > e.tope_ms {
+            m.va.medias = lo_que_falta(mut ia, m)
+            return
+        }
+        if !un_turno(mut ia, e, e.turnos - van - 1, mut m)? { return }
+        van += 1
+    }
+}
+
+/// Sin turnos: lo que le quedara por contar vale para la vuelta siguiente.
+priv fn lo_que_falta(mut ia: Ia, m: Marcha) -> str needs { Red } {
+    let mensajes = m.mensajes.clone()
+    mensajes.push(un_mensaje("user", ia.habla.di("Se han acabado los turnos. Escribe en pocas líneas, sin usar herramientas, qué has visto raro que no esté apuntado y qué te falta por probar.")))
+    let p = Peticion { mensajes, herramientas: [], forma: testarudo.js.indefinido(), tope: 600.0, suelta: 0.2 }
+    match try turno(mut ia, p) {
+        .Ok(d) => testarudo.js.corta(d.dice, 0, 3000),
+        .Err(testarudo.js.Fallo { .. }) => "",
+    }
+}
+
+/// Un turno entero. Contesta si hay que seguir.
+priv fn un_turno(mut ia: Ia, e: Encargo, quedan: i64, mut m: Marcha) -> bool
+    needs { Red, Manos, std.sys.Clock } fails { testarudo.js.Fallo } {
+    let ocupan = testarudo.js.largo(testarudo.datos.en_json(testarudo.js.de_lista(e.herramientas.clone()))).to_f64()
+    let memoria = testarudo.datos.numero_de(ia.datos, "memoria") ?? 8192.0
+    encoge(mut m.mensajes, (memoria - 3500.0 - ocupan / m.letra) * m.letra * 0.8, Manos.resumen())
+    let p = Peticion {
+        mensajes: m.mensajes.clone(), herramientas: e.herramientas.clone(), forma: testarudo.js.indefinido(),
+        tope: 3000.0, suelta: m.suelta,
+    }
+    let d = turno(mut ia, p)?
+    suma_lo_que_cuesta(d.cuenta, ocupan, mut m)
+    m.va.dice = d.dice.clone()
+    Manos.anota(testarudo.datos.en_json(lo_dicho(d)))
+    if d.llama.is_empty() { return le_digo_que_siga(ia, e, d, mut m) }
+    m.sosas = 0
+    m.suelta = 0.2
+    olvida_lo_repetido(d, mut m)
+    m.mensajes.push(testarudo.datos.con_campo(
+        un_mensaje("assistant", d.dice), "tool_calls", testarudo.js.de_lista([x.clone() for x in d.llama]),
+    ))
+    for x in d.llama { usa_una(ia, x, quedan, mut m)? }
+    if m.atascos <= 3 { return true }
+    m.va.medias = ia.habla.di("La vuelta se cortó porque repetía siempre lo mismo.")
+    false
+}
+
+/// Lo que ha costado este turno, y cuántas letras son un trozo con esta IA.
+priv fn suma_lo_que_cuesta(cuenta: std.json.Value, ocupan: f64, mut m: Marcha) {
+    m.va.cuenta = [(k.clone(), n + (testarudo.datos.numero_de(cuenta, k) ?? 0.0)) for (k, n) in m.va.cuenta]
+    let leido = testarudo.datos.numero_de(cuenta, "leido") ?? 0.0
+    if leido > 500.0 { m.letra = std.num.clamp((suma(m.mensajes).to_f64() + ocupan) / leido, 2.0, 4.5) }
+}
+
+/// Ha hablado sin usar nada: o ha acabado, o se le recuerda cómo se sigue. Contesta si hay que seguir.
+priv fn le_digo_que_siga(ia: Ia, e: Encargo, d: Dicho, mut m: Marcha) -> bool {
+    let ha_usado = m.va.usadas > 0
+    if ha_usado && testarudo.js.regla(r"\bFIN\b", "").prueba(d.dice) { return false }
+    m.sosas += 1
+    if m.sosas > 3 {
+        if !ha_usado { m.va.corte = ia.habla.di("la IA no usa las herramientas: prueba con otro modelo") }
+        return false
+    }
+    let dile = if d.corta {
+        ia.habla.di("Se ha cortado: escribe menos y llama ya a una herramienta.")
+    } else if ha_usado {
+        ia.habla.di("Sigue con las herramientas. Si ya no queda nada por probar, responde solo FIN.")
+    } else {
+        let primera = if e.herramientas.is_empty() { "undefined" } else { testarudo.datos.escrito_de(e.herramientas[0], "name") }
+        ia.habla.con_uno("Todavía no has usado nada. Empieza llamando a la herramienta «{0}».", primera)
+    }
+    m.mensajes.push(un_mensaje("assistant", if d.dice.is_empty() { "…" } else { d.dice.clone() }))
+    m.mensajes.push(un_mensaje("user", dile))
+    true
+}
+
+/// Si repite lo mismo, lo de antes se le quita de la vista: verlo tres veces es lo que la hace repetirlo la cuarta.
+priv fn olvida_lo_repetido(d: Dicho, mut m: Marcha) {
+    let n = m.mensajes.len()
+    if d.llama.len() != 1 || !es_de(m.mensajes[n - 1], "tool") { return }
+    let antes = testarudo.datos.lista_de(m.mensajes[n - 2], "tool_calls")
+    if antes.len() != 1 || la_firma(antes[0]) != la_firma(d.llama[0]) { return }
+    m.mensajes = [x.clone() for x in m.mensajes[..n - 2]]
+    m.suelta = 0.8
+}
+
+/// Qué ha pedido y con qué, en un texto: dos peticiones iguales dan lo mismo.
+priv fn la_firma(x: std.json.Value) -> str {
+    testarudo.datos.en_json(testarudo.js.de_lista([testarudo.datos.copia_de(x, "name"), testarudo.datos.copia_de(x, "arguments")]))
+}
+
+/// Hace lo que ha pedido y se lo cuenta.
+priv fn usa_una(ia: Ia, x: std.json.Value, quedan: i64, mut m: Marcha) needs { Manos, std.sys.Clock } fails { testarudo.js.Fallo } {
+    let firma = la_firma(x)
+    let veces = (m.hechas.get_cloned_str(firma) ?? 0) + 1
+    m.hechas.insert(move firma, veces)
+    let desde = ahora()
+    let h = Manos.usa(testarudo.datos.texto_de(x, "name") ?? "", testarudo.datos.copia_de(x, "arguments"), quedan)?
+    m.va.usando_ms += ahora() - desde
+    m.va.usadas += 1
+    if veces > 2 { m.atascos += 1 }
+    let texto = h.texto.clone()
+    if veces > 1 {
+        texto.push("\n\n${ia.habla.di("Esto ya lo habías hecho igual y ha salido lo mismo. Prueba otra cosa, o responde FIN.")}")
+    }
+    Manos.anota(testarudo.datos.en_json(lo_usado(x, texto)))
+    m.mensajes.push(el_resultado(x, texto))
+    if h.foto.is_empty() || !ve_fotos(ia) { return }
+    let foto = un_mensaje("user", ia.habla.di("Esta es la foto."))
+    m.mensajes.push(testarudo.datos.con_campo(foto, "fotos", testarudo.js.de_textos([h.foto.clone()])))
+}
+
+/// Si a esta IA se le puede dar una foto. La que no se sabe, se prueba.
+pub fn ve_fotos(ia: Ia) -> bool {
+    !ia.sin_ojos && !(testarudo.datos.copia_de(ia.datos, "ojos") is .Bool { value: false })
+}
+
+priv fn el_resultado(x: std.json.Value, texto: str) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "role", testarudo.js.de_texto("tool"))
+    testarudo.js.pon(mut o, "id", testarudo.datos.copia_de(x, "id"))
+    testarudo.js.pon(mut o, "name", testarudo.datos.copia_de(x, "name"))
+    testarudo.js.pon(mut o, "content", testarudo.js.de_texto(texto))
+    o.finish()
+}
+
+// Las líneas del registro
+
+priv fn lo_dicho(d: Dicho) -> std.json.Value {
+    let pide = [testarudo.js.de_lista([testarudo.datos.copia_de(x, "name"), testarudo.datos.copia_de(x, "arguments")]) for x in d.llama]
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "type", testarudo.js.de_texto("ia"))
+    testarudo.js.pon(mut o, "dice", testarudo.js.de_texto(d.dice))
+    testarudo.js.pon(mut o, "pide", testarudo.js.de_lista(move pide))
+    junta(o.finish(), d.cuenta)
+}
+
+priv fn lo_usado(x: std.json.Value, texto: str) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "type", testarudo.js.de_texto("usa"))
+    testarudo.js.pon(mut o, "name", testarudo.datos.copia_de(x, "name"))
+    testarudo.js.pon(mut o, "texto", testarudo.js.de_texto(texto))
+    o.finish()
+}
+
+priv fn el_final(a: Acabado) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "type", testarudo.js.de_texto("result"))
+    testarudo.js.pon(mut o, "text", testarudo.js.de_texto(a.dice))
+    if !a.corte.is_empty() { testarudo.js.pon(mut o, "error", testarudo.js.de_texto(a.corte)) }
+    o.finish()
+}

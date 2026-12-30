@@ -34,9 +34,9 @@ priv fn los_mensajes(ia: Ia, p: Peticion) -> Vec<std.json.Value> {
         let texto = testarudo.datos.texto_de(m, "content") ?? ""
         if ia.sin_ojos { m = sin_campo(m, "fotos") }
         if ia.sin_manos {
-            if i == 0 && !p.herramientas.is_empty() { texto = "$texto${a_mano(p.herramientas)}" }
+            if i == 0 && !p.herramientas.is_empty() { texto = "$texto${a_mano(ia.habla, p.herramientas)}" }
             if es_de(m, "tool") {
-                texto = "Resultado de ${testarudo.datos.escrito_de(m, "name")}:\n$texto"
+                texto = "${ia.habla.con_uno("Resultado de {0}:", testarudo.datos.escrito_de(m, "name"))}\n$texto"
                 m = sin_campo(testarudo.datos.con_campo(m, "role", testarudo.js.de_texto("user")), "name")
             } else {
                 m = sin_campo(m, "tool_calls")
@@ -51,11 +51,11 @@ priv fn los_mensajes(ia: Ia, p: Peticion) -> Vec<std.json.Value> {
 priv fn sin_campo(m: std.json.Value, k: str) -> std.json.Value { testarudo.datos.con_campo(m, k, testarudo.js.indefinido()) }
 
 /// Para las que no saben pedir herramientas, se les explica por escrito.
-priv fn a_mano(herramientas: Vec<std.json.Value>) -> str {
+priv fn a_mano(habla: testarudo.dicho.Idioma, herramientas: Vec<std.json.Value>) -> str {
     let l = ["- ${testarudo.datos.escrito_de(h, "name")}: ${testarudo.datos.escrito_de(h, "description")}\n  ${testarudo.datos.en_json(testarudo.datos.copia_de(h, "inputSchema"))}"
         for h in herramientas]
-    let como = "Para usar una herramienta, contesta solo con esto, y espera al resultado:\n<tool_call>\n{\"name\": \"NOMBRE\", \"arguments\": {…}}\n</tool_call>"
-    "\n\n$como\n\nLas que hay:\n${std.text.join(l, "\n")}"
+    let como = "${habla.di("Para usar una herramienta, contesta solo con esto, y espera al resultado:")}\n<tool_call>\n{\"name\": \"NOMBRE\", \"arguments\": {…}}\n</tool_call>"
+    "\n\n$como\n\n${habla.di("Las que hay:")}\n${std.text.join(l, "\n")}"
 }
 
 priv fn las_herramientas(ia: Ia, p: Peticion) -> std.json.Value {

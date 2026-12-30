@@ -74,7 +74,7 @@ priv fn una_orden(o: std.json.Value) -> std.json.Value
             busca_ia(b)? ?? testarudo.js.indefinido()
         },
         "turno" => {
-            let ia = Ia.new(testarudo.datos.copia_de(o, "ia"))
+            let ia = Ia.new(testarudo.datos.copia_de(o, "ia"), testarudo.dicho.Idioma.tal_cual())
             let d = turno(mut ia, Peticion {
                 mensajes: testarudo.datos.lista_de(o, "mensajes"),
                 herramientas: testarudo.datos.lista_de(o, "herramientas"),

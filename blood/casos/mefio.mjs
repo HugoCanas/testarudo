@@ -94,5 +94,5 @@ function* sueltos(azar, cuantos) {
 /** Lo que dice algo se compara también en inglés. */
 export function* casos(azar, cuantos) {
   yield* deTanda(sueltos(azar, cuantos), Object.keys(SUELTAS));
-  for (const [f, lista] of deTanda(sueltos(azar, cuantos / 5), Object.keys(SUELTAS))) if (!['sinTi', 'paraFuera'].includes(f)) yield [f, f === 'opina' ? lista.filter(([, dice]) => dice.includes('content')) : lista, 'en']; // ia/ se queja en español
+  for (const [f, lista] of deTanda(sueltos(azar, cuantos / 5), Object.keys(SUELTAS))) if (!['sinTi', 'paraFuera'].includes(f)) yield [f, lista, 'en'];
 }

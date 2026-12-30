@@ -13,11 +13,17 @@ pub service Red {
 /// En un ordenador sin tarjeta gráfica, una respuesta puede tardar muchos minutos.
 const VEINTE_MINUTOS: u64 = 1200000
 
-/// La IA con la que se habla: sus datos, como los da `prepara`, y lo que se ha visto que no sabe hacer.
-pub struct Ia { pub datos: std.json.Value, pub sin_manos: bool, pub sin_ojos: bool, pub quita: Vec<str> }
+/// La IA con la que se habla: sus datos, como los da `prepara`, en qué idioma, y lo que se ha visto que no sabe hacer.
+pub struct Ia {
+    pub datos: std.json.Value
+    pub habla: testarudo.dicho.Idioma
+    pub sin_manos: bool
+    pub sin_ojos: bool
+    pub quita: Vec<str>
+}
 
-pub fn Ia.new(datos: std.json.Value) -> Ia {
-    Ia { datos: datos.clone(), sin_manos: false, sin_ojos: false, quita: [] }
+pub fn Ia.new(datos: std.json.Value, move habla: testarudo.dicho.Idioma) -> Ia {
+    Ia { datos: datos.clone(), habla: move habla, sin_manos: false, sin_ojos: false, quita: [] }
 }
 
 /// Uno de sus datos, si es un texto.
@@ -80,7 +86,7 @@ priv fn aprende(mut ia: Ia, p: Peticion, cuerpo: std.json.Value, t: str) -> bool
 
 priv fn la_queja(ia: Ia, r: Respuesta) -> str {
     let nombre = testarudo.datos.escrito_de(ia.datos, "nombre")
-    if r.estado == 401 { return "$nombre pide una llave. Déjala en la variable TESTARUDO_LLAVE, no la escribas aquí." }
+    if r.estado == 401 { return ia.habla.con_uno("{0} pide una llave. Déjala en la variable TESTARUDO_LLAVE, no la escribas aquí.", nombre) }
     let dice = testarudo.js.de_texto(r.texto)
     if testarudo.datos.lee_json(r.texto) is .Some(j) && !j.is_null() {
         let e = testarudo.datos.copia_de(j, "error")
@@ -120,7 +126,9 @@ priv fn lo_que_ha_dicho(ia: Ia, p: Peticion, texto: str) -> Dicho fails { testar
     Dicho { dice, llama, corta: porque == .Some("length"), cuenta: lo_que_cuesta(ia.es_ollama(), j) }
 }
 
-priv fn no_se_entiende(ia: Ia) -> str { "${testarudo.datos.escrito_de(ia.datos, "nombre")} ha contestado algo que no se entiende." }
+priv fn no_se_entiende(ia: Ia) -> str {
+    ia.habla.con_uno("{0} ha contestado algo que no se entiende.", testarudo.datos.escrito_de(ia.datos, "nombre"))
+}
 
 /// `l[i]`
 priv fn dato_en(l: std.json.Value, i: u64) -> std.json.Value {
@@ -192,7 +200,7 @@ layer Fija(estado: u16, texto: str): Red {
 }
 
 test "si la IA se queja de lo mismo aunque ya no se le mande, no se repite para siempre" {
-    let ia = Ia.new(testarudo.datos.lee_json(r#"{"url":"http://127.0.0.1:1/v1","nombre":"X","modelo":"q"}"#) ?? .Null)
+    let ia = Ia.new(testarudo.datos.lee_json(r#"{"url":"http://127.0.0.1:1/v1","nombre":"X","modelo":"q"}"#) ?? .Null, testarudo.dicho.Idioma.tal_cual())
     let m = testarudo.datos.en_lista(testarudo.datos.lee_json(r#"[{"role":"user","content":"hola"}]"#) ?? .Null)
     let p = Peticion { mensajes: move m, herramientas: [], forma: .Null, tope: 10.0, suelta: 0.2 }
     provide { Fija(400, "temperature no vale") } {

@@ -39,7 +39,7 @@ test "si la IA falla, se sigue con lo que dicen las reglas" {
     let m = testarudo.enganos.Mensajes.new()
     let s = testarudo.enganos.Sitios.new()
     let i = testarudo.dicho.Idioma.tal_cual()
-    let ia = testarudo.ia.Ia.new(testarudo.datos.lee_json(r#"{"url":"http://127.0.0.1:1/v1","modelo":"q"}"#) ?? .Null)
+    let ia = testarudo.ia.Ia.new(testarudo.datos.lee_json(r#"{"url":"http://127.0.0.1:1/v1","modelo":"q"}"#) ?? .Null, testarudo.dicho.Idioma.tal_cual())
     let con = provide { NadieContesta } { sin_abrir_con_ia(m, s, "Hola, ¿quedamos mañana?", mut ia, i)? }
     assert en_texto(con.resultado, i) == en_texto(sin_abrir(m, s, "Hola, ¿quedamos mañana?", i)?.resultado, i)
 }
