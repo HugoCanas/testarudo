@@ -24,7 +24,7 @@ import { ACCIONES, aria, busca, dicho, prepara } from './manos-web.mjs';
 import { elMovil } from './movil.mjs';
 import { mismo } from './pantalla.mjs';
 import { puesto } from './reloj.mjs';
-import { diceCuando, nuevaRutina, quitaRutina, rutinas, tanda } from './rutinas.mjs';
+import { diceCuando, dudaHora, nuevaRutina, quitaRutina, rutinas, tanda } from './rutinas.mjs';
 import { misGuias, repite } from './repite.mjs';
 import { cuaderno, cuenta, web } from './testarudo.mjs';
 import { enseña, idDe, leeDe, MIME, vista, VISTA, vistaFio, vistaGuia, vistaSesion, vistaVistazo } from './vistas.mjs';
@@ -214,7 +214,7 @@ export function maletin({ de = '', quien = () => di`tu IA`, conVista = () => fal
       inputSchema: forma({ que: texto(di`Lo que hay que hacer, entero y con la dirección de la web, como si se lo pidieras a alguien que no sabe nada de esta conversación`), hora: texto(di`A qué hora: 08:30`), dias: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 }, description: di`Qué días: 0 es domingo y 6 es sábado. Sin nada, todos` }, cada: { type: 'integer', description: di`En vez de una hora, cada cuántos minutos` }, una: texto(di`En vez de repetirse, una sola vez: 2027-01-05T10:00`), guia: texto(di`El nombre de la guía, si es algo que ya se sabe hacer`), valores: { type: 'object', description: di`Lo que se quiere en esa guía` }, quita: texto(di`Lo que hay que dejar de hacer`) }),
       async haz({ que, hora, dias, cada, una, guia: cu, valores, quita: fuera, suyo }) { // `suyo` lo pone la conversación si `que` lo ha escrito su IA: de los sitios que salen ahí, los que había nombrado la persona
         const l = rutinas(), nombre = (x) => x.titulo ?? x.que; if (fuera) { const x = l.find((r) => r.id === fuera) ?? l[parecida(l.map(nombre), String(fuera))]; if (!x) throw new Error(di`No hay ninguna rutina que se llame así.`); await quitaRutina(x.id); return di`Quitada: ${nombre(x)}`; }
-        if (!que && !cu) return l.length ? l.map((x) => `- ${nombre(x)}: ${x.activa ? diceCuando(x) : di`terminada`}${x.ultima ? `. ${di`Lo último`}: ${x.ultima.dice.slice(0, 300)}` : ''}`).join('\n') : di`No hay ninguna rutina.`;
+        if (!que && !cu) return l.length ? l.map((x) => `- ${nombre(x)}: ${x.activa ? diceCuando(x) : di`terminada`}${dudaHora(x) ? `. ${dudaHora(x).dice} ${di`Que lo elija la persona en la página de Testarudo.`}` : ''}${x.ultima ? `. ${di`Lo último`}: ${x.ultima.dice.slice(0, 300)}` : ''}`).join('\n') : di`No hay ninguna rutina.`;
         const r = await nuevaRutina({ que, suyo, hora, dias, cada, una, valores, ...(cu && { guia: guia(cu) }) }); return `${r.dice}${enCasa || (await puesto()) ? '' : `\n${di`Se hace mientras Testarudo o este programa están abiertos. Para que se haga siempre, la persona puede escribir en su terminal: testarudo avisa --siempre`}`}`;
       } },
     { name: 'aprende', ui: true, title: di`Guardarlo para repetirlo`, description: di`Guarda lo último que se ha hecho con «navega» como una guía con fotos. Desde entonces se repite solo, en segundos, con otros datos y sin que lo tengas que pensar otra vez. Ofrécelo cuando haya salido bien y sea algo que la persona vaya a querer más veces.`, annotations: AÑADE, inputSchema: forma({ titulo: texto(di`Qué hace, como lo diría una persona: Pedir cita con el médico`) }, 'titulo'),
