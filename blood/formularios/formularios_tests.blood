@@ -1,0 +1,21 @@
+/// Unos pocos formularios. La prueba de verdad es la comparación (casos/formularios.mjs).
+namespace testarudo.formularios
+
+priv fn con(tipo: str, nombre: str) -> Formulario {
+    Formulario {
+        boton: true, captcha: false, busca: false, otro: false, va: "/contacto",
+        campos: [Casilla { tipo: tipo.clone(), auto: "", nombre: nombre.clone() }],
+    }
+}
+
+test "se prueba uno de contacto, pero no uno que pide la tarjeta" {
+    assert es_probable(con("email", "Correo"), false, regla_tarjeta())
+    assert !es_probable(con("text", "Número de tarjeta"), false, regla_tarjeta())
+}
+
+test "el de la contraseña, solo en la web de uno" {
+    let f = con("password", "Clave")
+    f.campos.push(Casilla { tipo: "email", auto: "", nombre: "Correo" })
+    assert !es_probable(f, false, regla_tarjeta())
+    assert es_probable(f, true, regla_tarjeta())
+}

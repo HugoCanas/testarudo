@@ -1,0 +1,60 @@
+/// Las funciones de formularios.mjs.
+namespace testarudo.registro.dos
+
+pub fn de_formularios(f: str, a: std.json.Value) -> Option<std.json.Value>
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    match f {
+        "formularios.probables" => {
+            let tarjeta = testarudo.formularios.regla_tarjeta()
+            let suya = if testarudo.js.dado(a, 1) is .Some(op) { es_cierto(op, "suya") } else { false }
+            let quedan: Vec<std.json.Value> = []
+            if testarudo.js.dado(a, 0) is .Some(l) {
+                for i in 0..l.len() {
+                    if l.at_view(i) is .Some(x) && testarudo.formularios.es_probable(formulario_de(x), suya, tarjeta) {
+                        quedan.push(x.to_owned())
+                    }
+                }
+            }
+            .Some(testarudo.js.de_lista(move quedan))
+        },
+        "formularios.dicho" => {
+            let que = pasa_de(testarudo.js.texto_en(a, 0)?, testarudo.js.dado(a, 1) ?? std.json.Value.Null)?
+            .Some(testarudo.js.de_texto(testarudo.formularios.dicho(que, testarudo.js.texto_en(a, 2)?, idioma_en(a, 3))?))
+        },
+        _ => .None,
+    }
+}
+
+priv fn formulario_de(x: std.json.Value) -> testarudo.formularios.Formulario {
+    let campos: Vec<testarudo.formularios.Casilla> = []
+    if campo(x, "campos") is .Some(l) {
+        for i in 0..l.len() {
+            let .Some(c) = l.at_view(i) else { continue }
+            campos.push(testarudo.formularios.Casilla {
+                tipo: texto(c, "tipo"),
+                auto: texto(c, "auto"),
+                nombre: texto(c, "nombre"),
+            })
+        }
+    }
+    testarudo.formularios.Formulario {
+        boton: campo(x, "boton") is .Some(_),
+        captcha: es_cierto(x, "captcha"),
+        busca: es_cierto(x, "busca"),
+        otro: es_cierto(x, "otro"),
+        va: texto(x, "va"),
+        campos,
+    }
+}
+
+priv fn pasa_de(que: str, r: std.json.Value) -> testarudo.formularios.Pasa fails { testarudo.js.MalPedido } {
+    match que {
+        "nada" => .Nada { consola: es_cierto(r, "consola") },
+        "vacia" => .Vacia,
+        "recarga" => .Recarga { a_la_vista: es_cierto(r, "aLaVista") },
+        "mentira" => .Mentira { dice: texto(r, "dice"), guardado: es_cierto(r, "guardado") },
+        "ejemplo" => .Ejemplo { a: texto(r, "a") },
+        "noexiste" => .NoExiste { a: texto(r, "a") },
+        _ => fail testarudo.js.MalPedido { que: "no hay ningún «$que»" },
+    }
+}

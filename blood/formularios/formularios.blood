@@ -1,0 +1,90 @@
+/// Lo que formularios.mjs decide sin tocar el navegador: qué formularios merece la pena probar y cómo se cuenta
+/// lo que ha pasado al enviarlos. Rellenarlos y enviarlos se queda en JavaScript, porque lo hace Playwright.
+namespace testarudo.formularios
+
+/// Una casilla del formulario.
+pub struct Casilla { pub tipo: str, pub auto: str, pub nombre: str }
+
+/// Un formulario de la página.
+pub struct Formulario {
+    /// Si tiene un botón que lo envía
+    pub boton: bool
+    pub captcha: bool
+    /// Si es la caja de buscar de la web
+    pub busca: bool
+    /// Si lo recoge el propio alojamiento
+    pub otro: bool
+    /// A dónde dice que va
+    pub va: str
+    pub campos: Vec<Casilla>
+}
+
+/// Cómo se reconoce la casilla de una tarjeta.
+pub fn regla_tarjeta() -> testarudo.js.Regla { testarudo.js.regla(r"^cc-|card.?num|tarjeta|\bcv[cv]\b", "i") }
+
+/// Si merece la pena probarlo. No se tocan los que piden una tarjeta, los que comprueban que eres una persona,
+/// los de buscar ni, en una web que no es `suya`, los de contraseñas.
+pub fn es_probable(f: Formulario, suya: bool, tarjeta: testarudo.js.Regla) -> bool {
+    if !f.boton || f.captcha || f.busca || f.otro { return false }
+    if testarudo.js.minusculas(f.va).starts_with("mailto:") { return false }
+    let se_escribe = false
+    for c in f.campos {
+        if tarjeta.prueba("${c.auto} ${c.nombre}") || (!suya && c.tipo == "password") { return false }
+        se_escribe = se_escribe || es_de_escribir(c.tipo)
+    }
+    se_escribe
+}
+
+priv fn es_de_escribir(tipo: str) -> bool {
+    match tipo {
+        "text" | "email" | "tel" | "textarea" | "url" | "number" | "date" => true,
+        _ => false,
+    }
+}
+
+/// Lo que ha pasado al enviar un formulario, cuando no ha ido bien.
+pub enum Pasa {
+    /// Nada de nada. `consola`: lo escrito sale en la consola del navegador
+    Nada { consola: bool }
+    /// Se borra lo escrito y no sale ningún dato
+    Vacia
+    Recarga { a_la_vista: bool }
+    /// Dice que lo ha enviado y no es verdad
+    Mentira { dice: str, guardado: bool }
+    /// Va a una dirección de ejemplo
+    Ejemplo { a: str }
+    NoExiste { a: str }
+}
+
+/// Lo que se cuenta de él. `boton` es lo que pone en su botón.
+pub fn dicho(que: Pasa, boton: str, i: testarudo.dicho.Idioma) -> str fails { testarudo.js.Fallo } {
+    match que {
+        .Nada { consola: true } => i.con_uno(
+            "al pulsar «{0}» no pasa nada: lo escrito sale en la consola del navegador y ahí se queda",
+            boton,
+        ),
+        .Nada { .. } => i.con_uno("al pulsar «{0}» no pasa nada: ni cambia la página ni sale ningún dato", boton),
+        .Vacia => i.con_uno("al pulsar «{0}» se borra lo escrito, pero no sale ningún dato", boton),
+        .Recarga { a_la_vista: true } => i.con_uno(
+            "al pulsar «{0}» solo se vuelve a cargar la página y lo escrito se pierde, y se queda a la vista en la dirección",
+            boton,
+        ),
+        .Recarga { .. } => i.con_uno(
+            "al pulsar «{0}» solo se vuelve a cargar la página y lo escrito se pierde",
+            boton,
+        ),
+        .Mentira { dice, guardado: true } => i.con_uno("dice «{0}», pero no sale del navegador de quien lo escribe", dice),
+        .Mentira { dice, .. } => i.con_uno("dice «{0}», pero no ha salido ningún dato", dice),
+        .Ejemplo { a } => i.con_uno(
+            "se envía a una dirección de ejemplo, sin cambiar: {0}",
+            testarudo.dicho.acorta(sin_http(a), 90),
+        ),
+        .NoExiste { a } => i.con_uno("se envía a {0}, que no existe", testarudo.dicho.direccion(a)?.camino),
+    }
+}
+
+/// La dirección sin el `https://` del principio.
+priv fn sin_http(a: str) -> str {
+    for p in ["https://", "http://"] { if a.starts_with(p) { return a[p.len()..].clone() } }
+    a.clone()
+}
