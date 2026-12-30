@@ -23,7 +23,7 @@ async function llama({ id, params: { name, arguments: a = {} } }) {
   try {
     if (name === 'get_split') { const b = Buffer.from(`${JSON.stringify(r('ñandú 😀 fin'))}\n`); for (let i = 0; i < b.length; i++) { await new Promise((ok) => { process.stdout.write(b.subarray(i, i + 1), ok); }); if (i % 20 === 0) await new Promise((ok) => { setTimeout(ok, 1); }); } return; }
     if (name === 'get_list') { sale([{ jsonrpc: '2.0', method: 'notifications/message', params: { level: 'info', data: 'hola' } }, r('en una lista')]); return; }
-    sale(r(process.argv[3] ? 'hecho' : await HACE[name](a)));
+    sale(r(process.argv[3] ? (name.endsWith('_eco') ? JSON.stringify(a) : 'hecho') : await HACE[name](a)));
   } catch (e) { sale(r(e.message, { isError: true })); }
 }
 createInterface({ input: process.stdin }).on('line', (l) => {

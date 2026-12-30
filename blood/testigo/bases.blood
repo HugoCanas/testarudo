@@ -8,7 +8,7 @@ priv fn orden_de_base_de_datos(t: str) -> Option<Verbo> {
     if s.trim().starts_with("mutation") && s.contains("{") { return verbo_de("update") }
     let mejor: Option<Verbo> = .None
     // Cada base de datos lee las comillas y los comentarios a su manera: vale lo más serio de las dos
-    for limpio in [sin_adornos(s, A_LA_MYSQL), sin_adornos(s, A_LA_POSTGRES)] {
+    for limpio in [sin_adornos(s, true), sin_adornos(s, false)] {
         for orden in limpio.split(";") {
             let v = una_orden(orden) ?? continue
             if mejor is .None || mejor is .Some(m) && v.clase > m.clase { mejor = .Some(v) }
@@ -41,16 +41,74 @@ priv fn palabras_sueltas(t: str) -> Vec<str> {
     l
 }
 
-/// En MySQL, `\'` sigue dentro del texto, `#` empieza un comentario y `--` necesita un espacio detrás.
-const A_LA_MYSQL: str = r"--(?=\s)[^\n]*|#[^\n]*|/\*!\d*|/\*(?!!)[\s\S]*?\*/|'(?:[^'\\]|''|\\[\s\S])*'|\x22(?:[^\x22\\]|\x22\x22|\\[\s\S])*\x22"
-const A_LA_POSTGRES: str = r"--[^\n]*|/\*!\d*|/\*(?!!)[\s\S]*?\*/|'(?:[^']|'')*'|\x22(?:[^\x22]|\x22\x22)*\x22"
-
 /// Sin comentarios y sin lo que va entre comillas, que son datos: `/* solo miro */ DELETE FROM x`. Lo que va en
-/// `/*! … */` sí lo hace MySQL, y se deja.
-priv fn sin_adornos(t: str, como: str) -> str {
-    let adornos = testarudo.js.regla(como, "")
-    if !adornos.prueba(t) { return t.clone() }
-    adornos.cambia(t, { h => if h.texto(t).starts_with("'") || h.texto(t).starts_with("\"") { " q " } else { " " } })
+/// `/*! … */` sí lo hace MySQL, y se deja. En MySQL, además, `\'` sigue dentro del texto, `#` empieza un comentario y
+/// `--` necesita un espacio detrás. Se va letra a letra, sin volver atrás: así un texto con trampa no hace esperar.
+priv fn sin_adornos(t: str, mysql: bool) -> str {
+    if !t.contains("--") && !t.contains("/*") && !t.contains("'") && !t.contains("#") && !t.contains("\"") { return t.clone() }
+    let s = ""
+    let k: u64 = 0
+    // Desde dónde falta por copiar
+    let desde: u64 = 0
+    while k < t.len() {
+        let c = t.byte(k)
+        let sigue: u8 = if k + 1 < t.len() { t.byte(k + 1) } else { 0 }
+        let hasta = k
+        let pone = " "
+        if c == '\'' || c == '"' {
+            hasta = tras_las_comillas(t, k, mysql)
+            pone = " q "
+        } else if c == '/' && sigue == '*' {
+            let mysql_lo_hace = k + 2 < t.len() && t.byte(k + 2) == '!'
+            hasta = if mysql_lo_hace { tras_las_cifras(t, k + 3) } else { tras(t, k + 2, "*/") }
+        } else if (c == '-' && sigue == '-' && (!mysql || k + 2 >= t.len() || t.byte(k + 2) <= 32)) || (c == '#' && mysql) {
+            hasta = tras(t, k, "\n")
+        }
+        if hasta == k {
+            k += 1
+            continue
+        }
+        s.push(t[desde..k])
+        s.push(pone)
+        k = hasta
+        desde = hasta
+    }
+    s.push(t[desde..])
+    s
+}
+
+/// Detrás de la próxima vez que salga `fin`, que son una o dos letras corrientes, o el final si no sale.
+priv fn tras(t: str, desde: u64, fin: str) -> u64 {
+    let k = desde
+    while k + fin.len() <= t.len() {
+        if t.byte(k) == fin.byte(0) && (fin.len() == 1 || t.byte(k + 1) == fin.byte(1)) { return k + fin.len() }
+        k += 1
+    }
+    t.len()
+}
+
+/// Detrás de un texto entre comillas que empieza en `desde`. Dos comillas seguidas son una comilla del texto.
+priv fn tras_las_comillas(t: str, desde: u64, mysql: bool) -> u64 {
+    let comilla = t.byte(desde)
+    let k = desde + 1
+    while k < t.len() {
+        if mysql && t.byte(k) == '\\' {
+            k += 2
+            continue
+        }
+        if t.byte(k) == comilla {
+            if k + 1 >= t.len() || t.byte(k + 1) != comilla { return k + 1 }
+            k += 1
+        }
+        k += 1
+    }
+    t.len()
+}
+
+priv fn tras_las_cifras(t: str, desde: u64) -> u64 {
+    let k = desde
+    while k < t.len() && t.byte(k) >= '0' && t.byte(k) <= '9' { k += 1 }
+    k
 }
 
 /// Una sola orden, sin el punto y coma.
@@ -85,12 +143,15 @@ priv fn una_orden(t: str) -> Option<Verbo> {
 priv fn metida_dentro(l: Vec<str>) -> Option<Verbo> {
     let grafo = l[0] == "match" || l[0] == "optional" || l[0] == "unwind"
     let mejor: Option<Verbo> = .None
+    // Dónde está el último `set`, para no buscarlo en cada vuelta
+    let pone: u64 = 0
+    for k in 0..l.len() { if l[k] == "set" { pone = k } }
     for k in 1..l.len() {
         let p: str = l[k].clone()
         let sigue = if k + 1 < l.len() { l[k + 1].clone() } else { "" }
         if (p == "delete" && (sigue == "from" || grafo)) || (p == "drop" && es_de_base(sigue)) || (p == "truncate" && sigue == "table") { return verbo_serio("delete") }
         if es_funcion_seria(p) { mejor = .Some(ejecutar()) }
-        let cambia = p == "into" || (p == "update" && esta(l.slice(k, l.len()), "set")) || (p == "alter" && es_de_base(sigue)) || (p == "create" && es_de_base(sigue))
+        let cambia = p == "into" || (p == "update" && pone > k) || (p == "alter" && es_de_base(sigue)) || (p == "create" && es_de_base(sigue))
         if mejor is .None && (cambia || grafo && esta(["set", "create", "merge", "remove"], p)) { mejor = verbo_de("update") }
     }
     mejor

@@ -22,7 +22,7 @@ pub linear struct Sitio {
 
 const HTML: str = "text/html; charset=utf-8"
 
-pub layer Pagina(sitio: view Sitio): http.App needs { std.sys.Clock, std.sys.Random } {
+pub layer Pagina(sitio: view Sitio): http.App needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
     /// Las direcciones se miran en `handle`, después de ver de dónde viene la petición.
     fn routes(mut _b: http.RouterBuilder) fails { http.RouteConflict } {}
 
@@ -31,12 +31,13 @@ pub layer Pagina(sitio: view Sitio): http.App needs { std.sys.Clock, std.sys.Ran
     }
 }
 
-priv fn contesta_pagina(s: Sitio, req: http.Request) -> http.Response needs { std.sys.Clock, std.sys.Random } {
+priv fn contesta_pagina(s: Sitio, req: http.Request) -> http.Response needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
     let yo = "127.0.0.1:${s.puerto}"
     // Una web de fuera puede hacer que su nombre lleve a este ordenador, pero no cambiar esta cabecera
     if req.header("host") != .Some(yo.clone()) { return http.Response.empty(403) }
     let origen = req.header("origin") ?? ""
     if !origen.is_empty() && origen != "http://$yo" { return http.Response.empty(403) }
+    if hay_otro_usuario(s.puerto) { return http.Response.empty(403) }
     let ruta = la_ruta(req)
     if req.method() is .Get {
         if ruta == "/" { return la_pagina(s.idioma, "") }
@@ -66,6 +67,34 @@ priv fn la_ruta(req: http.Request) -> str {
     let r: [u8] = req.rx.view_of()
     let t = req.head.target
     std.text.from_utf8_lossy(r[t.off.to_u64()..t.off.to_u64() + t.len.to_u64()])
+}
+
+/// Si se ha conectado otro usuario de este ordenador. En Linux cualquiera ve las órdenes de los demás, y en la de abrir
+/// el navegador va el código: podría llegar antes que él y contestar. El sistema dice de quién es cada conexión.
+/// En Windows las órdenes de otro no se ven, y en Mac no hay dónde mirarlo.
+priv fn hay_otro_usuario(puerto: u16) -> bool needs { std.sys.Fs } {
+    es_de_otro("${testarudo.datos.lee_texto("/proc/net/tcp") ?? ""}\n${testarudo.datos.lee_texto("/proc/net/tcp6") ?? ""}", puerto)
+}
+
+/// Cada línea es una conexión: de dónde sale, adónde va, en qué está (`0A` es escuchando) y, en la octava, de quién es.
+/// Las que ya se han cerrado salen como del usuario 0.
+priv fn es_de_otro(tabla: str, puerto: u16) -> bool {
+    let fin = ":${en_hexadecimal_de_4(puerto)}"
+    let mio = ""
+    let de_quien: Vec<str> = []
+    for linea in tabla.split("\n") {
+        let l = linea.split(" ").filter { x => !x.is_empty() }
+        if l.len() < 8 { continue }
+        if l[3] == "0A" && l[1] == "0100007F$fin" { mio = l[7].clone() }
+        if l[2].ends_with(fin) { de_quien.push(l[7].clone()) }
+    }
+    !mio.is_empty() && de_quien.any { x => x != "0" && x != mio }
+}
+
+priv fn en_hexadecimal_de_4(n: u16) -> str {
+    let s = std.text.replace(en_hexadecimal(n.to_u32()), "U+", "")
+    while s.len() < 4 { s = "0$s" }
+    s
 }
 
 /// Se tarda lo mismo acierte o no, para que no se pueda ir adivinando.
@@ -172,28 +201,39 @@ let llave = '@LLAVE@', fallos = 0;
 if (llave) { sessionStorage.llave = llave; history.replaceState(null, '', '/'); } else llave = sessionStorage.llave ?? '';
 const di = (t) => { if (estado.textContent !== t) estado.textContent = t; }, nuevo = (que, t, clase) => { const e = document.createElement(que); e.textContent = t; if (clase) e.className = clase; return e; };
 function pon(p) {
-  const a = document.createElement('article'), h = nuevo('h2', p.titulo), id = `p${p.num}`, botones = p.opciones.map((t, i) => { const b = nuevo('button', t); b.type = 'button'; b.disabled = true; b.setAttribute('aria-describedby', id); b.onclick = () => contesta(p.num, QUE[i], botones); return b; });
+  const a = document.createElement('article'), h = nuevo('h2', p.titulo), id = `p${p.num}`, botones = p.opciones.map((t, i) => { const b = nuevo('button', t); b.type = 'button'; b.setAttribute('aria-describedby', id); b.onclick = () => contesta(p.num, QUE[i], botones); return b; });
   h.id = id; a.setAttribute('aria-labelledby', id); a.append(h, ...p.motivos.map((m) => nuevo('p', m, 'motivo')), nuevo('p', `${FRASES[1]}:`), nuevo('pre', p.datos), ...botones, nuevo('p', FRASES[4])); a.querySelector('pre').tabIndex = 0;
   // Un momento sin poder pulsar: así no se contesta sin querer a una pregunta que acaba de aparecer
-  setTimeout(() => { for (const b of botones) b.disabled = false; }, 700); caja.append(a); puestas.set(p.num, a);
+  reten(botones); caja.append(a); puestas.set(p.num, a);
+}
+function reten(botones) {
+  for (const b of botones) { if (b.dataset.va) continue; b.disabled = true; clearTimeout(b.espera); b.espera = setTimeout(() => { b.disabled = Boolean(b.dataset.va); }, 700); }
 }
 async function contesta(num, que, botones) {
-  for (const b of botones) b.disabled = true;
+  // Contestada: no se vuelve a poder pulsar, salvo que no haya llegado
+  for (const b of botones) { b.dataset.va = 'si'; b.disabled = true; }
   const r = await fetch('/contesta', { method: 'POST', headers: { 'content-type': 'application/json', 'x-testigo': llave }, body: JSON.stringify({ num, que }) }).catch(() => null);
-  if (!r?.ok) for (const b of botones) b.disabled = false; else mira();
+  if (!r?.ok) for (const b of botones) { delete b.dataset.va; b.disabled = false; } else mira();
 }
 async function mira() {
   const r = await fetch('/preguntas', { headers: { 'x-testigo': llave } }).catch(() => null);
   if (!r) { if (++fallos > 2) { caja.replaceChildren(); puestas.clear(); document.title = titulo; di(FRASES[2]); } return; }
   fallos = 0; if (!r.ok) { di(FRASES[3]); return; }
   const l = await r.json(), estan = new Set(l.map((p) => p.num));
-  for (const [n, a] of puestas) if (!estan.has(n)) { a.remove(); puestas.delete(n); }
+  // Al quitarse una, las de debajo suben: un momento sin poder pulsar, para que el clic no caiga en otra
+  for (const [n, a] of puestas) if (!estan.has(n)) { a.remove(); puestas.delete(n); for (const x of puestas.values()) reten(x.querySelectorAll('button')); }
   for (const p of l) if (!puestas.has(p.num)) pon(p);
   di(l.length ? '' : FRASES[0]); document.title = l.length ? `(${l.length}) ${titulo} ${FRASES[5]}` : titulo;
 }
 if (llave) { mira(); setInterval(mira, 1000); } else { document.getElementById('explica').hidden = true; di(FRASES[3]); }
 </script></body></html>
 "#
+
+test "se nota si se ha conectado otro usuario" {
+    let tabla = "  sl  local_address rem_address   st\n   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1\n   1: 0100007F:C001 0100007F:1F90 01 00000000:00000000 00:00000000 00000000  1000        0 2\n   2: 0100007F:C002 0100007F:1F90 06 00000000:00000000 00:00000000 00000000     0        0 3\n"
+    assert !es_de_otro(tabla, 8080) && !es_de_otro("", 80)
+    assert es_de_otro("$tabla   3: 0100007F:C003 0100007F:1F90 01 00000000:00000000 00:00000000 00000000  1001        0 4\n", 8080)
+}
 
 test "las respuestas de la página: lo que no se entiende no cuenta" {
     assert respuesta_de(r#"{"num":3,"que":"si"}"#) == .Some((3, Decision.Si))

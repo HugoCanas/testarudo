@@ -71,9 +71,10 @@ priv fn llega_respuesta(mut t: Testigo, v: std.json.Value, id: std.json.Value, l
     if x.metodo == "tools/list" { aprende_herramientas(mut t, r) }
     if x.hecho is .Some(_) {
         let _ = anota(t, "acaba", como_acabo(t, x, v), false)
-        if dato(r, "resultType") == std.json.Value.Str("input_required") && dato(r, "requestState").as_str() is .Some(marca) {
+        if dato(r, "resultType") == std.json.Value.Str("input_required") && dato(r, "requestState").as_str() is .Some(marca) && marca.len() <= TOPE_MARCA {
+            if t.siguen.len() >= MUCHAS_A_MEDIAS { let _ = try t.siguen.remove(0) }
             // La app volverá con lo que falta: es la misma llamada, y ya está aprobada
-            t.siguen.push(Sigue { marca, llamada: llamada_escrita(x.mensaje), vence: std.sys.Clock.now() + t.a.espera_ns })
+            t.siguen.push(Sigue { marca, llamada: x.llamada.clone(), vence: std.sys.Clock.now() + t.a.espera_ns })
         }
     }
     responde(mut t, x.lote, linea)
@@ -121,6 +122,9 @@ priv fn como_acabo(t: Testigo, x: Viva, v: std.json.Value) -> Vec<(str, std.json
         }
     }
     let largo = testarudo.js.largo(dice)
+    // De una respuesta enorme solo se guarda el principio
+    dice = testarudo.js.corta(dice, 0, 20000)
+    for s in x.secretos { dice = dice.replace(s, TAPADO) }
     // De lo que se lee no se guarda copia: serían los documentos de la persona. Basta con cuánto era
     let solo_leyo = como == "bien" && x.hecho is .Some(h) && h.verbo.clase == .Lee
     let queda = if solo_leyo { di(t.a.idioma, "$largo letras", "$largo characters") } else { recorte(t.a.idioma, a_la_vista(tapado(t.tapa, dice), 1000), largo, 300) }

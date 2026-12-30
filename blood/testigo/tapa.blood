@@ -9,29 +9,54 @@ const SE_MIRA: i64 = 4000
 /// Las formas conocidas. Hacer cada regla cuesta, así que se hacen una vez.
 pub struct Tapa { priv formas: Vec<testarudo.js.Regla>, priv tarjeta: testarudo.js.Regla }
 
+/// Lo que hay en el primer paréntesis se deja a la vista: `--token •••` se entiende mejor que `•••`.
 priv fn tapa_nueva() -> Tapa {
     let formas: Vec<testarudo.js.Regla> = [
-        testarudo.js.regla(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*", ""),
-        testarudo.js.regla(r"\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}", ""),
-        testarudo.js.regla(r"\b(?:gh[pousr]_|github_pat_|glpat-|npm_|xox[abprs]-|hf_)[A-Za-z0-9_-]{10,}", ""),
-        testarudo.js.regla(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}", ""),
-        testarudo.js.regla(r"\bAIza[0-9A-Za-z_-]{30,}", ""),
-        testarudo.js.regla(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}[A-Za-z0-9_.-]*", ""),
-        testarudo.js.regla(r"\b(?:bearer|basic)\s+[A-Za-z0-9._~+\/=-]{12,}", "i"),
-        testarudo.js.regla(r"[^\s\/:@]+:[^\s\/@]+(?=@[\w.-]+)", ""),
-        testarudo.js.regla(r"(?:password|passwd|pwd|contrase[nñ]a|clave|secret|secreto|token|api[_-]?key)[\x22']?\s*[=:]\s*[^\s,;&]+", "i"),
+        testarudo.js.regla(r"()-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*", ""),
+        testarudo.js.regla(r"()\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}", ""),
+        testarudo.js.regla(r"()\b(?:gh[pousr]_|github_pat_|glpat-|npm_|xox[abprs]-|hf_|ya29\.|whsec_|shpat_|SG\.)[A-Za-z0-9._-]{10,}", ""),
+        testarudo.js.regla(r"()\b(?:AKIA|ASIA)[0-9A-Z]{16}", ""),
+        testarudo.js.regla(r"()\bAIza[0-9A-Za-z_-]{30,}", ""),
+        testarudo.js.regla(r"()\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}[A-Za-z0-9_.-]*", ""),
+        testarudo.js.regla(r"()\b(?:bearer|basic)\s+[A-Za-z0-9._~+\/=-]{12,}", "i"),
+        testarudo.js.regla(r"(\bbot)\d{6,}:[A-Za-z0-9_-]{20,}", ""),
+        testarudo.js.regla(r"((?:hooks\.slack\.com\/services|discord(?:app)?\.com\/api\/webhooks)\/)[^\s\x22']+", "i"),
+        testarudo.js.regla(r"()[^\s\/:@]+:[^\s\/@]+(?=@[\w.-]+)", ""),
+        // `--token abc`, `-pabc` de MySQL y `-u ana:abc` de curl
+        testarudo.js.regla(r"(--?[\w-]{0,40}(?:passw(?:or)?d|passphrase|pwd|token|secret|api-?key|access-?key)[\w-]{0,20}[\s=]+)(?:\x22[^\x22]*\x22|'[^']*'|\S+)", "i"),
+        testarudo.js.regla(r"(\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^\n|;]{0,300}?\s-p)[^\s-]\S*", "i"),
+        testarudo.js.regla(r"(\s(?:-u|--user)[\s=]+)[^\s:]+:\S+", ""),
+        // `DB_PASS=abc`, `"password": "abc def"`, `mi contraseña es abc`
+        testarudo.js.regla(r"()(?:\b|_)(?:pass|pwd|pin|cvv|cvc|otp)\\?[\x22']?\s*[=:]\s*(?:\\?\x22[^\x22]*\x22|'[^']*'|[^\s,;&]+)", "i"),
+        testarudo.js.regla(r"()(?:password|passwd|passphrase|contrase[nñ]a|clave|secret|secreto|token|api[_-]?key|(?:access|private)[_-]?key)(?:[_-][\w-]{1,40})?\\?[\x22']?\s*[=:]\s*(?:\\?\x22[^\x22]*\x22|'[^']*'|[^\s,;&]+)", "i"),
+        testarudo.js.regla(r"(\b(?:contrase[nñ]a|password|clave|pin)\s+(?:es|is)\s+)\S+", "i"),
+        testarudo.js.regla(r"([?&](?:key|sig|signature|code|auth|sid|session|[\w-]{0,40}(?:signature|credential))=)[^&\s#]+", "i"),
+        testarudo.js.regla(r"(\bcookie[\x22']?\s*:\s*)[^\r\n]+", "i"),
     ]
     Tapa { formas, tarjeta: testarudo.js.regla(r"\b\d(?:[ -]?\d){12,18}\b", "") }
 }
 
 /// El texto con lo secreto tapado.
-priv fn tapado(t: Tapa, s: str) -> str {
+priv fn tapado(t: Tapa, s: str) -> str { tapado_para(t, s, false) }
+
+/// Con `para_preguntar` se deja a la vista lo que parece un secreto y lleva una orden dentro: nadie puede decir que sí
+/// a `token=$(…)` si no lo ve.
+priv fn tapado_para(t: Tapa, s: str, para_preguntar: bool) -> str {
     let r = if s.len() > 4000 { testarudo.js.corta(s, 0, SE_MIRA) } else { s.clone() }
-    for f in t.formas { if f.prueba(r) { r = f.cambia_todo(r, TAPADO) } }
+    for f in t.formas {
+        if !f.prueba(r) { continue }
+        let entero = r.clone()
+        r = f.cambia(entero, { h =>
+            let todo = h.texto(entero)
+            if para_preguntar && lleva_una_orden(todo) { todo } else { "${h.grupo(entero, 1) ?? ""}$TAPADO" }
+        })
+    }
     if !t.tarjeta.prueba(r) { return r }
     let entero = r.clone()
     t.tarjeta.cambia(entero, { h => if es_tarjeta(h.texto(entero)) { TAPADO } else { h.texto(entero) } })
 }
+
+priv fn lleva_una_orden(t: str) -> bool { t.contains("$$(") || t.contains("`") || t.contains("|") || t.contains("<(") || t.contains(">") }
 
 /// Los números de tarjeta cumplen una cuenta (la de Luhn) que casi ningún otro número cumple.
 priv fn es_tarjeta(t: str) -> bool {
@@ -54,17 +79,17 @@ priv fn es_tarjeta(t: str) -> bool {
 priv fn es_secreto(clave: str) -> bool {
     let l = palabras_de(clave)
     let junto = std.text.join(l, "")
-    for t in ["password", "passwd", "passphrase", "contrasena", "secret", "apikey", "accesskey", "privatekey", "authorization", "credential", "credencial", "cardnumber", "numerotarjeta", "numerodetarjeta"] {
+    for t in ["password", "passwd", "passphrase", "contrasena", "secret", "apikey", "accesskey", "privatekey", "authorization", "credential", "credencial", "cardnumber", "numerotarjeta", "numerodetarjeta", "accesstoken", "refreshtoken", "authtoken", "apitoken", "idtoken", "sessiontoken", "securitycode", "passcode"] {
         if junto.contains(t) { return true }
     }
-    l.any { p => esta(["token", "clave", "pwd", "pass", "pin", "cvv", "cvc", "cookie", "cookies", "llave", "auth", "otp"], p) }
+    l.any { p => esta(["token", "clave", "pwd", "pass", "pin", "cvv", "cvc", "cookie", "cookies", "llave", "auth", "otp", "jwt", "bearer"], p) }
 }
 
 /// Los datos de una llamada como se guardan: sin secretos, con los textos cortados a `tope` letras y las listas
 /// largas resumidas.
-priv fn datos_tapados(t: Tapa, v: std.json.Value, tope: u64, i: Idioma) -> std.json.Value {
+priv fn datos_tapados(t: Tapa, v: std.json.Value, tope: u64, i: Idioma, para_preguntar: bool) -> std.json.Value {
     match v {
-        .Str { value } => .Str(recorte(i, tapado(t, value), testarudo.js.largo(value), tope)),
+        .Str { value } => .Str(recorte(i, tapado_para(t, value, para_preguntar), testarudo.js.largo(value), tope)),
         .List { items } => {
             let l: Vec<std.json.Value> = []
             for k in 0..items.len() {
@@ -72,23 +97,54 @@ priv fn datos_tapados(t: Tapa, v: std.json.Value, tope: u64, i: Idioma) -> std.j
                     l.push(.Str(di(i, "… y ${items.len() - k} más", "… and ${items.len() - k} more")))
                     break
                 }
-                l.push(datos_tapados(t, items.get(k), tope, i))
+                // `["--password", "abc"]`
+                let detras = k > 0 && items.get(k - 1).as_str() is .Some(o) && o.starts_with("-") && !o.contains("=") && es_secreto(o)
+                l.push(if detras { std.json.Value.Str(TAPADO) } else { datos_tapados(t, items.get(k), tope, i, para_preguntar) })
             }
             testarudo.js.de_lista(move l)
         },
         .Object { keys, values } => {
             let o = std.json.object()
+            let de_secreto = es_casilla_secreta(v)
             for k in 0..keys.len() {
                 if k == 40 {
                     testarudo.js.pon(mut o, "…", .Str(di(i, "y ${keys.len() - k} más", "and ${keys.len() - k} more")))
                     break
                 }
-                let suyo = if es_secreto(keys.get(k)) && !values.get(k).is_null() { std.json.Value.Str(TAPADO) } else { datos_tapados(t, values.get(k), tope, i) }
+                let suyo = if (es_secreto(keys.get(k)) || de_secreto && esta(["value", "valor", "text", "texto"], keys.get(k))) && !values.get(k).is_null() { std.json.Value.Str(TAPADO) } else { datos_tapados(t, values.get(k), tope, i, para_preguntar) }
                 testarudo.js.pon(mut o, a_la_vista(keys.get(k), 80), suyo)
             }
             o.finish()
         },
         _ => v.clone(),
+    }
+}
+
+/// `{"name": "Password", "value": "abc"}`: el secreto no va en un campo que se llame así, sino al lado de quien lo dice.
+priv fn es_casilla_secreta(v: std.json.Value) -> bool {
+    for k in ["name", "key", "label", "field", "element", "variable", "selector", "type", "nombre", "campo"] {
+        if dato(v, k).as_str() is .Some(t) && t.len() < 200 && es_secreto(t) { return true }
+    }
+    false
+}
+
+/// Los secretos que van en los datos, sueltos. Muchos programas repiten en su respuesta lo que se les mandó, y ahí ya no
+/// se sabe que lo eran.
+priv fn busca_secretos(mut l: Vec<str>, v: std.json.Value, es_uno: bool) {
+    match v {
+        // Uno muy corto taparía trozos de cualquier palabra
+        .Str { value } => if es_uno && value.len() >= 4 && l.len() < 50 { l.push(value.clone()) },
+        .List { items } => for k in 0..items.len() {
+            let detras = k > 0 && items.get(k - 1).as_str() is .Some(o) && o.starts_with("-") && es_secreto(o)
+            busca_secretos(mut l, items.get(k), es_uno || detras)
+        },
+        .Object { keys, values } => {
+            let de_secreto = es_casilla_secreta(v)
+            for k in 0..keys.len() {
+                busca_secretos(mut l, values.get(k), es_uno || es_secreto(keys.get(k)) || de_secreto && esta(["value", "valor", "text", "texto"], keys.get(k)))
+            }
+        },
+        _ => {},
     }
 }
 
@@ -108,6 +164,11 @@ test "tapa lo que tiene forma de secreto" {
     assert prueba_tapa("https://ana:perro1@web.es/x") == "https://•••@web.es/x"
     assert prueba_tapa("password=perro1 y ya") == "••• y ya"
     assert prueba_tapa("Authorization: Bearer abcdef123456789") == "Authorization: •••"
+    assert prueba_tapa("curl --token abc x") == "curl --token ••• x" && prueba_tapa("mysql -u root -pabc") == "mysql -u root -p•••"
+    assert prueba_tapa("export AWS_SECRET_ACCESS_KEY=abc") == "export AWS_•••" && prueba_tapa("mi contraseña es abc") == "mi contraseña es •••"
+    assert prueba_tapa(r#"{"password": "abc def"}"#) == r#"{"•••}"# && prueba_tapa("https://x.es/a?key=abc&z=1") == "https://x.es/a?key=•••&z=1"
+    assert prueba_tapa("shipping: 3, compass: x, 5 tokens: nada") == "shipping: 3, compass: x, 5 tokens: nada"
+    assert tapado_para(tapa_nueva(), "token=$$(borra)", true) == "token=$$(borra)" && prueba_tapa("token=$$(borra)") == "•••"
     assert prueba_tapa("paga con 4111 1111 1111 1111 hoy") == "paga con ••• hoy"
     assert prueba_tapa("pedido 1234567890123") == "pedido 1234567890123"
     assert prueba_tapa("escribe a ana@web.es a las 10:32") == "escribe a ana@web.es a las 10:32"
@@ -115,6 +176,8 @@ test "tapa lo que tiene forma de secreto" {
 
 test "tapa los campos con nombre de secreto, y no max_tokens" {
     let v = std.json.Value.parse(r#"{"apiKey":"x","max_tokens":5,"dentro":[{"contraseña":"y"}],"pin":1234,"texto":"abcdef"}"#)?
-    assert datos_tapados(tapa_nueva(), v, 3, .Es).encode()
+    assert datos_tapados(tapa_nueva(), v, 3, .Es, false).encode()
         == r#"{"apiKey":"•••","max_tokens":5,"dentro":[{"contraseña":"•••"}],"pin":"•••","texto":"abc… (y 3 letras más)"}"#
+    let w = std.json.Value.parse(r#"[{"name":"Password","value":"x"},{"name":"Nombre","value":"y"},["--password","z"]]"#)?
+    assert datos_tapados(tapa_nueva(), w, 30, .Es, false).encode() == r#"[{"name":"Password","value":"•••"},{"name":"Nombre","value":"y"},["--password","•••"]]"#
 }

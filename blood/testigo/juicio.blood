@@ -69,7 +69,9 @@ priv fn juzga(nombre: str, prefijo: str, ficha: Option<Ficha>, datos: std.json.V
     if solo_mira && es_conocida(nombre) && nombre != "git_log" && !mira.todas_las_rutas.is_empty() { motivos.push(.TraeTexto) }
     if mira.delicado || mira.todas_las_rutas.any({ r => es_delicado(r) }) { motivos.push(.SitioDelicado) }
     if !solo_mira && mira.todas_las_rutas.any({ r => se_ejecuta_solo(r) }) { motivos.push(.SeEjecutaSolo) }
-    if mira.todas_las_rutas.len() > MUCHAS_RUTAS || mira.todas_las_rutas.any({ r => es_ruta_rara(r) }) { motivos.push(.RutaRara) }
+    let ocupan: u64 = 0
+    for r in mira.todas_las_rutas { ocupan += r.len() }
+    if mira.cuantas_rutas > MUCHAS_RUTAS || ocupan > 100000 || mira.todas_las_rutas.any({ r => es_ruta_rara(r) }) { motivos.push(.RutaRara) }
     if todo && solo_mira { motivos.push(.PreguntaTodo) }
     Juicio { verbo: verbo.clone(), clase: verbo.clase, motivos, cosas: mira.cosas.clone(), rutas: mira.todas_las_rutas.clone() }
 }

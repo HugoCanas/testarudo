@@ -134,13 +134,13 @@ priv fn una_peticion(mut t: Testigo, v: std.json.Value, id: std.json.Value, meto
         responde(mut t, lote, linea_de_error(id, MAL_PEDIDO, "Duplicate request id or too many requests"))
         return
     }
-    let v = solo_lo_conocido(mut t, v, metodo)
-    let datos = dato(v, "params")
+        let limpio = solo_lo_conocido(mut t, v, metodo)
+    let datos = dato(limpio, "params")
     quien_habla(mut t, metodo, datos)
     t.cuenta += 1
     let x = Viva {
         num: t.cuenta, id: id.clone(), metodo: metodo.clone(), lote, moderna: es_moderno(datos), estado: .Dentro,
-        mensaje: v.clone(), hecho: .None, pregunta: .None, vence: 0,
+        mensaje: limpio, hecho: .None, pregunta: .None, vence: 0,
     }
     if metodo == "tools/call" { una_herramienta(mut t, move x, datos) } else if metodo == "resources/read" {
         // Leer un documento del programa es leer, pero puede ser uno de un sitio delicado
@@ -168,6 +168,8 @@ priv fn quien_habla(mut t: Testigo, metodo: str, datos: std.json.Value) {
 /// Al programa. Se vuelve a escribir entero, para que lea justo lo que se ha mirado aquí.
 priv fn manda(mut t: Testigo, move x: Viva) {
     t.al_servidor.push(x.mensaje.encode())
+    if x.hecho is .Some(_) { x.llamada = llamada_escrita(x.mensaje) }
+    x.mensaje = .Null
     x.estado = .Dentro
     x.vence = 0
     x.pregunta = .None
@@ -195,10 +197,10 @@ priv fn una_herramienta(mut t: Testigo, move x: Viva, datos: std.json.Value) nee
     mira_y_decide(mut t, move x, nombre, ficha, args)
 }
 
-/// La misma llamada, para comparar: el método, la herramienta y todos sus datos.
+/// La huella de una llamada, para comparar: el método, la herramienta y todos sus datos.
 priv fn llamada_escrita(mensaje: std.json.Value) -> str {
     let d = dato(mensaje, "params")
-    objeto([("m", dato(mensaje, "method")), ("n", dato(d, "name")), ("a", dato(d, "arguments")), ("t", dato(d, "task"))]).encode()
+    huella_de(objeto([("m", dato(mensaje, "method")), ("n", dato(d, "name")), ("a", dato(d, "arguments")), ("t", dato(d, "task"))]).encode())
 }
 
 /// Si es la continuación de una llamada que la persona ya aprobó y el programa dejó a medias. Vale una vez.
@@ -225,9 +227,9 @@ priv fn apunte_de(t: Testigo, x: Viva, datos: std.json.Value) -> Vec<(str, std.j
             l.append_move(hecho_apuntado(t.tapa, h, true))
         }
     }
-    let d = datos_tapados(t.tapa, datos, 300, t.a.idioma)
+    let d = datos_tapados(t.tapa, datos, 300, t.a.idioma, false)
     // Con muchos datos se guarda menos de cada uno
-    if d.encode().len() > 4000 { d = datos_tapados(t.tapa, datos, 40, t.a.idioma) }
+    if d.encode().len() > 4000 { d = datos_tapados(t.tapa, datos, 40, t.a.idioma, false) }
     if d.encode().len() > 6000 { d = .Str(di(t.a.idioma, "demasiado para guardarlo", "too much to keep")) }
     l.push(("datos", d))
     l
@@ -253,6 +255,7 @@ priv fn mira_y_decide(mut t: Testigo, move x: Viva, nombre: str, ficha: Option<F
     let j = juzga(nombre, t.prefijo, ficha, datos, t.a.todo)
     if !j.motivos.contains(.SitioDelicado) && !j.motivos.contains(.RutaRara) && lleva_a_lo_delicado(t.a.carpeta, j.rutas) { j.motivos.push(.SitioDelicado) }
     x.hecho = .Some(el_hecho(t, nombre, j))
+    busca_secretos(mut x.secretos, datos, false)
     let pregunta = hay_que_preguntar(j)
     let apunte = apunte_de(t, x, datos)
     apunte.push(("pregunta", .Bool(pregunta)))

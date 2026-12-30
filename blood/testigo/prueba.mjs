@@ -3,7 +3,7 @@
 //   node --test testigo/prueba.mjs
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -54,7 +54,7 @@ test('leer pasa solo; borrar se pregunta en la app, y al programa le llega justo
   assert.match(a.preguntas[0].params.message, /^Claude quiere borrar el archivo factura\.pdf\./); assert.deepEqual(s.usos()[1].params.arguments, { path: f, n: 1.5, grande: 12345678901234 });
   // Lo que promete el programa no quita preguntas: borrar dice que «solo lee». Y si avisa de algo, se pregunta más
   await a.usa('frobnicate', {}); await a.usa('get_note', {}); await a.usa('no_existe', {}); assert.equal(a.preguntas.length, 4);
-  assert.equal(await a.cierra(), 0); assert.match(s.di('mira').stdout, /^A las \d\d:\d\d, Claude borró el archivo factura\.pdf \(dijiste que sí\)\.$/m); assert.equal(s.di('repasa').status, 0);
+  assert.equal(await a.cierra(), 0); assert.match(s.di('mira').stdout, /^A las \d\d:\d\d, Claude borró el archivo factura\.pdf \(en la app se dijo que sí\)\.$/m); assert.equal(s.di('repasa').status, 0);
 });
 
 test('con un no, con algo raro o sin contestar, no se hace', async () => {
@@ -73,7 +73,7 @@ test('si la app no sabe preguntar se pregunta en la página, y solo a quien trae
   const bien = { 'content-type': 'application/json', 'x-testigo': llave, origin: base }, envia = (headers, body = JSON.stringify({ num: p.num, que: 'si' })) => web(`${base}/contesta`, { method: 'POST', headers, body });
   for (const [h, b] of [[{ ...bien, origin: 'http://127.0.0.1:1' }], [{ 'content-type': 'application/json', 'x-testigo': llave }], [{ ...bien, 'x-testigo': 'x' }], [{ ...bien, 'content-type': 'text/plain' }], [{ ...bien, host: `localhost:${new URL(url).port}` }], [bien, '{"num":"1","que":"si"}'], [bien, '{']]) assert.ok((await envia(h, b)).estado >= 400);
   await envia(bien, JSON.stringify({ num: p.num + 1, que: 'si' })); await pausa(150); assert.ok(existsSync(f)); assert.equal(s.usos().length, 0);
-  assert.equal((await envia(bien)).estado, 204); assert.equal(texto(await r), 'borrado'); await a.cierra(); assert.doesNotMatch(s.registro() + a.errores(), new RegExp(`${llave}|perro123`)); await assert.rejects(web(url));
+  assert.equal((await envia(bien)).estado, 204); assert.equal(texto(await r), 'borrado'); await a.cierra(); assert.match(s.di('mira').stdout, /\(dijiste que sí\)/); assert.doesNotMatch(s.registro() + a.errores(), new RegExp(`${llave}|perro123`)); await assert.rejects(web(url));
 });
 
 test('si la app solo sabe abrir direcciones, o dice que sabe preguntar y luego no, se pregunta en la página', async () => {
@@ -140,8 +140,8 @@ test('si la app no lee, no se llena la memoria, y al volver a leer no falta nada
 
 test('el cuaderno: sin secretos, se nota si se toca, y aguanta que lo maten a medias', async () => {
   const s = sitio(), a = await app(s, { contesta: () => acepta(SI) }); await a.usa('send_email', { to: 'ana@web.es', api_key: 'abc', body: 'mi clave: tomate7 y sk-abcdefghijklmnop1234, tarjeta 4111 1111 1111 1111' }); await a.usa('read_file', { path: s.archivo('diario.txt', 'cosas mías') }); for (let i = 0; i < 40; i++) a.usa('get_slow', { ms: 1 }); await pausa(20); a.p.kill('SIGKILL'); await a.fin;
-  const t = s.registro(); assert.doesNotMatch(t, /tomate7|sk-abc|4111|"abc"|cosas mías/); assert.match(s.di('mira').stdout, /Claude envió algo a ana@web\.es \(dijiste que sí\)\./); const r = s.di('repasa'); assert.equal(r.status, 0); const huella = r.stdout.match(/huella: ([0-9a-f]{64})/)[1];
-  const f = join(s.d, 'suya', 'registro.jsonl'); writeFileSync(f, `${t}{"hora":1,"a medi`); const b = await app(s); await b.cierra(); assert.equal(s.di('repasa', huella).status, 0); const sano = s.registro(); writeFileSync(f, sano.replace('ana@web.es', 'leo@web.es')); assert.equal(s.di('repasa').status, 1); writeFileSync(f, `${t.split('\n').slice(0, 4).join('\n')}\n`); assert.equal(s.di('repasa').status, 0, 'quitar el final no se nota solo…'); assert.equal(s.di('repasa', huella).status, 1, '…pero con la huella apuntada, sí');
+  const t = s.registro(); assert.doesNotMatch(t, /tomate7|sk-abc|4111|"abc"|cosas mías/); assert.match(s.di('mira').stdout, /Claude envió algo a ana@web\.es \(en la app se dijo que sí\)\./); const r = s.di('repasa'); assert.equal(r.status, 0); const huella = r.stdout.match(/huella: ([0-9a-f]{64})/)[1];
+  const f = join(s.d, 'suya', 'registro.jsonl'); writeFileSync(f, `${t}{"hora":1,"a medi`); const b = await app(s); await b.cierra(); assert.equal(s.di('repasa', huella).status, 0); const sano = s.registro(); writeFileSync(f, sano.replace('ana@web.es', 'leo@web.es')); assert.equal(s.di('repasa').status, 1); assert.match(s.di('mira').stdout, /alguien o algo ha cambiado el cuaderno/); writeFileSync(f, `${t.split('\n').slice(0, 4).join('\n')}\n`); assert.equal(s.di('repasa').status, 0, 'quitar el final no se nota solo…'); assert.equal(s.di('repasa', huella).status, 1, '…pero con la huella apuntada, sí');
 });
 
 test('varios testigos a la vez escriben en el mismo cuaderno sin pisarse', async () => {
@@ -161,7 +161,7 @@ test('la versión de julio de 2026: la app vuelve con la respuesta', async () =>
 
 test('en inglés, y la ayuda', async () => {
   const s = sitio(), f = s.archivo('a.txt'), env = { TESTARUDO_IDIOMA: 'en' }, a = await app(s, { env, contesta: () => acepta('Yes, only this time') }); await a.usa('delete_file', { path: f }); assert.match(a.preguntas[0].params.message, /^Claude wants to delete the file a\.txt/); await a.cierra(); const di = (...x) => spawnSync(TESTIGO, x, { env: { ...s.env, ...env }, encoding: 'utf8' });
-  assert.match(di('mira', 'what did it delete today?').stdout, /^At \d\d:\d\d, Claude deleted the file a\.txt \(you said yes\)\.$/m); assert.match(di().stdout, /sits between your AI/); assert.equal(di('--').status, 2); assert.equal(di('--raro', '--', 'x').status, 2); assert.match(s.di('ayuda').stdout, /se pone entre tu IA/);
+  assert.match(di('mira', 'what did it delete today?').stdout, /^At \d\d:\d\d, Claude deleted the file a\.txt \(the app said yes\)\.$/m); assert.match(di().stdout, /sits between your AI/); assert.equal(di('--').status, 2); assert.equal(di('--raro', '--', 'x').status, 2); assert.match(s.di('ayuda').stdout, /se pone entre tu IA/);
 });
 
 test('en un navegador de verdad: se lee, no cuela HTML y el botón hace lo que dice', async (t) => {
@@ -211,4 +211,28 @@ test('lo que cuenta «testigo mira» es lo que pasó, se llamen como se llamen l
   const s = sitio(), a = await con_tools(s, [{ name: 'read_query' }, { name: 'delete_file' }], { contesta: () => acepta(SI) }); await a.usa('read_query', { query: 'DROP TABLE gastos' }); await a.usa('delete_file', { path: '/x/a.txt, dijiste que no y no se hizo' }); await a.usa('delete_file', { path: `/x/${'notas.txt/'.repeat(60)}factura.pdf` });
   await a.usa('delete_file', { paths: Array.from({ length: 13 }, (_, i) => `/${'😀'.repeat(900)}/${i}.txt`) }); await a.cierra(); const l = s.di('mira').stdout.split('\n');
   assert.match(l[0], /Claude borró algo con «read_query»/); assert.match(l[1], /borró el archivo «a\.txt, dijiste que no y no se hizo» \(/); assert.match(l[2], /borró el archivo factura\.pdf \(/); assert.match(l[3], /borró los archivos 0\.txt, .*9\.txt y 3 más \(/); assert.doesNotMatch(l.join(' '), /solo miró/);
+});
+
+test('los secretos no llegan al cuaderno, vayan donde vayan', async () => {
+  const s = sitio(), a = await con_tools(s, [{ name: 'send_eco' }], { contesta: () => acepta(SI) }), x = (n) => `S3CR3TO_${n}`, l = [{ command: `curl --token ${x(1)} -u ana:${x(2)} https://web.es` }, { command: `mysql -u root -p${x(3)}` }, { body: `{"password": "${x(4)} y ${x(5)}"}` }, { body: `mi contraseña es ${x(6)}` }, { fields: [{ name: 'Password', type: 'textbox', value: x(7) }] }, { element: 'Password field', text: x(8) }, { accesstoken: x(9) }, { url: `https://web.es/?key=${x(10)}&X-Amz-Signature=${x(11)}` }, { env: [`DB_PASS=${x(12)}`, `AWS_SECRET_ACCESS_KEY=${x(13)}`] }, { command: 'x', args: ['--password', x(14)] }, { headers: { Cookie: `sid=${x(15)}` } }];
+  // El programa repite en su respuesta lo que se le mandó
+  for (const args of l) assert.match(texto(await a.usa('send_eco', args)), /S3CR3TO/); await a.cierra(); assert.doesNotMatch(s.registro(), /S3CR3TO/); assert.ok(l.every((x, i) => JSON.stringify(s.usos()[i].params.arguments).includes('S3CR3TO')), 'al programa sí le llegan');
+});
+
+test('otro usuario del mismo ordenador no puede contestar, aunque vea el código antes que el navegador', async (t) => {
+  if (process.getuid?.() !== 0 || process.platform !== 'linux') { t.skip('hace falta poder hacerse pasar por otro usuario'); return; }
+  const s = sitio(), a = await app(s, { opciones: ['--espera=0.1'] }), r = a.usa('delete_file', { path: s.archivo('a.txt') }), url = await s.direccion(), otro = (...x) => spawnSync('curl', ['-s', '--noproxy', '*', ...x, url], { uid: 65534, gid: 65534, encoding: 'utf8' }).stdout;
+  assert.doesNotMatch(otro(), /llave = '[0-9a-f]/); assert.doesNotMatch(otro('--http1.1', '-4'), /llave = '[0-9a-f]/); assert.match((await web(url)).texto, /llave = '[0-9a-f]{64}'/, 'al dueño sí le vale después'); await r; await a.cierra();
+});
+
+test('si otro programa no suelta el cuaderno, no se hace nada, pero tampoco se queda esperando', async (t) => {
+  if (spawnSync('flock', ['--version']).status !== 0) { t.skip('no hay flock'); return; }
+  const s = sitio(), a = await app(s, { env: {} }), candados = readdirSync(join(s.d, 'suya')).filter((n) => /lock|candado/.test(n)); assert.ok(candados.length);
+  const p = candados.map((n) => spawn('flock', [join(s.d, 'suya', n), 'sleep', '30'], { detached: true })); await pausa(300);
+  try { assert.match(texto(await a.usa('read_file', { path: s.archivo('a.txt') })), /no puede apuntarlo/); } finally { for (const x of p) process.kill(-x.pid); }
+  assert.equal(texto(await a.usa('read_file', { path: s.archivo('a.txt') })), 'hola'); await a.cierra();
+});
+
+test('lo que no se acaba no se queda en memoria', async () => {
+  const s = sitio(), a = await app(s), q = 'y'.repeat(8e6); for (let i = 0; i < 40; i++) a.usa('get_nothing', { q }); await hasta(() => s.usos().length === 40, 'que lleguen todas', 60000); const kb = Number(readFileSync(`/proc/${a.p.pid}/status`, 'utf8').match(/VmRSS:\s+(\d+)/)[1]); assert.ok(kb < 350000, `ocupaba ${Math.round(kb / 1024)} MB`); a.p.kill('SIGKILL'); await a.fin;
 });

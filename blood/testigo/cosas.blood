@@ -12,7 +12,7 @@ const MUCHAS: u64 = 10
 
 /// Lo que se va encontrando al recorrer los datos. `peligro` es una orden metida dentro, como `DROP TABLE`.
 pub struct Mirada {
-    pub cosas: Cosas, pub todas_las_rutas: Vec<str>, pub peligro: Option<Verbo>,
+    pub cosas: Cosas, pub todas_las_rutas: Vec<str>, pub cuantas_rutas: u64, pub peligro: Option<Verbo>,
     /// Lo que pone en el botón que se va a pulsar, si dice algo serio: «Comprar ahora».
     pub boton: Option<Verbo>,
     /// Si hay algún sitio delicado, aunque no se sepa que es una ruta.
@@ -24,10 +24,9 @@ pub struct Mirada {
 }
 
 priv fn mira_los_datos(v: std.json.Value) -> Mirada {
-    let m = Mirada { cosas: Cosas { rutas: [], webs: [], para: [], orden: "" }, todas_las_rutas: [], peligro: .None, boton: .None, delicado: false, trae_texto: false, detras: [] }
+    let m = Mirada { cosas: Cosas { rutas: [], webs: [], para: [], orden: "" }, todas_las_rutas: [], cuantas_rutas: 0, peligro: .None, boton: .None, delicado: false, trae_texto: false, detras: [] }
     recorre(mut m, "", v)
-    let caben = m.cosas.rutas.len()
-    m.cosas.mas = m.todas_las_rutas.len() - caben
+    m.cosas.mas = m.cuantas_rutas - m.cosas.rutas.len()
     if !m.cosas.orden.is_empty() && !m.detras.is_empty() { m.cosas.orden = "${m.cosas.orden} ${std.text.join(m.detras, " ")}" }
     m
 }
@@ -94,9 +93,13 @@ priv fn apunta_texto(mut m: Mirada, clave: str, texto: str) {
         if m.cosas.webs.len() < MUCHAS { m.cosas.webs.push(t.clone()) }
         return
     }
-    if suena_delicado(t) { m.delicado = true }
+    // Con tantas se va a preguntar seguro: mirarlas todas solo haría esperar
+    let demasiadas = m.cuantas_rutas > MUCHAS_RUTAS
+    if !demasiadas && suena_delicado(t) { m.delicado = true }
     if es_ruta(k, texto) {
         // Se guarda tal cual, con sus espacios: para el programa son parte del nombre
+        m.cuantas_rutas += 1
+        if demasiadas { return }
         m.todas_las_rutas.push(de_direccion(texto))
         if m.cosas.rutas.len() < MUCHAS { m.cosas.rutas.push(de_direccion(texto)) }
     } else if es_persona(k) && m.cosas.para.len() < MUCHAS {
@@ -197,7 +200,10 @@ priv fn es_de_llaves(n: str) -> bool {
 
 /// Los sitios donde se guardan llaves y contraseñas: también se pregunta para leerlos.
 priv fn es_delicado(ruta: str) -> bool {
-    for n in trozos_de(ruta) {
+    let l = trozos_de(ruta)
+    // En `/proc/123/` se ve por dentro cualquier programa: sus claves, y la dirección con la que se abre la página
+    if l.len() > 3 && l[1] == "proc" && l[0].is_empty() && (l[2].contains("self") || !l[2].is_empty() && l[2].byte(0) >= '0' && l[2].byte(0) <= '9') { return true }
+    for n in l {
         if es_de_llaves(n) || n.starts_with("credentials") || n.starts_with("wallet") || n.starts_with("secrets.") { return true }
         if esta(["shadow", "login data", "cookies", "web data", "local state", "environ", "gcloud", "1password", "bitwarden", "keepass"], n) { return true }
     }
@@ -325,7 +331,7 @@ test "una orden metida en los datos se ve" {
 
 test "los sitios delicados" {
     assert es_delicado("/casa/ana/.ssh/config") && es_delicado("C:\\Users\\ana\\.env") && es_delicado("/x/llave.pem")
-    for r in ["C:\\x\\.SSH.\\id", "/x/llave.pem::$$DATA", "/x/%2Essh/y", "**/.env*", "/proc/self/environ", "/x/.env "] { assert es_delicado(r) }
+    for r in ["C:\\x\\.SSH.\\id", "/x/llave.pem::$$DATA", "/x/%2Essh/y", "**/.env*", "/proc/self/environ", "/proc/12/cmdline", "/x/.env "] { assert es_delicado(r) }
     for t in [".env", "notas:///x/.ssh/y", "*.pem", "id_rsa"] { assert suena_delicado(t) }
     for t in ["cookies", "receta de cookies", "wallet", "tecla.key.x", "https", "a/b"] { assert !suena_delicado(t) }
     assert se_ejecuta_solo("/casa/web/.git/hooks/pre-commit") && se_ejecuta_solo("~/.bashrc") && !se_ejecuta_solo("/casa/web/index.html")
