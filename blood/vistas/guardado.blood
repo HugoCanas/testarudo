@@ -1,0 +1,102 @@
+/// Lo que Testarudo ha dejado guardado, para enseñarlo dentro del chat de una IA. Es la parte de vistas.mjs que
+/// lee archivos. `suyo` es siempre la carpeta donde deja lo que hace.
+namespace testarudo.vistas
+
+const CLASES: [str; 6] = ["guias", "vistazos", "sesiones", "fallos", "encargos", "mefio"]
+
+priv fn es_clase(t: str) -> bool {
+    for c in CLASES {
+        if c == t { return true }
+    }
+    false
+}
+
+/// Cómo se llama esa carpeta para la pantalla: «guias/pedir-cita…». Las que no están con lo demás, con su
+/// ruta entera.
+pub fn id_de(aqui: str, suyo: str, d: str) -> str {
+    let r = testarudo.datos.resuelve(aqui, [d.clone()])
+    let encima = testarudo.datos.carpeta_de(r)
+    let clase = testarudo.datos.nombre_de(encima)
+    if es_clase(clase) && encima == testarudo.datos.resuelve(aqui, [suyo.clone(), clase.clone()]) {
+        return "$clase/${testarudo.datos.nombre_de(r)}"
+    }
+    r
+}
+
+/// Un archivo de los que ha guardado Testarudo.
+@derive(Eq, Show)
+pub struct Guardado { pub nombre: str, pub datos: Vec<u8>, pub tipo: str }
+
+/// Una foto o un archivo de los que ha guardado Testarudo, y de ningún otro sitio. `guias` son las carpetas
+/// de las guías que la persona tiene en otra parte: de esas también vale.
+pub fn lee_de(aqui: str, suyo: str, guias: Vec<str>, id: str, cual: str) -> Guardado
+    needs { std.sys.Fs }
+    fails { testarudo.js.Fallo } {
+    let no_esta = testarudo.js.Fallo { mensaje: "Eso ya no está." }
+    let .Some(d) = carpeta_del_id(suyo, guias, id) else { fail no_esta }
+    let f = testarudo.datos.resuelve(aqui, [d.clone(), cual.clone()])
+    if !f.starts_with("$d/") || !testarudo.datos.existe(f) { fail no_esta }
+    let datos = std.sys.Fs.read(f) catch { std.sys.IoError { kind, .. } => fail no_se_lee(f, kind) }
+    Guardado { nombre: testarudo.datos.nombre_de(f), datos, tipo: tipo_de(f) }
+}
+
+/// De qué carpeta habla ese nombre. Con algo raro (`..`, una barra de más, un `\`), de ninguna.
+priv fn carpeta_del_id(suyo: str, guias: Vec<str>, id: str) -> Option<str> {
+    let trozos = id.split("/")
+    if trozos.len() == 2 && es_clase(trozos[0]) && !es_raro(trozos[1]) {
+        return .Some(testarudo.datos.une([suyo.clone(), trozos[0].clone(), trozos[1].clone()]))
+    }
+    guias.find { g => g == id }
+}
+
+/// Un nombre con el que se saldría de la carpeta: nada, solo puntos, o con un `\`, que en Windows separa.
+priv fn es_raro(nombre: str) -> bool { nombre.contains(r"\") || nombre.replace(".", "").is_empty() }
+
+/// El PDF de una guía: el primero que haya en su carpeta.
+pub fn el_pdf(d: str) -> Option<str> needs { std.sys.Fs } {
+    testarudo.datos.hay_en(d).find { x => x.ends_with(".pdf") }
+}
+
+/// Los mensajes que da Node cuando algo está pero no se puede leer.
+priv fn no_se_lee(f: str, kind: std.sys.IoKind) -> testarudo.js.Fallo {
+    let mensaje = match kind {
+        .IsDir => "EISDIR: illegal operation on a directory, read",
+        .Denied => "EACCES: permission denied, open '$f'",
+        _ => "No se puede leer '$f'",
+    }
+    testarudo.js.Fallo { mensaje }
+}
+
+priv fn tipo_de(f: str) -> str {
+    match testarudo.js.minusculas(testarudo.datos.extension_de(f)) {
+        ".jpg" => "image/jpeg",
+        ".png" => "image/png",
+        ".webp" => "image/webp",
+        ".pdf" => "application/pdf",
+        _ => "application/octet-stream",
+    }
+}
+
+const EXTENSION: str = "io.modelcontextprotocol/ui"
+pub const MIME: str = "text/html;profile=mcp-app"
+
+/// Si el programa de la IA sabe enseñar pantallas dentro del chat. `cliente` es lo que dice de sí mismo.
+pub fn ensena(cliente: std.json.Value) -> bool {
+    let .Some(extensiones) = testarudo.datos.campo(cliente, "extensions") else { return false }
+    let .Some(suya) = testarudo.datos.campo(extensiones, EXTENSION) else { return false }
+    let .Some(tipos) = testarudo.datos.campo(suya, "mimeTypes") else { return false }
+    if tipos.as_str() is .Some(t) { return t.contains(MIME) }
+    testarudo.datos.textos_de(tipos).contains(MIME)
+}
+
+/// La página, en español. `traductor` es el trocito de JavaScript de frases.mjs que la página necesita.
+pub fn vista(plantilla: str, traductor: str) -> str {
+    let sin_huecos = testarudo.js.regla(r"\{\d\}", "")
+    let frases = testarudo.js.regla(r"\{\{(.+?)\}\}", "")
+    let dicha = frases.cambia(plantilla, { h => sin_huecos.cambia_todo(h.grupo(plantilla, 1) ?? "", "") })
+    let suyo = "const LENGUA = 'es-ES', di = ($traductor)({});"
+    match try dicha.find("/*DI*/") {
+        .Ok(i) => "${dicha[..i]}$suyo${dicha[i + 6..]}",
+        .Err(_) => dicha,
+    }
+}

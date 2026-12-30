@@ -1,0 +1,119 @@
+/// Las funciones de avisame/ que se comparan con las de JavaScript.
+namespace testarudo.registro
+
+priv fn de_avisame(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Env, std.sys.Fs }
+    fails { testarudo.js.MalPedido } {
+    match f {
+        "avisame.numeroDe" => .Some(decimal_o_nada(testarudo.avisame.numero_de(testarudo.js.texto_en(a, 0)?))),
+        "avisame.precioDe" => {
+            let hoja = dato_en(a, 0)
+            let precios = testarudo.datos.textos_de(testarudo.datos.copia_de(hoja, "precios"))
+            let .Some(p) = testarudo.avisame.precio_de(testarudo.datos.texto_de(hoja, "suyo"), precios) else {
+                return .Some(testarudo.js.indefinido())
+            }
+            let o = std.json.object()
+            testarudo.js.pon(mut o, "valor", decimal_o_nada(p.valor))
+            testarudo.js.pon(mut o, "dice", testarudo.js.de_texto(p.dice))
+            .Some(o.finish())
+        },
+        "avisame.reglaDe" => {
+            let .Some(r) = testarudo.avisame.regla_de(testarudo.js.texto_en(a, 0)?) else {
+                return .Some(testarudo.js.indefinido())
+            }
+            .Some(escribe_regla(r))
+        },
+        "avisame.deQue" => {
+            let r = dato_en(a, 1)
+            let regla: Option<testarudo.avisame.Regla> = .None
+            if !testarudo.js.es_indefinido(r) { regla = .Some(la_regla_de(r)) }
+            .Some(testarudo.js.de_textos(testarudo.avisame.de_que(testarudo.js.texto_en(a, 0)?, regla)))
+        },
+        "avisame.comprueba" => {
+            let mas = dato_en(a, 2)
+            let base: Option<Vec<str>> = .None
+            if testarudo.datos.campo(mas, "base") is .Some(l) { base = .Some(testarudo.datos.textos_de(l)) }
+            let antes = testarudo.avisame.Antes {
+                base,
+                ruido: testarudo.datos.textos_de(testarudo.datos.copia_de(mas, "ruido")),
+                vio: testarudo.datos.texto_de(mas, "antes") ?? "",
+            }
+            .Some(lo_visto(testarudo.avisame.comprueba(la_regla_de(dato_en(a, 0)), la_hoja(dato_en(a, 1)), antes)))
+        },
+        "avisame.vida" => .Some(una_vida(a, "pendientes", "aviso.json")?),
+        _ => .None,
+    }
+}
+
+priv fn decimal_o_nada(x: Option<f64>) -> std.json.Value {
+    if x is .Some(n) { testarudo.js.de_decimal(n) } else { testarudo.js.indefinido() }
+}
+
+/// Solo salen los campos que tiene cada tipo de regla.
+priv fn escribe_regla(r: testarudo.avisame.Regla) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "tipo", testarudo.js.de_texto(r.tipo))
+    if r.texto is .Some(t) { testarudo.js.pon(mut o, "texto", testarudo.js.de_texto(t)) }
+    if r.menos is .Some(n) { testarudo.js.pon(mut o, "menos", testarudo.js.de_decimal(n)) }
+    if r.mas is .Some(n) { testarudo.js.pon(mut o, "mas", testarudo.js.de_decimal(n)) }
+    if r.pista is .Some(t) { testarudo.js.pon(mut o, "pista", testarudo.js.de_texto(t)) }
+    if r.baja { testarudo.js.pon(mut o, "baja", testarudo.js.de_logico(true)) }
+    if r.sitio { testarudo.js.pon(mut o, "sitio", testarudo.js.de_logico(true)) }
+    o.finish()
+}
+
+priv fn la_regla_de(v: std.json.Value) -> testarudo.avisame.Regla {
+    testarudo.avisame.Regla {
+        tipo: testarudo.datos.texto_de(v, "tipo") ?? "",
+        texto: testarudo.datos.texto_de(v, "texto"),
+        menos: testarudo.datos.numero_de(v, "menos"),
+        mas: testarudo.datos.numero_de(v, "mas"),
+        pista: testarudo.datos.texto_de(v, "pista"),
+        baja: testarudo.datos.cierto(v, "baja"),
+        sitio: testarudo.datos.cierto(v, "sitio"),
+    }
+}
+
+/// `foco` es `null` si lo que se busca no sale en la página, y no está si se habla de la página entera.
+priv fn la_hoja(v: std.json.Value) -> testarudo.avisame.Hoja {
+    let queda: Option<bool> = .None
+    if testarudo.datos.campo(v, "queda") is .Some(x) { queda = .Some(testarudo.datos.es_cierto(x)) }
+    let foco: testarudo.avisame.Foco = .Entera
+    if testarudo.datos.copia_de(v, "foco").is_null() { foco = .NoSale }
+    if testarudo.datos.campo(v, "foco") is .Some(x) {
+        foco = .Trozo {
+            lineas: testarudo.datos.textos_de(testarudo.datos.copia_de(x, "lineas")),
+            precios: testarudo.datos.textos_de(testarudo.datos.copia_de(x, "precios")),
+            apagado: testarudo.datos.cierto(x, "apagado"),
+        }
+    }
+    testarudo.avisame.Hoja {
+        lineas: testarudo.datos.textos_de(testarudo.datos.copia_de(v, "lineas")),
+        suyo: testarudo.datos.texto_de(v, "suyo"),
+        queda,
+        precios: testarudo.datos.textos_de(testarudo.datos.copia_de(v, "precios")),
+        foco,
+    }
+}
+
+priv fn lo_visto(v: testarudo.avisame.Visto) -> std.json.Value {
+    let o = std.json.object()
+    match v {
+        .Mal { porque } => testarudo.js.pon(mut o, "mal", testarudo.js.de_texto(porque)),
+        .Falta { vio } => {
+            testarudo.js.pon(mut o, "pasa", testarudo.js.de_logico(false))
+            testarudo.js.pon(mut o, "falta", testarudo.js.de_logico(true))
+            testarudo.js.pon(mut o, "vio", testarudo.js.de_texto(vio))
+        },
+        .Cuanto { pasa, vio, valor } => {
+            testarudo.js.pon(mut o, "pasa", testarudo.js.de_logico(pasa))
+            testarudo.js.pon(mut o, "vio", testarudo.js.de_texto(vio))
+            testarudo.js.pon(mut o, "valor", decimal_o_nada(valor))
+        },
+        .Dice { pasa, vio } => {
+            testarudo.js.pon(mut o, "pasa", testarudo.js.de_logico(pasa))
+            testarudo.js.pon(mut o, "vio", testarudo.js.de_texto(vio))
+        },
+    }
+    o.finish()
+}

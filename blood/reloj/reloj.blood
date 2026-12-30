@@ -1,0 +1,158 @@
+/// Que lo pendiente se mire también con Testarudo cerrado: una tarea del propio sistema (el Programador de
+/// tareas de Windows, launchd en un Mac, systemd en Linux) que cada diez minutos mira si toca algo y se
+/// cierra. Es reloj.mjs pasado a Blood. Aquí se escribe lo que hay que hacer (un `Plan`); hacerlo es aparte.
+namespace testarudo.reloj
+
+pub const NOMBRE: str = "testarudo-avisos"
+const MINUTOS: u64 = 10
+const PARA_QUE: str = "Lo que le has pedido a Testarudo que mire o que haga solo. Se quita desde Testarudo."
+
+/// Un archivo que hay que escribir.
+@derive(Eq, Show)
+pub struct Archivo { pub ruta: str, pub texto: str }
+
+/// Un programa que hay que ejecutar.
+@derive(Eq, Show)
+pub struct Orden { pub programa: str, pub con: Vec<str> }
+
+/// Lo que hay que hacer, en orden: escribir, ejecutar y borrar. Vale lo que conteste el último programa,
+/// menos si `da_igual`.
+@derive(Eq, Show)
+pub struct Plan {
+    pub escribe: Vec<Archivo> = []
+    pub ejecuta: Vec<Orden> = []
+    pub borra: Vec<str> = []
+    pub da_igual: bool = false
+}
+
+/// Lo que hace falta saber de este ordenador.
+pub struct Sitio {
+    pub sistema: str
+    /// La carpeta de la persona.
+    pub casa: str
+    /// Dónde guardan sus ajustes los programas de Linux.
+    pub ajustes: str
+    /// El número de la persona en este ordenador. Solo hace falta en un Mac.
+    pub usuario: u64
+}
+
+/// Lo que se ejecuta cada vez: Testarudo, con su Node, sin ventana.
+pub fn orden(node: str, avisame: str, idioma: str, carpeta: str) -> Vec<str> {
+    let l: Vec<str> = [node.clone(), avisame.clone(), "--mira", "--idioma=$idioma"]
+    if !carpeta.is_empty() { l.push("--carpeta=$carpeta") }
+    l
+}
+
+/// Lo que hay que hacer para dejarlo puesto. En un sistema que no se conoce, `.None`.
+pub fn pon(s: Sitio, orden: Vec<str>) -> Option<Plan> {
+    match s.sistema {
+        "win32" => .Some(pon_en_windows(s, orden)),
+        "darwin" => .Some(pon_en_mac(s, orden)),
+        "linux" => .Some(pon_en_linux(s, orden)),
+        _ => .None,
+    }
+}
+
+/// Lo que hay que hacer para quitarlo.
+pub fn quita(s: Sitio) -> Option<Plan> {
+    match s.sistema {
+        "win32" => {
+            let que = "Unregister-ScheduledTask -TaskName '$NOMBRE' -Confirm:$$false"
+            .Some(Plan { ejecuta: [powershell(que)] })
+        },
+        "darwin" => .Some(Plan { ejecuta: [fuera_del_mac(s)], borra: [archivo_de_mac(s)], da_igual: true }),
+        "linux" => {
+            let apaga = systemctl(["disable", "--now", "$NOMBRE.timer"])
+            let borra: Vec<str> = [archivo_de_linux(s, "service"), archivo_de_linux(s, "timer")]
+            .Some(Plan { ejecuta: [apaga], borra, da_igual: true })
+        },
+        _ => .None,
+    }
+}
+
+/// Para PowerShell, lo que va entre comillas simples.
+priv fn entre_simples(t: str) -> str { "'${t.replace("'", "''")}'" }
+
+priv fn powershell(que: str) -> Orden {
+    let entera = "$$ErrorActionPreference='Stop';$que"
+    Orden { programa: "powershell.exe", con: ["-NoProfile", "-NonInteractive", "-Command", entera] }
+}
+
+/// Con conhost no se abre ninguna ventana negra. Y también con batería, que si no Windows no la arranca.
+priv fn pon_en_windows(s: Sitio, orden: Vec<str>) -> Plan {
+    let con = "--headless ${std.text.join(["\"$x\"" for x in orden], " ")}"
+    let accion = "New-ScheduledTaskAction -Execute 'conhost.exe' -Argument ${entre_simples(con)}"
+    let desde = "-WorkingDirectory ${entre_simples(s.casa)}"
+    let cada = "New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Minutes $MINUTOS)"
+    let siempre = "-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable"
+    let tope = "-MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 20)"
+    let apunta = "Register-ScheduledTask -TaskName '$NOMBRE' -Action $$a -Trigger $$t -Settings $$s"
+    let como = "$$s=New-ScheduledTaskSettingsSet $siempre $tope"
+    let fin = "-Description ${entre_simples(PARA_QUE)} -Force | Out-Null"
+    Plan { ejecuta: [powershell("$$a=$accion $desde;$$t=$cada;$como;$apunta $fin")] }
+}
+
+const CABEZA_MAC: str = """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    """
+
+priv fn archivo_de_mac(s: Sitio) -> str {
+    testarudo.datos.une([s.casa.clone(), "Library", "LaunchAgents", "$NOMBRE.plist"])
+}
+
+priv fn launchctl(con: Vec<str>) -> Orden { Orden { programa: "launchctl", con: con.clone() } }
+
+priv fn fuera_del_mac(s: Sitio) -> Orden { launchctl(["bootout", "gui/${s.usuario}/$NOMBRE"]) }
+
+priv fn pon_en_mac(s: Sitio, orden: Vec<str>) -> Plan {
+    let trozos = ["<string>${testarudo.datos.seguro(x)}</string>" for x in orden]
+    let que = "<key>ProgramArguments</key><array>${std.text.join(trozos, "")}</array>"
+    let cuando = "<key>StartInterval</key><integer>${MINUTOS * 60}</integer>"
+    let como = "<key>ProcessType</key><string>Background</string>"
+    let dentro = "<key>Label</key><string>$NOMBRE</string>$que$cuando$como"
+    let texto = "$CABEZA_MAC\n<plist version=\"1.0\"><dict>$dentro</dict></plist>\n"
+    let f = archivo_de_mac(s)
+    let entra = launchctl(["bootstrap", "gui/${s.usuario}", f.clone()])
+    Plan { escribe: [Archivo { ruta: f, texto }], ejecuta: [fuera_del_mac(s), entra] }
+}
+
+priv fn archivo_de_linux(s: Sitio, clase: str) -> str {
+    testarudo.datos.une([s.ajustes.clone(), "systemd", "user", "$NOMBRE.$clase"])
+}
+
+priv fn systemctl(con: Vec<str>) -> Orden {
+    let l: Vec<str> = ["--user"]
+    for x in con { l.push(x.clone()) }
+    Orden { programa: "systemctl", con: l }
+}
+
+/// Entre comillas, y con lo que systemd entiende como especial escrito dos veces.
+priv fn para_systemd(x: str) -> str {
+    let limpio = x.replace(r"\", r"\\").replace("\"", "\\\"").replace("%", "%%").replace("$$", "$$$$")
+    "\"$limpio\""
+}
+
+priv fn pon_en_linux(s: Sitio, orden: Vec<str>) -> Plan {
+    let que = std.text.join([para_systemd(x) for x in orden], " ")
+    let sin_punto = "Lo que le has pedido a Testarudo que mire o que haga solo"
+    let servicio = "[Unit]\nDescription=$sin_punto\n[Service]\nType=oneshot\nExecStart=$que\n"
+    let cada = "OnActiveSec=2min\nOnUnitActiveSec=${MINUTOS}min\nPersistent=true"
+    let reloj = "[Unit]\nDescription=Testarudo\n[Timer]\n$cada\n[Install]\nWantedBy=timers.target\n"
+    Plan {
+        escribe: [
+            Archivo { ruta: archivo_de_linux(s, "service"), texto: servicio },
+            Archivo { ruta: archivo_de_linux(s, "timer"), texto: reloj },
+        ],
+        ejecuta: [systemctl(["daemon-reload"]), systemctl(["enable", "--now", "$NOMBRE.timer"])],
+    }
+}
+
+/// Si ya está puesto. En Windows hay que preguntárselo al sistema; en los otros, mirar si está su archivo.
+pub fn se_nota_en(s: Sitio) -> Option<str> {
+    match s.sistema {
+        "darwin" => .Some(archivo_de_mac(s)),
+        "linux" => .Some(archivo_de_linux(s, "timer")),
+        _ => .None,
+    }
+}

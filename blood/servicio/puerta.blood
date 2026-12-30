@@ -1,0 +1,68 @@
+/// Quién puede entrar en la página que Testarudo sirve en este ordenador, y a qué. Es lo primero que mira
+/// casa.mjs con cada petición. Aquí no se abre ni se escribe nada: solo se decide.
+namespace testarudo.servicio
+
+/// Lo que hace falta de una petición para decidir. Si trae varios `Origin`, van todos juntos y no vale.
+pub struct Peticion { pub host: str, pub origen: str, pub ruta: str }
+
+/// Qué se hace con ella.
+@derive(Eq, Show)
+pub enum Paso {
+    /// Viene de otra página abierta en el navegador, o de otro sitio: no se le dice nada.
+    Ajena,
+    /// Quiere saber si aquí hay un Testarudo de la misma persona.
+    Firma { reto: str },
+    /// No trae la llave: en el mismo ordenador puede haber otras personas.
+    SinLlave { raiz: bool },
+    /// La dirección está mal escrita.
+    MalEscrita { porque: str },
+    /// Es de la persona. `ruta` va sin la llave y descifrada.
+    Dentro { ruta: str },
+}
+
+pub fn lo_primero(p: Peticion, llave: str, puerto: u16) -> Paso {
+    let yo = "127.0.0.1:$puerto"
+    if p.host != yo || (!p.origen.is_empty() && p.origen != "http://$yo") { return .Ajena }
+    let u = std.url.resolve("http://x", p.ruta) catch { std.Malformed { .. } => return .MalEscrita { porque: "Invalid URL" } }
+    if el_reto(u.path) is .Some(reto) { return .Firma { reto } }
+    if !es_suya(u.path, llave) { return .SinLlave { raiz: u.path == "/" } }
+    match testarudo.datos.descifra_todo(u.path[llave.len() + 1..]) {
+        .Some(ruta) => .Dentro { ruta },
+        .None => .MalEscrita { porque: "URI malformed" },
+    }
+}
+
+/// `/soy/` y 32 cifras de las que van del 0 a la f.
+priv fn el_reto(ruta: str) -> Option<str> {
+    let h = testarudo.js.regla(r"^/soy/([\da-f]{32})$", "").busca(ruta)?
+    h.grupo(ruta, 1)
+}
+
+/// Si empieza por `/` y la llave. Se tarda lo mismo acierte o no, para que no se pueda ir adivinando.
+priv fn es_suya(ruta: str, llave: str) -> bool {
+    let entera = "/$llave/"
+    if llave.is_empty() || ruta.len() < entera.len() { return false }
+    let r: [u8] = ruta
+    std.crypto.ct_eq(r[..entera.len()], entera)
+}
+
+const DE_PRUEBA: str = "a-llave_de-prueba"
+
+priv fn de(host: str, origen: str, ruta: str) -> Paso {
+    lo_primero(Peticion { host: host.clone(), origen: origen.clone(), ruta: ruta.clone() }, DE_PRUEBA, 5330)
+}
+
+test "solo entra quien trae la llave, desde la propia página y a este puerto" {
+    let yo = "127.0.0.1:5330"
+    assert de(yo, "", "/$DE_PRUEBA/movil") == Paso.Dentro { ruta: "/movil" }
+    assert de(yo, "http://$yo", "/$DE_PRUEBA/") == Paso.Dentro { ruta: "/" }
+    assert de(yo, "http://malo.es", "/$DE_PRUEBA/") == Paso.Ajena
+    assert de("malo.es:5330", "", "/$DE_PRUEBA/") == Paso.Ajena
+    assert de("localhost:5330", "", "/$DE_PRUEBA/") == Paso.Ajena
+    assert de("127.0.0.1:5331", "", "/$DE_PRUEBA/") == Paso.Ajena
+    assert de(yo, "", "/") == Paso.SinLlave { raiz: true }
+    assert de(yo, "", "/otra/") == Paso.SinLlave { raiz: false }
+    assert de(yo, "", "/$DE_PRUEBA") == Paso.SinLlave { raiz: false }
+    assert de(yo, "", "/$DE_PRUEBA/../x") == Paso.SinLlave { raiz: false }
+    assert lo_primero(Peticion { host: yo.clone(), origen: "", ruta: "//" }, "", 5330) is .MalEscrita { .. }
+}

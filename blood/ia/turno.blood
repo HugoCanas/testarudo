@@ -1,0 +1,205 @@
+/// Un turno de conversación con una IA: qué se le manda, qué se le quita si se queja y qué ha dicho.
+namespace testarudo.ia
+
+/// Lo que contesta el servidor de la IA.
+pub struct Respuesta { pub estado: u16, pub texto: str }
+
+/// Cómo se le pide algo. De verdad va por http a este ordenador; en las pruebas, contesta lo que se le diga.
+pub service Red {
+    /// Sin `cuerpo` (indefinido) es un GET. La llave, vacía si no hay. `tope_ms` es lo que se espera como mucho.
+    fn pide(url: str, cuerpo: std.json.Value, llave: str, tope_ms: u64) -> Respuesta fails { testarudo.js.Fallo }
+}
+
+/// En un ordenador sin tarjeta gráfica, una respuesta puede tardar muchos minutos.
+const VEINTE_MINUTOS: u64 = 1200000
+
+/// La IA con la que se habla: sus datos, como los da `prepara`, y lo que se ha visto que no sabe hacer.
+pub struct Ia { pub datos: std.json.Value, pub sin_manos: bool, pub sin_ojos: bool, pub quita: Vec<str> }
+
+pub fn Ia.new(datos: std.json.Value) -> Ia {
+    Ia { datos: datos.clone(), sin_manos: false, sin_ojos: false, quita: [] }
+}
+
+/// Uno de sus datos, si es un texto.
+pub fn Ia.dato(ia: Ia, clave: str) -> str { testarudo.datos.texto_de(ia.datos, clave) ?? "" }
+
+/// Ollama se habla de otra manera.
+pub fn Ia.es_ollama(ia: Ia) -> bool { testarudo.datos.cierto(ia.datos, "ollama") }
+
+/// Lo que se le pide en un turno. Con `forma`, la respuesta tiene que ser un JSON con ese esquema.
+pub struct Peticion {
+    pub mensajes: Vec<std.json.Value>,
+    pub herramientas: Vec<std.json.Value>,
+    pub forma: std.json.Value,
+    pub tope: f64,
+    pub suelta: f64,
+}
+
+/// Lo que ha dicho, lo que quiere hacer, si se ha quedado a medias y lo que ha costado.
+pub struct Dicho {
+    pub dice: str,
+    pub llama: Vec<std.json.Value>,
+    pub corta: bool,
+    pub cuenta: std.json.Value,
+}
+
+/// Si el servidor se queja de algo, se le quita y se repite. `ia` se acuerda, y ya no se le vuelve a mandar.
+pub fn turno(mut ia: Ia, p: Peticion) -> Dicho needs { Red } fails { testarudo.js.Fallo } {
+    loop {
+        let (url, cuerpo) = lo_que_se_manda(ia, p)
+        let r = Red.pide(url, cuerpo, ia.dato("llave"), VEINTE_MINUTOS)?
+        if r.estado < 300 { return lo_que_ha_dicho(ia, p, r.texto)? }
+        if !aprende(mut ia, p, cuerpo, r.texto) { fail testarudo.js.Fallo { mensaje: la_queja(ia, r) } }
+    }
+}
+
+const QUITABLES: [str; 6] = ["chat_template_kwargs", "temperature", "max_tokens", "tool_choice", "think", "response_format"]
+
+/// Si se entiende de qué se queja, se apunta para no mandárselo más.
+priv fn aprende(mut ia: Ia, p: Peticion, cuerpo: std.json.Value, t: str) -> bool {
+    let habla_de_manos = testarudo.js.regla("tool|function", "i").prueba(t)
+        && testarudo.js.regla("support|unknown|enable|require|jinja", "i").prueba(t)
+    if !ia.sin_manos && !p.herramientas.is_empty() && habla_de_manos {
+        ia.sin_manos = true
+        return true
+    }
+    let con_fotos = p.mensajes.any { m => !testarudo.datos.lista_de(m, "fotos").is_empty() }
+    if !ia.sin_ojos && con_fotos && testarudo.js.regla("image|vision|multimodal|mmproj", "i").prueba(t) {
+        ia.sin_ojos = true
+        return true
+    }
+    for k in QUITABLES {
+        if testarudo.js.es_indefinido(testarudo.datos.copia_de(cuerpo, k)) { continue }
+        if t.contains(k.replace("_kwargs", "")) {
+            ia.quita.push(k.clone())
+            return true
+        }
+    }
+    false
+}
+
+priv fn la_queja(ia: Ia, r: Respuesta) -> str {
+    let nombre = testarudo.datos.escrito_de(ia.datos, "nombre")
+    if r.estado == 401 { return "$nombre pide una llave. Déjala en la variable TESTARUDO_LLAVE, no la escribas aquí." }
+    let dice = testarudo.js.de_texto(r.texto)
+    if testarudo.datos.lee_json(r.texto) is .Some(j) && !j.is_null() {
+        let e = testarudo.datos.copia_de(j, "error")
+        dice = el_primero([testarudo.datos.copia_de(e, "message"), e, testarudo.datos.copia_de(j, "message"), dice])
+    }
+    "$nombre: ${testarudo.js.corta(testarudo.js.cambia_espacios(testarudo.datos.escrito(dice), " "), 0, 300)}"
+}
+
+/// Lo que quiere hacer: como lo pide el servidor o, si no, como lo haya escrito en su texto.
+priv fn lo_que_ha_dicho(ia: Ia, p: Peticion, texto: str) -> Dicho fails { testarudo.js.Fallo } {
+    let .Some(j) = testarudo.datos.lee_json(texto) else { fail testarudo.js.Fallo { mensaje: no_se_entiende(ia) } }
+    let elegida = dato_en(testarudo.datos.copia_de(j, "choices"), 0)
+    let m = testarudo.datos.copia_de(if ia.es_ollama() { j } else { elegida }, "message")
+    if !testarudo.datos.es_cierto(m) || testarudo.js.es_indefinido(m) {
+        fail testarudo.js.Fallo { mensaje: no_se_entiende(ia) }
+    }
+    let pensado = testarudo.js.regla(r"<think>[\s\S]*?(<\/think>|$)", "")
+    let dice = testarudo.js.recorta(pensado.cambia_todo(el_texto(testarudo.datos.copia_de(m, "content")), ""))
+    let nombres = [testarudo.datos.texto_de(h, "name") ?? "" for h in p.herramientas]
+    let llama: Vec<std.json.Value> = []
+    let i: u64 = 0
+    for x in testarudo.datos.en_lista(testarudo.datos.copia_de(m, "tool_calls")) {
+        let f = testarudo.datos.copia_de(x, "function")
+        let id = testarudo.datos.copia_de(x, "id")
+        if !testarudo.datos.es_cierto(id) || testarudo.js.es_indefinido(id) { id = testarudo.js.de_texto("t$i") }
+        let nombre = testarudo.datos.texto_de(f, "name") ?? ""
+        llama.push(una_llamada(id, nombre, testarudo.datos.copia_de(f, "arguments"), p.herramientas))
+        i += 1
+    }
+    if llama.is_empty() && !p.herramientas.is_empty() {
+        for x in del_texto(dice, nombres) {
+            llama.push(una_llamada(testarudo.js.de_texto("t$i"), x.name, x.argumentos, p.herramientas))
+            i += 1
+        }
+    }
+    let porque = if ia.es_ollama() { testarudo.datos.texto_de(j, "done_reason") } else { testarudo.datos.texto_de(elegida, "finish_reason") }
+    Dicho { dice, llama, corta: porque == .Some("length"), cuenta: lo_que_cuesta(ia.es_ollama(), j) }
+}
+
+priv fn no_se_entiende(ia: Ia) -> str { "${testarudo.datos.escrito_de(ia.datos, "nombre")} ha contestado algo que no se entiende." }
+
+/// `l[i]`
+priv fn dato_en(l: std.json.Value, i: u64) -> std.json.Value {
+    match l.at_view(i) {
+        .Some(v) => testarudo.datos.como_js(v),
+        .None => testarudo.js.indefinido(),
+    }
+}
+
+/// El texto de un mensaje, que puede venir en trozos.
+priv fn el_texto(v: std.json.Value) -> str {
+    if v.as_str() is .Some(t) { return t }
+    let s = ""
+    for x in testarudo.datos.en_lista(v) { s.push(testarudo.datos.texto_de(x, "text") ?? "") }
+    s
+}
+
+priv fn una_llamada(id: std.json.Value, nombre: str, con: std.json.Value, herramientas: Vec<std.json.Value>) -> std.json.Value {
+    let corto = testarudo.js.regla("^.*__", "").cambia_todo(nombre, "")
+    let vacio = std.json.object()
+    let suya = if con is .Object { .. } || con is .List { .. } { con.clone() } else { vacio.finish() }
+    if testarudo.js.es_indefinido(con) { suya = std.json.object().finish() }
+    let va = nombre.clone()
+    for h in herramientas {
+        if testarudo.datos.texto_de(h, "name") == .Some(corto.clone()) {
+            va = corto.clone()
+            suya = endereza(con, testarudo.datos.copia_de(h, "inputSchema"))
+            break
+        }
+    }
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "id", id.clone())
+    testarudo.js.pon(mut o, "name", testarudo.js.de_texto(va))
+    testarudo.js.pon(mut o, "arguments", suya)
+    o.finish()
+}
+
+/// Cuánto ha leído y escrito (en trozos de palabra) y cuánto ha tardado (en milésimas).
+priv fn lo_que_cuesta(ollama: bool, j: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    let cero = testarudo.js.de_decimal(0.0)
+    if ollama {
+        testarudo.js.pon(mut o, "leido", el_primero([testarudo.datos.copia_de(j, "prompt_eval_count"), cero.clone()]))
+        testarudo.js.pon(mut o, "escrito", el_primero([testarudo.datos.copia_de(j, "eval_count"), cero.clone()]))
+        testarudo.js.pon(mut o, "leyendo", en_milesimas(j, "prompt_eval_duration"))
+        testarudo.js.pon(mut o, "escribiendo", en_milesimas(j, "eval_duration"))
+        return o.finish()
+    }
+    let u = testarudo.datos.copia_de(j, "usage")
+    let t = testarudo.datos.copia_de(j, "timings")
+    let recordado = testarudo.datos.copia_de(testarudo.datos.copia_de(u, "prompt_tokens_details"), "cached_tokens")
+    testarudo.js.pon(mut o, "leido", el_primero([testarudo.datos.copia_de(u, "prompt_tokens"), cero.clone()]))
+    testarudo.js.pon(mut o, "recordado", el_primero([recordado, testarudo.datos.copia_de(t, "cache_n"), cero.clone()]))
+    testarudo.js.pon(mut o, "escrito", el_primero([testarudo.datos.copia_de(u, "completion_tokens"), cero.clone()]))
+    testarudo.js.pon(mut o, "leyendo", testarudo.datos.copia_de(t, "prompt_ms"))
+    testarudo.js.pon(mut o, "escribiendo", testarudo.datos.copia_de(t, "predicted_ms"))
+    o.finish()
+}
+
+priv fn en_milesimas(j: std.json.Value, k: str) -> std.json.Value {
+    testarudo.js.de_decimal((testarudo.datos.numero_de(j, k) ?? 0.0) / 1000000.0)
+}
+
+/// Contesta siempre lo mismo.
+layer Fija(estado: u16, texto: str): Red {
+    fn pide(_url: str, _cuerpo: std.json.Value, _llave: str, _tope_ms: u64) -> Respuesta fails { testarudo.js.Fallo } {
+        Respuesta { estado, texto: texto.clone() }
+    }
+}
+
+test "si la IA se queja de lo mismo aunque ya no se le mande, no se repite para siempre" {
+    let ia = Ia.new(testarudo.datos.lee_json(r#"{"url":"http://127.0.0.1:1/v1","nombre":"X","modelo":"q"}"#) ?? .Null)
+    let m = testarudo.datos.en_lista(testarudo.datos.lee_json(r#"[{"role":"user","content":"hola"}]"#) ?? .Null)
+    let p = Peticion { mensajes: move m, herramientas: [], forma: .Null, tope: 10.0, suelta: 0.2 }
+    provide { Fija(400, "temperature no vale") } {
+        match try turno(mut ia, p) {
+            .Ok(_) => assert false,
+            .Err(testarudo.js.Fallo { mensaje }) => assert mensaje == "X: temperature no vale",
+        }
+    }
+    assert ia.quita == ["temperature"]
+}

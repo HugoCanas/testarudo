@@ -1,0 +1,100 @@
+/// El dibujo de las tablas, en un SVG.
+namespace testarudo.planos
+
+const REDONDO: f64 = 7.0
+
+/// El texto de una coordenada, como lo escribe JavaScript.
+priv fn n(x: f64) -> str { testarudo.js.de_numero(x) }
+
+/// Un poco antes de la esquina `p`, viniendo desde `q`.
+priv fn cerca(p: Punto, q: Punto) -> Punto {
+    let d = std.f64.hypot(q.x - p.x, q.y - p.y)
+    let r = std.f64.min(REDONDO, d / 2.0)
+    Punto { x: p.x + (q.x - p.x) / d * r, y: p.y + (q.y - p.y) / d * r }
+}
+
+/// Una línea con las esquinas redondas.
+priv fn redonda(l: Vec<Punto>) -> str {
+    let s = ""
+    for i in 0..l.len() {
+        let p = l[i]
+        if i == 0 || i == l.len() - 1 {
+            s.push(if i == 0 { "M${n(p.x)} ${n(p.y)}" } else { "L${n(p.x)} ${n(p.y)}" })
+            continue
+        }
+        let a = cerca(p, l[i - 1])
+        let b = cerca(p, l[i + 1])
+        s.push("L${n(a.x)} ${n(a.y)}Q${n(p.x)} ${n(p.y)} ${n(b.x)} ${n(b.y)}")
+    }
+    s
+}
+
+/// El final de una línea en `p`: tres rayas si hay muchas filas por cada una, y una si no.
+priv fn pata(p: Punto, viene: Punto, muchas: bool) -> str {
+    let d: f64 = if viene.x > p.x { 1.0 } else if viene.x < p.x { -1.0 } else { 0.0 }
+    let (arriba, abajo) = (n(p.y - 6.0), n(p.y + 6.0))
+    if muchas { return "M${n(p.x)} ${arriba}L${n(p.x + d * 12.0)} ${n(p.y)}L${n(p.x)} $abajo" }
+    "M${n(p.x + d * 9.0)} ${arriba}V$abajo"
+}
+
+/// Las tablas en un SVG. `colores` dice de qué color va cada una, del 1 al 6: las que tratan de lo mismo, del
+/// mismo. A la que no está en la lista le toca el 0.
+pub fn dibuja(l: Vec<Tabla>, colores: Vec<i64>) -> str fails { testarudo.js.Fallo } {
+    let p = coloca(l)?
+    let (ancho, alto) = (n(p.ancho), n(p.alto))
+    let dice = "Diagrama de la base de datos: ${l.len()} tablas y ${p.lineas.len()} relaciones"
+    let s = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 $ancho $alto\" width=\"$ancho\" height=\"$alto\""
+    s.push(" class=\"planos\" role=\"img\" aria-label=\"$dice\">\n")
+    s.push(std.text.join([una_linea(l, p, r) for r in p.lineas], "\n"))
+    s.push("\n")
+    s.push(std.text.join([una_caja(l[i], p.cajas[i], colores.get_cloned(i) ?? 0) for i in 0..l.len()], "\n"))
+    s.push("\n</svg>")
+    s
+}
+
+/// Si la línea acaba en la hija. Si no, es que va al revés y empieza en ella.
+priv fn acaba_en_la_hija(l: Vec<Tabla>, p: Plano, r: Linea) -> bool {
+    let fin = r.puntos[r.puntos.len() - 1]
+    let i = l.find_index({ t => t.nombre == r.hija }) ?? 0
+    let c = p.cajas[i]
+    (fin.y - altura(c, cual(l[i], r.columna))).abs() < 0.01 && (fin.x == c.x || r.hija == r.madre)
+}
+
+priv fn una_linea(l: Vec<Tabla>, p: Plano, r: Linea) -> str {
+    let t = r.puntos
+    let u = t.len() - 1
+    let en_hija = acaba_en_la_hija(l, p, r)
+    let hija = if en_hija { pata(t[u], t[u - 1], !r.una) } else { pata(t[0], t[1], !r.una) }
+    let madre = if en_hija { pata(t[0], t[1], false) } else { pata(t[u], t[u - 1], false) }
+    let clase = if r.nula { "linea nula" } else { "linea" }
+    let (de, a) = (testarudo.datos.seguro(r.hija), testarudo.datos.seguro(r.madre))
+    let dice = testarudo.datos.seguro("${r.hija}.${r.columna} → ${r.madre}.${r.clave}")
+    let s = "<g class=\"$clase\" data-de=\"$de\" data-a=\"$a\"><title>$dice</title>"
+    s.push("<path d=\"${redonda(t)}\"/><path class=\"pata\" d=\"$hija$madre\"/></g>")
+    s
+}
+
+priv fn una_caja(t: Tabla, c: Caja, color: i64) -> str {
+    let nombre = testarudo.datos.seguro(c.nombre)
+    let (x, y) = (n(c.x), n(c.y))
+    let s = "<g class=\"tabla\" data-tabla=\"$nombre\" data-color=\"$color\">"
+    s.push("<rect class=\"caja\" x=\"$x\" y=\"$y\" width=\"${n(c.w)}\" height=\"${n(c.h)}\" rx=\"7\"/>")
+    let baja = n(c.y + CABEZA - 6.0)
+    s.push("<path class=\"cabeza\" d=\"M$x ${baja}V${n(c.y + 7.0)}a7 7 0 0 1 7 -7H${n(c.x + c.w - 7.0)}")
+    s.push("a7 7 0 0 1 7 7V${baja}z\"/>")
+    s.push("<text class=\"nombre\" x=\"${n(c.x + 12.0)}\" y=\"${n(c.y + 20.0)}\">$nombre</text>\n")
+    for j in 0..t.columnas.len() { s.push(una_fila(c, t.columnas[j], j.to_i64())) }
+    s.push("</g>")
+    s
+}
+
+priv fn una_fila(c: Caja, k: Columna, j: i64) -> str {
+    let y = n(altura(c, j) + 4.0)
+    let (clase, letras) = if k.clave { ("clave", "PK") } else if k.ajena is .Some(_) { ("ajena", "FK") } else { ("normal", "") }
+    let en_negrita = if k.clave { " clave" } else { "" }
+    let (nombre, tipo) = (testarudo.datos.seguro(k.nombre), testarudo.datos.seguro(k.tipo ?? "undefined"))
+    let s = "<text class=\"$clase\" x=\"${n(c.x + 12.0)}\" y=\"$y\">$letras</text>"
+    s.push("<text class=\"columna$en_negrita\" x=\"${n(c.x + 36.0)}\" y=\"$y\">$nombre</text>")
+    s.push("<text class=\"tipo\" x=\"${n(c.x + c.w - 12.0)}\" y=\"$y\">$tipo</text>")
+    s
+}

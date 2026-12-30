@@ -1,0 +1,30 @@
+/// `servicio-blood [--puerto=N]`: abre la página de prueba, solo para este ordenador. Es otro programa, y no
+/// una orden de `testarudo-blood`, para que las cuentas de siempre no lleven detrás un servidor.
+namespace testarudo.servicio
+
+const AYUDA: str = "servicio-blood [--puerto=N]    la página de Testarudo, de prueba, escrita en Blood"
+
+pub fn main() -> u8 {
+    // De casa y sin cifrar: solo se pregunta a 127.0.0.1 si ya hay un Testarudo abierto
+    let de_casa = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(de_casa) } {
+        try { abre(std.os.args())? } catch {
+            testarudo.js.Fallo { mensaje } => {
+                std.sys.Stdio.eprintln(mensaje)
+                1
+            },
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("No he podido con «$path»: $kind")
+                1
+            },
+            std.os.Errno { code } => {
+                std.sys.Stdio.eprintln("No he podido: $code")
+                1
+            },
+            _ => {
+                std.sys.Stdio.eprintln("Las direcciones del servidor no están bien puestas")
+                1
+            },
+        }
+    }
+}

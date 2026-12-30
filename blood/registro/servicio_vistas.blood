@@ -1,0 +1,59 @@
+/// Las funciones de vistas/ que se comparan con las de JavaScript.
+namespace testarudo.registro
+
+/// La carpeta donde deja lo que hace, la que ha preparado iguales.mjs.
+priv fn suyo() -> str needs { std.sys.Env } { std.sys.Env.var_non_empty("TESTARUDO_CARPETA") ?? "" }
+
+/// El argumento `i`, sea lo que sea.
+priv fn dato_en(a: std.json.Value, i: u64) -> std.json.Value {
+    match a.at_view(i) {
+        .Some(v) => testarudo.datos.como_js(v),
+        .None => testarudo.js.indefinido(),
+    }
+}
+
+/// Las rutas de los casos son enteras: la carpeta en la que se está no cuenta.
+priv fn de_vistas(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Env, std.sys.Fs }
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    let dato = dato_en(a, 0)
+    match f {
+        "vistas.ensena" => .Some(testarudo.js.de_logico(testarudo.vistas.ensena(dato))),
+        "vistas.idDe" => {
+            .Some(testarudo.js.de_texto(testarudo.vistas.id_de("/", suyo(), testarudo.js.texto_en(a, 0)?)))
+        },
+        "vistas.leeDe" => {
+            let guias = testarudo.datos.textos_de(dato_en(a, 2))
+            let id = testarudo.js.texto_en(a, 0)?
+            let g = testarudo.vistas.lee_de("/", suyo(), guias, id, testarudo.js.texto_en(a, 1)?)?
+            let en64 = std.enc.base64_str(g.datos, .Standard)
+            .Some(testarudo.js.de_textos([g.nombre.clone(), en64, g.tipo.clone()]))
+        },
+        "vistas.vistaGuia" => {
+            let archivos = testarudo.datos.textos_de(dato_en(a, 1))
+            let pdf = el_pdf_entre(testarudo.datos.dentro_de(suyo(), "de-blood"), archivos) catch {
+                e => fail no_se_puede(e),
+            }
+            let haz = testarudo.datos.es_cierto(dato_en(a, 2))
+            .Some(testarudo.vistas.de_guia(dato, "guias/caso", pdf, haz))
+        },
+        "vistas.vistaVistazo" => .Some(testarudo.vistas.de_vistazo(dato, "vistazos/caso")),
+        "vistas.vistaFio" => .Some(testarudo.vistas.de_fio(dato, "mefio/caso")?),
+        "vistas.vistaSesion" => {
+            .Some(testarudo.vistas.de_sesion(dato, "sesiones/caso", testarudo.js.texto_en(a, 1)?))
+        },
+        "vistas.vista" => {
+            .Some(testarudo.js.de_texto(testarudo.vistas.vista(testarudo.js.texto_en(a, 0)?, testarudo.js.texto_en(a, 1)?)))
+        },
+        _ => .None,
+    }
+}
+
+/// El PDF que encuentra en una carpeta en la que están esos archivos. La carpeta se hace y se quita aquí.
+priv fn el_pdf_entre(d: str, archivos: Vec<str>) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(d)?
+    for x in archivos { std.sys.write_text(testarudo.datos.dentro_de(d, x), "")? }
+    let pdf = testarudo.vistas.el_pdf(d)
+    std.sys.Fs.remove_tree(d)?
+    pdf
+}

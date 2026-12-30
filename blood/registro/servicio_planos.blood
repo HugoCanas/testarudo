@@ -1,0 +1,140 @@
+/// Las funciones de planos/ que se comparan con las de JavaScript.
+namespace testarudo.registro
+
+priv fn de_planos(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Fs }
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    match f {
+        "planos.tablas" => {
+            let l = testarudo.planos.tablas(los_archivos(dato_en(a, 0)))?
+            .Some(testarudo.js.de_lista([una_tabla(t) for t in l]))
+        },
+        "planos.rutas" => {
+            let l = testarudo.planos.rutas(los_archivos(dato_en(a, 0)))?
+            .Some(testarudo.js.de_lista([una_ruta(r) for r in l]))
+        },
+        "planos.tecnologias" => {
+            let l = testarudo.planos.tecnologias(testarudo.js.texto_en(a, 0)?)?
+            .Some(testarudo.js.de_lista([una_tecnologia(t) for t in l]))
+        },
+        "planos.coloca" => .Some(un_plano(testarudo.planos.coloca(las_tablas(dato_en(a, 0)))?)),
+        "planos.dibuja" => {
+            let colores = [x.as_i64() ?? 0 for x in testarudo.datos.en_lista(dato_en(a, 1))]
+            .Some(testarudo.js.de_texto(testarudo.planos.dibuja(las_tablas(dato_en(a, 0)), colores)?))
+        },
+        "planos.estilo" => .Some(testarudo.js.de_texto(testarudo.planos.ESTILO)),
+        _ => .None,
+    }
+}
+
+/// Las tablas que vienen en JSON, como las escribe `una_tabla`.
+priv fn las_tablas(v: std.json.Value) -> Vec<testarudo.planos.Tabla> {
+    [testarudo.planos.Tabla {
+        nombre: testarudo.datos.texto_de(t, "nombre") ?? "",
+        archivo: testarudo.datos.texto_de(t, "archivo") ?? "",
+        columnas: [la_columna(c) for c in testarudo.datos.lista_de(t, "columnas")],
+    } for t in testarudo.datos.en_lista(v)]
+}
+
+priv fn la_columna(c: std.json.Value) -> testarudo.planos.Columna {
+    let ajena: Option<testarudo.planos.Ajeno> = .None
+    if testarudo.datos.campo(c, "ajena") is .Some(x) {
+        ajena = .Some(testarudo.planos.Ajeno {
+            tabla: testarudo.datos.texto_de(x, "tabla") ?? "",
+            columna: testarudo.datos.texto_de(x, "columna"),
+        })
+    }
+    testarudo.planos.Columna {
+        nombre: testarudo.datos.texto_de(c, "nombre") ?? "",
+        tipo: testarudo.datos.texto_de(c, "tipo"),
+        clave: testarudo.datos.cierto(c, "clave"),
+        nula: testarudo.datos.cierto(c, "nula"),
+        unica: testarudo.datos.cierto(c, "unica"),
+        prestada: false,
+        ajena,
+    }
+}
+
+priv fn un_plano(p: testarudo.planos.Plano) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "ancho", testarudo.js.de_decimal(p.ancho))
+    testarudo.js.pon(mut o, "alto", testarudo.js.de_decimal(p.alto))
+    testarudo.js.pon(mut o, "cajas", testarudo.js.de_lista([un_sitio(c) for c in p.cajas]))
+    testarudo.js.pon(mut o, "lineas", testarudo.js.de_lista([una_union(r) for r in p.lineas]))
+    o.finish()
+}
+
+priv fn un_sitio(c: testarudo.planos.Caja) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "nombre", testarudo.js.de_texto(c.nombre))
+    testarudo.js.pon(mut o, "x", testarudo.js.de_decimal(c.x))
+    testarudo.js.pon(mut o, "y", testarudo.js.de_decimal(c.y))
+    testarudo.js.pon(mut o, "w", testarudo.js.de_decimal(c.w))
+    testarudo.js.pon(mut o, "h", testarudo.js.de_decimal(c.h))
+    o.finish()
+}
+
+priv fn una_union(r: testarudo.planos.Linea) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "hija", testarudo.js.de_texto(r.hija))
+    testarudo.js.pon(mut o, "columna", testarudo.js.de_texto(r.columna))
+    testarudo.js.pon(mut o, "madre", testarudo.js.de_texto(r.madre))
+    testarudo.js.pon(mut o, "clave", testarudo.js.de_texto(r.clave))
+    testarudo.js.pon(mut o, "una", testarudo.js.de_logico(r.una))
+    testarudo.js.pon(mut o, "nula", testarudo.js.de_logico(r.nula))
+    let puntos = [testarudo.js.de_lista([testarudo.js.de_decimal(q.x), testarudo.js.de_decimal(q.y)]) for q in r.puntos]
+    testarudo.js.pon(mut o, "puntos", testarudo.js.de_lista(move puntos))
+    o.finish()
+}
+
+priv fn una_ruta(r: testarudo.planos.Ruta) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "metodo", testarudo.js.de_texto(r.metodo))
+    testarudo.js.pon(mut o, "ruta", testarudo.js.de_texto(r.ruta))
+    testarudo.js.pon(mut o, "archivo", testarudo.js.de_texto(r.archivo))
+    testarudo.js.pon(mut o, "linea", std.json.Value.from_u64(r.linea))
+    testarudo.js.pon(mut o, "entra", testarudo.js.de_texto(r.entra))
+    o.finish()
+}
+
+priv fn una_tecnologia(t: testarudo.planos.Tecnologia) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "nombre", testarudo.datos.o_nada(t.nombre))
+    testarudo.js.pon(mut o, "version", t.version.clone())
+    testarudo.js.pon(mut o, "paquetes", testarudo.js.de_lista([testarudo.datos.o_nada(p) for p in t.paquetes]))
+    o.finish()
+}
+
+/// `[[ruta, texto], …]`
+priv fn los_archivos(v: std.json.Value) -> Vec<testarudo.planos.Archivo> {
+    [testarudo.planos.Archivo {
+        ruta: dato_en(x, 0).as_str() ?? "",
+        texto: dato_en(x, 1).as_str() ?? "",
+    } for x in testarudo.datos.en_lista(v)]
+}
+
+priv fn una_tabla(t: testarudo.planos.Tabla) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "nombre", testarudo.js.de_texto(t.nombre))
+    testarudo.js.pon(mut o, "archivo", testarudo.js.de_texto(t.archivo))
+    testarudo.js.pon(mut o, "columnas", testarudo.js.de_lista([una_columna(c) for c in t.columnas]))
+    o.finish()
+}
+
+/// Lo que es falso no sale. En las prestadas, `nula` va al final, que es donde la pone el JavaScript.
+priv fn una_columna(c: testarudo.planos.Columna) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "nombre", testarudo.js.de_texto(c.nombre))
+    testarudo.js.pon(mut o, "tipo", testarudo.datos.o_nada(c.tipo))
+    if c.clave { testarudo.js.pon(mut o, "clave", testarudo.js.de_logico(true)) }
+    if c.nula { testarudo.js.pon(mut o, "nula", testarudo.js.de_logico(true)) }
+    if c.unica { testarudo.js.pon(mut o, "unica", testarudo.js.de_logico(true)) }
+    if c.ajena is .Some(x) {
+        let suya = std.json.object()
+        testarudo.js.pon(mut suya, "tabla", testarudo.js.de_texto(x.tabla))
+        testarudo.js.pon(mut suya, "columna", testarudo.datos.o_nada(x.columna))
+        testarudo.js.pon(mut o, "ajena", suya.finish())
+    }
+    if c.prestada && !c.nula { testarudo.js.pon(mut o, "nula", testarudo.js.de_logico(true)) }
+    o.finish()
+}

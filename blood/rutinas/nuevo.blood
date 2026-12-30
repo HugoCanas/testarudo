@@ -1,0 +1,65 @@
+/// Qué hay nuevo en una página desde la última vez. Una IA pequeña no compara bien dos textos: se le da hecho.
+namespace testarudo.rutinas
+
+/// Lo que ponía (`hay`), los titulares nuevos y lo que se le dice a la IA. La primera vez no hay `titulares`.
+@derive(Eq, Show)
+pub struct Novedad { pub hay: Vec<str>, pub titulares: Option<Vec<str>>, pub dice: str }
+
+const FRASES: u64 = 400
+const SE_CUENTAN: u64 = 40
+
+/// `antes` es lo que había la última vez que se abrió esa página.
+pub fn lo_nuevo(texto: str, antes: Option<Vec<str>>) -> Novedad {
+    let hay = frases_de(texto)
+    let .Some(eran) = antes else { return Novedad { hay, titulares: .None, dice: "" } }
+    let nuevas = [l.clone() for l in hay if !eran.any { a => parecidas(l, a) }]
+    let titulares: Vec<str> = []
+    for h in testarudo.js.regla(r#"^\s*heading "(.+?)""#, "gm").todas(texto) {
+        let t = h.grupo(texto, 1) ?? ""
+        if nuevas.contains(t) { titulares.push(t) }
+    }
+    if nuevas.is_empty() {
+        let dice = "En esta página no hay nada nuevo desde la última vez: empieza por decírselo."
+        return Novedad { hay, titulares: .Some(titulares), dice }
+    }
+    let dice = "Esto es nuevo, no estaba la última vez. Cuéntaselo lo primero, y dile que es nuevo:"
+    for i in 0..std.num.min(SE_CUENTAN, nuevas.len()) { dice = "$dice\n- ${nuevas[i]}" }
+    Novedad { hay, titulares: .Some(titulares), dice }
+}
+
+/// Lo que pone en la página, sin menús ni botones sueltos. La primera línea es la dirección.
+priv fn frases_de(t: str) -> Vec<str> {
+    let r = testarudo.js.regla(r#"^\s*[a-z]+(?: "(.+)"(?: \[[^\]]*\])*)?(?:: (.+))?$"#, "")
+    let l: Vec<str> = []
+    let primera = true
+    for linea in t.split("\n") {
+        if primera {
+            primera = false
+            continue
+        }
+        let .Some(h) = r.busca(linea) else { continue }
+        let suyo = h.grupo(linea, 2)
+        if suyo is .None { suyo = h.grupo(linea, 1) }
+        let x = testarudo.js.corta(testarudo.js.recorta(suyo ?? ""), 0, 300)
+        if palabras(x).len() > 2 { l.push(x) }
+    }
+    let sin = testarudo.datos.sin_repetir(l)
+    sin.truncate(FRASES)
+    sin
+}
+
+priv fn palabras(t: str) -> Vec<str> {
+    let x = liso(t)
+    [h.texto(x) for h in testarudo.js.regla(r"[\p{L}\d]+", "u").todas(x)]
+}
+
+priv fn cifras(t: str) -> Vec<str> { [h.texto(t) for h in testarudo.js.regla(r"\d+", "").todas(t)] }
+
+/// Con los mismos números y casi las mismas palabras, son la misma frase.
+priv fn parecidas(a: str, b: str) -> bool {
+    if cifras(a) != cifras(b) { return false }
+    let x = testarudo.datos.sin_repetir(palabras(a))
+    let y = testarudo.datos.sin_repetir(palabras(b))
+    let iguales = x.count { w => y.contains(w) }
+    iguales.to_f64() >= 0.8 * std.num.min(x.len(), y.len()).to_f64()
+}

@@ -1,0 +1,155 @@
+/// Los planos de un proyecto, sacados de su código sin IA. Aquí, cómo se lee un archivo de PHP o de Java.
+namespace testarudo.planos
+
+/// Un archivo del proyecto: su ruta y lo que pone.
+pub struct Archivo { pub ruta: str, pub texto: str }
+
+/// Algo que se declara, con los atributos que lleva delante. El nivel 0 es la clase y el 1, lo de dentro.
+priv struct Declarado { nivel: i64, dice: str }
+
+/// Lo que declara un archivo en sus dos primeros niveles. Lo que hay dentro de las funciones se salta.
+priv fn declaraciones(t: str) -> Vec<Declarado> {
+    let l: Vec<Declarado> = []
+    let dentro: u64 = 0
+    let llaves: i64 = 0
+    let dice = ""
+    let i: u64 = 0
+    while i < t.len() {
+        let fin = fin_del_trozo(t, i)
+        let x: str = t[i..fin].clone()
+        i = fin
+        if es_comentario(x) { continue }
+        if x == "(" || x == "[" || (dentro > 0 && x == "{") {
+            dentro += 1
+        } else if dentro > 0 && (x == ")" || x == "]" || x == "}") {
+            dentro -= 1
+        } else if dentro == 0 && (x == "{" || x == "}" || x == ";") {
+            if x != "}" && llaves < 2 { l.push(Declarado { nivel: llaves, dice: testarudo.js.recorta(dice) }) }
+            llaves += if x == "{" { 1 } else if x == "}" { -1 } else { 0 }
+            dice = ""
+            continue
+        }
+        if llaves < 2 { dice.push(x) }
+    }
+    l
+}
+
+priv fn es_comentario(x: str) -> bool { x.len() > 1 && (x.starts_with("/*") || x.starts_with("//") || x.starts_with("#")) }
+
+/// Dónde acaba el trozo que empieza en `i`: un comentario, un texto entre comillas, un signo suelto o todo lo
+/// que haya hasta el siguiente signo.
+priv fn fin_del_trozo(t: str, i: u64) -> u64 {
+    let c = t.byte(i)
+    let sigue = if i + 1 < t.len() { t.byte(i + 1) } else { 0 }
+    if c == '/' && sigue == '*' {
+        return match try t[i + 2..].find("*/") {
+            .Ok(k) => i + 2 + k + 2,
+            .Err(_) => i + 1,
+        }
+    }
+    if (c == '/' && sigue == '/') || (c == '#' && sigue != '[') { return fin_de_linea(t, i) }
+    if c == '\'' || c == '"' { return fin_de_comillas(t, i, c) }
+    if es_signo(c) { return i + 1 }
+    let k = i + 1
+    while k < t.len() && !es_signo(t.byte(k)) { k += 1 }
+    k
+}
+
+priv fn es_signo(c: u8) -> bool {
+    match c {
+        '\'' | '"' | '/' | '#' | '[' | ']' | '(' | ')' | '{' | '}' | ';' => true,
+        _ => false,
+    }
+}
+
+priv fn fin_de_linea(t: str, i: u64) -> u64 {
+    match try t[i..].find("\n") {
+        .Ok(k) => i + k,
+        .Err(_) => t.len(),
+    }
+}
+
+/// Dónde se cierran las comillas que se abren en `i`. Si no se cierran, son un signo suelto.
+priv fn fin_de_comillas(t: str, i: u64, comilla: u8) -> u64 {
+    let k = i + 1
+    while k < t.len() {
+        let c = t.byte(k)
+        if c == comilla { return k + 1 }
+        k += if c == '\\' { 2 } else { 1 }
+    }
+    i + 1
+}
+
+/// Las expresiones que ya se han hecho, para no hacerlas otra vez con cada archivo.
+priv struct Reglas { sitio: std.BTreeMap<str, u64>, hechas: Vec<testarudo.js.Regla> }
+
+priv fn sin_reglas() -> Reglas { Reglas { sitio: std.BTreeMap.new(), hechas: [] } }
+
+/// Dónde está la regla de ese patrón en `hechas`.
+priv fn la_regla(mut r: Reglas, patron: str, banderas: str) -> u64 {
+    if r.sitio.get_cloned(patron) is .Some(i) { return i }
+    let i = r.hechas.len()
+    r.hechas.push(testarudo.js.regla(patron, banderas))
+    r.sitio.insert(patron.clone(), i)
+    i
+}
+
+/// El grupo `k` de lo primero que encuentra ese patrón.
+priv fn saca(mut r: Reglas, patron: str, banderas: str, t: str, k: u64) -> Option<str> {
+    let i = la_regla(mut r, patron, banderas)
+    r.hechas[i].busca(t)?.grupo(t, k)
+}
+
+priv fn encaja(mut r: Reglas, patron: str, t: str) -> bool {
+    let i = la_regla(mut r, patron, "")
+    r.hechas[i].prueba(t)
+}
+
+const PARENTESIS: str = r#"(?:\s*\(((?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^()'"]|\((?:'[^']*'|"[^"]*"|[^()'"])*\))*)\))?"#
+
+/// Lo que lleva entre paréntesis ese atributo o anotación; nada si no lleva paréntesis, y `.None` si no está.
+priv fn marca(mut r: Reglas, t: str, nombre: str) -> Option<str> {
+    if !t.contains(nombre) { return .None }
+    let i = la_regla(mut r, "(?:ORM\\\\|@|#\\[\\s*)$nombre\\b$PARENTESIS", "s")
+    .Some(r.hechas[i].busca(t)?.grupo(t, 1) ?? "")
+}
+
+/// Lo que vale `k` en lo que lleva entre paréntesis un atributo: `name: 'x'`, `name = "x"`, `type: A::B`…
+priv fn dato(mut r: Reglas, t: Option<str>, k: str) -> Option<str> {
+    let dentro = t ?? ""
+    if !dentro.contains(k) { return .None }
+    let valores = r#"\s*[:=]\s*(?:'([^']*)'|"([^"]*)"|\{?\s*"([^"]*)"|\\?((?:[\w]+\\)*[\w.]+(?:::\w+)?))"#
+    let i = la_regla(mut r, "\\b$k$valores", "")
+    let h = r.hechas[i].busca(dentro)?
+    for n in 1..5 {
+        if h.grupo(dentro, n) is .Some(x) { return .Some(x) }
+    }
+    .None
+}
+
+/// El nombre de una clase, sin lo que la rodea: de `App\Cosa::class`, `Cosa`.
+priv fn clase(t: Option<str>) -> Option<str> {
+    let suyo = t?
+    let sin = if suyo.ends_with("::class") {
+        suyo[..suyo.len() - 7].clone()
+    } else if suyo.ends_with(".class") {
+        suyo[..suyo.len() - 6].clone()
+    } else {
+        suyo
+    }
+    let partes = sin.split(r"\")
+    .Some(partes[partes.len() - 1].clone())
+}
+
+/// `fechaRegistro` → `fecha_registro`: así nombra Symfony las columnas.
+priv fn serpiente(t: str) -> str {
+    let r = ""
+    let antes: u32 = 0
+    for c: u32 in t.chars() {
+        let era_baja = (antes >= 'a' && antes <= 'z') || testarudo.js.es_cifra(antes)
+        if era_baja && c >= 'A' && c <= 'Z' { r.push("_") }
+        testarudo.js.pon_letra(mut r, c)
+        antes = c
+    }
+    testarudo.js.minusculas(r)
+}

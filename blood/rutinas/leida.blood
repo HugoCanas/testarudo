@@ -1,0 +1,32 @@
+/// De lo que se guarda o se pide en JSON, a lo que usa el programa.
+namespace testarudo.rutinas
+
+/// En JavaScript, `cada: 0` y `una: ''` son como no decirlos.
+pub fn pedida_de(v: std.json.Value) -> Pedida {
+    let cada = testarudo.datos.numero_de(v, "cada")
+    if cada == .Some(0.0) { cada = .None }
+    let una = testarudo.datos.texto_de(v, "una")
+    if una == .Some("") { una = .None }
+    Pedida {
+        que: testarudo.datos.texto_de(v, "que") ?? "",
+        suyo: testarudo.datos.texto_de(v, "suyo"),
+        guia: testarudo.datos.texto_de(v, "guia"),
+        valores: testarudo.datos.copia_de(v, "valores"),
+        hora: testarudo.datos.texto_de(v, "hora") ?? "",
+        dias: [x.as_f64() ?? -1.0 for x in testarudo.datos.lista_de(v, "dias")],
+        cada,
+        una,
+    }
+}
+
+/// Cuándo se repite, como está guardado. `.None` es una fecha que no se entiende.
+pub fn vez_de(v: std.json.Value, z: time.TimeZone) -> Option<Vez> {
+    if testarudo.datos.texto_de(v, "una") is .Some(una) {
+        return .Some(.Una { momento: testarudo.js.lee_fecha(z, una)? })
+    }
+    if testarudo.datos.numero_de(v, "cada") is .Some(minutos) { return .Some(.Cada { minutos }) }
+    .Some(.Dias {
+        hora: testarudo.datos.texto_de(v, "hora") ?? "",
+        dias: [x.as_f64() ?? -1.0 for x in testarudo.datos.lista_de(v, "dias")],
+    })
+}

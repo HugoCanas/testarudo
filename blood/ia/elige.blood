@@ -1,0 +1,121 @@
+/// Qué IA se usa de las que haya, cuánto se le deja recordar y cómo se encoge una conversación que no le cabe.
+namespace testarudo.ia
+
+/// El mejor para esto: el que sabe usar herramientas, el que cabe con holgura (`tope` es lo que cabe), el que ya
+/// está encendido, el que ve fotos y, a igualdad, el más grande. Si no cabe ninguno, el más pequeño.
+pub fn elige(modelos: Vec<std.json.Value>, tope: f64) -> Option<std.json.Value> {
+    let mejor: Option<std.json.Value> = .None
+    for m in modelos {
+        let gana = if mejor is .Some(x) { es_mejor(m, x, tope) } else { true }
+        if gana { mejor = .Some(m.clone()) }
+    }
+    mejor
+}
+
+/// Si `a` es mejor que `b`. Si son iguales, no: se queda el que estaba antes.
+priv fn es_mejor(a: std.json.Value, b: std.json.Value, tope: f64) -> bool {
+    let pesa_a = testarudo.datos.numero_de(a, "pesa") ?? 0.0
+    let pesa_b = testarudo.datos.numero_de(b, "pesa") ?? 0.0
+    let sin_a = testarudo.datos.copia_de(a, "manos") is .Bool { value: false }
+    let sin_b = testarudo.datos.copia_de(b, "manos") is .Bool { value: false }
+    if sin_a != sin_b { return sin_b }
+    let cabe_a = pesa_a <= tope
+    let cabe_b = pesa_b <= tope
+    if cabe_a != cabe_b { return cabe_a }
+    for k in ["encendido", "ojos"] {
+        let si = testarudo.datos.cierto(a, k)
+        if si != testarudo.datos.cierto(b, k) { return si }
+    }
+    if cabe_a { pesa_a > pesa_b } else { pesa_a < pesa_b }
+}
+
+/// Si esa dirección es de este mismo ordenador.
+pub fn de_casa(u: str) -> bool {
+    match testarudo.datos.direccion(u) {
+        .Some(x) => x.host == "localhost" || x.host == "127.0.0.1" || x.host == "[::1]",
+        .None => false,
+    }
+}
+
+const MUCHA: f64 = 30_064_771_072.0
+
+/// Cuánta conversación se le deja recordar. Ollama solo guarda un poco si no se le dice otra cosa, y lo que no
+/// cabe lo olvida sin avisar: el encargo, lo primero. `tiene` es la memoria del ordenador.
+pub fn prepara(ia: std.json.Value, tiene: f64) -> std.json.Value {
+    let casa = de_casa(testarudo.datos.texto_de(ia, "url") ?? "")
+    let cabe = testarudo.datos.numero_de(ia, "cabe")
+    let memoria = cabe ?? (if casa { 8192.0 } else { 100000.0 })
+    if testarudo.datos.cierto(ia, "ollama") {
+        let suya = testarudo.datos.numero_de(ia, "memoria") ?? 32768.0
+        let tope = if tiene > MUCHA { 32768.0 } else { 16384.0 }
+        memoria = if suya < tope { suya } else { tope }
+    }
+    let con = testarudo.datos.con_campo(ia, "casa", testarudo.js.de_logico(casa))
+    testarudo.datos.con_campo(con, "memoria", testarudo.js.de_decimal(memoria))
+}
+
+/// Lo que ocupa un mensaje. Cada foto cuenta como 3500 letras.
+priv fn largo(m: std.json.Value) -> i64 {
+    let texto = testarudo.js.largo(testarudo.datos.texto_de(m, "content") ?? "").to_i64()
+    let pide = testarudo.datos.copia_de(m, "tool_calls")
+    let otro = if no_hay(pide) { 2 } else { testarudo.js.largo(testarudo.datos.en_json(pide)).to_i64() }
+    texto + otro + testarudo.datos.lista_de(m, "fotos").len().to_i64() * 3500
+}
+
+priv fn suma(l: Vec<std.json.Value>) -> i64 {
+    let n: i64 = 0
+    for m in l { n += largo(m) }
+    n
+}
+
+priv fn es_de(m: std.json.Value, papel: str) -> bool { testarudo.datos.texto_de(m, "role") == .Some(papel.clone()) }
+
+/// Encoge lo de hace rato para que quepa: el encargo y lo último se quedan enteros. Se hace de golpe y no en
+/// cada turno, porque a lo que no cambia no le hace falta volver a leerse. Contesta si ha tenido que hacerlo.
+pub fn encoge(mut l: Vec<std.json.Value>, tope: f64, nota: str) -> bool {
+    if suma(l).to_f64() <= tope { return false }
+    let n = l.len()
+    for i in 2..n {
+        if i + 2 < n { l[i] = sin_fotos(l[i]) }
+        if i + 6 < n && es_de(l[i], "tool") { l[i] = recortado(l[i]) }
+    }
+    // Y si aún así no cabe, se quita lo más viejo entero: cada petición con su resultado
+    while suma(l).to_f64() > tope * 0.6 && l.len() > 9 {
+        quita_el_tercero(mut l)
+        while l.len() > 2 && va_con_lo_de_antes(l[2]) { quita_el_tercero(mut l) }
+    }
+    while l.len() > 2 && es_de(l[2], "tool") { quita_el_tercero(mut l) }
+    if !nota.is_empty() {
+        let o = std.json.object()
+        testarudo.js.pon(mut o, "role", testarudo.js.de_texto("user"))
+        testarudo.js.pon(mut o, "content", testarudo.js.de_texto(nota))
+        l.insert(std.num.min(2, l.len()), o.finish()) ?? ()
+    }
+    true
+}
+
+priv fn quita_el_tercero(mut l: Vec<std.json.Value>) {
+    let queda = [l[i].clone() for i in 0..l.len() if i != 2]
+    l = queda
+}
+
+/// Un resultado, o la foto que lo acompaña.
+priv fn va_con_lo_de_antes(m: std.json.Value) -> bool {
+    es_de(m, "tool") || (testarudo.datos.cierto(m, "fotos") && es_de(m, "user"))
+}
+
+priv fn sin_fotos(m: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    if m is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys.get(i) != "fotos" { testarudo.js.pon(mut o, keys.get(i), values.get(i).clone()) }
+        }
+    }
+    o.finish()
+}
+
+priv fn recortado(m: std.json.Value) -> std.json.Value {
+    let t = testarudo.datos.texto_de(m, "content") ?? ""
+    if testarudo.js.largo(t) <= 260 { return m.clone() }
+    testarudo.datos.con_campo(m, "content", testarudo.js.de_texto("${testarudo.js.corta(t, 0, 240)}…"))
+}

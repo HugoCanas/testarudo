@@ -1,0 +1,60 @@
+/// Las funciones de rutinas/ que se comparan con las de JavaScript. El reloj lo pone la prueba.
+namespace testarudo.registro
+
+priv fn de_rutinas(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Env, std.sys.Fs }
+    fails { testarudo.js.MalPedido } {
+    match f {
+        "rutinas.cuandoDe" => {
+            let z = testarudo.js.zona_de_aqui()
+            let ahora = testarudo.js.entero_en(a, 1)?
+            let .Some(d) = testarudo.rutinas.cuando_de(testarudo.js.texto_en(a, 0)?, z, ahora) else {
+                return .Some(testarudo.js.indefinido())
+            }
+            .Some(lo_dicho(d))
+        },
+        "rutinas.siguiente" => {
+            let z = testarudo.js.zona_de_aqui()
+            let .Some(v) = testarudo.rutinas.vez_de(dato_en(a, 0), z) else { return .Some(testarudo.js.indefinido()) }
+            match testarudo.rutinas.siguiente(v, z, testarudo.js.entero_en(a, 1)?) {
+                .Some(n) => .Some(std.json.Value.from_i64(n)),
+                .None => .Some(testarudo.js.indefinido()),
+            }
+        },
+        "rutinas.diceCuando" => {
+            let z = testarudo.js.zona_de_aqui()
+            let .Some(v) = testarudo.rutinas.vez_de(dato_en(a, 0), z) else { return .Some(testarudo.js.indefinido()) }
+            .Some(testarudo.js.de_texto(testarudo.rutinas.dice_cuando(v, z)))
+        },
+        "rutinas.loNuevo" => {
+            let antes: Option<Vec<str>> = .None
+            let v = dato_en(a, 1)
+            if !testarudo.js.es_indefinido(v) { antes = .Some(testarudo.datos.textos_de(v)) }
+            let n = testarudo.rutinas.lo_nuevo(testarudo.js.texto_en(a, 0)?, antes)
+            let o = std.json.object()
+            testarudo.js.pon(mut o, "hay", testarudo.js.de_textos(n.hay))
+            testarudo.js.pon(mut o, "titulares", match n.titulares {
+                .Some(l) => testarudo.js.de_textos(l),
+                .None => testarudo.js.indefinido(),
+            })
+            testarudo.js.pon(mut o, "dice", testarudo.js.de_texto(n.dice))
+            .Some(o.finish())
+        },
+        "rutinas.vida" => .Some(una_vida(a, "rutinas", "rutina.json")?),
+        _ => .None,
+    }
+}
+
+priv fn lo_dicho(d: testarudo.rutinas.Dicho) -> std.json.Value {
+    let o = std.json.object()
+    match d.vez {
+        .Una { momento } => testarudo.js.pon(mut o, "una", testarudo.js.de_texto(testarudo.js.en_iso(momento))),
+        .Cada { minutos } => testarudo.js.pon(mut o, "cada", testarudo.js.de_decimal(minutos)),
+        .Dias { hora, dias } => {
+            testarudo.js.pon(mut o, "hora", testarudo.js.de_texto(hora))
+            testarudo.js.pon(mut o, "dias", testarudo.js.de_lista([testarudo.js.de_decimal(x) for x in dias]))
+        },
+    }
+    testarudo.js.pon(mut o, "que", testarudo.js.de_texto(d.que))
+    o.finish()
+}

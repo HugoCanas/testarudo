@@ -1,0 +1,304 @@
+/// Encontrar las IA que hay en marcha en este ordenador, preguntando en los sitios donde suelen escuchar.
+namespace testarudo.ia
+
+/// Los que no son para conversar.
+const NO_HABLA: str = r"embed|\bbge\b|nomic|rerank|whisper|\btts\b|speech|diffusion|flux|ocr|guard"
+
+/// Un programa conocido: su nombre y en qué dirección escucha.
+pub struct Sitio { pub nombre: str, pub url: str }
+
+/// Dónde escucha cada programa si no se le cambia nada.
+pub fn conocidas() -> Vec<Sitio> {
+    let l: Vec<Sitio> = []
+    for (nombre, puerto) in [
+        ("Ollama", "11434"),
+        ("LM Studio", "1234"),
+        ("Jan", "1337"),
+        ("llama.cpp", "8080"),
+        ("vLLM", "8000"),
+        ("KoboldCpp", "5001"),
+        ("GPT4All", "4891"),
+    ] {
+        l.push(Sitio { nombre: nombre.clone(), url: "http://127.0.0.1:$puerto/v1" })
+    }
+    l
+}
+
+/// Un JSON que se pide a la IA. Si no contesta bien, indefinido.
+priv fn da(url: str, cuerpo: std.json.Value, llave: str, tope: u64) -> std.json.Value needs { Red } {
+    match (try Red.pide(url, cuerpo, llave, tope)).ok() {
+        .Some(r) => en_json_si_va(r),
+        .None => testarudo.js.indefinido(),
+    }
+}
+
+priv fn en_json_si_va(r: Respuesta) -> std.json.Value {
+    if r.estado >= 300 { return testarudo.js.indefinido() }
+    testarudo.datos.lee_json(r.texto) ?? testarudo.js.indefinido()
+}
+
+/// El esquema y el sitio de una dirección: `http://127.0.0.1:1234`.
+priv fn raiz_de(url: str) -> str {
+    match testarudo.datos.direccion(url) {
+        .Some(u) => "${u.scheme}://${testarudo.datos.sitio_con_puerto(u)}",
+        .None => "",
+    }
+}
+
+/// Lo que se sabe de una IA: sus modelos y, si se nota cuál es, su nombre o si es Ollama.
+priv fn modelos_de(url: str, llave: str, tope: u64) -> Option<std.json.Value> needs { Red, std.sys.Clock } {
+    let raiz = raiz_de(url)
+    let sin_cifrar = url.starts_with("http:")
+    let nada = testarudo.js.indefinido()
+    if sin_cifrar {
+        let suyos = da("$raiz/api/tags", nada, llave, tope)
+        if testarudo.datos.copia_de(suyos, "models") is .List { .. } { return .Some(los_de_ollama(raiz, suyos, llave, tope)) }
+        let lm = da("$raiz/api/v0/models", nada, llave, tope)
+        if testarudo.datos.copia_de(lm, "data") is .List { .. } { return .Some(los_de_lm_studio(lm)) }
+    }
+    let l = los_de_openai(url, llave, std.num.max(tope, if de_casa(url) { 0 } else { 15000 }))
+    if !(testarudo.datos.copia_de(l, "data") is .List { .. }) { return .None }
+    // llama.cpp dice cuánto le cabe y si ve fotos
+    let p = if sin_cifrar { da("$raiz/props", nada, llave, tope) } else { nada.clone() }
+    let r: Vec<std.json.Value> = []
+    for m in testarudo.datos.lista_de(l, "data") {
+        if no_habla(m, "id") { continue }
+        let o = std.json.object()
+        testarudo.js.pon(mut o, "id", testarudo.datos.copia_de(m, "id"))
+        testarudo.js.pon(mut o, "encendido", testarudo.js.de_logico(!no_hay(p)))
+        testarudo.js.pon(mut o, "ojos", testarudo.datos.copia_de(testarudo.datos.copia_de(p, "modalities"), "vision"))
+        testarudo.js.pon(mut o, "cabe", testarudo.datos.copia_de(testarudo.datos.copia_de(p, "default_generation_settings"), "n_ctx"))
+        r.push(o.finish())
+    }
+    .Some(con_un_campo("modelos", testarudo.js.de_lista(move r)))
+}
+
+priv fn no_habla(m: std.json.Value, clave: str) -> bool {
+    testarudo.js.regla(NO_HABLA, "i").prueba(testarudo.datos.escrito_de(m, clave))
+}
+
+/// Una que acaba de abrirse y aún está cargando contesta 503: se la espera, tres minutos como mucho.
+priv fn los_de_openai(url: str, llave: str, tope: u64) -> std.json.Value needs { Red, std.sys.Clock } {
+    for _ in 0..90 {
+        let .Some(r) = (try Red.pide("$url/models", testarudo.js.indefinido(), llave, tope)).ok() else {
+            return testarudo.js.indefinido()
+        }
+        if r.estado != 503 || !testarudo.js.regla("load", "i").prueba(r.texto) { return en_json_si_va(r) }
+        std.sys.Clock.sleep(std.time.seconds(2))
+    }
+    testarudo.js.indefinido()
+}
+
+priv fn los_de_ollama(raiz: str, suyos: std.json.Value, llave: str, tope: u64) -> std.json.Value needs { Red } {
+    let van: Vec<str> = []
+    for m in testarudo.datos.lista_de(da("$raiz/api/ps", testarudo.js.indefinido(), llave, tope), "models") {
+        van.push(testarudo.datos.escrito_de(m, "name"))
+    }
+    let r: Vec<std.json.Value> = []
+    for m in testarudo.datos.lista_de(suyos, "models") {
+        if no_habla(m, "name") { continue }
+        let nombre = testarudo.datos.copia_de(m, "name")
+        let s = da("$raiz/api/show", con_un_campo("model", nombre), llave, tope)
+        let o = std.json.object()
+        testarudo.js.pon(mut o, "id", nombre.clone())
+        testarudo.js.pon(mut o, "pesa", testarudo.datos.copia_de(m, "size"))
+        testarudo.js.pon(mut o, "encendido", testarudo.js.de_logico(van.contains(testarudo.datos.escrito(nombre))))
+        testarudo.js.pon(mut o, "manos", si_sabe(s, "tools"))
+        testarudo.js.pon(mut o, "ojos", si_sabe(s, "vision"))
+        testarudo.js.pon(mut o, "memoria", su_memoria(s))
+        r.push(o.finish())
+    }
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "ollama", testarudo.js.de_logico(true))
+    testarudo.js.pon(mut o, "modelos", testarudo.js.de_lista(move r))
+    o.finish()
+}
+
+/// `m.capabilities?.includes(que)`
+priv fn si_sabe(m: std.json.Value, que: str) -> std.json.Value {
+    let l = testarudo.datos.copia_de(m, "capabilities")
+    if !testarudo.datos.es_cierto(l) || testarudo.js.es_indefinido(l) { return testarudo.js.indefinido() }
+    testarudo.js.de_logico(testarudo.datos.textos_de(l).contains(que))
+}
+
+priv fn su_memoria(s: std.json.Value) -> std.json.Value {
+    if testarudo.datos.copia_de(s, "model_info") is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys.get(i).ends_with(".context_length") { return values.get(i).clone() }
+        }
+    }
+    testarudo.js.indefinido()
+}
+
+priv fn los_de_lm_studio(lm: std.json.Value) -> std.json.Value {
+    let r: Vec<std.json.Value> = []
+    for m in testarudo.datos.lista_de(lm, "data") {
+        let tipo = testarudo.datos.escrito_de(m, "type")
+        if tipo == "embeddings" || no_habla(m, "id") { continue }
+        let o = std.json.object()
+        testarudo.js.pon(mut o, "id", testarudo.datos.copia_de(m, "id"))
+        testarudo.js.pon(mut o, "encendido", testarudo.js.de_logico(testarudo.datos.escrito_de(m, "state") == "loaded"))
+        testarudo.js.pon(mut o, "manos", si_sabe(m, "tool_use"))
+        testarudo.js.pon(mut o, "ojos", testarudo.js.de_logico(tipo == "vlm"))
+        testarudo.js.pon(mut o, "cabe", testarudo.datos.copia_de(m, "loaded_context_length"))
+        testarudo.js.pon(mut o, "memoria", testarudo.datos.copia_de(m, "max_context_length"))
+        r.push(o.finish())
+    }
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "nombre", testarudo.js.de_texto("LM Studio"))
+    testarudo.js.pon(mut o, "modelos", testarudo.js.de_lista(move r))
+    o.finish()
+}
+
+/// `{ ...a, ...b }`
+priv fn junta(a: std.json.Value, b: std.json.Value) -> std.json.Value {
+    let r = a.clone()
+    if b is .Object { keys, values } {
+        for i in 0..keys.len() { r = testarudo.datos.con_campo(r, keys.get(i), values.get(i)) }
+    }
+    r
+}
+
+/// Todas las que hay en marcha en este ordenador, con sus modelos.
+pub fn las_que_hay(sitios: Vec<Sitio>) -> Vec<std.json.Value> needs { Red, std.sys.Clock } {
+    let l: Vec<std.json.Value> = []
+    for s in sitios {
+        let .Some(m) = modelos_de(s.url, "", 1500) else { continue }
+        if testarudo.datos.lista_de(m, "modelos").is_empty() { continue }
+        let o = std.json.object()
+        testarudo.js.pon(mut o, "nombre", testarudo.js.de_texto(s.nombre))
+        testarudo.js.pon(mut o, "url", testarudo.js.de_texto(s.url))
+        l.push(junta(o.finish(), m))
+    }
+    l
+}
+
+/// Lo que se sabe antes de buscar: lo que se ha pedido, lo que eligió la persona y cómo es el ordenador.
+pub struct Busca {
+    pub pedida: Option<str>,
+    pub modelo: Option<str>,
+    /// Lo que hay en `~/.testarudo.json`: `{ url, modelo, piensa }`
+    pub suya: std.json.Value,
+    pub sitios: Vec<Sitio>,
+    /// La memoria que tiene el ordenador, en octetos.
+    pub tiene: f64,
+}
+
+/// La que se va a usar: la que se pida, la que eligió la persona o la que haya. Nada si no hay ninguna.
+pub fn busca_ia(b: Busca) -> Option<std.json.Value>
+    needs { Red, std.sys.Clock, std.sys.Env } fails { testarudo.js.Fallo } {
+    let l: Vec<std.json.Value> = []
+    let de = b.pedida.clone() ?? testarudo.datos.texto_de(b.suya, "url") ?? ""
+    if !de.is_empty() {
+        let url = la_url(b.sitios, de)
+        let llave = llave_de(url)
+        match modelos_de(url, llave, 5000) {
+            .Some(m) => l.push(junta(una(b.sitios, url), m)),
+            .None => if b.pedida is .Some(_) { fail testarudo.js.Fallo { mensaje: nadie_en(url, llave) } },
+        }
+    }
+    if l.is_empty() { l = las_que_hay(b.sitios) }
+    let todos: Vec<std.json.Value> = []
+    for x in l {
+        for m in testarudo.datos.lista_de(x, "modelos") { todos.push(testarudo.datos.con_campo(m, "ia", x)) }
+    }
+    let quiere = b.modelo.clone() ?? (if b.pedida is .Some(_) { "" } else { testarudo.datos.texto_de(b.suya, "modelo") ?? "" })
+    let pide_uno = !(b.modelo.clone() ?? "").is_empty()
+    let elegido = el_que_se_llama(todos, quiere)
+    if elegido is .None && !pide_uno { elegido = elige(todos, b.tiene * 0.6) }
+    let .Some(m) = elegido else {
+        if pide_uno && !todos.is_empty() { fail testarudo.js.Fallo { mensaje: no_tienes(quiere, todos) } }
+        return .None
+    }
+    .Some(prepara(la_ficha(m, b.suya), b.tiene))
+}
+
+priv fn nadie_en(url: str, llave: str) -> str {
+    let dice = "En $url no contesta ninguna IA."
+    if !llave.is_empty() || de_casa(url) { return dice }
+    "$dice Si hace falta una llave, déjala en la variable TESTARUDO_LLAVE."
+}
+
+priv fn no_tienes(quiere: str, todos: Vec<std.json.Value>) -> str {
+    "No tienes «$quiere». Hay: ${std.text.join([testarudo.datos.escrito_de(x, "id") for x in todos], ", ")}"
+}
+
+/// El que se llama justo así o, si no, el primero que lleve eso en el nombre.
+priv fn el_que_se_llama(todos: Vec<std.json.Value>, quiere: str) -> Option<std.json.Value> {
+    if quiere.is_empty() { return .None }
+    for x in todos {
+        if testarudo.datos.escrito_de(x, "id") == quiere { return .Some(x.clone()) }
+    }
+    let trozo = testarudo.js.minusculas(quiere)
+    for x in todos {
+        if testarudo.js.minusculas(testarudo.datos.escrito_de(x, "id")).contains(trozo) { return .Some(x.clone()) }
+    }
+    .None
+}
+
+/// Los datos de la IA y del modelo, juntos.
+priv fn la_ficha(m: std.json.Value, suya: std.json.Value) -> std.json.Value needs { std.sys.Env } {
+    let x = testarudo.datos.copia_de(m, "ia")
+    let url = testarudo.datos.texto_de(x, "url") ?? ""
+    let llave = llave_de(url)
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "url", testarudo.js.de_texto(url))
+    testarudo.js.pon(mut o, "nombre", testarudo.datos.copia_de(x, "nombre"))
+    testarudo.js.pon(mut o, "llave", if llave.is_empty() { testarudo.js.indefinido() } else { testarudo.js.de_texto(llave) })
+    testarudo.js.pon(mut o, "ollama", testarudo.datos.copia_de(x, "ollama"))
+    testarudo.js.pon(mut o, "modelo", testarudo.datos.copia_de(m, "id"))
+    let piensa = testarudo.datos.copia_de(suya, "piensa")
+    let si = testarudo.datos.es_cierto(piensa) && !testarudo.js.es_indefinido(piensa)
+    testarudo.js.pon(mut o, "piensa", if si { piensa } else { testarudo.js.de_logico(false) })
+    if m is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys.get(i) != "ia" && keys.get(i) != "id" { testarudo.js.pon(mut o, keys.get(i), values.get(i).clone()) }
+        }
+    }
+    o.finish()
+}
+
+/// Con el nombre de siempre, si es una de las conocidas; si no, con su sitio.
+priv fn una(sitios: Vec<Sitio>, url: str) -> std.json.Value {
+    let nombre = match testarudo.datos.direccion(url) {
+        .Some(u) => testarudo.datos.sitio_con_puerto(u),
+        .None => url.clone(),
+    }
+    for s in sitios {
+        if s.url == url { nombre = s.nombre.clone() }
+    }
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "nombre", testarudo.js.de_texto(nombre))
+    testarudo.js.pon(mut o, "url", testarudo.js.de_texto(url))
+    o.finish()
+}
+
+/// «lm studio», «127.0.0.1:1234» o la dirección entera.
+priv fn la_url(sitios: Vec<Sitio>, de: str) -> str {
+    for s in sitios {
+        if solo_letras(s.nombre) == solo_letras(de) { return s.url.clone() }
+    }
+    let url = if testarudo.js.regla("^https?:", "").prueba(de) { de.clone() } else { "http://$de" }
+    let limpia = testarudo.js.regla(r"\/+$", "").cambia_todo(url, "")
+    if testarudo.js.regla(r"^https?:\/\/[^/]+$", "").prueba(limpia) { "$limpia/v1" } else { limpia }
+}
+
+priv fn solo_letras(t: str) -> str { testarudo.js.regla(r"\W", "").cambia_todo(testarudo.js.minusculas(t), "") }
+
+/// La llave no se escribe nunca en ningún sitio: se lee de donde la tenga puesta la persona.
+priv fn llave_de(url: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var("TESTARUDO_LLAVE") is .Some(k) { return k }
+    let .Some(u) = testarudo.datos.direccion(url) else { return "" }
+    for (sitio, variable) in [
+        ("openai.com", "OPENAI_API_KEY"),
+        ("openrouter.ai", "OPENROUTER_API_KEY"),
+        ("googleapis.com", "GEMINI_API_KEY"),
+        ("anthropic.com", "ANTHROPIC_API_KEY"),
+        ("groq.com", "GROQ_API_KEY"),
+        ("mistral.ai", "MISTRAL_API_KEY"),
+        ("deepseek.com", "DEEPSEEK_API_KEY"),
+    ] {
+        if u.host.contains(sitio) { return std.sys.Env.var(variable) ?? "" }
+    }
+    ""
+}

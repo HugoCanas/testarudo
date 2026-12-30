@@ -1,0 +1,86 @@
+/// Lo que se le manda al móvil y lo que llega de él, sin la red.
+namespace testarudo.movil
+
+/// Un aviso. `mas` es lo que se le añada: la prioridad, los botones…
+pub struct Aviso { pub titulo: str, pub texto: str, pub donde: Option<str>, pub mas: std.json.Value }
+
+/// Lo que se deja en el canal. Si la persona ha pedido que no se cuente nada, solo dice que lo hay.
+pub fn mensaje(m: std.json.Value, a: Aviso) -> str {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "topic", testarudo.datos.copia_de(m, "canal"))
+    testarudo.js.pon(mut o, "tags", testarudo.js.de_textos([MIA.clone()]))
+    if !testarudo.datos.cierto(m, "detalle") {
+        testarudo.js.pon(mut o, "title", testarudo.js.de_texto("Testarudo"))
+        testarudo.js.pon(mut o, "message", testarudo.js.de_texto("Hay algo nuevo. Míralo en el ordenador."))
+        return testarudo.datos.en_json(o.finish())
+    }
+    let dice = en_corto(limpio(a.texto), 1500)
+    testarudo.js.pon(mut o, "title", testarudo.js.de_texto(en_corto(a.titulo, 200)))
+    testarudo.js.pon(mut o, "message", testarudo.js.de_texto(if dice.is_empty() { a.titulo } else { dice }))
+    if a.donde is .Some(web) && se_abre_en_el_movil(web) {
+        testarudo.js.pon(mut o, "click", testarudo.js.de_texto(web))
+        let b = std.json.object()
+        testarudo.js.pon(mut b, "action", testarudo.js.de_texto("view"))
+        testarudo.js.pon(mut b, "label", testarudo.js.de_texto("Abrir"))
+        testarudo.js.pon(mut b, "url", testarudo.js.de_texto(web))
+        testarudo.js.pon(mut o, "actions", testarudo.js.de_lista([b.finish()]))
+    }
+    let v = o.finish()
+    if a.mas is .Object { keys, values } {
+        for i in 0..keys.len() { v = testarudo.datos.con_campo(v, keys.get(i), values.get(i)) }
+    }
+    testarudo.datos.en_json(v)
+}
+
+/// Una página de este ordenador no se puede abrir desde el móvil.
+priv fn se_abre_en_el_movil(u: str) -> bool {
+    (u.starts_with("http:") || u.starts_with("https:"))
+        && !testarudo.js.regla(r"^https?:\/\/(127\.|localhost)", "").prueba(u)
+}
+
+/// Sin los asteriscos ni las almohadillas de Markdown.
+priv fn limpio(t: str) -> str {
+    let negrita = testarudo.js.regla(r"\*\*(.+?)\*\*", "")
+    let sin = negrita.cambia(t, { h => h.grupo(t, 1) ?? "" })
+    testarudo.js.regla("^#+ ", "gm").cambia_todo(sin, "")
+}
+
+priv fn en_corto(t: str, n: i64) -> str {
+    if testarudo.js.largo(t).to_i64() <= n { return t.clone() }
+    "${testarudo.js.recorta_fin(testarudo.js.corta(t, 0, n))}…"
+}
+
+/// Lo que ha llegado al canal: lo que ha escrito la persona, y cuál es lo último, para seguir desde ahí.
+pub struct Llegado { pub encargos: Vec<str>, pub ultimo: Option<str> }
+
+/// `texto` es lo que contesta ntfy: un JSON en cada línea. Si alguna no se entiende, `.None`.
+pub fn lo_llegado(texto: str) -> Option<Llegado> {
+    let l = Llegado { encargos: [], ultimo: .None }
+    for linea in texto.split("\n") {
+        if testarudo.js.recorta(linea).is_empty() { continue }
+        let x = testarudo.datos.lee_json(linea)?
+        if testarudo.datos.texto_de(x, "event") != .Some("message") { continue }
+        l.ultimo = testarudo.datos.texto_de(x, "id")
+        let suyo = testarudo.js.recorta(testarudo.datos.texto_de(x, "message") ?? "")
+        let marcas = testarudo.datos.textos_de(testarudo.datos.copia_de(x, "tags"))
+        if !suyo.is_empty() && !marcas.contains(MIA) { l.encargos.push(suyo) }
+    }
+    .Some(l)
+}
+
+/// Guarda por dónde se va, para no hacer dos veces lo mismo.
+pub fn sigue_desde(mio: str, ultimo: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(m) = el_movil(mio) else { return }
+    guarda(mio, testarudo.datos.con_campo(m, "desde", testarudo.js.de_texto(ultimo)))?
+}
+
+test "los canales no se repiten y no llevan letras que se confundan" {
+    provide { std.sys.Host } {
+        let a = canales_nuevos()?
+        let b = canales_nuevos()?
+        assert a.canal != b.canal && a.vuelta != b.vuelta
+        let forma = "[a-hjkmnp-z2-9]"
+        assert testarudo.js.regla("^testarudo(-$forma{4}){4}$$", "").prueba(a.canal)
+        assert testarudo.js.regla("^testarudo-r-$forma{24}$$", "").prueba(a.vuelta)
+    }
+}

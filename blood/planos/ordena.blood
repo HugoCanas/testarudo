@@ -1,0 +1,203 @@
+/// En qué orden y a qué altura van las tablas de cada fila, para que las líneas se crucen lo menos posible.
+namespace testarudo.planos
+
+/// Lo que se deja entre dos cajas. Junto a un hueco, la mitad.
+priv fn aire(a: Caja, b: Caja) -> f64 { if a.h != 0.0 && b.h != 0.0 { AIRE } else { AIRE / 2.0 } }
+
+/// Pone las de una fila una debajo de otra.
+priv fn apila(mut m: Mesa, k: u64) {
+    let y: f64 = 0.0
+    for i in 0..m.filas[k].len() {
+        let caja = m.filas[k][i]
+        if i > 0 { y += aire(m.cajas[m.filas[k][i - 1]], m.cajas[caja]) }
+        m.cajas[caja].y = y
+        y += m.cajas[caja].h
+    }
+}
+
+/// A qué altura quiere ir una caja: la media de donde están las que tiran de ella. Con `vecina`, solo las de
+/// esa fila.
+priv fn donde_tiran(m: Mesa, caja: u64, vecina: Option<u64>) -> Option<f64> {
+    let suma: f64 = 0.0
+    let van: u64 = 0
+    for t in m.tirones[caja] {
+        if vecina is .Some(k) && !m.filas[k].contains(t.a.caja) { continue }
+        suma += m.cajas[t.a.caja].y + t.a.alto - t.desde
+        van += 1
+    }
+    if van == 0 { .None } else { .Some(suma / van.to_f64()) }
+}
+
+/// Un sitio y lo que va en él, para ordenar.
+@derive(Copy)
+priv struct Puesta { caja: u64, y: f64 }
+
+/// Ordena una fila según dónde están sus vecinas.
+priv fn ordena(mut m: Mesa, k: u64, vecina: u64) {
+    let l = [Puesta { caja, y: donde_tiran(m, caja, .Some(vecina)) ?? m.cajas[caja].y } for caja in m.filas[k]]
+    l.sort_by({ a, b => if a.y < b.y { .Less } else if a.y > b.y { .Greater } else { .Equal } })
+    m.filas[k] = [p.caja for p in l]
+    apila(mut m, k)
+}
+
+/// Un trozo recto de línea, de una altura a otra.
+@derive(Copy)
+priv struct Raya { red: u64, de: f64, a: f64 }
+
+/// Cuántas líneas se cruzan.
+priv fn cruza(m: Mesa, tramos: Vec<Vec<Tramo>>) -> u64 {
+    let n: u64 = 0
+    for fila in tramos {
+        let rayas: Vec<Raya> = []
+        for t in fila {
+            let de = m.cajas[t.sale.caja].y + t.sale.alto
+            for d in t.llega { rayas.push(Raya { red: t.red, de, a: m.cajas[d.caja].y + d.alto }) }
+        }
+        for i in 0..rayas.len() {
+            for j in i + 1..rayas.len() {
+                let a = rayas[i]
+                let b = rayas[j]
+                if a.red != b.red && (a.de - b.de) * (a.a - b.a) < 0.0 { n += 1 }
+            }
+        }
+    }
+    n
+}
+
+/// Cambia una fila de orden, con unos números que parecen al azar y son siempre los mismos.
+priv fn baraja(mut fila: Vec<u64>, mut azar: u64) {
+    let i = fila.len()
+    while i > 1 {
+        i -= 1
+        azar = azar * 48271 % 2147483647
+        fila.swap(i, azar % (i + 1))
+    }
+}
+
+const VECES: u64 = 60
+
+/// Prueba muchos órdenes y se queda con el que menos líneas cruza.
+priv fn ordena_filas(mut m: Mesa, tramos: Vec<Vec<Tramo>>) {
+    let menos = std.u64.MAX
+    let mejor = m.filas.clone()
+    let azar: u64 = 7
+    let n = m.filas.len()
+    for vez in 0..VECES {
+        if menos == 0 { break }
+        if vez > 0 {
+            for k in 0..n { baraja(mut m.filas[k], mut azar) }
+        }
+        for k in 0..n { apila(mut m, k) }
+        for _ in 0..8 {
+            for k in 1..n { ordena(mut m, k, k - 1) }
+            for k in 1..n { ordena(mut m, n - 1 - k, n - k) }
+            let cruces = cruza(m, tramos)
+            if cruces < menos {
+                menos = cruces
+                mejor = m.filas.clone()
+            }
+        }
+    }
+    m.filas = mejor
+    for k in 0..n { apila(mut m, k) }
+}
+
+/// Unas cuantas cajas pegadas, que se mueven juntas.
+@derive(Copy)
+priv struct Bloque { v: f64, peso: f64, n: u64 }
+
+/// Lleva cada caja a la altura de las suyas: lo más cerca que se pueda sin pisarse ni cambiar el orden.
+priv fn asienta(mut m: Mesa, k: u64) {
+    let fila = m.filas[k].clone()
+    let bloques: Vec<Bloque> = []
+    let base: Vec<f64> = []
+    let suma: f64 = 0.0
+    for i in 0..fila.len() {
+        let c = m.cajas[fila[i]]
+        if i > 0 { suma += m.cajas[fila[i - 1]].h + aire(m.cajas[fila[i - 1]], c) }
+        base.push(suma)
+        let v = donde_tiran(m, fila[i], .None) ?? c.y
+        bloques.push(Bloque { v: v - suma, peso: if c.h != 0.0 { 1.0 } else { 4.0 }, n: 1 })
+        while bloques.len() > 1 && bloques[bloques.len() - 2].v > bloques[bloques.len() - 1].v {
+            let b = bloques[bloques.len() - 1]
+            bloques.truncate(bloques.len() - 1)
+            let a = bloques[bloques.len() - 1]
+            let peso = a.peso + b.peso
+            bloques[bloques.len() - 1] = Bloque { v: (a.v * a.peso + b.v * b.peso) / peso, peso, n: a.n + b.n }
+        }
+    }
+    let i: u64 = 0
+    for b in bloques {
+        for _ in 0..b.n {
+            m.cajas[fila[i]].y = b.v + base[i]
+            i += 1
+        }
+    }
+}
+
+/// Lleva todo hacia arriba, y a píxeles enteros.
+priv fn sube(mut m: Mesa) {
+    let arriba = std.f64.INFINITY
+    for f in m.filas {
+        for caja in f { arriba = std.f64.min(arriba, m.cajas[caja].y) }
+    }
+    for k in 0..m.filas.len() {
+        for caja in m.filas[k].clone() {
+            m.cajas[caja].y = testarudo.js.redondea(m.cajas[caja].y - arriba) + ORILLA
+        }
+    }
+}
+
+/// Una línea que baja o sube entre dos filas de tablas: de dónde sale y a qué alturas llega.
+priv struct Bajada { red: u64, de: f64, a: Vec<f64>, min: f64, max: f64 }
+
+/// Cuánto estorba `b` a la derecha de `a`: los cruces, y mucho más ir una encima de otra.
+priv fn estorba(a: Bajada, b: Bajada) -> u64 {
+    let n: u64 = if b.de > a.min && b.de < a.max { 1 } else { 0 }
+    for y in a.a {
+        if y > b.min && y < b.max { n += 1 }
+        if (y - b.de).abs() < 4.0 { n += 9 }
+    }
+    n
+}
+
+priv fn total(l: Vec<Bajada>) -> u64 {
+    let n: u64 = 0
+    for i in 0..l.len() {
+        for j in i + 1..l.len() { n += estorba(l[i], l[j]) }
+    }
+    n
+}
+
+/// Quita la que está en `de` y la pone en `a`, cambiándola de vecina en vecina.
+priv fn mueve(mut l: Vec<Bajada>, de: u64, a: u64) {
+    for i in de..a { l.swap(i, i + 1) }
+    for i in 0..std.num.max(de, a) - a { l.swap(de - i, de - i - 1) }
+}
+
+/// Entre fila y fila, una vía para cada línea, en el orden en que menos se crucen.
+priv fn las_vias(m: Mesa, tramos: Vec<Tramo>) -> Vec<u64> {
+    let l: Vec<Bajada> = []
+    for t in tramos {
+        let de = m.cajas[t.sale.caja].y + t.sale.alto
+        let b = Bajada { red: t.red, de, a: [m.cajas[d.caja].y + d.alto for d in t.llega], min: de, max: de }
+        for y in b.a {
+            b.min = std.f64.min(b.min, y)
+            b.max = std.f64.max(b.max, y)
+        }
+        if b.min != b.max { l.push(b) }
+    }
+    for _ in 0..30 {
+        let cambia = false
+        for i in 0..l.len() {
+            for j in 0..l.len() {
+                if i == j { continue }
+                let antes = total(l)
+                mueve(mut l, i, j)
+                if total(l) < antes { cambia = true } else { mueve(mut l, j, i) }
+            }
+        }
+        if !cambia { break }
+    }
+    [b.red for b in l]
+}

@@ -1,0 +1,26 @@
+/// Lo que se le ha pedido a Testarudo que mire, en la carpeta de la persona (`mio`).
+namespace testarudo.avisame
+
+const ARCHIVO: str = "aviso.json"
+
+priv fn donde(mio: str) -> str { testarudo.datos.dentro_de(mio, "pendientes") }
+
+/// Los que hay, el último primero.
+pub fn pendientes(mio: str) -> Vec<std.json.Value> needs { std.sys.Env, std.sys.Fs } {
+    testarudo.datos.guardadas(donde(mio), ARCHIVO)
+}
+
+/// Deja de mirar uno. `false`, si no estaba.
+pub fn olvidalo(mio: str, id: str) -> bool needs { std.sys.Env, std.sys.Fs } {
+    testarudo.datos.quita_guardada(donde(mio), ARCHIVO, id)
+}
+
+const HORA: i64 = 60
+
+/// Cada cuánto se mira, si es cada `n` minutos.
+pub fn cada_dicho(n: i64) -> str {
+    let dia = 24 * HORA
+    if n % dia == 0 { return if n == dia { "una vez al día" } else { "cada ${n / dia} días" } }
+    if n % HORA == 0 { return if n == HORA { "cada hora" } else { "cada ${n / HORA} horas" } }
+    "cada $n minutos"
+}

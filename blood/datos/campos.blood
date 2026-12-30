@@ -1,0 +1,124 @@
+/// Sacar cosas de un objeto de JSON sin que nada falle si faltan, como `x?.nombre` en JavaScript.
+namespace testarudo.datos
+
+/// `v[clave]`, si está y no es `null` ni `undefined`.
+pub fn campo(v: std.json.Value, clave: str) -> Option<view std.json.Value> {
+    match v.get_view(clave) {
+        .Some(x) => if x.is_null() || testarudo.js.es_indefinido(x) { .None } else { .Some(x) },
+        .None => .None,
+    }
+}
+
+/// `v[clave]` si es un texto.
+pub fn texto_de(v: std.json.Value, clave: str) -> Option<str> {
+    match campo(v, clave) {
+        .Some(x) => x.as_str(),
+        .None => .None,
+    }
+}
+
+/// `v[clave]` si es un número.
+pub fn numero_de(v: std.json.Value, clave: str) -> Option<f64> {
+    match campo(v, clave) {
+        .Some(x) => x.as_f64(),
+        .None => .None,
+    }
+}
+
+/// `!!v[clave]`
+pub fn cierto(v: std.json.Value, clave: str) -> bool {
+    match campo(v, clave) {
+        .Some(x) => es_cierto(x),
+        .None => false,
+    }
+}
+
+/// `!!v`: en JavaScript son falsos el cero, el texto vacío, `null` y `undefined`.
+pub fn es_cierto(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Number { .. } => (v.as_f64() ?? 1.0) != 0.0,
+        .Str { value } => !value.is_empty(),
+        .List { .. } => true,
+        .Object { .. } => !testarudo.js.es_indefinido(v),
+    }
+}
+
+/// Lo que hay en la lista `v[clave]`. Si no es una lista, nada.
+pub fn lista_de(v: std.json.Value, clave: str) -> Vec<std.json.Value> {
+    match campo(v, clave) {
+        .Some(x) => en_lista(x),
+        .None => [],
+    }
+}
+
+/// Los elementos de una lista de JSON.
+pub fn en_lista(v: std.json.Value) -> Vec<std.json.Value> {
+    match v {
+        .List { items } => Vec { items: items.clone() },
+        _ => [],
+    }
+}
+
+/// Los textos de una lista de JSON; lo que no es un texto se salta.
+pub fn textos_de(v: std.json.Value) -> Vec<str> {
+    let l: Vec<str> = []
+    for x in en_lista(v) {
+        if x.as_str() is .Some(t) { l.push(t) }
+    }
+    l
+}
+
+/// Un texto, o `undefined` si no hay.
+pub fn o_nada(t: Option<str>) -> std.json.Value {
+    match t {
+        .Some(s) => testarudo.js.de_texto(s),
+        .None => testarudo.js.indefinido(),
+    }
+}
+
+/// Lo que hay en `v[clave]` tal cual, o `undefined`.
+pub fn copia_de(v: std.json.Value, clave: str) -> std.json.Value {
+    match v.get_view(clave) {
+        .Some(x) => x.to_owned(),
+        .None => testarudo.js.indefinido(),
+    }
+}
+
+/// `String(v[clave])`: si no está, pone `undefined`, como en JavaScript.
+pub fn escrito_de(v: std.json.Value, clave: str) -> str {
+    match v.get_view(clave) {
+        .Some(x) => escrito(x),
+        .None => "undefined",
+    }
+}
+
+/// `String(v)`
+pub fn escrito(v: std.json.Value) -> str {
+    if testarudo.js.es_indefinido(v) { return "undefined" }
+    match v {
+        .Null => "null",
+        .Bool { value } => if value { "true" } else { "false" },
+        .Number { .. } => testarudo.js.de_numero(v.as_f64() ?? std.f64.INFINITY),
+        .Str { value } => value.clone(),
+        .List { .. } => std.text.join([if x.is_null() { "" } else { escrito(x) } for x in en_lista(v)], ","),
+        .Object { .. } => "[object Object]",
+    }
+}
+
+/// `v[clave] || undefined`
+pub fn si_es_cierto(v: std.json.Value, clave: str) -> std.json.Value {
+    if cierto(v, clave) { copia_de(v, clave) } else { testarudo.js.indefinido() }
+}
+
+/// `v[clave] ?? undefined`: lo mismo, pero `null` pasa a `undefined`.
+pub fn sin_null(v: std.json.Value, clave: str) -> std.json.Value {
+    if campo(v, clave) is .Some(_) { copia_de(v, clave) } else { testarudo.js.indefinido() }
+}
+
+/// El número entero que hay en ese campo; 0 si no hay ninguno.
+pub fn entero_de(v: std.json.Value, clave: str) -> i64 {
+    let n = numero_de(v, clave) ?? 0.0
+    if n.abs() > 9007199254740991.0 { 0 } else { n.trunc().to_i64() }
+}

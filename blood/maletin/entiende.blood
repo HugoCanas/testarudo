@@ -1,0 +1,41 @@
+/// Lo que ha dado la IA, como lo espera la herramienta. Lo que se entiende se arregla; lo que sobra o no vale se
+/// dice, porque si no recibiría una respuesta que parece buena y no lo es.
+namespace testarudo.maletin
+
+/// `h` es la herramienta. Vale para las que no llevan pasos de navegador, que son las que hay en Blood.
+pub fn entiende(h: std.json.Value, crudo: std.json.Value) -> std.json.Value fails { testarudo.js.Fallo } {
+    let forma = testarudo.datos.copia_de(h, "inputSchema")
+    let campos = testarudo.datos.copia_de(forma, "properties")
+    let a = testarudo.ia.endereza(crudo, forma)
+    let mal: Vec<str> = []
+    let sobran: Vec<str> = [k.clone() for k in los_nombres(crudo) if testarudo.datos.campo(campos, k) is .None]
+    if !sobran.is_empty() {
+        let cuales = std.text.join(["«$k»" for k in sobran], ", ")
+        let admite = std.text.join(los_nombres(campos), ", ")
+        mal.push("A «${testarudo.datos.escrito_de(h, "name")}» le sobra $cuales. Lo que admite: $admite.")
+    }
+    for k in los_nombres(campos) {
+        if se_ha_perdido(testarudo.datos.copia_de(crudo, k), testarudo.datos.copia_de(a, k)) {
+            let es = testarudo.datos.escrito_de(testarudo.datos.copia_de(campos, k), "description")
+            mal.push("Lo que has puesto en «$k» no se entiende. Es esto: $es.")
+        }
+    }
+    if !mal.is_empty() { fail testarudo.js.Fallo { mensaje: std.text.join(mal, "\n") } }
+    a
+}
+
+priv fn los_nombres(o: std.json.Value) -> Vec<str> {
+    let l: Vec<str> = []
+    if o is .Object { keys, .. } {
+        for i in 0..keys.len() { l.push(keys.get(i).clone()) }
+    }
+    l
+}
+
+/// Si se había dado algo y no ha quedado, o ha quedado una lista más corta.
+priv fn se_ha_perdido(dado: std.json.Value, queda: std.json.Value) -> bool {
+    if dado.is_null() || testarudo.js.es_indefinido(dado) { return false }
+    if testarudo.js.es_indefinido(queda) { return true }
+    if !(queda is .List { .. }) || dado.as_str() == .Some("[]") { return false }
+    queda.len() < (if dado is .List { .. } { dado.len() } else { 1 })
+}

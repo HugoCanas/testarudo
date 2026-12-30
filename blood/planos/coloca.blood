@@ -1,0 +1,394 @@
+/// Dónde va cada tabla en el dibujo y por dónde pasa cada línea. A la izquierda, las que no necesitan a nadie;
+/// cada una, a la derecha de las que nombra. Las medidas son píxeles.
+namespace testarudo.planos
+
+const FILA: f64 = 22.0
+const CABEZA: f64 = 36.0
+const PIE: f64 = 8.0
+const LETRA: f64 = 6.7 // lo que ocupa cada una en Consolas de 12
+const AIRE: f64 = 30.0
+const ORILLA: f64 = 26.0
+const VIA: f64 = 13.0
+
+/// El sitio de una tabla. Las que no tienen `tabla` son huecos por los que pasa una línea.
+pub struct Caja { pub nombre: str, priv tabla: Option<u64>, pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
+
+@derive(Copy, Eq)
+pub struct Punto { pub x: f64, pub y: f64 }
+
+/// Una columna que apunta a otra tabla. `una` es que como mucho hay una fila por cada una de la madre.
+pub struct Linea {
+    pub hija: str,
+    pub columna: str,
+    pub madre: str,
+    pub clave: str,
+    pub una: bool,
+    pub nula: bool,
+    pub puntos: Vec<Punto>,
+}
+
+pub struct Plano { pub ancho: f64, pub alto: f64, pub cajas: Vec<Caja>, pub lineas: Vec<Linea> }
+
+/// Una línea entre dos cajas, antes de saber por dónde pasa.
+priv struct Union { hija: u64, madre: u64, dice: Linea }
+
+/// Lo mismo, pero siempre de izquierda a derecha. `pi` y `pd` es a qué altura de cada caja se engancha.
+@derive(Copy)
+priv struct Arco { union: u64, izq: u64, pi: f64, der: u64, pd: f64 }
+
+/// Un sitio en el que se engancha una línea: a qué altura de qué caja.
+@derive(Copy)
+priv struct Toma { caja: u64, alto: f64 }
+
+/// Lo que hace una red entre una fila de tablas y la siguiente.
+priv struct Tramo { red: u64, sale: Toma, llega: Vec<Toma> }
+
+/// Lo que tira de una caja: a dónde va la línea y desde qué altura suya.
+@derive(Copy)
+priv struct Tiron { a: Toma, desde: f64 }
+
+/// Todo lo que se va sabiendo mientras se coloca.
+priv struct Mesa {
+    cajas: Vec<Caja>,
+    /// La primera tabla que se llama como cada caja, que no es la misma si hay dos con el mismo nombre.
+    primera: Vec<u64>,
+    uniones: Vec<Union>,
+    nivel: Vec<Option<i64>>,
+    /// Las uniones que van al revés, porque dos tablas se necesitan la una a la otra.
+    vuelta: Vec<bool>,
+    filas: Vec<Vec<u64>>,
+    tirones: Vec<Vec<Tiron>>,
+}
+
+/// A qué altura del dibujo está la columna `i` de esa caja.
+priv fn altura(c: Caja, i: i64) -> f64 { c.y + CABEZA + FILA * (i.to_f64() + 0.5) }
+
+/// Cuál es esa columna de la tabla. -1 si no la tiene, como `findIndex`.
+priv fn cual(t: Tabla, columna: str) -> i64 {
+    match t.columnas.find_index({ c => c.nombre == columna }) {
+        .Some(i) => i.to_i64(),
+        .None => -1,
+    }
+}
+
+/// Lo mismo, contado desde arriba de la caja.
+priv fn alto_de(m: Mesa, l: Vec<Tabla>, caja: u64, columna: str) -> f64 {
+    CABEZA + FILA * (cual(l[m.primera[caja]], columna).to_f64() + 0.5)
+}
+
+/// Una caja por cada nombre, sin colocar todavía.
+priv fn pon_cajas(l: Vec<Tabla>) -> Mesa {
+    let m = Mesa { cajas: [], primera: [], uniones: [], nivel: [], vuelta: [], filas: [], tirones: [] }
+    let sitio = std.BTreeMap.new<str, u64>()
+    for i in 0..l.len() {
+        let t = l[i]
+        let k = sitio.get_cloned(t.nombre) ?? m.cajas.len()
+        if k == m.cajas.len() {
+            sitio.insert(t.nombre.clone(), k)
+            m.cajas.push(Caja { nombre: t.nombre.clone(), tabla: .None, x: 0.0, y: 0.0, w: 0.0, h: 0.0 })
+            m.primera.push(i)
+            m.nivel.push(.None)
+        }
+        m.cajas[k].tabla = .Some(i)
+        m.cajas[k].h = CABEZA + FILA * t.columnas.len().to_f64() + PIE
+    }
+    for t in l { une_tabla(mut m, sitio, t) }
+    m.vuelta = [false for _ in 0..m.uniones.len()]
+    m
+}
+
+/// Apunta las líneas que salen de una tabla.
+priv fn une_tabla(mut m: Mesa, sitio: std.BTreeMap<str, u64>, t: Tabla) {
+    let claves = t.columnas.count({ c => c.clave })
+    for c in t.columnas {
+        let .Some(a) = c.ajena else { continue }
+        let .Some(madre) = sitio.get_cloned(a.tabla) else { continue }
+        let clave = a.columna.clone() ?? "undefined"
+        m.uniones.push(Union {
+            hija: sitio.get_cloned(t.nombre) ?? 0,
+            madre,
+            dice: Linea {
+                hija: t.nombre.clone(),
+                columna: c.nombre.clone(),
+                madre: a.tabla.clone(),
+                clave,
+                una: c.unica || (c.clave && claves == 1),
+                nula: c.nula,
+                puntos: [],
+            },
+        })
+    }
+}
+
+/// En qué fila de tablas va cada una: detrás de todas las que necesita. Las apunta en `orden` según acaba.
+priv fn mide(mut m: Mesa, caja: u64, mut mirando: Vec<u64>, mut orden: Vec<u64>) -> i64 {
+    if m.nivel[caja] is .Some(ya) { return ya }
+    mirando.push(caja)
+    let v: i64 = 0
+    for i in 0..m.uniones.len() {
+        let madre = m.uniones[i].madre
+        if m.uniones[i].hija != caja || madre == caja { continue }
+        if mirando.contains(madre) {
+            m.vuelta[i] = true
+        } else {
+            v = std.num.max(v, mide(mut m, madre, mut mirando, mut orden) + 1)
+        }
+    }
+    let _ = mirando.try_pop()
+    m.nivel[caja] = .Some(v)
+    orden.push(caja)
+    v
+}
+
+priv fn nivel_de(m: Mesa, caja: u64) -> i64 { m.nivel[caja] ?? 0 }
+
+priv fn los_arcos(m: Mesa, l: Vec<Tabla>) -> Vec<Arco> {
+    let arcos: Vec<Arco> = []
+    for i in 0..m.uniones.len() {
+        let u = m.uniones[i]
+        if u.hija == u.madre { continue }
+        let de_madre = alto_de(m, l, u.madre, u.dice.clave)
+        let de_hija = alto_de(m, l, u.hija, u.dice.columna)
+        arcos.push(if m.vuelta[i] {
+            Arco { union: i, izq: u.hija, pi: de_hija, der: u.madre, pd: de_madre }
+        } else {
+            Arco { union: i, izq: u.madre, pi: de_madre, der: u.hija, pd: de_hija }
+        })
+    }
+    arcos
+}
+
+/// Pega cada tabla a las que la usan, si así no la aleja de las suyas.
+priv fn acerca(mut m: Mesa, arcos: Vec<Arco>, move orden: Vec<u64>) {
+    let era = m.nivel.clone()
+    orden.sort_by({ a, b => (era[b] ?? 0).cmp(era[a] ?? 0) })
+    for caja in orden {
+        let suyas = arcos.count({ a => a.der == caja })
+        let usan = [nivel_de(m, a.der) for a in arcos if a.izq == caja]
+        if usan.len() <= suyas { continue }
+        let menor = usan[0]
+        for n in usan { menor = std.num.min(menor, n) }
+        m.nivel[caja] = .Some(menor - 1)
+    }
+}
+
+/// Las líneas que salen de la misma columna van juntas: una red.
+priv fn las_redes(arcos: Vec<Arco>) -> Vec<Vec<Arco>> {
+    let redes: Vec<Vec<Arco>> = []
+    for a in arcos {
+        match redes.find_index({ r => r[0].izq == a.izq && r[0].pi == a.pi }) {
+            .Some(i) => redes[i].push(a),
+            .None => redes.push([a]),
+        }
+    }
+    redes
+}
+
+/// Un hueco que ha dejado una red al cruzar una fila de tablas.
+@derive(Copy)
+priv struct Paso { red: u64, fila: i64, caja: u64 }
+
+/// Parte cada red en tramos de una fila a la siguiente. Al cruzar una fila, ocupa un hueco en ella.
+priv fn los_tramos(mut m: Mesa, redes: Vec<Vec<Arco>>, mut pasos: Vec<Paso>) -> Vec<Vec<Tramo>> {
+    let tramos: Vec<Vec<Tramo>> = [[] for _ in 0..m.filas.len()]
+    for i in 0..redes.len() {
+        let red = redes[i]
+        let hasta: i64 = 0
+        for a in red { hasta = std.num.max(hasta, nivel_de(m, a.der)) }
+        let sale = Toma { caja: red[0].izq, alto: red[0].pi }
+        for k in nivel_de(m, red[0].izq)..hasta {
+            let llega = [Toma { caja: a.der, alto: a.pd } for a in red if nivel_de(m, a.der) == k + 1]
+            let sigue = sale
+            if k + 1 < hasta {
+                let hueco = m.cajas.len()
+                m.cajas.push(Caja { nombre: "", tabla: .None, x: 0.0, y: 0.0, w: 0.0, h: 0.0 })
+                m.filas[(k + 1).to_u64()].push(hueco)
+                pasos.push(Paso { red: i, fila: k + 1, caja: hueco })
+                sigue = Toma { caja: hueco, alto: 0.0 }
+                llega.push(sigue)
+            }
+            tramos[k.to_u64()].push(Tramo { red: i, sale, llega })
+            sale = sigue
+        }
+    }
+    m.tirones = [[] for _ in 0..m.cajas.len()]
+    for fila in tramos {
+        for t in fila {
+            for d in t.llega {
+                m.tirones[t.sale.caja].push(Tiron { a: d, desde: t.sale.alto })
+                m.tirones[d.caja].push(Tiron { a: t.sale, desde: d.alto })
+            }
+        }
+    }
+    tramos
+}
+
+/// Lo que ocupa de ancho una fila de tablas: lo que necesite la que tenga el texto más largo.
+priv fn ancho_de(m: Mesa, l: Vec<Tabla>, fila: Vec<u64>) -> f64 fails { testarudo.js.Fallo } {
+    let mas: f64 = 120.0
+    for caja in fila {
+        let .Some(i) = m.cajas[caja].tabla else { continue }
+        mas = std.f64.max(mas, testarudo.js.largo(l[i].nombre).to_f64() * 8.4 + 28.0)
+        for c in l[i].columnas {
+            let .Some(tipo) = c.tipo else { fail sin_mas("length") }
+            let letras = testarudo.js.largo(c.nombre) + testarudo.js.largo(tipo)
+            mas = std.f64.max(mas, letras.to_f64() * LETRA + 62.0)
+        }
+    }
+    mas.ceil()
+}
+
+/// Coloca las tablas y las líneas.
+pub fn coloca(l: Vec<Tabla>) -> Plano fails { testarudo.js.Fallo } {
+    let m = pon_cajas(l)
+    let orden: Vec<u64> = []
+    let mirando: Vec<u64> = []
+    for i in 0..m.cajas.len() { mide(mut m, i, mut mirando, mut orden) }
+    let arcos = los_arcos(m, l)
+    acerca(mut m, arcos, move orden)
+    let cuantas: i64 = 0
+    for i in 0..m.cajas.len() { cuantas = std.num.max(cuantas, nivel_de(m, i)) }
+    m.filas = [[] for _ in 0..cuantas + 1]
+    let sueltas: Vec<u64> = []
+    let suyas = las_cajas(m, l)
+    for caja in suyas {
+        if m.uniones.any({ u => u.hija == caja || u.madre == caja }) {
+            m.filas[nivel_de(m, caja).to_u64()].push(caja)
+        } else {
+            sueltas.push(caja)
+        }
+    }
+    let redes = las_redes(arcos)
+    let pasos: Vec<Paso> = []
+    let tramos = los_tramos(mut m, redes, mut pasos)
+    ordena_filas(mut m, tramos)
+    for i in 0..40u64 {
+        for k in 0..m.filas.len() { asienta(mut m, if i % 2 == 1 { m.filas.len() - 1 - k } else { k }) }
+    }
+    sube(mut m)
+    let vias = [las_vias(m, t) for t in tramos]
+    let p = Puesto { redes, pasos, vias, izquierda: [], derecha: [] }
+    let x = a_lo_ancho(mut m, l, mut p)?
+    let hasta = pon_sueltas(mut m, l, sueltas, mut x)?
+    let lineas = [la_linea(m, l, p, i, mut x) for i in 0..m.uniones.len()]
+    Plano {
+        ancho: (x + ORILLA).ceil(),
+        alto: (hasta + ORILLA).ceil(),
+        cajas: [m.cajas[caja].clone() for caja in suyas],
+        lineas,
+    }
+}
+
+/// La caja de cada tabla, en el mismo orden.
+priv fn las_cajas(m: Mesa, l: Vec<Tabla>) -> Vec<u64> {
+    let sitio = std.BTreeMap.new<str, u64>()
+    for i in 0..m.cajas.len() { sitio.insert(m.cajas[i].nombre.clone(), i) }
+    [sitio.get_cloned(t.nombre) ?? 0 for t in l]
+}
+
+/// Lo que ya se sabe de las líneas: sus redes, sus huecos, su vía y dónde empieza y acaba cada fila de tablas.
+priv struct Puesto {
+    redes: Vec<Vec<Arco>>,
+    pasos: Vec<Paso>,
+    vias: Vec<Vec<u64>>,
+    izquierda: Vec<f64>,
+    derecha: Vec<f64>,
+}
+
+/// Reparte las filas de tablas a lo ancho, con sitio entre ellas para las líneas. Contesta hasta dónde llegan.
+priv fn a_lo_ancho(mut m: Mesa, l: Vec<Tabla>, mut p: Puesto) -> f64 fails { testarudo.js.Fallo } {
+    let x = ORILLA
+    for k in 0..m.filas.len() {
+        let w = ancho_de(m, l, m.filas[k])?
+        for caja in m.filas[k].clone() {
+            m.cajas[caja].x = x
+            m.cajas[caja].w = w
+        }
+        p.izquierda.push(x)
+        p.derecha.push(x + w)
+        let hueco: f64 = if k + 1 < m.filas.len() {
+            52.0 + VIA * std.f64.max(0.0, p.vias[k].len().to_f64() - 1.0)
+        } else {
+            0.0
+        }
+        x += w + hueco
+    }
+    x
+}
+
+/// Las tablas que no se unen con nadie, debajo de las demás. Contesta hasta dónde llega el dibujo por abajo.
+priv fn pon_sueltas(mut m: Mesa, l: Vec<Tabla>, sueltas: Vec<u64>, mut x: f64) -> f64
+    fails { testarudo.js.Fallo } {
+    let abajo = ORILLA
+    for f in m.filas {
+        for caja in f { abajo = std.f64.max(abajo, m.cajas[caja].y + m.cajas[caja].h) }
+    }
+    let sx = ORILLA
+    let fila: f64 = 0.0
+    for caja in sueltas {
+        let w = ancho_de(m, l, [caja])?
+        if fila == 0.0 || sx + w > std.f64.max(x, 900.0) {
+            abajo += fila + if abajo > ORILLA { AIRE } else { 0.0 }
+            sx = ORILLA
+            fila = 0.0
+        }
+        m.cajas[caja].x = sx
+        m.cajas[caja].y = abajo
+        m.cajas[caja].w = w
+        sx += w + AIRE
+        fila = std.f64.max(fila, m.cajas[caja].h)
+        x = std.f64.max(x, m.cajas[caja].x + w)
+    }
+    abajo + fila
+}
+
+/// Por dónde pasa la línea de esa unión.
+priv fn la_linea(m: Mesa, l: Vec<Tabla>, p: Puesto, i: u64, mut x: f64) -> Linea {
+    let u = m.uniones[i]
+    let sale = Linea { puntos: [], ..u.dice.clone() }
+    if u.hija == u.madre {
+        let c = m.cajas[u.hija]
+        let a = c.y + alto_de(m, l, u.madre, u.dice.clave)
+        let b = c.y + alto_de(m, l, u.hija, u.dice.columna)
+        let d = c.x + c.w
+        x = std.f64.max(x, d + 22.0)
+        sale.puntos = [Punto { x: d, y: a }, Punto { x: d + 20.0, y: a }, Punto { x: d + 20.0, y: b }, Punto { x: d, y: b }]
+        return sale
+    }
+    for red in 0..p.redes.len() {
+        for arco in p.redes[red] {
+            if arco.union == i { sale.puntos = los_puntos(m, p, red, arco) }
+        }
+    }
+    sale
+}
+
+/// Los puntos de una línea que va de una fila de tablas a otra de más a la derecha.
+priv fn los_puntos(m: Mesa, p: Puesto, red: u64, arco: Arco) -> Vec<Punto> {
+    let de = nivel_de(m, arco.izq)
+    let hasta = nivel_de(m, arco.der)
+    let y = m.cajas[arco.izq].y + arco.pi
+    let puntos = [Punto { x: p.derecha[de.to_u64()], y }]
+    for k in de..hasta {
+        let va = if k + 1 < hasta { altura_del_paso(m, p, red, k + 1) } else { m.cajas[arco.der].y + arco.pd }
+        if va == y { continue }
+        let fila = k.to_u64()
+        let suya: f64 = match p.vias[fila].find_index({ v => v == red }) {
+            .Some(n) => n.to_f64(),
+            .None => -1.0,
+        }
+        let via = p.derecha[fila] + 24.0 + VIA * suya
+        puntos.push(Punto { x: via, y })
+        puntos.push(Punto { x: via, y: va })
+        y = va
+    }
+    puntos.push(Punto { x: p.izquierda[hasta.to_u64()], y })
+    puntos
+}
+
+priv fn altura_del_paso(m: Mesa, p: Puesto, red: u64, fila: i64) -> f64 {
+    for x in p.pasos {
+        if x.red == red && x.fila == fila { return m.cajas[x.caja].y }
+    }
+    0.0
+}

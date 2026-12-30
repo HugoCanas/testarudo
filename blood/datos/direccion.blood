@@ -1,0 +1,64 @@
+/// Las direcciones de Internet. `new URL(…)` lo hace ya Blood (`std.url`); aquí va lo que se le pregunta.
+namespace testarudo.datos
+
+/// `new URL(u)`. Si no es una dirección, `.None`.
+pub fn direccion(u: str) -> Option<std.url.Url> { (try std.url.parse(u)).ok() }
+
+/// `new URL(u).host`: el sitio y, si no es el de siempre, el puerto.
+pub fn sitio_con_puerto(u: std.url.Url) -> str {
+    match u.port {
+        .Some(p) => "${u.host}:$p",
+        .None => u.host.clone(),
+    }
+}
+
+/// Una dirección, en corto: «ejemplo.es/panes». De una de este ordenador, su título. Es `sitio` de hoja.mjs.
+pub fn sitio_de(u: str, titulo: str) -> str {
+    let .Some(x) = direccion(u) else { return "" }
+    if x.host == "127.0.0.1" || x.host == "localhost" {
+        if !titulo.is_empty() { return titulo.clone() }
+        return if x.path == "/" { sitio_con_puerto(x) } else { descifra(x.path) ?? "" }
+    }
+    let donde = sitio_con_puerto(x)
+    let corto: str = if donde.starts_with("www.") { donde[4..].clone() } else { donde }
+    let entera = descifra("$corto${x.path}") ?? ""
+    if entera.ends_with("/") { entera[..entera.len() - 1].clone() } else { entera }
+}
+
+/// Los signos que `decodeURI` no descifra, porque dentro de una dirección significan algo.
+const SE_QUEDAN: str = ";/?:@&=+$,#"
+
+/// `decodeURI(t)`. Si está mal cifrado, `.None`, y en JavaScript un `URIError`.
+pub fn descifra(t: str) -> Option<str> { descifra_menos(t, SE_QUEDAN) }
+
+/// `decodeURIComponent(t)`
+pub fn descifra_todo(t: str) -> Option<str> { descifra_menos(t, "") }
+
+/// Cambia cada `%C3%B1` por su letra, menos las de `quedan`.
+priv fn descifra_menos(t: str, quedan: str) -> Option<str> {
+    let sale: Vec<u8> = []
+    let i: u64 = 0
+    while i < t.len() {
+        if t.byte(i) != '%' {
+            sale.push(t.byte(i))
+            i += 1
+            continue
+        }
+        let c = octeto(t, i)?
+        if c < 0x80 && quedan.contains(std.text.from_utf8([c]) ?? "") {
+            for k in i..i + 3 { sale.push(t.byte(k)) }
+        } else {
+            sale.push(c)
+        }
+        i += 3
+    }
+    (try std.text.from_utf8(sale)).ok()
+}
+
+/// El octeto que dicen las dos cifras de detrás de un `%`.
+priv fn octeto(t: str, i: u64) -> Option<u8> {
+    if i + 2 >= t.len() { return .None }
+    let alta = std.enc.hex_nibble(t.byte(i + 1))?
+    let baja = std.enc.hex_nibble(t.byte(i + 2))?
+    .Some((alta << 4) | baja)
+}

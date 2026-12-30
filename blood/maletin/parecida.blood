@@ -1,0 +1,42 @@
+/// Las cosas que ha pedido una persona no se piden por su nombre exacto: «el periódico» vale por «Mirar el
+/// periódico cada mañana».
+namespace testarudo.maletin
+
+/// Sin tildes, en minúsculas y con las palabras separadas por un espacio.
+priv fn liso(t: str) -> str {
+    let l = testarudo.js.minusculas(testarudo.js.sin_marcas(t))
+    testarudo.js.recorta(testarudo.js.regla(r"[^\p{L}\d]+", "u").cambia_todo(l, " "))
+}
+
+/// Cuál de esas cosas es: la que se llama igual o, si no, la única que lo lleva todo. «La primera» también
+/// vale. Con `la_primera`, si hay varias, la de más arriba.
+pub fn parecida(l: Vec<str>, quiere: str, la_primera: bool) -> Option<u64> {
+    let q = liso(quiere)
+    let n = [liso(x) for x in l]
+    for i in 0..n.len() {
+        if n[i] == q { return .Some(i) }
+    }
+    for con_palabras in [true, false] {
+        let k: Vec<u64> = []
+        for i in 0..n.len() {
+            if n[i].is_empty() || q.is_empty() { continue }
+            if if con_palabras { las_lleva_todas(n[i], q) } else { empieza_igual(n[i], q) } { k.push(i) }
+        }
+        if k.len() == 1 || (la_primera && !k.is_empty()) { return .Some(k[0]) }
+    }
+    if !testarudo.js.regla("^((la|el|lo) )?(primer[ao]?|first)( |$)", "").prueba(q) { return .None }
+    for i in 0..n.len() {
+        if !n[i].is_empty() { return .Some(i) }
+    }
+    .None
+}
+
+priv fn las_lleva_todas(t: str, q: str) -> bool {
+    for x in q.split(" ") {
+        if !" $t ".contains(" $x ") { return false }
+    }
+    true
+}
+
+/// Con dos letras no se sabe cuál es.
+priv fn empieza_igual(t: str, q: str) -> bool { testarudo.js.largo(q) > 2 && t.starts_with(q) }

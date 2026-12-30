@@ -1,0 +1,240 @@
+/// Lo que nadie ha ejecutado, con su archivo y su línea. Solo el código de la persona: ni librerías ni lo que
+/// añade el compilador.
+namespace testarudo.usado
+
+/// Algo que falta por ejecutar. `entero` es que el archivo ni se ha llegado a cargar.
+@derive(Eq, Show)
+pub struct Falta { pub archivo: str, pub linea: i64, pub codigo: str, pub entero: bool }
+
+pub struct Uso { pub funciones: u64, pub usadas: u64, pub faltan: Vec<Falta> }
+
+/// Una función de la persona, ya con su archivo y su línea.
+priv struct Tuya { archivo: str, linea: i64, codigo: str, largo: i64, usada: bool }
+
+/// Dónde está todo: la carpeta de la web preparada, la de dentro que se sirve, y las direcciones de su
+/// servidor si se le ha puesto un doble.
+priv struct Sitios { aqui: str, salida: str, raiz: str, bases: Vec<str>, origen: str, exacta: bool }
+
+/// Lo que se va sabiendo al mirar los archivos uno a uno.
+priv struct Visto { tuyas: Vec<Tuya>, sitio_de: std.BTreeMap<str, u64>, cargados: Vec<str> }
+
+/// De la web que está en `salida`/dist, qué falta por ejecutar. Nada si está compilada sin mapa, porque
+/// entonces no se sabe de quién es cada cosa.
+pub fn sin_usar(aqui: str, salida: str, cuentas: Vec<Cuenta>, origen: str) -> Option<Uso>
+    needs { std.sys.Fs }
+    fails { testarudo.js.Fallo } {
+    let raiz = testarudo.datos.dentro_de(salida, "dist")
+    let s = Sitios {
+        aqui: aqui.clone(),
+        salida: salida.clone(),
+        bases: las_del_doble(testarudo.datos.dentro_de(salida, "doble.json"))?,
+        origen: origen.clone(),
+        exacta: saltarina(raiz)?,
+        raiz,
+    }
+    let v = Visto { tuyas: [], sitio_de: std.BTreeMap.new(), cargados: [] }
+    for c in cuentas { mira_archivo(s, c, mut v)? }
+    let enteros = sin_cargar(s, v)?
+    if v.tuyas.is_empty() && enteros.is_empty() { return .None }
+    let faltan: Vec<Tuya> = [t.clone() for t in v.tuyas if !t.usada]
+    let usadas = v.tuyas.len() - faltan.len()
+    faltan.sort_by({ a, b => b.largo.cmp(a.largo) })
+    for t in faltan {
+        enteros.push(Falta { archivo: t.archivo.clone(), linea: t.linea, codigo: t.codigo.clone(), entero: false })
+    }
+    .Some(Uso { funciones: v.tuyas.len(), usadas, faltan: enteros })
+}
+
+/// Con el doble, las direcciones del servidor se cambian al servir el archivo y todo lo de detrás se corre.
+priv fn las_del_doble(f: str) -> Vec<str> needs { std.sys.Fs } fails { testarudo.js.Fallo } {
+    if !testarudo.datos.existe(f) { return [] }
+    let l: Vec<str> = []
+    for b in testarudo.datos.textos_de(testarudo.datos.copia_de(lee(f)?, "bases")) {
+        let .Some(u) = testarudo.datos.direccion(b) else {
+            fail testarudo.js.Fallo { mensaje: "Invalid URL" }
+        }
+        l.push(u.origin())
+    }
+    l
+}
+
+priv fn lee(f: str) -> std.json.Value needs { std.sys.Fs } fails { testarudo.js.Fallo } {
+    match testarudo.datos.lee_datos(f) {
+        .Some(v) => v,
+        .None => fail testarudo.js.Fallo { mensaje: "No se entiende '$f'" },
+    }
+}
+
+/// Apunta las funciones de un archivo de los que ha cargado el navegador.
+priv fn mira_archivo(s: Sitios, cuenta: Cuenta, mut v: Visto)
+    needs { std.sys.Fs }
+    fails { testarudo.js.Fallo } {
+    let partes = cuenta.donde.split("\n")
+    let sitio = if partes.len() > 1 { partes[1].clone() } else { "" }
+    let .Some(archivo) = el_guardado(s, partes[0].clone(), !sitio.is_empty())? else { return }
+    let .Some(texto) = testarudo.datos.lee_texto(archivo) else { return }
+    let c = compilado(texto, s.bases, s.origen)
+    let f_mapa = "$archivo.map"
+    let con_mapa = sitio.is_empty() && testarudo.datos.existe(f_mapa)
+    if !con_mapa && no_es_suyo(s, c) { return }
+    v.cargados.push(archivo.clone())
+    let mapa: Option<Mapa> = if con_mapa { .Some(lee_mapa(lee(f_mapa)?)?) } else { .None }
+    let desde = donde_empieza(c, sitio)
+    let a = Abierto { archivo, f_mapa, mapa, desde, codigo: std.BTreeMap.new() }
+    for f in cuenta.funciones { mira_funcion(s, c, mut a, f, mut v)? }
+}
+
+/// El archivo que se está mirando. `codigo` son las líneas de los originales que ya se han leído.
+priv struct Abierto {
+    archivo: str,
+    f_mapa: str,
+    mapa: Option<Mapa>,
+    desde: Option<i64>,
+    codigo: std.BTreeMap<str, Vec<str>>,
+}
+
+/// Qué archivo se ha servido en esa ruta. Lo que está escrito dentro del HTML es de su `index.html`.
+priv fn el_guardado(s: Sitios, ruta: str, en_html: bool) -> Option<str>
+    needs { std.sys.Fs }
+    fails { testarudo.js.Fallo } {
+    let .Some(limpia) = testarudo.datos.descifra_todo(ruta) else {
+        fail testarudo.js.Fallo { mensaje: "URI malformed" }
+    }
+    let suyo = testarudo.datos.dentro_de(s.raiz, limpia)
+    match testarudo.datos.clase_de(suyo) {
+        .Some(.File) => return .Some(suyo),
+        _ => (),
+    }
+    if !en_html { return .None }
+    let f = testarudo.datos.dentro_de(if testarudo.datos.existe(suyo) { suyo } else { s.raiz.clone() }, "index.html")
+    if testarudo.datos.existe(f) { .Some(f) } else { .None }
+}
+
+const LETRAS_POR_FILA: f64 = 300.0
+
+/// Sin mapa solo vale si no ha pasado por un compilador: si no hay proyecto y las líneas no son larguísimas.
+priv fn no_es_suyo(s: Sitios, c: Compilado) -> bool needs { std.sys.Fs } {
+    testarudo.datos.existe(testarudo.datos.dentro_de(s.salida, "package.json"))
+        || c.trozos.len().to_f64() / c.filas.len().to_f64() > LETRAS_POR_FILA
+}
+
+/// Desde dónde se cuentan los sitios: el principio, o la línea y la columna del trozo del HTML. `.None` si esa
+/// línea no está.
+priv fn donde_empieza(c: Compilado, sitio: str) -> Option<i64> {
+    if sitio.is_empty() { return .Some(0) }
+    let n = [(try std.num.parse_i64(x)).ok() for x in sitio.split(",")]
+    if n.len() < 2 { return .None }
+    let fila = n[0]?
+    if fila < 0 { return .None }
+    let empieza = c.filas.get_cloned(fila.to_u64())?
+    .Some(empieza + n[1]?)
+}
+
+const CORTA: i64 = 8
+
+/// Busca la línea de una función y la apunta, si es de la persona.
+priv fn mira_funcion(s: Sitios, c: Compilado, mut a: Abierto, f: Funcion, mut v: Visto)
+    needs { std.sys.Fs }
+    fails { testarudo.js.Fallo } {
+    let x: Option<i64> = if a.desde is .Some(d) { .Some(sin_correr(c, f.desde + d)) } else { .None }
+    let codigo = if x is .Some(n) { trozo(c, n, f.largo) } else { "" }
+    // al irse a otra página, el navegador olvida que la ha ejecutado: no se puede decir que no
+    if !f.usada && !s.exacta && se_va(codigo) { return }
+    let fila = if x is .Some(n) { fila_de(c, n) } else { 0 }
+    let linea = fila.to_i64()
+    let archivo = a.archivo.clone()
+    let desde = s.raiz.clone()
+    if a.mapa is .Some(m) {
+        let .Some(o) = m.origen(linea, (x ?? 0) - c.filas[fila]) else { return }
+        let .Some(suyo) = es_tuyo(s, a.f_mapa, o.fuente) else { return }
+        archivo = suyo
+        linea = o.linea
+        desde = s.salida.clone()
+    }
+    let escrito = la_linea(mut a, archivo, linea)?
+    // () => {}, y lo que genera Angular a partir de un @Component
+    if f.largo < CORTA || testarudo.js.regla(r"^@\w+\(", "").prueba(escrito) { return }
+    let relativo = testarudo.datos.relativa(testarudo.datos.resuelve(s.aqui, [desde]), archivo).replace(r"\", "/")
+    apunta(mut v, Tuya { archivo: relativo, linea: linea + 1, codigo: escrito, largo: f.largo, usada: f.usada })
+}
+
+/// Si ese código lleva a otra página.
+priv fn se_va(codigo: str) -> bool {
+    if !codigo.contains("location") && !codigo.contains(".submit(") { return false }
+    let r = r"\blocation(\.href)?\s*=[^=]|\blocation\.(assign|replace|reload)\(|\.submit\("
+    testarudo.js.regla(r, "").prueba(codigo)
+}
+
+/// Esa línea de un archivo, sin los espacios de los lados. Nada si no la tiene.
+priv fn la_linea(mut a: Abierto, f: str, linea: i64) -> str needs { std.sys.Fs } fails { testarudo.js.Fallo } {
+    if !a.codigo.contains(f) {
+        let .Some(t) = testarudo.datos.lee_texto(f) else {
+            fail testarudo.js.Fallo { mensaje: "EISDIR: illegal operation on a directory, read" }
+        }
+        a.codigo.insert(f.clone(), [x.clone() for x in t.split("\n")])
+    }
+    let .Some(lineas) = a.codigo.get_view(f) else { return "" }
+    if linea < 0 { return "" }
+    testarudo.js.recorta(lineas.get_cloned(linea.to_u64()) ?? "")
+}
+
+const MAX_CODIGO: i64 = 140
+
+/// Apunta una función. Si ya había otra en la misma línea, se juntan.
+priv fn apunta(mut v: Visto, t: Tuya) {
+    let clave = "${t.archivo}:${t.linea}"
+    let codigo = testarudo.js.corta(t.codigo, 0, MAX_CODIGO)
+    let archivo = if t.linea < 0 { clave.clone() } else { t.archivo.clone() }
+    match v.sitio_de.get_cloned(clave) {
+        .Some(i) => {
+            let era = v.tuyas[i].clone()
+            let largo = std.num.max(t.largo, era.largo)
+            v.tuyas[i] = Tuya { archivo, linea: t.linea, codigo, largo, usada: t.usada || era.usada }
+        },
+        .None => {
+            v.sitio_de.insert(clave, v.tuyas.len())
+            v.tuyas.push(Tuya { archivo, linea: t.linea, codigo, largo: t.largo, usada: t.usada })
+        },
+    }
+}
+
+/// El archivo de la persona del que habla un mapa. Cada compilador lo escribe a su manera: desde el mapa
+/// (Vite) o desde el proyecto (Angular).
+priv fn es_tuyo(s: Sitios, f_mapa: str, fuente: str) -> Option<str> needs { std.sys.Fs } {
+    let salida = testarudo.datos.resuelve(s.aqui, [s.salida.clone()])
+    let raiz = testarudo.datos.resuelve(s.aqui, [s.raiz.clone()])
+    for d in [testarudo.datos.carpeta_de(f_mapa), s.salida.clone()] {
+        let f = testarudo.datos.resuelve(s.aqui, [d.clone(), fuente.clone()])
+        let es_suyo = f.starts_with(salida) && !f.starts_with(raiz) && !f.contains("node_modules")
+        if es_suyo && testarudo.datos.existe(f) { return .Some(f) }
+    }
+    .None
+}
+
+/// Los trozos que ni se han llegado a cargar, como una pantalla que se carga al entrar en ella.
+priv fn sin_cargar(s: Sitios, v: Visto) -> Vec<Falta> needs { std.sys.Fs } fails { testarudo.js.Fallo } {
+    if v.cargados.is_empty() || !testarudo.datos.existe(s.raiz) { return [] }
+    let vistos = [t.archivo.clone() for t in v.tuyas]
+    let otros: Vec<str> = []
+    for mapa in todos(s.raiz)? {
+        if !mapa.ends_with(".js.map") && !mapa.ends_with(".mjs.map") { continue }
+        let suyos = las_fuentes(s, mapa)?
+        if v.cargados.contains(mapa[..mapa.len() - 4]) { vistos.append_cloned(suyos) } else { otros.append_cloned(suyos) }
+    }
+    let faltan = [a.clone() for a in testarudo.datos.sin_repetir(otros) if !vistos.contains(a)]
+    [Falta { archivo: a.clone(), linea: 1, codigo: "", entero: true } for a in faltan]
+}
+
+/// Los archivos de la persona que salen en ese mapa.
+priv fn las_fuentes(s: Sitios, mapa: str) -> Vec<str> needs { std.sys.Fs } fails { testarudo.js.Fallo } {
+    let v = lee(mapa)?
+    let .Some(.List { .. }) = testarudo.datos.campo(v, "sources") else { fail sin_leer("map") }
+    let salida = testarudo.datos.resuelve(s.aqui, [s.salida.clone()])
+    let l: Vec<str> = []
+    for x in testarudo.datos.lista_de(v, "sources") {
+        let fuente = x.as_str() ?? ""
+        if fuente.is_empty() { continue }
+        if es_tuyo(s, mapa, fuente) is .Some(f) { l.push(testarudo.datos.relativa(salida, f).replace(r"\", "/")) }
+    }
+    l
+}

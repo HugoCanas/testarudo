@@ -1,0 +1,157 @@
+/// Si ya pasa lo que se esperaba, según lo que se ha leído en la página.
+namespace testarudo.avisame
+
+/// De qué trozo de la página se habla: de toda, de uno que no sale por ningún lado, o de una ficha o una línea.
+pub enum Foco { Entera, NoSale, Trozo { lineas: Vec<str>, precios: Vec<str>, apagado: bool } }
+
+/// Lo que se ha leído en una página. `suyo` y `queda` es lo que dice ella para los buscadores.
+pub struct Hoja {
+    pub lineas: Vec<str>,
+    pub suyo: Option<str>,
+    pub queda: Option<bool>,
+    pub precios: Vec<str>,
+    pub foco: Foco,
+}
+
+/// Lo que se ha visto, en pocas palabras (`vio`), y si con eso ya pasa.
+@derive(Eq, Show)
+pub enum Visto {
+    /// No se ha podido saber.
+    Mal { porque: str },
+    /// Todavía no sale en la página.
+    Falta { vio: str },
+    Cuanto { pasa: bool, vio: str, valor: Option<f64> },
+    Dice { pasa: bool, vio: str },
+}
+
+/// Lo de la última vez: `base` es lo que ponía, y `ruido`, las líneas que cambian solas, como la hora.
+pub struct Antes { pub base: Option<Vec<str>>, pub ruido: Vec<str>, pub vio: str }
+
+const NO_HAY_MAS: str = r"\b(agotad[oa]s?|sin (stock|existencias)|no (est[aá] )?disponible|no quedan?|pr[oó]ximamente|sold out|out of stock|unavailable|no longer available|ausverkauft|[eé]puis[eé])\b"
+const SIN_SITIO: str = r"(?:^|[:·.–—-]\s*)(?:est[aá] )?(?:complet[oa]s?|llen[oa]s?|cerrad[oa]s?|full|closed)\b|lista de espera|no (?:hay|quedan?) (?:sitio|plazas?|huecos?|citas?|mesas?|entradas?)|wait(?:ing )?list|fully booked"
+
+/// Comprueba una regla de las que no necesitan IA.
+pub fn comprueba(regla: Regla, hoja: Hoja, antes: Antes) -> Visto {
+    let nada = hoja.foco is .NoSale
+    let numerica = regla.tipo == "numero"
+        || (regla.tipo == "precio" && hoja.suyo is .None && hoja.precios.len() != 1)
+    if nada && regla.tipo == "hay" && hoja.queda is .None {
+        return .Falta { vio: "Todavía no sale eso en la página" }
+    }
+    if nada && numerica { return .Mal { porque: "no encuentro de qué me hablas" } }
+    match regla.tipo {
+        "precio" => el_precio(regla, hoja),
+        "numero" => el_numero(regla, hoja),
+        "sale" => si_sale(hoja, regla.texto ?? ""),
+        "quita" => si_ya_no(hoja, regla.texto ?? ""),
+        "hay" => si_hay(regla, hoja),
+        "cambia" => si_cambia(hoja, antes),
+        _ => {
+            let igual = antes.base is .Some(_) && nuevas(hoja, antes).is_empty()
+            if igual && !antes.vio.is_empty() { return .Dice { pasa: false, vio: antes.vio.clone() } }
+            .Mal { porque: "hace falta una IA en marcha para entenderlo" }
+        },
+    }
+}
+
+/// Las líneas que importan: las del trozo del que se habla, si lo hay.
+priv fn las_suyas(hoja: Hoja) -> Vec<str> {
+    match hoja.foco {
+        .Trozo { lineas, .. } => lineas.clone(),
+        _ => hoja.lineas.clone(),
+    }
+}
+
+/// Si ese número cumple la regla.
+priv fn llega(regla: Regla, n: f64) -> bool {
+    if regla.menos is .Some(menos) { return n < menos }
+    if regla.mas is .Some(mas) { n > mas } else { false }
+}
+
+priv fn el_precio(regla: Regla, hoja: Hoja) -> Visto {
+    let p = match hoja.foco {
+        .Trozo { precios, .. } => precio_de(.None, precios),
+        _ => precio_de(hoja.suyo, hoja.precios),
+    }
+    let .Some(precio) = p else { return .Mal { porque: "no encuentro el precio" } }
+    let pasa = if precio.valor is .Some(n) { llega(regla, n) } else { false }
+    .Cuanto { pasa, vio: precio.dice, valor: precio.valor }
+}
+
+priv fn el_numero(regla: Regla, hoja: Hoja) -> Visto {
+    let pista = regla.pista ?? ""
+    for t in las_suyas(hoja) {
+        if junto(t, pista) is .Some(n) {
+            return .Cuanto { pasa: llega(regla, n), vio: en_corto(t, 120), valor: .Some(n) }
+        }
+    }
+    .Mal { porque: "no encuentro ese número" }
+}
+
+/// El número que va con esa palabra: en «Inglés B1: quedan 17 plazas», el de las plazas es 17.
+priv fn junto(t: str, pista: str) -> Option<f64> {
+    let p = testarudo.js.regla("(es|s)$", "").cambia_todo(liso(pista), "")
+    if p.is_empty() { return numero_de(t) }
+    let patron = r"([-−]?\d[\d.,]*)\s*(?:\p{L}+\s+)?<P>|<P>\p{L}*[^\d]{0,20}?([-−]?\d[\d.,]*)".replace("<P>", p)
+    let s = liso(t)
+    let h = testarudo.js.regla(patron, "u").busca(s)?
+    numero_de(h.grupo(s, 1) ?? h.grupo(s, 2) ?? "")
+}
+
+/// La primera línea en la que pone eso.
+priv fn donde_pone(hoja: Hoja, texto: str) -> Option<str> {
+    let que = liso(texto)
+    hoja.lineas.find { x => liso(x).contains(que) }
+}
+
+priv fn si_sale(hoja: Hoja, texto: str) -> Visto {
+    match donde_pone(hoja, texto) {
+        .Some(l) if !l.is_empty() => .Dice { pasa: true, vio: en_corto(l, 120) },
+        _ => .Dice { pasa: false, vio: "Todavía no pone «$texto»" },
+    }
+}
+
+priv fn si_ya_no(hoja: Hoja, texto: str) -> Visto {
+    match donde_pone(hoja, texto) {
+        .Some(l) if !l.is_empty() => .Dice { pasa: false, vio: "Sigue poniendo «${en_corto(l, 80)}»" },
+        _ => .Dice { pasa: true, vio: "Ya no pone «$texto»" },
+    }
+}
+
+const PRIMERAS: u64 = 80
+
+/// Si queda: lo que dice la propia web y, si no lo dice, si no pone en ningún sitio que se ha acabado.
+priv fn si_hay(regla: Regla, hoja: Hoja) -> Visto {
+    let no_hay = testarudo.js.regla(NO_HAY_MAS, "i")
+    let lleno = testarudo.js.regla(SIN_SITIO, "i")
+    let suyas = las_suyas(hoja)
+    let l = ""
+    for i in 0..std.num.min(PRIMERAS, suyas.len()) {
+        let t = suyas[i]
+        if testarudo.js.largo(t) >= 160 || !(no_hay.prueba(t) || (regla.sitio && lleno.prueba(t))) { continue }
+        l = t.clone()
+        break
+    }
+    let dicho: Option<bool> = match hoja.foco {
+        .Trozo { apagado, .. } => if apagado { .Some(false) } else { .None },
+        _ => hoja.queda,
+    }
+    let queda = dicho ?? l.is_empty()
+    if hoja.foco is .Trozo { .. } { return .Dice { pasa: queda, vio: en_corto(std.text.join(suyas, " · "), 120) } }
+    if queda { return .Dice { pasa: true, vio: "Ya hay" } }
+    .Dice { pasa: false, vio: if l.is_empty() { "No queda" } else { en_corto(l, 80) } }
+}
+
+/// Las líneas que no estaban la última vez, sin las que cambian solas.
+priv fn nuevas(hoja: Hoja, antes: Antes) -> Vec<str> {
+    let eran = antes.base.clone() ?? hoja.lineas.clone()
+    let cifras = testarudo.js.regla(r"\d+", "")
+    [t.clone() for t in hoja.lineas if !eran.contains(t) && !antes.ruido.contains(cifras.cambia_todo(t, "#"))]
+}
+
+priv fn si_cambia(hoja: Hoja, antes: Antes) -> Visto {
+    let l = nuevas(hoja, antes)
+    if l.is_empty() { return .Dice { pasa: false, vio: "Todo sigue igual" } }
+    let primeras = [t.clone() for t in l.view_of()[..std.num.min(3, l.len())]]
+    .Dice { pasa: true, vio: "Ahora pone: ${en_corto(std.text.join(primeras, " · "), 200)}" }
+}

@@ -1,0 +1,121 @@
+/// Lo que pide una persona con sus palabras («cuando bajen de 50 €»), convertido en una regla que se comprueba
+/// sin IA.
+namespace testarudo.avisame
+
+/// Qué hay que mirar. `tipo` es `precio`, `numero`, `sale`, `quita`, `hay`, `cambia` o `ia`.
+@derive(Eq, Show)
+pub struct Regla {
+    pub tipo: str,
+    pub texto: Option<str>,
+    pub menos: Option<f64>,
+    pub mas: Option<f64>,
+    /// La palabra que va con el número: en «17 plazas», plazas.
+    pub pista: Option<str>,
+    /// Que baje, sin decir de cuánto.
+    pub baja: bool,
+    /// Que quede un sitio, una mesa o una entrada.
+    pub sitio: bool,
+}
+
+pub fn Regla.new(tipo: str) -> Regla {
+    Regla {
+        tipo: tipo.clone(),
+        texto: .None,
+        menos: .None,
+        mas: .None,
+        pista: .None,
+        baja: false,
+        sitio: false,
+    }
+}
+
+const DINERO: str = r"(?:€|eur(?:os?)?\b|\$|usd\b|d[oó]lar(?:es)?\b|£|libras?\b)"
+const NUMERO: str = r"[€$£]?\s?(\d[\d.,]*)"
+const MENOS: str = r"(?:por debajo de|(?:a |de )?menos de|a|de|under|below|less than|to)"
+const PONE: str = r"(?:pon(?:ga|gan|e|en)|di(?:ga|gan|ce|cen)|apare(?:zcan?|cen?)|salgan?|salen?|says?|shows?|appears?|reads?)"
+
+const YA_NO: str = r"\b(?:ya no|dej[ae]n? de|desapare(?:zcan?|cen?)|quit[ae]n|no longer|stops?)\s+(?:<PONE>|poner|decir|salir|aparecer|saying|showing)?\s*(.*)$"
+const ES_PRECIO: str = r"\b(baj|cuest|valg|precio|price|cost|cheap|barat|rebaj)"
+const PASA_DE: str = r"\b(?:m[aá]s de|por encima de|suba[n]? de|pase[n]? de|supere[n]?|over|above|more than)\s+<NUMERO>\s*(<DINERO>|\p{L}+)?"
+const BAJA_DE: str = r"\b(?:baj\p{L}*|cuest\p{L}*|valg\p{L}*|est\p{L}*|haya|queden?|sea[n]?|drops?|falls?|goes|go|costs?|is|are)\b.*?\b<MENOS>\s+<NUMERO>\s*(<DINERO>|\p{L}+)?"
+const NO_ES_DINERO: str = r"^(plaza|sitio|grado|unidad|punto|d[ií]a|hora|minuto)"
+const BAJA: str = r"\b(baj|rebaj|m[aá]s barat|cheaper|drop|sale\b)"
+const VUELVE: str = r"\b(vuelv[ae]n? a (haber|estar|tener|salir)|hay(a|an)? (stock|existencias|unidades|disponib)|est[eéaá]n? (disponibles?|a la venta)|repon(gan|en)|se pued[ae]n? comprar|back in stock|(is|are) available|restock)"
+const HAY_SITIO: str = r"\b(hay(a|an)?|qued[ae]n?|there (is|are)|have) (alg[uú]n |alguna |m[aá]s |any |a )?(sitios?|plazas?|huecos?|mesas?|entradas?|billetes?|seats?|tickets?|slots?|spots?)\b(?! (antes|despu[eé]s|para (el|la|ma[nñ]ana|hoy)|before|after))"
+const QUE_PONGA: str = r"^(?:la (?:web|p[aá]gina) |en la (?:web|p[aá]gina) |it )?(?:pon|di|says?|shows?|reads?)\p{L}*\s+(\S+(?:\s\S+)?)$"
+const DE_FRASE: str = r"^(el|la|los|las|un|una|unos|unas|m[aá]s|menos|algo|algun[oa]?s?|que|si|c[oó]mo|cu[aá]ndo|mi|mis|su|sus|en|a|the|a|an|any|some|more|that|if|my)\s|^(algo|something|anything)$"
+const QUE_CAMBIE: str = r"\b(cambi[ae]n?|algo nuevo|novedades|actuali(cen|zan)|cosas nuevas|changes?|something new|updates?)\b"
+
+/// Lo que encuentra ese patrón en `t`, grupo a grupo. Los nombres entre `<` y `>` se cambian por su patrón.
+priv fn grupos(patron: str, t: str) -> Option<Vec<Option<str>>> {
+    let entero = patron.replace("<PONE>", PONE).replace("<NUMERO>", NUMERO).replace("<MENOS>", MENOS).replace("<DINERO>", DINERO)
+    let h = testarudo.js.regla(entero, "iu").busca(t)?
+    .Some([h.grupo(t, i) for i in 0..h.cuantos()])
+}
+
+priv fn dice(patron: str, t: str) -> bool { grupos(patron, t) is .Some(_) }
+
+/// Lo que se pide, como una regla. Nada, si hay que pensarlo.
+pub fn regla_de(frase: str) -> Option<Regla> {
+    let sin_final = testarudo.js.regla(r"[\s.,;:!¡]+$", "").cambia_todo(testarudo.js.cambia_espacios(frase, " "), "")
+    let t = testarudo.js.recorta(sin_final)
+    let comillas: Option<str> = if grupos(r#"["«“]([^"»”]+)["»”]"#, t) is .Some(g) { g[1].clone() } else { .None }
+    if grupos(YA_NO, t) is .Some(g) {
+        let q = comillas ?? testarudo.js.recorta(el(g, 1))
+        return if q.is_empty() { .None } else { .Some(Regla { texto: .Some(q), ..Regla.new("quita") }) }
+    }
+    if comillas is .Some(_) { return .Some(Regla { texto: comillas, ..Regla.new("sale") }) }
+    let precio = dice(ES_PRECIO, t) || dice(DINERO, t)
+    if de_cuanto(t, precio) is .Some(r) { return .Some(r) }
+    if precio && dice(BAJA, t) { return .Some(Regla { baja: true, ..Regla.new("precio") }) }
+    if dice(VUELVE, t) { return .Some(Regla.new("hay")) }
+    if dice(HAY_SITIO, t) { return .Some(Regla { sitio: true, ..Regla.new("hay") }) }
+    // «ponga Abierto». «Pongan la nota» no es lo que va a poner: eso hay que entenderlo
+    if grupos(QUE_PONGA, t) is .Some(g) && g[1] is .Some(que) {
+        if !dice(DE_FRASE, que) { return .Some(Regla { texto: .Some(que.clone()), ..Regla.new("sale") }) }
+    }
+    if dice(QUE_CAMBIE, t) { .Some(Regla.new("cambia")) } else { .None }
+}
+
+/// El texto de un grupo; vacío si no ha entrado.
+priv fn el(g: Vec<Option<str>>, i: u64) -> str { g[i].clone() ?? "" }
+
+priv fn numero_en(g: Vec<Option<str>>, i: u64) -> Option<f64> { numero_de(el(g, i)) }
+
+/// Las que hablan de una cantidad: «baje de 50 €», «haya más de 3 plazas».
+priv fn de_cuanto(t: str, precio: bool) -> Option<Regla> {
+    if grupos(PASA_DE, t) is .Some(g) && numero_en(g, 1) is .Some(n) {
+        if precio { return .Some(Regla { mas: .Some(n), ..Regla.new("precio") }) }
+        let pista = el(g, 2)
+        return .Some(Regla { mas: .Some(n), pista: .Some(pista), ..Regla.new("numero") })
+    }
+    if grupos(BAJA_DE, t) is .Some(g) && numero_en(g, 1) is .Some(n) {
+        let pista = el(g, 2)
+        if precio && !dice(NO_ES_DINERO, pista) { return .Some(Regla { menos: .Some(n), ..Regla.new("precio") }) }
+        return .Some(Regla { menos: .Some(n), pista: .Some(pista), ..Regla.new("numero") })
+    }
+    .None
+}
+
+/// Palabras que ya dice la regla, y que no cuentan de qué se habla.
+const DE_REGLAS: str = " avisame cuando cuanto si que el la los las lo un una unos unas de del al en a con por para y o se me mi mis su sus esta este estas estos ese esa hay haya han ha sea sean son es menos mas debajo encima baje bajen baja bajan bajar cueste cuesten cuesta cuestan valga valgan vale valen precio precios barato barata baratos baratas rebaje rebajen rebajado rebaja suba suban pase pasen supere superen euros euro eur dolares dolar libras usd vuelva vuelvan vuelve haber estar tener stock existencias unidades disponible disponibles venta repongan pueda puedan puede comprar quede queden quedan queda sitio sitios plaza plazas hueco huecos algun alguna algo nuevo nueva cambie cambien cambia ponga pongan pone poner diga ya no deje dejen the a an of on in at to is are be it its when if price drops drop falls below under less than more over above costs cost cheaper available back stock "
+
+/// De qué se habla en la frase, quitando lo que ya dice la regla: «rosalia», «curso ingles».
+pub fn de_que(frase: str, regla: Option<Regla>) -> Vec<str> {
+    let t = liso(frase)
+    let pista = ""
+    let numeros: Vec<Option<f64>> = []
+    if regla is .Some(r) {
+        pista = liso(r.pista ?? "")
+        numeros = [r.menos, r.mas]
+    }
+    let l: Vec<str> = []
+    for h in testarudo.js.regla(r"[\p{L}\d]+(?:[.,]\d+)*", "u").todas(t) {
+        let w = h.texto(t)
+        if testarudo.js.largo(w) < 2 || DE_REGLAS.contains(" $w ") { continue }
+        if testarudo.js.es_cifra(w.byte(0).to_u32()) && numeros.contains(numero_de(w)) { continue }
+        if !pista.is_empty() && pista.starts_with(testarudo.js.corta(w, 0, 5)) { continue }
+        l.push(w)
+    }
+    l
+}

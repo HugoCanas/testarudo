@@ -1,0 +1,207 @@
+/// Lo que contesta la página de Testarudo en Blood: la parte de casa.mjs que no necesita el navegador ni la IA.
+/// Hacer encargos, mirar webs y conversar sigue siendo cosa de JavaScript, y aquí se contesta que no se puede.
+namespace testarudo.servicio
+
+/// `mio` es la carpeta de las cosas de la persona, y `llave`, lo que va en la dirección de este puerto.
+pub struct Donde { pub mio: str, pub llave: str, pub puerto: u16 }
+
+const HTML: str = "text/html; charset=utf-8"
+const SIN_MARCO: str = "frame-ancestors 'none'"
+
+pub layer Casa(sitio: Donde): http.App needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } {
+    /// Las direcciones llevan la llave, así que se miran en `handle`.
+    fn routes(mut _b: http.RouterBuilder) fails { http.RouteConflict } {}
+
+    fn handle(mut req: http.Request) -> http.Response { contesta(sitio, req) }
+}
+
+priv fn contesta(d: Donde, req: http.Request) -> http.Response
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } {
+    let p = Peticion {
+        host: req.header("host") ?? "",
+        origen: std.text.join(cabeceras_de(req, "origin"), ", "),
+        ruta: la_direccion(req),
+    }
+    match lo_primero(p, d.llave, d.puerto) {
+        .Ajena => http.Response.empty(403),
+        .Firma { reto } => la_firma(d, reto),
+        .SinLlave { raiz } => con_tipo(403, HTML, sin_llave(raiz)),
+        .MalEscrita { porque } => fallo(400, "No se ha podido: $porque"),
+        .Dentro { ruta } => dentro(d, req, ruta) catch {
+            testarudo.js.Fallo { mensaje } => fallo(400, mensaje),
+            std.sys.IoError { path, kind } => fallo(500, "No se ha podido: $path: $kind"),
+            std.os.Errno { code } => fallo(500, "No se ha podido: $code"),
+        },
+    }
+}
+
+/// Lo que pide, tal como lo ha escrito.
+priv fn la_direccion(req: http.Request) -> str {
+    let r: [u8] = req.rx.view_of()
+    let t = req.head.target
+    std.text.from_utf8_lossy(r[t.off.to_u64()..t.off.to_u64() + t.len.to_u64()])
+}
+
+/// Todas las cabeceras que se llaman así: si alguien manda dos, se ven las dos.
+priv fn cabeceras_de(req: http.Request, nombre: str) -> Vec<str> {
+    let r: [u8] = req.rx.view_of()
+    let h = req.head.headers
+    let l: Vec<str> = []
+    for linea in std.text.from_utf8_lossy(r[h.off.to_u64()..h.off.to_u64() + h.len.to_u64()]).split("\r\n") {
+        let at = linea.find(":") ?? 0
+        let como: str = linea[..at].clone()
+        if testarudo.js.minusculas(como) != nombre { continue }
+        let vale = testarudo.js.recorta(linea[at + 1..])
+        if !vale.is_empty() { l.push(vale) }
+    }
+    l
+}
+
+priv fn con_tipo(estado: u16, tipo: str, move cuerpo: str) -> http.Response {
+    http.Response.text(estado, move cuerpo).with_content_type(tipo)
+}
+
+priv fn en_json(estado: u16, v: std.json.Value) -> http.Response {
+    con_tipo(estado, "application/json", testarudo.datos.en_json(v))
+}
+
+priv fn fallo(estado: u16, porque: str) -> http.Response {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "fallo", testarudo.js.de_texto(porque))
+    en_json(estado, o.finish())
+}
+
+/// Con esto sabe otro Testarudo si este es de la misma persona. La llave no sale.
+priv fn la_firma(d: Donde, reto: str) -> http.Response needs { std.sys.Fs } {
+    match testarudo.servidor.llave_guardada(d.mio) {
+        .Some(llave) => sin_tipo(200, testarudo.servidor.firma(llave, reto, "${d.puerto}")),
+        .None => http.Response.empty(500),
+    }
+}
+
+/// Como lo manda JavaScript cuando no se dice de qué tipo es.
+priv fn sin_tipo(estado: u16, cuerpo: str) -> http.Response {
+    http.Response.bytes(estado, std.bytes.of_str(cuerpo)).with_content_type("")
+}
+
+const SOLO_DESDE: str = "Esta página solo se abre desde Testarudo. Ábrelo otra vez y sigue por aquí."
+const PEQUENA: str = "<!DOCTYPE html><meta name=\"viewport\" content=\"width=device-width\"><title>Testarudo</title>"
+/// Al navegador que ya ha entrado le vale la dirección sin la llave: la tiene apuntada él.
+const VUELVE: str = "<script>try { const l = localStorage.llave; if (l) location.replace(`/$${encodeURIComponent(l)}/$${location.hash}`); } catch {}</script>"
+
+priv fn sin_llave(raiz: bool) -> str { "$PEQUENA<p>$SOLO_DESDE</p>${if raiz { VUELVE } else { "" }}" }
+
+priv fn dentro(d: Donde, req: http.Request, ruta: str) -> http.Response
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random }
+    fails { testarudo.js.Fallo, std.sys.IoError, std.os.Errno } {
+    if req.method() is .Get { return lee(d, ruta) }
+    let tipo = req.header("content-type") ?? ""
+    if !(req.method() is .Post) || !tipo.starts_with("application/json") { return http.Response.empty(405) }
+    let texto = std.text.from_utf8_lossy(req.body_bytes())
+    let a = testarudo.datos.lee_json(if texto.is_empty() { "{}" } else { texto })
+    let .Some(pedido) = a else { return fallo(400, "?") }
+    if pedido.is_null() { return fallo(400, "?") }
+    haz(d, ruta, pedido)?
+}
+
+priv fn lee(d: Donde, ruta: str) -> http.Response needs { std.sys.Fs } {
+    if ruta == "/" {
+        let dice = "<p>Este es el Testarudo de prueba, escrito en Blood. El que se usa se abre con <code>node entra.mjs</code>.</p>"
+        return con_tipo(200, HTML, "$PEQUENA$dice").with_header("content-security-policy", SIN_MARCO)
+    }
+    if ruta == "/movil" { return en_json(200, el_movil(d.mio)) }
+    let foto = testarudo.js.regla(r"^\/(pendiente|rutina)\/([a-z\d]+)$", "").busca(ruta)
+    if foto is .Some(h) {
+        let de = "${h.grupo(ruta, 1) ?? ""}s"
+        let f = testarudo.datos.une([d.mio.clone(), de, h.grupo(ruta, 2) ?? "", "foto.jpg"])
+        if (try std.sys.Fs.read(f)) is .Ok(b) {
+            return http.Response.bytes(200, std.slice.to_vec(b)).with_content_type("image/jpeg").with_header("cache-control", "no-cache")
+        }
+    }
+    http.Response.empty(404)
+}
+
+/// Cómo está puesto el móvil, y lo que hace falta para conectarlo.
+priv fn el_movil(mio: str) -> std.json.Value needs { std.sys.Fs } {
+    let o = std.json.object()
+    let .Some(m) = testarudo.movil.el_movil(mio) else { return o.finish() }
+    let .Some(e) = testarudo.movil.enlaces(m) else { return o.finish() }
+    let servidor = testarudo.datos.texto_de(m, "servidor") ?? ""
+    testarudo.js.pon(mut o, "puesto", testarudo.js.de_logico(true))
+    if testarudo.datos.direccion(servidor) is .Some(u) {
+        testarudo.js.pon(mut o, "servidor", testarudo.js.de_texto(testarudo.datos.sitio_con_puerto(u)))
+    }
+    for k in ["canal", "detalle", "pide", "visto"] { testarudo.js.pon(mut o, k, testarudo.datos.copia_de(m, k)) }
+    testarudo.js.pon(mut o, "web", testarudo.js.de_texto(e.web))
+    testarudo.js.pon(mut o, "android", testarudo.js.de_texto(e.android))
+    let qr = std.json.object()
+    testarudo.js.pon(mut qr, "web", el_dibujo(e.web))
+    testarudo.js.pon(mut qr, "android", el_dibujo(e.android))
+    testarudo.js.pon(mut o, "qr", qr.finish())
+    o.finish()
+}
+
+/// El código para la cámara. Si no cabe, sin él.
+priv fn el_dibujo(t: str) -> std.json.Value {
+    let x = testarudo.qr.trazo(t) catch { testarudo.js.Fallo { .. } => return testarudo.js.indefinido() }
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "lado", std.json.Value.from_u64(x.lado))
+    testarudo.js.pon(mut o, "d", testarudo.js.de_texto(x.d))
+    o.finish()
+}
+
+const YA_NO_ESTA: str = "Eso ya no está."
+const SOLO_JS: str = "Eso todavía solo lo hace el Testarudo de siempre: node entra.mjs"
+
+/// Lo que cambia algo. JavaScript contesta cómo ha quedado todo; aquí, solo que está hecho.
+priv fn haz(d: Donde, ruta: str, a: std.json.Value) -> http.Response
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random }
+    fails { testarudo.js.Fallo, std.sys.IoError, std.os.Errno } {
+    let id = testarudo.datos.texto_de(a, "id") ?? ""
+    let quita = testarudo.datos.cierto(a, "quita")
+    match ruta {
+        "/rutina" => {
+            if quita && testarudo.rutinas.quita_rutina(d.mio, id) { return hecho() }
+            let esta = testarudo.rutinas.rutinas(d.mio).any { x => testarudo.datos.texto_de(x, "id") == .Some(id.clone()) }
+            if esta { fallo(501, SOLO_JS) } else { fallo(400, YA_NO_ESTA) }
+        },
+        "/espera" => {
+            if testarudo.datos.copia_de(a, "siempre") is .Bool { .. } { return fallo(501, SOLO_JS) }
+            if quita && testarudo.avisame.olvidalo(d.mio, id) { return hecho() }
+            let esta = testarudo.avisame.pendientes(d.mio).any { x => testarudo.datos.texto_de(x, "id") == .Some(id.clone()) }
+            if esta { fallo(501, SOLO_JS) } else { fallo(400, YA_NO_ESTA) }
+        },
+        "/movil" => cambia_el_movil(d.mio, a)?,
+        _ => http.Response.empty(404),
+    }
+}
+
+priv fn hecho() -> http.Response {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "hecho", testarudo.js.de_logico(true))
+    en_json(200, o.finish())
+}
+
+priv fn cambia_el_movil(mio: str, a: std.json.Value) -> http.Response
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Random }
+    fails { testarudo.js.Fallo, std.sys.IoError, std.os.Errno } {
+    if testarudo.datos.cierto(a, "apaga") {
+        let _ = testarudo.movil.apaga(mio)?
+        return hecho()
+    }
+    // La prueba manda un aviso de verdad, y aquí no se habla con nadie de fuera
+    if testarudo.datos.cierto(a, "prueba") { return fallo(501, SOLO_JS) }
+    let servidor = testarudo.datos.texto_de(a, "servidor")
+    if servidor == .Some("") { servidor = .None }
+    let p = testarudo.movil.Pedido { servidor, detalle: si_o_no(a, "detalle"), pide: si_o_no(a, "pide") }
+    let ahora = std.sys.Clock.wall().ns / 1_000_000
+    let _ = testarudo.movil.enciende(mio, p, testarudo.movil.canales_nuevos()?, ahora)?
+    hecho()
+}
+
+priv fn si_o_no(v: std.json.Value, clave: str) -> Option<bool> {
+    match testarudo.datos.copia_de(v, clave) {
+        .Bool { value } => .Some(value),
+        _ => .None,
+    }
+}

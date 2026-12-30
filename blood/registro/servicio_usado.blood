@@ -1,0 +1,69 @@
+/// Las funciones de usado/ que se comparan con las de JavaScript.
+namespace testarudo.registro
+
+priv fn de_usado(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Fs }
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    match f {
+        "usado.suma" => {
+            let cuentas = las_cuentas(dato_en(a, 0))
+            testarudo.usado.suma(mut cuentas, las_cuentas(dato_en(a, 1)))
+            .Some(escritas(cuentas))
+        },
+        "usado.saltarina" => {
+            .Some(testarudo.js.de_logico(testarudo.usado.saltarina(testarudo.js.texto_en(a, 0)?)?))
+        },
+        "usado.sinUsar" => {
+            let salida = testarudo.js.texto_en(a, 0)?
+            let origen = testarudo.js.texto_en(a, 2)?
+            match testarudo.usado.sin_usar("/", salida, las_cuentas(dato_en(a, 1)), origen)? {
+                .Some(u) => .Some(el_uso(u)),
+                .None => .Some(testarudo.js.indefinido()),
+            }
+        },
+        _ => .None,
+    }
+}
+
+/// `[[donde, [[desde, [largo, usada]], …]], …]`: así se escribe en JSON un `Map` con otros dentro.
+priv fn las_cuentas(v: std.json.Value) -> Vec<testarudo.usado.Cuenta> {
+    [testarudo.usado.Cuenta {
+        donde: (dato_en(par, 0)).as_str() ?? "",
+        funciones: [una_funcion(x) for x in testarudo.datos.en_lista(dato_en(par, 1))],
+    } for par in testarudo.datos.en_lista(v)]
+}
+
+priv fn una_funcion(par: std.json.Value) -> testarudo.usado.Funcion {
+    let resto = dato_en(par, 1)
+    testarudo.usado.Funcion {
+        desde: testarudo.js.entero_en(par, 0) ?? 0,
+        largo: testarudo.js.entero_en(resto, 0) ?? 0,
+        usada: testarudo.datos.es_cierto(dato_en(resto, 1)),
+    }
+}
+
+priv fn escritas(cuentas: Vec<testarudo.usado.Cuenta>) -> std.json.Value {
+    testarudo.js.de_lista([par(testarudo.js.de_texto(c.donde), testarudo.js.de_lista([
+        par(std.json.Value.from_i64(f.desde), par(std.json.Value.from_i64(f.largo), testarudo.js.de_logico(f.usada)))
+        for f in c.funciones
+    ])) for c in cuentas])
+}
+
+priv fn par(move a: std.json.Value, move b: std.json.Value) -> std.json.Value { testarudo.js.de_lista([a, b]) }
+
+priv fn el_uso(u: testarudo.usado.Uso) -> std.json.Value {
+    let faltan: Vec<std.json.Value> = []
+    for x in u.faltan {
+        let o = std.json.object()
+        testarudo.js.pon(mut o, "archivo", testarudo.js.de_texto(x.archivo))
+        testarudo.js.pon(mut o, "linea", std.json.Value.from_i64(x.linea))
+        testarudo.js.pon(mut o, "codigo", testarudo.js.de_texto(x.codigo))
+        if x.entero { testarudo.js.pon(mut o, "entero", testarudo.js.de_logico(true)) }
+        faltan.push(o.finish())
+    }
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "funciones", std.json.Value.from_u64(u.funciones))
+    testarudo.js.pon(mut o, "usadas", std.json.Value.from_u64(u.usadas))
+    testarudo.js.pon(mut o, "faltan", testarudo.js.de_lista(move faltan))
+    o.finish()
+}

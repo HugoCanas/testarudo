@@ -1,0 +1,98 @@
+/// Las funciones de movil/ que se comparan con las de JavaScript. Aquí no se manda nada a ningún sitio.
+namespace testarudo.registro
+
+/// Los canales de las pruebas: los de verdad salen al azar.
+const DE_PRUEBA: str = "PRUEBA"
+
+priv fn de_movil(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Fs, std.sys.Env }
+    fails { testarudo.js.MalPedido } {
+    match f {
+        "movil.vida" => .Some(vida_del_movil(a)?),
+        "movil.enlaces" => {
+            let .Some(e) = testarudo.movil.enlaces(dato_en(a, 0)) else {
+                return .Some(testarudo.js.de_textos(["fallo", "Invalid URL"]))
+            }
+            let o = std.json.object()
+            testarudo.js.pon(mut o, "web", testarudo.js.de_texto(e.web))
+            testarudo.js.pon(mut o, "android", testarudo.js.de_texto(e.android))
+            .Some(o.finish())
+        },
+        "movil.mensaje" => {
+            let v = dato_en(a, 1)
+            let aviso = testarudo.movil.Aviso {
+                titulo: testarudo.datos.texto_de(v, "titulo") ?? "",
+                texto: testarudo.datos.texto_de(v, "texto") ?? "",
+                donde: testarudo.datos.texto_de(v, "donde"),
+                mas: dato_en(a, 2),
+            }
+            .Some(testarudo.js.de_texto(testarudo.movil.mensaje(dato_en(a, 0), aviso)))
+        },
+        _ => .None,
+    }
+}
+
+/// Lo que hay antes en su archivo, y los pasos. Al final, lo que ha quedado escrito y con qué permisos.
+priv fn vida_del_movil(a: std.json.Value) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env }
+    fails { testarudo.js.MalPedido } {
+    let f = testarudo.datos.dentro_de(mio(), "movil.json")
+    testarudo.datos.borra(f) catch { e => fail no_se_puede(e) }
+    if dato_en(a, 0).as_str() is .Some(t) {
+        deja_en(mio(), "movil.json", t) catch { e => fail no_se_puede(e) }
+    }
+    let salen: Vec<std.json.Value> = []
+    for p in testarudo.datos.en_lista(dato_en(a, 1)) {
+        salen.push(un_paso_del_movil(p) catch {
+            testarudo.js.Fallo { mensaje } => testarudo.js.de_textos(["fallo", mensaje]),
+            testarudo.js.MalPedido { que } => fail testarudo.js.MalPedido { que },
+            std.sys.IoError { path, kind } => fail no_se_puede(std.sys.IoError { path, kind }),
+        })
+    }
+    salen.push(testarudo.datos.o_nada(testarudo.datos.lee_texto(f)))
+    if (try std.sys.Fs.stat(f)) is .Ok(e) { salen.push(std.json.Value.from_u64(e.mode.to_u64() & 0o777)) }
+    testarudo.datos.borra(f) catch { e => fail no_se_puede(e) }
+    testarudo.js.de_lista(move salen)
+}
+
+priv fn un_paso_del_movil(p: std.json.Value) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env }
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido, std.sys.IoError } {
+    let que = testarudo.js.texto_en(p, 0)?
+    match que {
+        "elMovil" => testarudo.movil.el_movil(mio()) ?? testarudo.js.indefinido(),
+        "ponVisto" => {
+            testarudo.movil.pon_visto(mio())?
+            testarudo.js.indefinido()
+        },
+        "apaga" => testarudo.js.de_logico(testarudo.movil.apaga(mio())?),
+        "enciende" => {
+            let v = dato_en(p, 2)
+            let pedido = testarudo.movil.Pedido {
+                servidor: testarudo.datos.texto_de(v, "servidor"),
+                detalle: logico_de(v, "detalle"),
+                pide: logico_de(v, "pide"),
+            }
+            let c = testarudo.movil.Canales { canal: DE_PRUEBA.clone(), vuelta: DE_PRUEBA.clone() }
+            testarudo.movil.enciende(mio(), pedido, c, testarudo.js.entero_en(p, 1)?)?
+        },
+        "encargosDeAntes" => {
+            // Si no se le pueden pedir cosas desde el móvil, no se mira
+            let hay = testarudo.movil.el_movil(mio()) ?? testarudo.js.indefinido()
+            if !testarudo.datos.cierto(hay, "pide") { return testarudo.js.de_lista([]) }
+            let .Some(l) = testarudo.movil.lo_llegado(testarudo.js.texto_en(p, 1)?) else {
+                return testarudo.js.de_textos(["fallo", "no es JSON"])
+            }
+            if l.ultimo is .Some(x) { testarudo.movil.sigue_desde(mio(), x)? }
+            testarudo.js.de_textos(l.encargos)
+        },
+        _ => fail testarudo.js.MalPedido { que: "no sé hacer «$que»" },
+    }
+}
+
+priv fn logico_de(v: std.json.Value, clave: str) -> Option<bool> {
+    match testarudo.datos.copia_de(v, clave) {
+        .Bool { value } => .Some(value),
+        _ => .None,
+    }
+}

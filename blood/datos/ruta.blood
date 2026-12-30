@@ -1,0 +1,96 @@
+/// Los caminos de las carpetas como los trata `node:path` en Linux y en Mac, que escriben con `/`.
+namespace testarudo.datos
+
+/// `path.normalize(p)`: quita los `.`, los `..` y las barras de más. Si acababa en barra, sigue acabando.
+pub fn normaliza(p: str) -> str {
+    if p.is_empty() { return "." }
+    let raiz = p.starts_with("/")
+    let quedan = tramos(p, raiz)
+    let r = std.text.join(quedan, "/")
+    if r.is_empty() && !raiz { return if p.ends_with("/") { "./" } else { "." } }
+    if !r.is_empty() && p.ends_with("/") { r.push("/") }
+    if raiz { "/$r" } else { r }
+}
+
+/// Las carpetas por las que pasa, ya sin `.` ni `..`. Por encima de la raíz no se sube.
+priv fn tramos(p: str, raiz: bool) -> Vec<str> {
+    let l: Vec<str> = []
+    for t in p.split("/") {
+        if t.is_empty() || t == "." { continue }
+        if t != ".." {
+            l.push(t.clone())
+        } else if !l.is_empty() && l[l.len() - 1] != ".." {
+            l.pop() ?? ""
+        } else if !raiz {
+            l.push("..")
+        }
+    }
+    l
+}
+
+/// `path.join(…)`
+pub fn une(trozos: Vec<str>) -> str {
+    let l = [t.clone() for t in trozos if !t.is_empty()]
+    normaliza(std.text.join(l, "/"))
+}
+
+/// `path.join(carpeta, nombre)`
+pub fn dentro_de(carpeta: str, nombre: str) -> str { une([carpeta.clone(), nombre.clone()]) }
+
+/// `path.resolve(…)`: el último que empiece por `/` manda, y si no hay ninguno, desde `aqui`.
+pub fn resuelve(aqui: str, trozos: Vec<str>) -> str {
+    let r = aqui.clone()
+    for t in trozos {
+        if t.starts_with("/") {
+            r = t.clone()
+        } else {
+            r = "$r/$t"
+        }
+    }
+    "/${std.text.join(tramos(r, true), "/")}"
+}
+
+/// `path.basename(p)`
+pub fn nombre_de(p: str) -> str {
+    let l = [t.clone() for t in p.split("/") if !t.is_empty()]
+    if l.is_empty() { "" } else { l[l.len() - 1].clone() }
+}
+
+/// `path.dirname(p)`
+pub fn carpeta_de(p: str) -> str {
+    let raiz = p.starts_with("/")
+    let i = p.len()
+    let en_barra = true
+    while i > 1 {
+        i -= 1
+        if p.byte(i) != '/' {
+            en_barra = false
+        } else if !en_barra {
+            return if raiz && i == 1 { "//" } else { p[..i].clone() }
+        }
+    }
+    if raiz { "/" } else { "." }
+}
+
+/// `path.extname(p)`: `.jpg`, o nada. Un archivo que empieza por punto, como `.gitignore`, no tiene.
+pub fn extension_de(p: str) -> str {
+    let n = nombre_de(p)
+    if n == ".." { return "" }
+    let i = n.len()
+    while i > 1 {
+        i -= 1
+        if n.byte(i) == '.' { return n[i..].clone() }
+    }
+    ""
+}
+
+/// `path.relative(desde, hasta)`, con las dos rutas enteras.
+pub fn relativa(desde: str, hasta: str) -> str {
+    let a = tramos(desde, true)
+    let b = tramos(hasta, true)
+    let k: u64 = 0
+    while k < a.len() && k < b.len() && a[k] == b[k] { k += 1 }
+    let l: Vec<str> = [".." for _ in k..a.len()]
+    for i in k..b.len() { l.push(b[i].clone()) }
+    std.text.join(l, "/")
+}

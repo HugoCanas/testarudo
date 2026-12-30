@@ -1,0 +1,49 @@
+/// `Date.parse(t)` para las fechas como se guardan: `2027-01-03`, `2027-01-03T08:00` o con `Z` o `+02:00`.
+namespace testarudo.js
+
+const ESCRITA: str = r"^(\d{4})(?:-(\d\d)(?:-(\d\d))?)?(?:T(\d\d):(\d\d)(?::(\d\d)(?:\.(\d+))?)?(Z|[+-]\d\d:\d\d)?)?$"
+
+/// El momento que dice. Si no es de esa forma, `.None`: JavaScript entiende además otras, como «Jan 3 2027».
+/// Con hora y sin decir de dónde es, vale la del reloj `z`.
+pub fn lee_fecha(z: time.TimeZone, t: str) -> Option<i64> {
+    let h = regla(ESCRITA, "").busca(t)?
+    let p = Partes {
+        ano: trozo_en(h, t, 1, 0),
+        mes: trozo_en(h, t, 2, 1) - 1,
+        dia: trozo_en(h, t, 3, 1),
+        hora: trozo_en(h, t, 4, 0),
+        minuto: trozo_en(h, t, 5, 0),
+        segundo: trozo_en(h, t, 6, 0),
+        ms: milesimas(h.grupo(t, 7) ?? ""),
+    }
+    if !bien_dicha(p) { return .None }
+    let donde = h.grupo(t, 8) ?? ""
+    if donde.is_empty() && h.grupo(t, 4) is .Some(_) { return .Some(momento_de(z, p)) }
+    let en_londres = momento_de(time.TimeZone.utc(), p)
+    if donde.is_empty() || donde == "Z" { return .Some(en_londres) }
+    let minutos = lee_cifras(donde[1..3]) * 60 + lee_cifras(donde[4..6])
+    .Some(en_londres - (if donde.starts_with("-") { -minutos } else { minutos }) * 60_000)
+}
+
+priv fn bien_dicha(p: Partes) -> bool {
+    let en_punto = p.minuto == 0 && p.segundo == 0 && p.ms == 0
+    p.mes >= 0 && p.mes < 12 && p.dia >= 1 && p.dia <= 31 && p.minuto < 60 && p.segundo < 60
+        && (p.hora < 24 || (p.hora == 24 && en_punto))
+}
+
+priv fn trozo_en(h: Hallazgo, t: str, i: u64, si_no: i64) -> i64 {
+    match h.grupo(t, i) {
+        .Some(x) => lee_cifras(x),
+        .None => si_no,
+    }
+}
+
+/// `Number(t)`, si `t` solo tiene cifras.
+pub fn lee_cifras(t: str) -> i64 {
+    let n: i64 = 0
+    for c: u32 in t.chars() { n = n * 10 + (c - '0').to_i64() }
+    n
+}
+
+/// Los segundos pueden llevar muchos decimales, y solo cuentan tres.
+priv fn milesimas(t: str) -> i64 { lee_cifras(corta("${t}000", 0, 3)) }

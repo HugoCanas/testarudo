@@ -1,0 +1,9 @@
+/// Los colores y las letras del dibujo, para la página o para un SVG suelto.
+namespace testarudo.planos
+
+pub const ESTILO: str = r###".planos{display:block;max-width:100%;height:auto;--papel:light-dark(#fff,#191b20);--raya:light-dark(#c9cdd6,#3b404c);--linea:light-dark(#6b7280,#9aa1b0);--letra:light-dark(#1b1e25,#eceef2);--suave:light-dark(#5c6270,#a4aab8)}
+.planos text{font:12px Consolas,"Cascadia Mono",monospace;fill:var(--letra)}.planos .nombre{font:600 14px "Segoe UI",system-ui,sans-serif}.planos .tipo{text-anchor:end;fill:var(--suave)}.planos .columna.clave{font-weight:700}
+.planos .clave,.planos .ajena{font-weight:700}.planos text.ajena,.planos text.clave:not(.columna){font-size:9.5px;fill:var(--suave)}
+.planos .caja{fill:var(--papel);stroke:var(--raya)}.planos .cabeza{fill:color-mix(in oklab,var(--c,#8a90a0) 22%,var(--papel));stroke:color-mix(in oklab,var(--c,#8a90a0) 60%,var(--raya))}
+.planos .linea path{fill:none;stroke:var(--linea);stroke-width:1.4}.planos .linea.nula path:first-of-type{stroke-dasharray:5 4}
+[data-color="1"]{--c:light-dark(#257de0,#338ced)}[data-color="2"]{--c:light-dark(#f47230,#e76624)}[data-color="3"]{--c:light-dark(#00b894,#00a888)}[data-color="4"]{--c:light-dark(#f2a600,#d28e05)}[data-color="5"]{--c:light-dark(#ee7fac,#e24d8b)}[data-color="6"]{--c:light-dark(#6a4ce2,#9887ef)}"###

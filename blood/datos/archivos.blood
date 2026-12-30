@@ -1,0 +1,62 @@
+/// Guardar y leer archivos, con los permisos que pone Testarudo a lo que es de la persona.
+namespace testarudo.datos
+
+const SOLO_SUYA: u32 = 0o700
+const SOLO_SUYO: u32 = 0o600
+
+/// `mkdirSync(d, { recursive: true, mode: 0o700 })`: la carpeta y las de encima que falten.
+pub fn carpeta_privada(d: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(d)? { return }
+    let encima = carpeta_de(d)
+    if encima != d { carpeta_privada(encima)? }
+    try { std.sys.Fs.create_dir_mode(d, SOLO_SUYA)? } catch {
+        // la acaba de hacer otro
+        std.sys.IoError { path, kind } => if !(kind is .Exists) { fail std.sys.IoError { path, kind } },
+    }
+}
+
+/// `rmSync(f, { force: true })`: si no está, no pasa nada.
+pub fn borra(f: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { std.sys.Fs.remove(f)? } catch {
+        std.sys.IoError { path, kind } => if !(kind is .NotFound) { fail std.sys.IoError { path, kind } },
+    }
+}
+
+/// Escribe un archivo nuevo que solo puede leer la persona. Si ya hay uno, falla: no se escribe en lo de otro.
+pub fn escribe_privado(f: str, texto: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(f), .CreateNew, SOLO_SUYO)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, texto)?
+}
+
+/// El texto de un archivo. Si no está o no se puede leer, `.None`.
+pub fn lee_texto(f: str) -> Option<str> needs { std.sys.Fs } {
+    match try std.sys.Fs.read(f) {
+        .Ok(o) => .Some(std.text.from_utf8_lossy(o)),
+        .Err(_) => .None,
+    }
+}
+
+/// El JSON de un archivo. Si no está o no es JSON, `.None`.
+pub fn lee_datos(f: str) -> Option<std.json.Value> needs { std.sys.Fs } { lee_json(lee_texto(f)?) }
+
+/// `existsSync(f)`
+pub fn existe(f: str) -> bool needs { std.sys.Fs } {
+    (try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(f))) is .Ok(_)
+}
+
+/// `readdirSync(d)`: los nombres de lo que hay, en orden. Si no es una carpeta, ninguno.
+pub fn hay_en(d: str) -> Vec<str> needs { std.sys.Fs } {
+    match try std.sys.Fs.list(d) {
+        .Ok(l) => [x.name.clone() for x in l],
+        .Err(_) => [],
+    }
+}
+
+/// Qué es lo que hay ahí, un archivo o una carpeta. `.None` si no hay nada.
+pub fn clase_de(f: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } {
+    match try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(f)) {
+        .Ok(s) => .Some(s.kind),
+        .Err(_) => .None,
+    }
+}

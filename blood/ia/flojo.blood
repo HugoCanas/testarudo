@@ -1,0 +1,216 @@
+/// Leer lo que contesta una IA pequeña, que no siempre está bien escrito: con comas de más, comillas simples,
+/// nombres sin comillas, True y None de Python, o sin el final. Es la parte de lectura de ia.mjs.
+namespace testarudo.ia
+
+const NO_ES_JSON: str = "JSON"
+/// Más adentro que esto no es algo que haya escrito una IA, y el programa se quedaría sin sitio.
+const MUY_DENTRO: u64 = 2000
+
+/// Lee un JSON con paciencia. Falla si no hay ni una lista ni un objeto.
+pub fn flojo(t: str) -> std.json.Value fails { testarudo.js.Fallo } {
+    if testarudo.datos.lee_json(t) is .Some(v) { return v }
+    let l = Lector { s: en_unidades(t), i: 0 }
+    let v = l.valor(0)?
+    if !(v is .Object { .. }) && !(v is .List { .. }) { fail testarudo.js.Fallo { mensaje: NO_ES_JSON } }
+    testarudo.datos.como_js(v)
+}
+
+/// El JSON que hay en lo que ha contestado, aunque venga entre ```json y ```. Nada, si no lo hay.
+pub fn lee_json(dice: str) -> Option<std.json.Value> {
+    let .Some(at) = testarudo.js.regla(r"\{", "").busca(dice) else { return .None }
+    (try flojo(dice[at.desde..])).ok()
+}
+
+/// Un texto como lo cuenta JavaScript, en trozos de 16 bits: lo que va detrás de `\u` son cuatro de ellos.
+struct Lector { s: Vec<u16>, i: u64 }
+
+priv fn en_unidades(t: str) -> Vec<u16> {
+    let l: Vec<u16> = []
+    for c: u32 in t.chars() { pon_unidades(mut l, c) }
+    l
+}
+
+priv fn pon_unidades(mut l: Vec<u16>, c: u32) {
+    if c < 0x10000 {
+        l.push(c.to_u16())
+        return
+    }
+    l.push((0xd800 + ((c - 0x10000) >> 10)).to_u16())
+    l.push((0xdc00 + ((c - 0x10000) & 0x3ff)).to_u16())
+}
+
+/// De vuelta a texto. Media letra suelta es `�`.
+priv fn en_texto(l: [u16]) -> str {
+    let s = ""
+    let i: u64 = 0
+    while i < l.len() {
+        let a = l[i].to_u32()
+        i += 1
+        if a < 0xd800 || a > 0xdfff {
+            testarudo.js.pon_letra(mut s, a)
+            continue
+        }
+        let b: u32 = if i < l.len() { l[i].to_u32() } else { 0 }
+        if a < 0xdc00 && b >= 0xdc00 && b < 0xe000 {
+            testarudo.js.pon_letra(mut s, 0x10000 + ((a - 0xd800) << 10) + (b - 0xdc00))
+            i += 1
+        } else {
+            testarudo.js.pon_letra(mut s, 0xfffd)
+        }
+    }
+    s
+}
+
+/// Lo que hay en el sitio `k`; un 0 si ya no queda nada.
+priv fn Lector.en(l: Lector, k: u64) -> u32 { if k < l.s.len() { l.s[k].to_u32() } else { 0 } }
+
+priv fn Lector.acaba(l: Lector) -> bool { l.i >= l.s.len() }
+
+/// Un espacio. Media letra (de las que ocupan dos trozos) no lo es, y Blood no deja preguntarlo.
+priv fn es_hueco(c: u32) -> bool { (c < 0xd800 || c > 0xdfff) && testarudo.js.es_espacio(c) }
+
+/// Se salta los espacios y las comas.
+priv fn Lector.hueco(mut l: Lector) {
+    while !l.acaba() && (l.en(l.i) == ',' || es_hueco(l.en(l.i))) { l.i += 1 }
+}
+
+priv fn es_comilla(c: u32) -> bool { c == '"' || c == '\'' || c == '`' }
+
+/// Un texto entre comillas `q`. Si no se cierra, hasta el final.
+priv fn Lector.cadena(mut l: Lector, q: u32) -> str {
+    let r: Vec<u16> = []
+    l.i += 1
+    while !l.acaba() && l.en(l.i) != q {
+        if l.en(l.i) != '\\' {
+            r.push(l.s[l.i])
+            l.i += 1
+            continue
+        }
+        l.i += 1
+        if l.acaba() { break }
+        match l.en(l.i) {
+            'n' => r.push(10),
+            't' => r.push(9),
+            'r' => r.push(13),
+            'b' => r.push(8),
+            'f' => r.push(12),
+            'u' => {
+                r.push(l.cuatro_cifras())
+                l.i += 4
+            },
+            _ => r.push(l.s[l.i]),
+        }
+        l.i += 1
+    }
+    l.i += 1
+    en_texto(r)
+}
+
+/// Las de detrás de `\u`, hasta la primera que no lo sea. Se puede poner espacio, signo o `0x` delante, como
+/// en `parseInt`.
+priv fn Lector.cuatro_cifras(l: Lector) -> u16 {
+    let k = l.i + 1
+    let fin = l.i + 5
+    while k < fin && es_hueco(l.en(k)) { k += 1 }
+    let resta = k < fin && l.en(k) == '-'
+    if k < fin && (resta || l.en(k) == '+') { k += 1 }
+    if k + 1 < fin && l.en(k) == '0' && (l.en(k + 1) == 'x' || l.en(k + 1) == 'X') { k += 2 }
+    let n: u32 = 0
+    while k < fin && l.en(k) < 128 && std.enc.hex_nibble(l.en(k).to_u8()) is .Some(c) {
+        n = n * 16 + c.to_u32()
+        k += 1
+    }
+    (if resta { (0x10000 - n) & 0xffff } else { n }).to_u16()
+}
+
+/// Lo que haya hasta un espacio o uno de esos signos.
+priv fn Lector.palabra(mut l: Lector, signos: str) -> Option<str> {
+    let de = l.i
+    while !l.acaba() {
+        let c = l.en(l.i)
+        if es_hueco(c) || esta_en(signos, c) { break }
+        l.i += 1
+    }
+    if l.i == de { .None } else { .Some(en_texto(l.s.view_of()[de..l.i])) }
+}
+
+priv fn esta_en(signos: str, c: u32) -> bool {
+    for x: u32 in signos.chars() {
+        if x == c { return true }
+    }
+    false
+}
+
+priv fn Lector.valor(mut l: Lector, dentro: u64) -> std.json.Value fails { testarudo.js.Fallo } {
+    if dentro > MUY_DENTRO { fail testarudo.js.Fallo { mensaje: NO_ES_JSON } }
+    l.hueco()
+    let c = l.en(l.i)
+    if c == '{' { return l.objeto(dentro)? }
+    if c == '[' { return l.lista(dentro)? }
+    if es_comilla(c) { return testarudo.js.de_texto(l.cadena(c)) }
+    let .Some(p) = l.palabra(",}]") else { fail testarudo.js.Fallo { mensaje: NO_ES_JSON } }
+    match p {
+        "true" | "True" => testarudo.js.de_logico(true),
+        "false" | "False" => testarudo.js.de_logico(false),
+        // `null` y `None` se quedan como texto: es lo que hace JavaScript
+        _ => match numero_de(p) {
+            .Some(n) => testarudo.js.de_decimal(n),
+            .None => testarudo.js.de_texto(p),
+        },
+    }
+}
+
+priv fn Lector.lista(mut l: Lector, dentro: u64) -> std.json.Value fails { testarudo.js.Fallo } {
+    let r: Vec<std.json.Value> = []
+    l.i += 1
+    while true {
+        l.hueco()
+        if l.acaba() || l.en(l.i) == ']' { break }
+        r.push(l.valor(dentro + 1)?)
+    }
+    l.i += 1
+    testarudo.js.de_lista(move r)
+}
+
+priv fn Lector.objeto(mut l: Lector, dentro: u64) -> std.json.Value fails { testarudo.js.Fallo } {
+    let o = std.json.object()
+    l.i += 1
+    while true {
+        l.hueco()
+        if l.acaba() || l.en(l.i) == '}' {
+            l.i += 1
+            break
+        }
+        let k = l.nombre()?
+        l.hueco()
+        if l.en(l.i) == ':' || l.en(l.i) == '=' { l.i += 1 }
+        l.hueco()
+        if l.acaba() { break }
+        let v = l.valor(dentro + 1)?
+        if k != "__proto__" { testarudo.js.pon(mut o, k, v) }
+    }
+    // Si un nombre sale dos veces, vale lo último y se queda donde estaba lo primero
+    testarudo.datos.como_js(o.finish())
+}
+
+priv fn Lector.nombre(mut l: Lector) -> str fails { testarudo.js.Fallo } {
+    let c = l.en(l.i)
+    if es_comilla(c) { return l.cadena(c) }
+    l.palabra(":,{}[]") ?? fail testarudo.js.Fallo { mensaje: NO_ES_JSON }
+}
+
+/// `Number(t)`. Si no es un número, `.None`.
+pub fn numero_de(t: str) -> Option<f64> {
+    let s = testarudo.js.recorta(t)
+    if s.is_empty() { return .Some(0.0) }
+    if testarudo.js.regla(r"^0([xX][\da-fA-F]+|[bB][01]+|[oO][0-7]+)$", "").prueba(s) {
+        let base = if s.byte(1) == 'x' || s.byte(1) == 'X' { 16.0 } else if s.byte(1) == 'b' || s.byte(1) == 'B' { 2.0 } else { 8.0 }
+        let n = 0.0
+        for i in 2..s.len() { n = n * base + (std.enc.hex_nibble(s.byte(i)) ?? 0).to_f64() }
+        return .Some(n)
+    }
+    if !testarudo.js.regla(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$", "").prueba(s) { return .None }
+    // Blood pide cifras a los dos lados del punto
+    let t2 = testarudo.js.regla(r"\.(?!\d)", "").cambia_todo(testarudo.js.regla(r"(?<!\d)\.", "").cambia_todo(s, "0."), ".0")
+    (try std.num.parse_f64(if t2.starts_with("+") { t2[1..].clone() } else { t2 })).ok()
+}

@@ -1,0 +1,94 @@
+/// `ia-blood`: dice qué IA hay en este ordenador. Con `--ordenes` lee una orden en JSON por línea y contesta
+/// con otra: es lo que usa ../servicio-ia.mjs para comparar con JavaScript.
+namespace testarudo.ia
+
+/// Si no se puede saber la memoria del ordenador, se cuenta con esta.
+const DIECISEIS_GB: f64 = 17179869184.0
+
+pub fn main() -> u8 {
+    let de_casa = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(de_casa), RedDeCasa } {
+        try {
+            if std.os.args() == ["--ordenes"] { las_ordenes()? } else { cuales_hay()? }
+            0
+        } catch {
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("No he podido con «$path»: $kind")
+                1
+            },
+            std.io.TooLong { .. } => {
+                std.sys.Stdio.eprintln("Una de las líneas es demasiado larga")
+                1
+            },
+        }
+    }
+}
+
+priv fn cuales_hay() needs { Red, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let l = las_que_hay(conocidas())
+    if l.is_empty() { std.sys.Stdio.write_out("No encuentro ninguna IA en marcha en este ordenador.\n")? }
+    for x in l {
+        std.sys.Stdio.write_out("${testarudo.datos.escrito_de(x, "nombre")} (${testarudo.datos.escrito_de(x, "url")})\n")?
+        for m in testarudo.datos.lista_de(x, "modelos") {
+            std.sys.Stdio.write_out("  ${testarudo.datos.escrito_de(m, "id")}\n")?
+        }
+    }
+}
+
+/// Cuánta memoria tiene este ordenador. Blood no lo dice: en Linux se lee del sistema.
+pub fn memoria() -> f64 needs { std.sys.Fs } {
+    let t = std.sys.Fs.read_text("/proc/meminfo") ?? ""
+    let .Some(h) = testarudo.js.regla(r"MemTotal:\s+(\d+) kB", "").busca(t) else { return DIECISEIS_GB }
+    (std.num.parse_f64(h.grupo(t, 1) ?? "") ?? 16777216.0) * 1024.0
+}
+
+priv fn las_ordenes() needs { Red, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.io.TooLong } {
+    let entra = std.io.StdinLineReader.new(std.io.Options.default())
+    while entra.next_line_bytes()? is .Some(l) {
+        let o = testarudo.datos.lee_json(l.into_str_lossy()) ?? testarudo.js.indefinido()
+        let r = std.json.object()
+        match try una_orden(o) {
+            .Ok(v) => testarudo.js.pon(mut r, "r", v),
+            .Err(testarudo.js.Fallo { mensaje }) => testarudo.js.pon(mut r, "fallo", testarudo.js.de_texto(mensaje)),
+        }
+        std.sys.Stdio.write_out("${testarudo.datos.en_json(r.finish())}\n")?
+    }
+}
+
+priv fn una_orden(o: std.json.Value) -> std.json.Value
+    needs { Red, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { testarudo.js.Fallo } {
+    let sitios: Vec<Sitio> = []
+    for x in testarudo.datos.lista_de(o, "conocidas") {
+        sitios.push(Sitio { nombre: testarudo.datos.texto_de(x, "nombre") ?? "", url: testarudo.datos.texto_de(x, "url") ?? "" })
+    }
+    match testarudo.datos.texto_de(o, "haz") ?? "" {
+        "hay" => testarudo.js.de_lista(las_que_hay(sitios)),
+        "busca" => {
+            let b = Busca {
+                pedida: testarudo.datos.texto_de(o, "pedida"),
+                modelo: testarudo.datos.texto_de(o, "modelo"),
+                suya: testarudo.datos.copia_de(o, "suya"),
+                sitios,
+                tiene: memoria(),
+            }
+            busca_ia(b)? ?? testarudo.js.indefinido()
+        },
+        "turno" => {
+            let ia = Ia.new(testarudo.datos.copia_de(o, "ia"))
+            let d = turno(mut ia, Peticion {
+                mensajes: testarudo.datos.lista_de(o, "mensajes"),
+                herramientas: testarudo.datos.lista_de(o, "herramientas"),
+                forma: testarudo.datos.copia_de(o, "forma"),
+                tope: 3000.0,
+                suelta: 0.2,
+            })?
+            let r = std.json.object()
+            testarudo.js.pon(mut r, "dice", testarudo.js.de_texto(d.dice))
+            testarudo.js.pon(mut r, "llama", testarudo.js.de_lista([x.clone() for x in d.llama]))
+            testarudo.js.pon(mut r, "corta", testarudo.js.de_logico(d.corta))
+            testarudo.js.pon(mut r, "cuenta", d.cuenta.clone())
+            r.finish()
+        },
+        _ => fail testarudo.js.Fallo { mensaje: "Esa orden no la conozco" },
+    }
+}
