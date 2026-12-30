@@ -1,0 +1,28 @@
+/// Lo básico de las escenas. Que sean iguales que las de escenas.mjs lo mira iguales.mjs.
+namespace testarudo.escenas
+
+test "entrar con la cuenta no cuenta como enviar, y comprar si" {
+    let escribe = testarudo.ficha.Ficha {}
+    escribe.pon("paso", ficha_de_paso("escribe", "textbox \"Clave\"", "clave"))
+    let entra = testarudo.ficha.Ficha {}
+    entra.pon("paso", ficha_de_paso("pulsa", "button \"Enviar\"", ""))
+    entra.pon("envia", .Bool(true))
+    let paga = testarudo.ficha.Ficha {}
+    paga.pon("paso", ficha_de_paso("pulsa", "button \"Pagar\"", ""))
+    paga.pon("envia", .Bool(true))
+    assert pesan([escribe, entra, paga]) == [2]
+}
+
+priv fn ficha_de_paso(accion: str, en: str, dato: str) -> std.json.Value {
+    let p = testarudo.ficha.Ficha {}
+    p.pon("accion", testarudo.js.de_texto(accion))
+    p.pon("en", testarudo.js.de_texto(en))
+    p.pon("dato", testarudo.js.de_texto(dato))
+    p.valor()
+}
+
+test "suena a enviar aunque este escrito de otra manera" {
+    assert suena_a("button \"SIGN-UP\"")
+    assert suena_a("REGÍSTRATE")
+    assert !suena_a("button \"Entrar\"")
+}
