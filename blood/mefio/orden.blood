@@ -1,0 +1,55 @@
+/// `testarudo-blood me-fio "texto"`: dice en la terminal qué tiene de raro un mensaje o un enlace. No sale a
+/// Internet: mira cómo está escrito, y no abre nada ni pregunta a ninguna IA.
+namespace testarudo.mefio
+
+/// Un mensaje no ocupa más que esto; lo que pase no se lee.
+const LO_QUE_CABE: u64 = 1048576
+
+/// Contesta con el número con el que acaba el programa: 1 si no hay que fiarse, 0 si no se ve tan claro.
+pub fn orden(args: Vec<str>) -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { testarudo.js.Fallo, std.sys.IoError } {
+    let idioma = testarudo.idioma.su_idioma(testarudo.idioma.pedido(args))
+    let i = testarudo.idioma.tabla(idioma)
+    let dicho = std.text.join([a.clone() for a in args if !a.starts_with("--")], " ")
+    let mensaje = el_mensaje(testarudo.js.recorta(dicho), idioma)?
+    let r = sin_abrir(testarudo.enganos.Mensajes.new(), testarudo.enganos.Sitios.new(), mensaje, i)?
+    std.sys.Stdio.write_out("${en_texto(r.resultado, i)}\n\n${hasta_donde_llega(idioma)}\n")?
+    if r.que == .No { 1 } else { 0 }
+}
+
+/// Lo que se ha escrito detrás de la orden. Si es un archivo de texto, lo que lleva dentro; y si no hay nada (o un
+/// guion), lo que entre por la tubería: `testarudo-blood me-fio < mensaje.txt`.
+priv fn el_mensaje(dicho: str, idioma: str) -> str
+    needs { std.sys.Fs, std.sys.Stdio } fails { testarudo.js.Fallo, std.sys.IoError } {
+    if dicho.is_empty() || dicho == "-" {
+        // En una terminal no hay nada esperando: se quedaría parado sin decir por qué
+        if dicho.is_empty() && std.sys.Stdio.is_tty(0) { fail testarudo.js.Fallo { mensaje: como_se_usa(idioma) } }
+        return std.sys.Stdio.read_all_bytes(LO_QUE_CABE)?.into_str_lossy()
+    }
+    if es_un(dicho, r"\.(txt|eml|md)$") { return std.sys.Fs.read_regular_bounded(dicho, LO_QUE_CABE)?.into_str_lossy() }
+    if es_un(dicho, r"\.(png|jpe?g|webp)$") { fail testarudo.js.Fallo { mensaje: no_lee_fotos(idioma) } }
+    dicho.clone()
+}
+
+/// Si es un archivo que está en el ordenador y acaba así.
+priv fn es_un(dicho: str, acaba: str) -> bool needs { std.sys.Fs } {
+    testarudo.js.regla(acaba, "i").prueba(dicho) && ((try std.sys.Fs.exists(dicho)).ok() ?? false)
+}
+
+// Estas frases son solo de este programa: por eso no están en en.mjs
+
+priv fn hasta_donde_llega(idioma: str) -> str {
+    if idioma == "en" { return "I only looked at how it is written. I didn't open any link or use the Internet." }
+    "Solo he mirado cómo está escrito. No he abierto ningún enlace ni he usado Internet."
+}
+
+priv fn como_se_usa(idioma: str) -> str {
+    if idioma == "en" { return "Paste the message after the command, in quotes: testarudo-blood me-fio \"Your parcel is on hold...\"" }
+    "Pega el mensaje detrás de la orden, entre comillas: testarudo-blood me-fio \"Su paquete está retenido…\""
+}
+
+priv fn no_lee_fotos(idioma: str) -> str {
+    if idioma == "en" { return "I can't read pictures here. Copy the message and paste it." }
+    "Aquí no sé leer fotos. Copia el mensaje y pégalo."
+}
