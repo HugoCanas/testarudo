@@ -2,6 +2,7 @@
 namespace testarudo.registro
 
 priv fn de_avisame(f: str, a: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Env, std.sys.Fs }
     fails { testarudo.js.MalPedido } {
     match f {
         "avisame.numeroDe" => .Some(decimal_o_nada(testarudo.avisame.numero_de(testarudo.js.texto_en(a, 0)?))),
@@ -39,6 +40,7 @@ priv fn de_avisame(f: str, a: std.json.Value) -> Option<std.json.Value>
             }
             .Some(lo_visto(testarudo.avisame.comprueba(la_regla_de(dato_en(a, 0)), la_hoja(dato_en(a, 1)), antes)))
         },
+        "avisame.vida" => .Some(una_vida(a, "pendientes", "aviso.json")?),
         _ => .None,
     }
 }

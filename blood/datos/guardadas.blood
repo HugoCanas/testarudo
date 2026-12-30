@@ -1,0 +1,72 @@
+/// Las cosas de la persona que se guardan cada una en su carpeta: sus avisos (`pendientes/<id>/aviso.json`)
+/// y sus rutinas (`rutinas/<id>/rutina.json`).
+namespace testarudo.datos
+
+/// Guarda un archivo de una vez: quien lo lea a la vez encuentra lo de antes o lo de ahora, nunca la mitad.
+pub fn guarda_entero(f: str, texto: str, permisos: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    guarda_datos(f, texto, permisos)?
+}
+
+/// Lo mismo, con lo que no es texto.
+pub fn guarda_datos(f: str, datos: [u8], permisos: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let va = std.sys.AtomicFile.create(f, permisos)?
+    try { std.sys.AtomicFile.write_all(va, datos)? } catch {
+        std.sys.IoError { path, kind } => {
+            std.sys.AtomicFile.abort(move va)
+            fail std.sys.IoError { path, kind }
+        },
+    }
+    std.sys.AtomicFile.commit(move va)?
+}
+
+/// Las que hay en `carpeta`, la última primero. La que no se entiende no cuenta.
+pub fn guardadas(carpeta: str, archivo: str) -> Vec<std.json.Value> needs { std.sys.Env, std.sys.Fs } {
+    let l: Vec<std.json.Value> = []
+    for id in hay_en(carpeta) {
+        if lee_datos(une([carpeta.clone(), id.clone(), archivo.clone()])) is .Some(x) && es_cierto(x) { l.push(x) }
+    }
+    let z = testarudo.js.zona_de_aqui()
+    l.sort_by { a, b => compara_fechas(cuando_se_hizo(b, z), cuando_se_hizo(a, z)) }
+    l
+}
+
+priv fn cuando_se_hizo(x: std.json.Value, z: time.TimeZone) -> Option<i64> {
+    testarudo.js.lee_fecha(z, texto_de(x, "hecha")?)
+}
+
+/// Si una de las dos no se sabe, se quedan como están.
+priv fn compara_fechas(a: Option<i64>, b: Option<i64>) -> std.Ordering {
+    let .Some(x) = a else { return .Equal }
+    let .Some(y) = b else { return .Equal }
+    if x < y { .Less } else if x > y { .Greater } else { .Equal }
+}
+
+/// La que tiene ese nombre, si está.
+pub fn la_guardada(carpeta: str, archivo: str, id: str) -> Option<std.json.Value> needs { std.sys.Env, std.sys.Fs } {
+    for x in guardadas(carpeta, archivo) {
+        if texto_de(x, "id") == .Some(id.clone()) { return .Some(x.clone()) }
+    }
+    .None
+}
+
+/// La quita, con todo lo que haya en su carpeta. `false`, si no estaba.
+pub fn quita_guardada(carpeta: str, archivo: str, id: str) -> bool needs { std.sys.Env, std.sys.Fs } {
+    if la_guardada(carpeta, archivo, id) is .None { return false }
+    let _ = try std.sys.Fs.remove_tree(dentro_de(carpeta, id)) // si algo no se deja borrar, se queda
+    true
+}
+
+/// `{ ...v, [clave]: valor }`: si ya estaba, se queda en su sitio.
+pub fn con_campo(v: std.json.Value, clave: str, valor: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    let esta = false
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let es = keys.get(i) == clave
+            if es { esta = true }
+            testarudo.js.pon(mut o, keys.get(i), if es { valor.clone() } else { values.get(i).clone() })
+        }
+    }
+    if !esta { testarudo.js.pon(mut o, clave, valor.clone()) }
+    o.finish()
+}

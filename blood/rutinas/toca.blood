@@ -1,0 +1,64 @@
+/// Cuándo toca otra vez una rutina, y cómo se dice.
+namespace testarudo.rutinas
+
+/// El próximo momento después de `desde`. Va con la hora del ordenador: en marzo y en octubre no se mueve.
+pub fn siguiente(v: Vez, z: time.TimeZone, desde: i64) -> Option<i64> {
+    match v {
+        .Una { momento } => if momento > desde { .Some(momento) } else { .None },
+        .Cada { minutos } => .Some(desde + (minutos * 60000.0).to_i64()),
+        .Dias { hora, dias } => {
+            let hoy = testarudo.js.partes_de(z, desde)
+            let (h, m) = en_numeros(hora)
+            for i in 0..8 {
+                let d = testarudo.js.Partes { dia: hoy.dia + i.to_i64(), hora: h, minuto: m, segundo: 0, ms: 0, ..hoy }
+                let momento = testarudo.js.momento_de(z, d)
+                let semana = testarudo.js.partes_de(z, momento).semana.to_f64()
+                if momento > desde && dias.contains(semana) { return .Some(momento) }
+            }
+            .None
+        },
+    }
+}
+
+const DIAS: [str; 7] = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]
+const LOS_MESES: [str; 12] = [
+    "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre",
+    "diciembre",
+]
+
+/// «lunes, 4 de enero, 8:05»
+pub fn dia_y_hora(momento: i64, z: time.TimeZone) -> str {
+    let p = testarudo.js.partes_de(z, momento)
+    let mes = LOS_MESES[p.mes.to_u64()]
+    "${DIAS[p.semana.to_u64()]}, ${p.dia} de $mes, ${p.hora}:${testarudo.js.con_ceros(p.minuto, 2)}"
+}
+
+const DE_LUNES_A_DOMINGO: [i64; 7] = [1, 2, 3, 4, 5, 6, 0]
+
+/// «cada día a las 8:00», «de lunes a viernes a las 7:45».
+pub fn dice_cuando(v: Vez, z: time.TimeZone) -> str {
+    match v {
+        .Una { momento } => dia_y_hora(momento, z),
+        .Cada { minutos } => {
+            if minutos == 60.0 { return "cada hora" }
+            "cada ${testarudo.js.de_numero(minutos)} minutos"
+        },
+        .Dias { hora, dias } => {
+            let a_las = if hora.starts_with("0") { hora[1..].clone() } else { hora.clone() }
+            // De lunes a domingo, y cada uno una vez
+            let suyos = [d for d in DE_LUNES_A_DOMINGO if dias.contains(d.to_f64())]
+            if suyos.len() == 7 { return "cada día a las $a_las" }
+            if suyos.len() == 5 && !suyos.contains(6) && !suyos.contains(0) {
+                return "de lunes a viernes a las $a_las"
+            }
+            "cada ${en_lista([DIAS[d.to_u64()].clone() for d in suyos])} a las $a_las"
+        },
+    }
+}
+
+/// «lunes, martes y jueves»
+priv fn en_lista(l: Vec<str>) -> str {
+    if l.len() < 2 { return std.text.join(l, "") }
+    let ultimo = l.len() - 1
+    "${std.text.join([x.clone() for x in l.view_of()[..ultimo]], ", ")} y ${l[ultimo]}"
+}

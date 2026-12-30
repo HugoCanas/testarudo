@@ -1,0 +1,155 @@
+/// Las rutinas de la persona, en su carpeta. `mio` es siempre la carpeta de sus cosas.
+namespace testarudo.rutinas
+
+const ARCHIVO: str = "rutina.json"
+const COMO_SIEMPRE: u32 = 0o666
+
+priv fn donde(mio: str) -> str { testarudo.datos.dentro_de(mio, "rutinas") }
+
+/// Las que hay, la última primero.
+pub fn rutinas(mio: str) -> Vec<std.json.Value> needs { std.sys.Env, std.sys.Fs } {
+    testarudo.datos.guardadas(donde(mio), ARCHIVO)
+}
+
+pub fn quita_rutina(mio: str, id: str) -> bool needs { std.sys.Env, std.sys.Fs } {
+    testarudo.datos.quita_guardada(donde(mio), ARCHIVO, id)
+}
+
+priv fn guarda(mio: str, id: str, x: std.json.Value) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let f = testarudo.datos.une([donde(mio), id.clone(), ARCHIVO.clone()])
+    testarudo.datos.guarda_entero(f, testarudo.datos.en_json_bonito(x), COMO_SIEMPRE)?
+}
+
+/// Lo que se pide al apuntar una: `que`, con palabras, o `guia`, lo que ya se le ha enseñado, con sus
+/// `valores`. Si `que` lo ha redactado una IA, `suyo` es lo que de eso había dicho la persona.
+pub struct Pedida {
+    pub que: str,
+    pub suyo: Option<str>,
+    pub guia: Option<str>,
+    pub valores: std.json.Value,
+    pub hora: str,
+    pub dias: Vec<f64>,
+    pub cada: Option<f64>,
+    pub una: Option<str>,
+}
+
+/// La rutina apuntada y lo que se le dice a la persona.
+pub struct Apuntada { pub x: std.json.Value, pub dice: str }
+
+/// Apunta una. `ahora` es cuándo se pide.
+pub fn nueva_rutina(mio: str, p: Pedida, ahora: i64) -> Apuntada
+    needs { std.sys.Env, std.sys.Fs }
+    fails { testarudo.js.Fallo, std.sys.IoError } {
+    let z = testarudo.js.zona_de_aqui()
+    let titulo = titulo_de(p)?
+    let pasada = "Esa hora ya ha pasado."
+    let .Some(vez) = la_vez(p, z)? else { fail testarudo.js.Fallo { mensaje: pasada } }
+    let .Some(toca) = siguiente(vez, z, ahora) else { fail testarudo.js.Fallo { mensaje: pasada } }
+    let id = en_base_36(ahora)
+    let x = la_rutina(p, vez, id, titulo, ahora, toca)
+    testarudo.datos.carpeta_privada(testarudo.datos.dentro_de(donde(mio), id))?
+    guarda(mio, id, x)?
+    let dice = "Hecho: lo haré ${dice_cuando(vez, z)}."
+    if !(vez is .Una { .. }) { dice = "$dice La primera vez, ${dia_y_hora(toca, z)}." }
+    Apuntada { x, dice }
+}
+
+/// Lo que se le ha enseñado tiene su título. Si no hay ni guía ni palabras, no se puede apuntar.
+priv fn titulo_de(p: Pedida) -> std.json.Value needs { std.sys.Fs } fails { testarudo.js.Fallo } {
+    let .Some(guia) = p.guia else {
+        if testarudo.js.recorta(p.que).is_empty() {
+            fail testarudo.js.Fallo {
+                mensaje: "Dime qué hay que hacer: «cada mañana a las 8 mira mi-periodico.com y hazme un resumen».",
+            }
+        }
+        return testarudo.js.indefinido()
+    }
+    let f = testarudo.datos.dentro_de(guia, "guia.json")
+    if !testarudo.datos.existe(f) { fail testarudo.js.Fallo { mensaje: "No encuentro esa guía." } }
+    let .Some(g) = testarudo.datos.lee_datos(f) else { fail testarudo.js.Fallo { mensaje: "No se entiende esa guía." } }
+    testarudo.datos.copia_de(g, "titulo")
+}
+
+/// Cuándo se pide. `.None` es una fecha que no se entiende.
+priv fn la_vez(p: Pedida, z: time.TimeZone) -> Option<Vez> fails { testarudo.js.Fallo } {
+    // Aunque sea para una sola vez, `cada` tiene que estar bien
+    if p.cada is .Some(cada) && !(cada >= 30.0) {
+        fail testarudo.js.Fallo { mensaje: "Como mucho, cada media hora." }
+    }
+    if p.una is .Some(una) {
+        let .Some(momento) = testarudo.js.lee_fecha(z, una) else { return .None }
+        return .Some(.Una { momento })
+    }
+    if p.cada is .Some(cada) {
+        return .Some(.Cada { minutos: testarudo.js.redondea(cada) })
+    }
+    if !testarudo.js.regla(r"^([01]?\d|2[0-3]):[0-5]\d$", "").prueba(p.hora) {
+        fail testarudo.js.Fallo { mensaje: "La hora se escribe así: 08:30." }
+    }
+    let dias: Vec<f64> = []
+    for d in p.dias {
+        if d >= 0.0 && d < 7.0 && !dias.contains(d) { dias.push(d) }
+    }
+    if p.dias.is_empty() { dias = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0] }
+    .Some(.Dias { hora: if p.hora.len() < 5 { "0${p.hora}" } else { p.hora.clone() }, dias })
+}
+
+/// Lo que se guarda, con todo en el mismo orden que en JavaScript.
+priv fn la_rutina(p: Pedida, v: Vez, id: str, titulo: std.json.Value, ahora: i64, toca: i64) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "id", testarudo.js.de_texto(id))
+    testarudo.js.pon(mut o, "que", testarudo.js.de_texto(testarudo.js.recorta(p.que)))
+    if p.suyo is .Some(t) { testarudo.js.pon(mut o, "suyo", testarudo.js.de_texto(t)) }
+    if p.guia is .Some(g) {
+        testarudo.js.pon(mut o, "guia", testarudo.js.de_texto(testarudo.datos.resuelve("/", [g.clone()])))
+        testarudo.js.pon(mut o, "valores", p.valores.clone())
+        testarudo.js.pon(mut o, "titulo", titulo.clone())
+    }
+    match v {
+        .Una { .. } => testarudo.js.pon(mut o, "una", testarudo.datos.o_nada(p.una)),
+        .Cada { minutos } => testarudo.js.pon(mut o, "cada", testarudo.js.de_decimal(minutos)),
+        .Dias { hora, dias } => {
+            testarudo.js.pon(mut o, "hora", testarudo.js.de_texto(hora))
+            testarudo.js.pon(mut o, "dias", testarudo.js.de_lista([testarudo.js.de_decimal(d) for d in dias]))
+        },
+    }
+    testarudo.js.pon(mut o, "hecha", testarudo.js.de_texto(testarudo.js.en_iso(ahora)))
+    testarudo.js.pon(mut o, "activa", testarudo.js.de_logico(true))
+    testarudo.js.pon(mut o, "proxima", std.json.Value.from_i64(toca))
+    o.finish()
+}
+
+const LETRAS: str = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+/// `n.toString(36)`
+priv fn en_base_36(n: i64) -> str {
+    let s = ""
+    let queda = n.to_u64()
+    while queda > 0 {
+        let i = queda % 36
+        s = "${LETRAS[i..i + 1]}$s"
+        queda /= 36
+    }
+    s
+}
+
+/// Lo que ha contado una al hacerla. `estado` es `hecho`, `espera`, `dejado`, `mal` o `sin ia`.
+pub struct Resultado { pub estado: str, pub dice: str, pub foto: Option<Vec<u8>> }
+
+/// Lo guarda con ella, para la próxima vez. Si mientras tanto la han quitado, nada.
+pub fn apunta(mio: str, id: str, r: Resultado, ahora: i64)
+    needs { std.sys.Env, std.sys.Fs }
+    fails { std.sys.IoError } {
+    let .Some(x) = testarudo.datos.la_guardada(donde(mio), ARCHIVO, id) else { return }
+    if r.foto is .Some(foto) {
+        testarudo.datos.guarda_datos(testarudo.datos.une([donde(mio), id.clone(), "foto.jpg"]), foto, COMO_SIEMPRE)?
+    }
+    let dice = r.dice.clone()
+    if testarudo.js.largo(dice) > 8000 { dice = "${testarudo.js.recorta_fin(testarudo.js.corta(dice, 0, 8000))}…" }
+    let u = std.json.object()
+    testarudo.js.pon(mut u, "estado", testarudo.js.de_texto(r.estado))
+    testarudo.js.pon(mut u, "dice", testarudo.js.de_texto(dice))
+    testarudo.js.pon(mut u, "cuando", testarudo.js.de_texto(testarudo.js.en_iso(ahora)))
+    testarudo.js.pon(mut u, "foto", testarudo.js.de_logico(r.foto is .Some(_)))
+    guarda(mio, id, testarudo.datos.con_campo(x, "ultima", u.finish()))?
+}

@@ -14,6 +14,7 @@ pub fn grupo3(f: str, a: std.json.Value) -> Option<std.json.Value>
         "usado" => de_usado(f, a)?,
         "planos" => de_planos(f, a)?,
         "avisame" => de_avisame(f, a)?,
+        "rutinas" => de_rutinas(f, a)?,
         _ => .None,
     }
 }

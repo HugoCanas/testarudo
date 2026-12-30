@@ -1,10 +1,12 @@
 // avisame.mjs contra avisame/. Lo que abre páginas no está: aquí van las cuentas, las frases y lo que se decide con una página ya leída.
 import * as a from '../../avisame.mjs';
 import { TEXTOS } from '../azar.mjs';
+import { vida } from './rutinas.mjs';
 
 /** Un texto cortado por la mitad de un emoji, como queda al guardarlo: con � en vez de media letra. */
 const bien = (v) => (typeof v === 'string' ? v.toWellFormed() : Array.isArray(v) ? v.map(bien) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, bien(x)])) : v);
-export const funciones = { numeroDe: a.numeroDe, precioDe: (h) => bien(a.precioDe(h)), reglaDe: a.reglaDe, deQue: a.deQue, comprueba: async (r, h, mas) => bien(await a.comprueba(r, h, mas)) };
+export const funciones = { numeroDe: a.numeroDe, precioDe: (h) => bien(a.precioDe(h)), reglaDe: a.reglaDe, deQue: a.deQue, comprueba: async (r, h, mas) => bien(await a.comprueba(r, h, mas)),
+  vida: (antes, pasos) => vida('pendientes', 'aviso.json', async ([que, ...x]) => a[que](...x), antes, pasos) };
 
 const FRASES = ['bajen de 50 €', 'baje de 1.299,90 euros', 'cueste menos de 30€', 'cueste 40 € o menos', 'suba de 100 €', 'baje el precio', 'esté más barato', 'vuelva a haber', 'haya stock', 'esté disponible', 'queden entradas', 'haya más de 3 plazas', 'queden menos de 5 huecos', 'baje de 20 grados', 'ponga «Abierto»', 'ponga Abierto', 'pongan la nota', 'ya no ponga Agotado', 'deje de salir "Cerrado"', 'desaparezca el aviso', 'cambie algo', 'haya novedades', 'the price drops below $50', 'it says Open', 'it is back in stock', 'tickets are available', 'there are any seats', 'it no longer says Sold out', 'goes under 1,299.90 USD', 'haya sitio antes del martes', 'cuelguen las notas de historia', 'la web ponga Sí', 'suban de 5.000', 'baje de -3', 'cueste menos que ayer', 'haya hueco para el jueves', 'quede 1 plaza', 'están a la venta', 'restock', 'libra', 'el dólar pase de 1,10', 'haya algo nuevo', 'queden menos de 3 unidades'];
 const DE_QUE = ['las zapatillas Nube', 'la entrada de Rosalía', 'el curso de Inglés B1', 'talla 42', 'Judo', '', 'la nota de Ñoño', 'el iPhone 17 Pro'];
@@ -25,5 +27,6 @@ export function* casos({ elige, entero, uno, texto, varias, letra }, cuantos) {
     yield ['numeroDe', precio()]; yield ['numeroDe', `${letra()}${precio()}`]; yield ['precioDe', { ...(uno() < 0.6 && { suyo: precio() }), precios: varias(entero(0, 3), precio) }];
     const f = frase(); yield ['reglaDe', f]; yield ['deQue', f, a.reglaDe(f)];
     const h = hoja(), base = uno() < 0.6 ? h.lineas.filter(() => uno() < 0.8) : undefined; yield ['comprueba', regla(), h, { ...(base && { base }), ...(uno() < 0.3 && { ruido: ['##:##:##', 'Visitas: #', '#:#:#'] }), ...(uno() < 0.5 && { antes: elige(['Todo sigue igual', '']) }) }];
+    if (i % 20 === 0) { const uno1 = (k) => [`a${k}`, uno() < 0.15 ? elige(['{', 'null', '']) : JSON.stringify({ id: `a${k}`, titulo: elige(DE_QUE), hecha: new Date(Date.UTC(2026, 0, entero(1, 300))).toISOString() })]; yield ['vida', Array.from({ length: entero(0, 5) }, (_, k) => uno1(k)), varias(entero(1, 4), () => elige([['pendientes'], ['olvidalo', elige(['a0', 'a1', 'a2', '..', '', 'no'])]]))]; }
   }
 }

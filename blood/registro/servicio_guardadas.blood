@@ -1,0 +1,81 @@
+/// Lo que se guarda en la carpeta de la persona, avisos y rutinas, usado como lo usa ella: varios pasos
+/// seguidos y al final lo que ha quedado escrito.
+namespace testarudo.registro
+
+/// Los argumentos son lo que hay antes, `[[carpeta, texto], …]`, y los pasos.
+priv fn una_vida(a: std.json.Value, dentro: str, archivo: str) -> std.json.Value
+    needs { std.sys.Env, std.sys.Fs }
+    fails { testarudo.js.MalPedido } {
+    let donde = testarudo.datos.dentro_de(mio(), dentro)
+    let _ = try std.sys.Fs.remove_tree(donde)
+    for x in testarudo.datos.en_lista(dato_en(a, 0)) {
+        let d = testarudo.datos.dentro_de(donde, testarudo.js.texto_en(x, 0)?)
+        let texto = testarudo.js.texto_en(x, 1)?
+        deja_en(d, archivo, texto) catch { e => fail no_se_puede(e) }
+    }
+    let salen: Vec<std.json.Value> = []
+    for paso in testarudo.datos.en_lista(dato_en(a, 1)) {
+        salen.push(un_paso(paso) catch {
+            testarudo.js.Fallo { mensaje } => testarudo.js.de_textos(["fallo", mensaje]),
+            testarudo.js.MalPedido { que } => fail testarudo.js.MalPedido { que },
+            std.sys.IoError { path, kind } => fail no_se_puede(std.sys.IoError { path, kind }),
+        })
+    }
+    for id in testarudo.datos.hay_en(donde) {
+        let f = testarudo.datos.une([donde.clone(), id.clone(), archivo.clone()])
+        salen.push(testarudo.js.de_lista([testarudo.js.de_texto(id), testarudo.datos.o_nada(testarudo.datos.lee_texto(f))]))
+    }
+    let _ = try std.sys.Fs.remove_tree(donde)
+    testarudo.js.de_lista(move salen)
+}
+
+priv fn deja_en(d: str, archivo: str, texto: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    testarudo.datos.carpeta_privada(d)?
+    testarudo.datos.guarda_entero(testarudo.datos.dentro_de(d, archivo), texto, 0o600)?
+}
+
+/// Un paso es `[qué, …]`.
+priv fn un_paso(p: std.json.Value) -> std.json.Value
+    needs { std.sys.Env, std.sys.Fs }
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido, std.sys.IoError } {
+    let que = testarudo.js.texto_en(p, 0)?
+    match que {
+        "pendientes" => testarudo.js.de_lista(testarudo.avisame.pendientes(mio())),
+        "olvidalo" => testarudo.js.de_logico(testarudo.avisame.olvidalo(mio(), testarudo.js.texto_en(p, 1)?)),
+        "rutinas" => testarudo.js.de_lista(testarudo.rutinas.rutinas(mio())),
+        "quitaRutina" => testarudo.js.de_logico(testarudo.rutinas.quita_rutina(mio(), testarudo.js.texto_en(p, 1)?)),
+        "nuevaRutina" => {
+            let r = testarudo.rutinas.nueva_rutina(mio(), la_pedida(dato_en(p, 2)), testarudo.js.entero_en(p, 1)?)?
+            testarudo.js.de_lista([r.x.clone(), testarudo.js.de_texto(r.dice)])
+        },
+        "apunta" => {
+            let v = dato_en(p, 3)
+            let r = testarudo.rutinas.Resultado {
+                estado: testarudo.datos.texto_de(v, "estado") ?? "",
+                dice: testarudo.datos.texto_de(v, "dice") ?? "",
+                foto: .None,
+            }
+            testarudo.rutinas.apunta(mio(), testarudo.js.texto_en(p, 2)?, r, testarudo.js.entero_en(p, 1)?)?
+            testarudo.js.indefinido()
+        },
+        _ => fail testarudo.js.MalPedido { que: "no sé hacer «$que»" },
+    }
+}
+
+/// En JavaScript, `cada: 0` y `una: ''` son como no decirlos.
+priv fn la_pedida(v: std.json.Value) -> testarudo.rutinas.Pedida {
+    let cada = testarudo.datos.numero_de(v, "cada")
+    if cada == .Some(0.0) { cada = .None }
+    let una = testarudo.datos.texto_de(v, "una")
+    if una == .Some("") { una = .None }
+    testarudo.rutinas.Pedida {
+        que: testarudo.datos.texto_de(v, "que") ?? "",
+        suyo: testarudo.datos.texto_de(v, "suyo"),
+        guia: testarudo.datos.texto_de(v, "guia"),
+        valores: testarudo.datos.copia_de(v, "valores"),
+        hora: testarudo.datos.texto_de(v, "hora") ?? "",
+        dias: [x.as_f64() ?? -1.0 for x in testarudo.datos.lista_de(v, "dias")],
+        cada,
+        una,
+    }
+}
