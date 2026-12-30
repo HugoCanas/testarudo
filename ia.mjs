@@ -45,10 +45,13 @@ async function modelosDe(ia, tope = 1500) {
   for (let i = 0; r?.estado === 503 && /load/i.test(r.texto) && i < 90; i++) { if (!i) console.log(di`Hay una IA encendiéndose en ${new URL(ia.url).host}: la espero.`); await new Promise((ok) => { setTimeout(ok, 2000); }); r = await mira(); } // acaba de abrirse y aún está cargando
   const l = r && enJSON(r); if (!Array.isArray(l?.data)) return undefined;
   const p = /^http:/.test(ia.url) ? await da('/props') : undefined; // llama.cpp dice cuánto le cabe y si ve fotos
-  return { modelos: l.data.filter((m) => !NO_HABLA.test(m.id)).map((m) => ({ id: m.id, encendido: !!p, ojos: p?.modalities?.vision, cabe: p?.default_generation_settings?.n_ctx })) };
+  return { modelos: l.data.filter((m) => !NO_HABLA.test(m.id)).map((m) => ({ id: m.id, encendido: !!p, ojos: p?.modalities?.vision, cabe: p?.default_generation_settings?.n_ctx, ...(m.meta?.size && { pesa: m.meta.size }) })) };
 }
 /** El mejor para esto de los que haya: el que ya está encendido, el que sabe usar herramientas, el que ve fotos y, a igualdad, el más grande de los que caben con holgura. Si no cabe ninguno, el más pequeño. */
 export const elige = (l, tope = totalmem() * 0.6) => { const cabe = (m) => (m.pesa ?? 0) <= tope; return l.toSorted((a, b) => (b.manos !== false) - (a.manos !== false) || cabe(b) - cabe(a) || !!b.encendido - !!a.encendido || !!b.ojos - !!a.ojos || ((b.pesa ?? 0) - (a.pesa ?? 0)) * (cabe(a) ? 1 : -1))[0]; };
+
+/** Si es de las pequeñas, que con «encuentra lo que falla» se pierden y hay que llevarlas de la mano: hasta 10.000 millones de parámetros, que es lo que quiere decir el 4b de su nombre, o unos 7 GB. Si no se sabe, no. */
+export const pequena = ({ modelo = '', pesa, casa }) => { const n = Math.max(0, ...[...modelo.matchAll(/(?<![\w.])e?(\d+(?:[.,]\d+)?)b(?![a-z\d])/gi)].map(([, x]) => Number(x.replace(',', '.')))); return !!casa && (n ? n <= 10 : pesa ? pesa < 7e9 : false); };
 
 const SUYA = join(homedir(), '.testarudo.json'), leeSuya = (f = SUYA) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return {}; } };
 /** La que eligió la persona con «testarudo ia MODELO». */
@@ -222,6 +225,8 @@ export async function encarga(ia, texto, turnos, { registro, herramientas, usa, 
   avisa(''); return { salida: corte ? 1 : 0, registro, tiempo, dice, medias, corte };
 }
 
+/** Si a esta IA se le puede dar una foto. La que no se sabe, se prueba. */
+export const veFotos = (ia) => !!ia && !ia.sinOjos && ia.ojos !== false;
 /** Un examen corto: si sabe pedir una herramienta bien y si ve lo que hay en una foto. */
 export async function examina(ia, { trae, foto } = {}) {
   const herramientas = [{ name: 'usar', description: di`Hace esos pasos en la web, en orden.`, inputSchema: { type: 'object', required: ['pasos'], properties: { pasos: { type: 'array', items: { type: 'object', required: ['accion'], properties: { accion: { type: 'string', enum: ['pulsa', 'escribe'] }, en: { type: 'string' }, texto: { type: 'string' } } } } } } }], desde = Date.now();

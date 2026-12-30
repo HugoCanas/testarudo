@@ -1,6 +1,5 @@
 // Los formularios: rellena cada uno como lo haría una persona, lo envía sin dejar que salga nada del navegador y dice si lo que se escribe llega a algún sitio.
 import { conQue, ENVIA, losQueHay } from './casillas.mjs';
-import { di } from './idioma.mjs';
 import { corta, distinta } from './pantalla.mjs';
 
 export { conQue, ENVIA, losQueHay };
@@ -25,11 +24,11 @@ export async function rellena(p, f) {
 }
 
 /** Lo que se cuenta de cada uno, si no va bien. */
-export const DICHO = {
+export const DICHO = (di) => ({
   nada: (r, b) => (r.consola ? di`al pulsar «${b}» no pasa nada: lo escrito sale en la consola del navegador y ahí se queda` : di`al pulsar «${b}» no pasa nada: ni cambia la página ni sale ningún dato`), vacia: (r, b) => di`al pulsar «${b}» se borra lo escrito, pero no sale ningún dato`,
   recarga: (r, b) => (r.aLaVista ? di`al pulsar «${b}» solo se vuelve a cargar la página y lo escrito se pierde, y se queda a la vista en la dirección` : di`al pulsar «${b}» solo se vuelve a cargar la página y lo escrito se pierde`), mentira: (r) => (r.guardado ? di`dice «${r.dice}», pero no sale del navegador de quien lo escribe` : di`dice «${r.dice}», pero no ha salido ningún dato`),
   ejemplo: (r) => di`se envía a una dirección de ejemplo, sin cambiar: ${corta(r.a.replace(/^https?:\/\//, ''), 90)}`, noexiste: (r) => di`se envía a ${new URL(r.a).pathname}, que no existe`,
-};
+});
 
 const MIRONES = /\/_vercel\/|plausible|umami|matomo|posthog|sentry|\/cdn-cgi\/|\/collect\b|\/rum\b/i; // los que cuentan visitas no son a quien se le escribe
 /** Rellena ese formulario de una página recién abierta, lo envía y dice qué ha pasado. Desde que se empieza a escribir no sale nada del navegador: se apunta a dónde iba y se para. `cuenta` dice si esa dirección es de las que siguen a la gente. */

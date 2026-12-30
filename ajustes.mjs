@@ -18,6 +18,7 @@ export const AJUSTES = {
   pdf: 'C:/Program Files/Git/mingw64/bin/pdftotext.exe',
   android: join(CASA, 'Android', 'Sdk'), java: 'C:\\Program Files\\Android\\Android Studio\\jbr\\bin',
   modulos: 'D:\\IA\\tareas\\reparto\\node_modules', // los de un proyecto de Vite con sus pruebas: solo hacen falta para probar Testarudo
+  carpeta: undefined, // dónde dejar lo que se hace. Lo pone windows/instala.ps1: en lo instalado no puede ser al lado del programa, que se cambia entero al ponerlo al día
   ...(existsSync(suyos) ? JSON.parse(readFileSync(suyos, 'utf8')) : {}),
 };
 const AQUI = fileURLToPath(new URL('node_modules', import.meta.url));
@@ -29,13 +30,14 @@ export const pide = createRequire(existsSync(AJUSTES.navegador) ? AJUSTES.navega
 const comoSeBaja = (que) => `npx -y playwright@${pide('playwright/package.json').version} install ${que}`, sinNinguno = () => di`No encuentro ningún navegador. Con esto se baja uno (150 MB): ${comoSeBaja('chromium')}`;
 
 export const PASO = process.env.HTTPS_PROXY || process.env.https_proxy; // en algunas empresas se sale a Internet por ahí. Lo de este ordenador no: el <-loopback> va el primero porque manda la última regla, y si falta lo pone Playwright al final
+const AQUI_MISMO = '<-loopback>,localhost,localhost.,*.localhost,*.localhost.,0.0.0.0,127.0.0.1,127.0.0.0/8,[::1],[::]'; // lo mismo que deCasa, en juzga.mjs. Lo que Playwright pide sin navegador no entiende el /8, y por eso va también el 127.0.0.1
 const NAVEGADORES = [undefined, 'chrome', 'msedge']; // el de Playwright y, si no está, el Chrome o el Edge que ya tenga el ordenador
 let vale;
 /** Abre un navegador sin ventana. Así se puede usar en un ordenador en el que no se ha bajado nada más. */
 export async function lanza(opciones = {}) {
   const { chromium } = pide('playwright');
   for (const channel of vale ?? NAVEGADORES) {
-    try { const n = await chromium.launch({ ...(PASO && { proxy: { server: PASO, bypass: '<-loopback>,localhost,127.0.0.1,[::1]' } }), ...opciones, channel }); vale = [channel]; return n; }
+    try { const n = await chromium.launch({ ...(PASO && { proxy: { server: PASO, bypass: AQUI_MISMO } }), ...opciones, channel }); vale = [channel]; return n; }
     catch (e) { if (!/Executable doesn't exist|is not found at|not supported on/.test(e.message)) throw e; }
   }
   throw new Error(sinNinguno());
@@ -43,7 +45,7 @@ export async function lanza(opciones = {}) {
 /** Para abrir algo de lo que uno no se fía: con la caja de seguridad del navegador puesta, que Playwright quita si no se le dice, y antes con el Chrome o el Edge del ordenador, que se ponen al día solos. Si no se puede encerrar, no se abre: `sinCaja` es para los ordenadores de usar y tirar, como los de GitHub. */
 export async function lanzaEncerrado(opciones = {}, sinCaja = !!process.env.TESTARUDO_SIN_CAJA) {
   if (sinCaja) return lanza(opciones); const { chromium } = pide('playwright'); let porque;
-  for (const channel of [...NAVEGADORES.slice(1), undefined]) try { return await chromium.launch({ ...(PASO && { proxy: { server: PASO, bypass: '<-loopback>,localhost,127.0.0.1,[::1]' } }), ...opciones, channel, chromiumSandbox: true }); } catch (e) { if (!/Executable doesn't exist|is not found at|not supported on|sandbox/i.test(e.message)) throw e; if (/sandbox/i.test(e.message)) porque = e; }
+  for (const channel of [...NAVEGADORES.slice(1), undefined]) try { return await chromium.launch({ ...(PASO && { proxy: { server: PASO, bypass: AQUI_MISMO } }), ...opciones, channel, chromiumSandbox: true }); } catch (e) { if (!/Executable doesn't exist|is not found at|not supported on|sandbox/i.test(e.message)) throw e; if (/sandbox/i.test(e.message)) porque = e; }
   throw Object.assign(new Error(porque ? di`El navegador de este ordenador no se puede encerrar, y así no abro algo de lo que no te fías.` : sinNinguno()), { sinNavegador: true });
 }
 /** Para las webs de fuera: encerrado y con el navegador al día. Donde no se puede encerrar, como en un contenedor, se abre como siempre: son webs que ha dicho la persona. */
@@ -53,8 +55,8 @@ const DE_AQUI = dirname(fileURLToPath(import.meta.url));
 /** Una carpeta en la que tenga sentido dejar algo: no la raíz del disco ni las de Windows, que es donde arrancan a veces los programas que abre otro. */
 const sirve = (d) => { try { accessSync(d, constants.W_OK); return parse(d).root !== d && !/[\\/]Windows([\\/]|$)/i.test(d); } catch { return false; } };
 const CARPETA = process.env.TESTARUDO_CARPETA ?? process.argv.find((x) => x.startsWith('--carpeta='))?.slice(10);
-/** Dónde se deja lo que se hace: aquí mismo o, si se ha abierto con npx, en una carpeta «testarudo» donde esté la persona. */
-export const SUYO = CARPETA ?? (/[\\/]node_modules[\\/]/.test(DE_AQUI) ? join(sirve(process.cwd()) ? process.cwd() : homedir(), 'testarudo') : DE_AQUI);
+/** Dónde se deja lo que se hace: aquí mismo, donde diga ajustes.json o, si se ha abierto con npx, en una carpeta «testarudo» donde esté la persona. */
+export const SUYO = CARPETA ?? AJUSTES.carpeta ?? (/[\\/]node_modules[\\/]/.test(DE_AQUI) ? join(sirve(process.cwd()) ? process.cwd() : homedir(), 'testarudo') : DE_AQUI);
 /** La carpeta de esa clase de cosas (vistazos, guias…). Si está dentro de un proyecto de la persona, su Git no la ve. */
 export const guardaEn = (clase, suyo = SUYO) => { if (suyo !== DE_AQUI && !existsSync(join(suyo, '.gitignore'))) { mkdirSync(suyo, { recursive: true }); writeFileSync(join(suyo, '.gitignore'), '*\n'); } return join(suyo, clase); };
 /** Donde se queda lo que es de la persona (sus datos, las webs en las que ha entrado): en su sitio de cada sistema, nunca dentro de un proyecto. TESTARUDO_MIO es para lo que abre la página, que guarda lo que hace en otro sitio pero usa los mismos datos. */

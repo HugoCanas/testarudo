@@ -65,6 +65,10 @@ número al final:
 
     node testarudo.mjs D:\IA\tareas\celdas D:\IA\tareas\reparto 3
 
+**Si la IA de tu ordenador es pequeña** (hasta unos 10.000 millones de parámetros, como `qwen3.5:4b`), la primera vuelta la lleva el programa: rellena, añade,
+quita, recarga y hace las cuentas él, y a la IA solo le hace preguntas cortas. El informe dice también lo que va bien. Si no pides más vueltas, acaba ahí. Con `--libre`
+la IA va por su cuenta, como siempre, y con `--guiada` se guía también a una grande.
+
 **Se puede parar cuando quieras**, para jugar o porque te vas. Guarda por dónde va en cada paso, y otro día sigue con la misma copia, los fallos que llevaba y las
 vueltas que faltaban: en el Taller, «Seguir por donde iba», y desde la terminal, `node testarudo.mjs CARPETA --sigue`. De la vuelta que estaba a medias se pierde lo que
 Hermes estuviera pensando, no lo que ya había apuntado.

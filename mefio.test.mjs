@@ -106,6 +106,15 @@ test('Con una IA: lee la foto de un mensaje, ve de quién es un logotipo, y nunc
   try { const w = 'http://entrega-77.top/', [sin, vista, inventa] = await Promise.all([mefio(w, con([], { nav, abre: true, buscaIa: undefined })), mefio(w, con([{ nombre: 'Correos' }], { nav, abre: true })), mefio(w, con([{ nombre: 'Panadería Loli' }], { nav, abre: true }))]); assert.deepEqual([sin.que, vista.que, inventa.que], ['ojo', 'no', 'ojo']); assert.match(enTexto(vista), /se presenta como Correos, pero la dirección es entrega-77\.top/); } finally { await nav.close(); s.closeAllConnections(); s.close(); }
 });
 
+test('De una foto solo se cuenta lo que se ha leído: si no se ve o no se lee, se dice', async () => {
+  const con = (contesta, mas) => { const ia = { url: 'http://localhost/v1', modelo: 'x', casa: true, memoria: 8000 }; return { abre: false, foto: Buffer.from('foto'), destino: join(D, `foto-${Math.random()}`), edad: async () => undefined, buscaIa: async () => ia, trae: async (_, b) => contesta(JSON.stringify(b).includes('image_url')), ...mas }; }, dice = (x) => ({ estado: 200, texto: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(x) } }] }) });
+  // No sabía si veía fotos. Al dársela dice que no, y lo que conteste después sin verla se lo inventa
+  const ciega = (conFoto) => (conFoto ? { estado: 400, texto: 'this model does not support image input' } : dice({ texto: 'Ha ganado un premio' })); await assert.rejects(mefio('', con(ciega)), /una IA que vea/);
+  await assert.rejects(mefio('', con(() => dice({ texto: '' }))), /No consigo leer nada en la foto/);
+  // Si además se ha escrito algo, cuentan las dos cosas, y si no la ve, por lo menos lo escrito
+  const T = 'Correos: su paquete está retenido, pague 1,99 €'; assert.equal((await mefio(T, con(() => dice({ texto: 'Entre en https://correos-envio.top/p' })))).texto, `${T}\nEntre en https://correos-envio.top/p`); assert.equal((await mefio(T, con(ciega))).texto, T);
+});
+
 test('Desde la terminal, sin abrir nada', async () => {
   const [codigo, dice] = await new Promise((ok) => { execFile(process.execPath, [fileURLToPath(new URL('mefio.mjs', import.meta.url)), '--sin-abrir', '--sin-ia', 'Correos: su paquete está retenido. Pague 1,99 € en https://correos-envio.top/p'], { env: { ...process.env, TESTARUDO_CARPETA: D } }, (e, t) => ok([e?.code ?? 0, t])); });
   assert.equal(codigo, 1); assert.match(dice, /NO TE FÍES[^]*correos-envio\.top no es suya[^]*017/);

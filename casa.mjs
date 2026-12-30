@@ -1,5 +1,6 @@
 // La página de Testarudo: escribes lo que necesitas con tus palabras y lo hace. Lo sencillo lo entiende sin IA; para lo demás usa la que haya en el ordenador, o la que trae el navegador.
-// node casa.mjs [--sin-abrir]
+// node casa.mjs [--sin-abrir]     con --sin-ventana, que es como lo abre su icono en Windows, si no puede abrirse lo cuenta en un archivo de texto
+// node casa.mjs --cierra          cierra el que esté abierto
 import { spawn } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { setTimeout as pausa } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { abreFuera, aparte, mata, MIO, SUYO, tira } from './ajustes.mjs';
+import { abreFuera, AJUSTES, aparte, mata, MIO, SUYO, tira } from './ajustes.mjs';
 import { notifica, olvidalo, pasada, pendientes } from './avisame.mjs';
 import { DATOS, guardaDatos, misDatos, olvida, recordadas, traeLoViejo } from './cuentas.mjs';
 import { deCasa, direccionDe } from './direcciones.mjs';
@@ -22,10 +23,11 @@ import { trazo } from './qr.mjs';
 import { pon as ponReloj, puesto, quita as quitaReloj } from './reloj.mjs';
 import { apunta, diceCuando, hazla, quitaRutina, rutinas, tanda } from './rutinas.mjs';
 import { entrada, esMia, firma, llaveDe, servidor } from './servidor.mjs';
+import { ES_WINDOWS } from './ventanas.mjs';
 import { vista } from './vistas.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url)), PUERTO = 5330;
-const json = (f) => readFile(f, 'utf8').then(JSON.parse).catch(() => undefined);
+const enHtml = (t) => t.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`), json = (f) => readFile(f, 'utf8').then(JSON.parse).catch(() => undefined);
 /** Lo que se puede pedir desde la página: qué programa se abre y con qué. */
 export const TRABAJOS = { mira: ({ donde }) => ['vistazo.mjs', donde], ensena: ({ donde, titulo }) => ['ensena.mjs', donde, ...(titulo ? [`--titulo=${titulo}`] : [])], repite: ({ hecho }) => ['repite.mjs', hecho.carpeta], aldia: ({ hecho }) => ['repite.mjs', hecho.carpeta, '--al-dia'],
   boton: ({ donde, correo }) => ['boton.mjs', donde, '--pon', ...(correo ? [`--correo=${correo}`] : [])], fallo: ({ aviso, donde }) => ['fallo.mjs', aviso, ...(donde ? [`--donde=${donde}`] : [])], refallo: ({ hecho }) => ['fallo.mjs', hecho.carpeta],
@@ -49,10 +51,11 @@ const TIPOS = { '.html': 'text/html; charset=utf-8', '.jpg': 'image/jpeg', '.png
 /** La IA que trae el navegador (la de Chrome o la de Edge): la que piensa es la página, y aquí solo se le pasa la conversación. Es pequeña y no sabe pedir herramientas, así que se le explican. */
 const DEL_NAVEGADOR = (trae) => ({ trae, nombre: di`la IA de tu navegador`, modelo: 'navegador', url: 'http://localhost/navegador', casa: true, sinManos: true, sinOjos: true, memoria: 6000 });
 /** Abre la página. Lo demás se puede cambiar para probarla. */
-export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, papelera = join(suyo, 'papelera'), ias = lasQueHay, encarga = haz, buscaIa = buscaIA, bolsa = () => maletin({ quien: () => 'Testarudo', conVista: () => true, ia: buscaIa, enCasa: true }), cadaCuanto = 60000, avisale = notifica, reloj: suReloj = { pon: ponReloj, quita: quitaReloj, puesto } } = {}) {
+export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, papelera = join(suyo, 'papelera'), ias = lasQueHay, encarga = haz, buscaIa = buscaIA, bolsa = () => maletin({ quien: () => 'Testarudo', conVista: () => true, ia: buscaIa, enCasa: true }), cadaCuanto = 60000, alCerrar = () => {}, avisale = notifica, reloj: suReloj = { pon: ponReloj, quita: quitaReloj, puesto }, enWindows = ES_WINDOWS } = {}) {
   try { traeLoViejo(join(suyo, 'mio')); } catch (e) { console.log(e.message); }
   const cola = []; let n = 0, lista = await hechos(suyo), falloMovil;
-  const html = (await readFile(join(AQUI, 'casa.html'), 'utf8')).replace(/\{\{(.+?)\}\}/g, (_, t) => di(t)).replace('/*DI*/', () => `const LENGUA = '${LENGUA}', di = (${traductor})(${JSON.stringify(FRASES).replaceAll('<', '\\u003c')});`).replace('lang="es"', `lang="${IDIOMA}"`);
+  const pieza = (await readFile(join(AQUI, 'casa.html'), 'utf8')).replace(/npx -y github:\S+ mcp|"npx", "args": \["-y", "github:[^"]+", "mcp"\]/g, (t) => (!AJUSTES.carpeta ? t : t[0] === '"' ? enHtml(`${JSON.stringify(process.execPath)}, "args": [${JSON.stringify(join(AQUI, 'entra.mjs'))}, "mcp"]`) : enHtml(`"${process.execPath}" "${join(AQUI, 'entra.mjs')}" mcp`))); // el que está instalado no necesita bajarse otro
+  const html = pieza.replace(/\{\{(.+?)\}\}/g, (_, t) => di(t)).replace('/*DI*/', () => `const LENGUA = '${LENGUA}', EN_WINDOWS = ${enWindows}, di = (${traductor})(${JSON.stringify(FRASES).replaceAll('<', '\\u003c')});`).replace('lang="es"', `lang="${IDIOMA}"`);
   /** Un encargo que se ha parado: qué va a hacer, con qué, y la foto. */
   const parado = ({ n, r }) => r && !['hecho', 'dejado'].includes(r.estado) ? { estado: r.estado, dice: r.dice, foto: r.ruta && `encargo/${n}/${basename(r.ruta)}`, pide: r.pide, hay: r.hay, controles: r.controles, cual: r.dato?.nombre } : undefined;
   const cuenta = ({ h, r, senal, sobra, alParar, ...t }) => ({ ...t, dice: t.dice.trimEnd().split('\n').filter(Boolean).slice(-6), parado: parado({ n: t.n, r }) }), estado = () => ({ movil: { puesto: !!elMovil(), visto: !!elMovil()?.visto, pide: !!elMovil()?.pide, mal: falloMovil }, charla: { turnos, va: !!turnos.at(-1)?.va, piensa: preguntas[0] && { id: preguntas[0].id, mensajes: preguntas[0].mensajes, forma: preguntas[0].forma } }, cola: cola.map(cuenta), rutinas: rutinas().map((x) => ({ id: x.id, nombre: x.titulo ?? x.que, cuando: diceCuando(x), activa: x.activa, proxima: x.proxima, ultima: x.ultima, haciendo: haciendo.has(x.id), fallo: fallos.get(x.id) })), espera: { siempre, l: pendientes().map(({ id, titulo, cuando, donde, guia, cada, activa, vio, miro, mal: no, avisado, veces, sirve }) => ({ id, titulo, cuando, donde, cada, activa, vio, miro, mal: no, avisado, sirve, antes: veces.map((x) => x.v).filter((v, i, t) => v !== undefined && v !== t[i - 1]).slice(-4), mirando: mirando.has(id), fallo: fallos.get(id), guia: guia && lista.find((x) => x.carpeta === guia && x.haz)?.id })) }, hechos: lista.map(({ carpeta, deGuia, ...x }) => ({ ...x, ...(x.encargo && { id2: lista.find((y) => y.guia && y.carpeta === deGuia)?.id }) })) });
@@ -79,7 +82,7 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
   // Las rutinas, a su hora. Las que son una guía van a la cola, con su «¿lo hago?»: aquí sí hay quien conteste
   const haciendo = new Set(), hazYa = (cual) => { const van = rutinas().filter((x) => (cual ? x.id === cual : x.activa && x.proxima <= Date.now())); if (!van.length) return undefined; for (const x of van) fallos.delete(x.id); return tanda({ cual, ia: buscaIa, avisale: avisaYa, enlace: () => `http://127.0.0.1:${s.address()?.port}/#rutinas`, haga: async (x, mas) => { haciendo.add(x.id); try { const h = x.guia && lista.find((y) => y.carpeta === x.guia && y.haz); let ya; return await (h ? new Promise((ok) => { empiezaEncargo(h, x.valores ?? {}, false, undefined, (r) => { if (ya) apunta(x.id, r).catch(() => {}); ya = true; ok(r); }); }) : hazla(x, mas)); } finally { haciendo.delete(x.id); } } }).catch((e) => { console.log(e.message); if (cual) fallos.set(cual, e.message); }).finally(() => haciendo.delete(cual)); };
   let tocando; const tic = setInterval(async () => { if (tocando || mirando.size || turnos.at(-1)?.va) return; tocando = true; await miraYa(); await hazYa(); tocando = false; }, cadaCuanto); let siempre = await suReloj.puesto().catch(() => false); if (siempre) suReloj.pon().catch(() => {}); // por si ha cambiado de sitio
-  const turnos = []; let habla, corta, cuantas = 0, delNavegador = false;
+  const turnos = [], fotos = new Map(); let habla, corta, cuantas = 0, delNavegador = false;
   const sale = ({ dice, hace, mal: no, vista: v, falta, duda, texto }) => {
     const t = turnos.at(-1); if (!t) return; if (hace) { t.hace = hace; return; } const u = t.partes.at(-1);
     if (v && u?.vista?.estado === 'va' && v.vista === 'encargo') Object.assign(u, { vista: v, v: u.v + 1 }); // los pasos en una misma web se ven en el mismo sitio, según van pasando
@@ -113,7 +116,8 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
       if (ruta === '/') return r.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "frame-ancestors 'none'" }).end(html);
       if (ruta === '/estado') return da(estado());
       if (ruta === '/vista') return r.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; sandbox allow-scripts" }).end(vista()); // enseña cosas de otras webs: va aparte, sin poder tocar esta página
-      if (ruta === '/ias') { const l = await ias(), todos = l.flatMap((x) => x.modelos.map((m) => ({ ...m, de: x.nombre }))), mejor = elegida().modelo ?? elige(todos)?.id; return da({ modelos: todos.map((m) => ({ id: m.id, de: m.de, manos: m.manos !== false })), mejor, fuera: !!elegida().url && !deCasa(elegida().url) && new URL(elegida().url).host }); }
+      if (ruta === '/ias') { const l = await ias(), todos = l.flatMap((x) => x.modelos.map((m) => ({ ...m, de: x.nombre }))), mejor = elegida().modelo ?? elige(todos)?.id; return da({ modelos: todos.map((m) => ({ id: m.id, de: m.de, manos: m.manos !== false, ojos: m.ojos })), mejor, fuera: !!elegida().url && !deCasa(elegida().url) && new URL(elegida().url).host }); }
+      const [, deTurno] = /^\/foto\/(\d+)$/.exec(ruta) ?? []; if (deTurno) { const b = fotos.get(Number(deTurno)); return b ? r.writeHead(200, { 'content-type': b[0] === 0xff ? 'image/jpeg' : 'image/png', 'cache-control': 'no-store' }).end(b) : r.writeHead(404).end(); }
       if (ruta === '/campos') { // lo que se puede cambiar de una guía, para preguntarlo
         const x = lista.find((y) => y.id === new URL(q.url, 'http://x').searchParams.get('id') && y.haz), g = x && (await json(join(x.carpeta, 'guia.json'))); if (!g) return mal(di`Eso ya no está.`); const { l, paran, entrar } = pasosDe(g), hay = misDatos();
         return da({ titulo: g.titulo, para: paran.size ? queHaria(l[Math.min(...paran)]) : '', entra: entrar.hasta >= 0, campos: parametros(g).filter((y) => !y.entra).map(({ clave, nombre, dice, vale, opciones, fecha, archivo, dato }) => ({ clave, nombre: dato || !nombre ? DATOS[dato] ?? nombre : nombre, dice, vale, opciones, fecha, archivo, dato, guardado: !!(dato && hay[dato]) })) });
@@ -131,8 +135,10 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
     let a; try { a = JSON.parse(Buffer.concat(trozos).toString() || '{}'); } catch { return mal('?'); }
     const hecho = lista.find((x) => x.id === a.id);
     if (ruta === '/pide') {
-      const texto = String(a.texto ?? '').trim().slice(0, 20000); if (!texto) return mal(di`Escribe primero qué necesitas.`); if (turnos.at(-1)?.va) return mal(di`Todavía estoy con lo de antes. Espera a que acabe, o páralo.`);
-      delNavegador = a.navegador === true; const t = { n: ++cuantas, yo: texto, partes: [] }; turnos.push(t); enTurno(t, (senal) => conversa().c.pide(texto, senal));
+      const texto = String(a.texto ?? '').trim().slice(0, 20000), foto = typeof a.foto === 'string' ? Buffer.from(a.foto.slice(0, 11e6), 'base64') : undefined;
+      if (foto?.length > 8e6) return mal(di`Esa foto es demasiado grande.`); if (foto && !/^(ffd8ff|89504e47)/.test(foto.toString('hex', 0, 4))) return mal(di`No puedo abrir eso como una foto. Prueba con una captura de pantalla, o con un JPG o un PNG.`);
+      if (!texto) return mal(foto ? di`Escribe qué quieres saber de la foto.` : di`Escribe primero qué necesitas.`); if (turnos.at(-1)?.va) return mal(di`Todavía estoy con lo de antes. Espera a que acabe, o páralo.`);
+      delNavegador = a.navegador === true; const t = { n: ++cuantas, yo: texto, partes: [], foto: !!foto }; if (foto) fotos.set(t.n, foto); turnos.push(t); enTurno(t, (senal) => conversa().c.pide(texto, senal, undefined, undefined, foto)); // la foto solo está en la memoria, hasta que se empieza otra cosa
     } else if (ruta === '/usa') { // lo que piden las pantallas de la conversación: sus fotos, y lo que ha contestado la persona
       if (!habla || !['ve', 'contesta'].includes(a.name)) return mal('?'); const x = a.arguments ?? {};
       if (a.name === 've') return da(await habla.m.tools.find((t) => t.name === 've').haz(x).then(arma, (e) => arma({ mal: true, texto: e.message })));
@@ -140,7 +146,7 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
       return da({ ...arma(h), v: p?.v });
     } else if (ruta === '/pensado') { const [piensa] = preguntas; if (piensa?.id === a.id) { if (typeof a.texto === 'string') piensa.ok({ estado: 200, texto: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: a.texto } }] }) }); else piensa.no(new Error(`${di`la IA de tu navegador`}: ${String(a.mal ?? '?').slice(0, 300)}`)); } }
     else if (ruta === '/calla') corta?.abort();
-    else if (ruta === '/nueva') { corta?.abort(); turnos.length = 0; habla?.c.nueva(); }
+    else if (ruta === '/nueva') { corta?.abort(); turnos.length = 0; fotos.clear(); habla?.c.nueva(); }
     else if (ruta === '/ia') prefiere(String(a.modelo ?? ''), (await ias()).find((x) => x.modelos.some((m) => m.id === a.modelo))?.url);
     else if (ruta === '/haz') {
       if (!Object.hasOwn(trabajos, a.que)) return mal('?');
@@ -185,17 +191,20 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
     else if (ruta === '/para') { const t = cola.find((x) => x.n === a.n); if (t && !t.acaba && t.senal) { t.senal.abort(); if (t.r) { await (t.r.deja ?? t.r.cierra)?.(); cola.splice(cola.indexOf(t), 1); } } else if (t && !t.acaba) mata(t.h.pid); else if (t) cola.splice(cola.indexOf(t), 1); }
     else if (ruta === '/abre') { const hay = hecho && (await readdir(hecho.carpeta).catch(() => undefined)), pdf = hay?.find((x) => x.endsWith('.pdf')); if (!hay || (a.que === 'pdf' && !pdf)) return mal(di`Eso ya no está.`); abreFuera(a.que === 'pdf' ? join(hecho.carpeta, pdf) : hecho.carpeta); }
     else if (ruta === '/quita') { if (!hecho) return mal(di`Eso ya no está.`); await mkdir(papelera, { recursive: true }); await rename(hecho.carpeta, join(papelera, hecho.id.replace('/', '-'))); lista = await hechos(suyo); } // no se borra: se aparta
+    else if (ruta === '/cierra') { r.on('finish', () => { cierra(); alCerrar(); }); return da({}); }
     else return r.writeHead(404).end();
     return da(estado());
   });
   await new Promise((ok, no) => s.on('error', no).listen(puerto, '127.0.0.1', () => { suya = llaveDe(s.address().port); ok(); })).catch((e) => { clearInterval(tic); sinMovil?.abort(); throw e; }); // si no se abre, que tampoco se quede mirando lo pendiente
-  return { url: `http://127.0.0.1:${s.address().port}/${suya}/`, s, cola, cierra: () => { clearInterval(tic); sinMovil?.abort(); corta?.abort(); habla?.c.cierra(); for (const t of cola) if (!t.acaba) { if (t.senal) t.senal.abort(); else mata(t.h.pid); } s.close(); s.closeAllConnections(); } };
+  const cierra = () => { clearInterval(tic); sinMovil?.abort(); corta?.abort(); habla?.c.cierra(); for (const t of cola) if (!t.acaba) { if (t.senal) t.senal.abort(); else mata(t.h.pid); } s.close(); s.closeAllConnections(); };
+  return { url: `http://127.0.0.1:${s.address().port}/${suya}/`, s, cola, cierra };
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) (async () => { // sin esperarlo aquí: lo que carga después puede necesitar este mismo archivo, y se quedarían esperándose los dos
   const abre = (u) => { if (!process.argv.includes('--sin-abrir')) abreFuera(entrada(u)); };
+  if (process.argv.includes('--cierra')) { const hay = (await Promise.all(Array.from({ length: 10 }, async (_, i) => { const u = `http://127.0.0.1:${PUERTO + i}/`; return (await esMia(u)) && fetch(`${u}${llaveDe(PUERTO + i)}/cierra`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false); }))).some(Boolean); console.log(hay ? di`Testarudo se ha cerrado.` : di`No estaba abierto.`); return; }
   for (let puerto = PUERTO; ; puerto++) try { // si ese sitio lo tiene otro programa, o el Testarudo de otra persona, se abre al lado
-    const c = await casa({ puerto });
+    const c = await casa({ puerto, alCerrar: () => process.exit() });
     console.log(`\n${di`Testarudo está en ${c.url}`}\n${di`Para cerrarlo, cierra esta ventana o pulsa Ctrl+C.`}\n`);
     for (const x of ['SIGINT', 'SIGHUP', 'SIGTERM']) process.on(x, () => { c.cierra(); process.exit(); });
     abre(c.url); break;
@@ -203,4 +212,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     if (e.code !== 'EADDRINUSE' || puerto >= PUERTO + 9) throw e; const u = `http://127.0.0.1:${puerto}/`;
     if (await esMia(u)) { console.log(di`Ya estaba abierto.`); abre(`${u}${llaveDe(puerto)}/`); break; }
   }
-})();
+})().catch(async (e) => {
+  console.error(e); process.exitCode = 1; if (!process.argv.includes('--sin-ventana')) return;
+  const f = join(MIO, di`Testarudo no se abre.txt`); await mkdir(MIO, { recursive: true }); await writeFile(f, `${di`Testarudo no ha podido abrirse. Reinicia el ordenador y prueba otra vez. Si sigue igual, vuelve a instalarlo: tus datos no se pierden.`}\r\n\r\n${e.stack}\r\n`); abreFuera(f);
+});

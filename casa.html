@@ -11,6 +11,9 @@ h2{font:650 1.5rem/1.2 "Segoe UI Variable Display","Segoe UI",system-ui,sans-ser
 .pide{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.75rem;align-items:end;margin-top:clamp(1.75rem,4vw,2.75rem)}
 .pide textarea{display:block;font:inherit;font-size:clamp(1.25rem,2.4vw,1.625rem);line-height:1.35;width:100%;field-sizing:content;min-height:4.35rem;max-height:16rem;resize:none;color:inherit;background:var(--fondo);border:2px solid var(--borde);border-radius:12px;padding:1rem 1.2rem}
 .pide textarea:hover{border-color:var(--floja)}.pide textarea::placeholder{color:var(--floja);opacity:.8}.pide .si{font-size:1.1875rem;min-height:4.35rem;padding-inline:1.6rem;border-radius:12px}
+.puesta{display:flex;gap:.75rem 1.1rem;align-items:start;margin-top:.9rem;padding:.8rem;border-radius:12px;background:var(--plano)}.puesta img{width:5.5rem;height:5.5rem;object-fit:cover;object-position:top;border-radius:7px;outline:1px solid var(--raya);background:#fff}.puesta img{flex:none}.puesta>div{flex:1;min-width:0}.puesta p{margin:0 0 .6rem;overflow-wrap:anywhere}.puesta p.rota{color:var(--rojo);font-weight:600}.puesta button{background:var(--fondo);border:1px solid var(--raya);font-weight:500;padding:.45rem .8rem}.puesta button:hover{border-color:var(--floja)}.puesta .botones{justify-content:start}
+.bajo{display:flex;flex-wrap:wrap;gap:.35rem 1.1rem;align-items:baseline;margin-top:.6rem}.bajo .quien{margin:0;flex:1 1 20rem}.pon-foto{display:inline-flex;gap:.5rem;align-items:center;padding:.5rem .85rem}.pon-foto svg{width:1.15rem;height:1.15rem;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.cae .pide textarea{border-style:dashed;border-color:var(--marca);background:var(--plano)}
+.dada{display:block;max-width:min(100%,18rem);max-height:16rem;border-radius:9px;outline:1px solid var(--raya)}
 .quien{color:var(--floja);margin:.6rem 0 0}.quien button{font:inherit;color:var(--tinta);background:none;padding:0;border-radius:3px;text-decoration:underline;text-underline-offset:.2em;text-decoration-color:var(--raya)}.quien button:hover{text-decoration-color:currentColor}
 .ejemplos{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1.1rem}.ejemplos button{overflow-wrap:anywhere;min-width:0;max-width:100%;font-weight:500;padding:.5rem .95rem;border-radius:99px;text-align:start}
 .turno{border-top:1px solid var(--raya);margin-top:2rem;padding-top:1.5rem;display:grid;gap:1rem}.turno h3{font:650 1.375rem/1.3 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.01em;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-width:52rem}
@@ -21,7 +24,7 @@ h2{font:650 1.5rem/1.2 "Segoe UI Variable Display","Segoe UI",system-ui,sans-ser
 pre.copia{margin:0 0 .4rem;white-space:pre-wrap;overflow-wrap:anywhere;font:.9375rem/1.5 ui-monospace,Consolas,monospace;background:var(--plano);border-radius:8px;padding:.7rem .9rem}
 .haz{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:1rem;margin-top:1.5rem}
 button{font:inherit;font-size:1rem;font-weight:600;line-height:1.25;color:inherit;background:var(--plano);border:0;border-radius:9px;padding:.65rem 1rem;cursor:pointer}
-button:hover{background:light-dark(#e4e8ef,#2a303b)}
+button:hover{background:light-dark(#e4e8ef,#2a303b)}button[aria-disabled=true]{opacity:.6;cursor:default}
 .haz button{text-align:start;padding:1.15rem 1.25rem 1.3rem;border-radius:12px;font-weight:400;color:var(--floja);line-height:1.45;align-content:start;display:grid;gap:.3rem}
 .haz b{font-size:1.25rem;font-weight:650;color:var(--tinta);letter-spacing:-.01em}
 :focus-visible{outline:3px solid var(--marca);outline-offset:2px}
@@ -54,7 +57,8 @@ dialog label.marca{display:flex;gap:.6rem;align-items:start;font-weight:400}dial
 <h1>{{¿Qué necesitas?}}</h1>
 <form>
   <div class="pide"><textarea name="donde" rows="1" placeholder="{{Escribe una web, o pídelo con tus palabras}}" aria-label="{{Lo que necesitas}}" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus></textarea><button class="si" name="que" value="pide">{{Pedírselo}}</button></div>
-  <p class="quien" hidden></p><div class="ejemplos"></div>
+  <div class="puesta" hidden><img alt="{{La foto que has puesto}}"><div><p></p><div class="botones"><button type="button" class="idea">{{¿Me fío de este mensaje?}}</button><button type="button" class="idea">{{¿Qué pone aquí?}}</button><button type="button" class="otra-que-ve" hidden></button><button type="button" class="quita-foto">{{Quitar la foto}}</button></div></div></div>
+  <div class="bajo"><button type="button" class="pon-foto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/></svg>{{Añadir una foto}}</button><input type="file" accept="image/*" class="la-foto" aria-label="{{Añadir una foto}}" hidden><p class="quien" hidden></p></div><div class="ejemplos"></div>
   <p class="mal" role="alert" hidden></p>
   <section id="charla" aria-live="polite" aria-label="{{Lo que habéis hablado}}"></section>
   <div class="haz">
@@ -99,11 +103,12 @@ dialog label.marca{display:flex;gap:.6rem;align-items:start;font-weight:400}dial
 <dialog id="d-mios" aria-labelledby="t-mios"><form method="dialog"><h2 id="t-mios">{{Tus datos}}</h2><p>{{Lo que pongas aquí se usa al hacer tus guías, para no escribirlo cada vez. Se queda en este ordenador, y ninguna IA lo ve. La contraseña y la tarjeta no se guardan nunca.}}</p><div class="campos"></div>
   <div class="webs" hidden><h2>{{Webs en las que ya has entrado}}</h2><ul id="webs"></ul></div>
   <p class="mal" role="alert" hidden></p><div class="botones"><button class="si">{{Guardar}}</button><button type="button" class="no">{{Cancelar}}</button></div></form></dialog>
-<section id="espera" hidden><h2>{{Pendiente de}}</h2><ul class="lista"></ul></section>
-<section id="rutinas" hidden><h2>{{Rutinas}}</h2><ul class="lista"></ul></section>
+<section id="espera" hidden><h2 tabindex="-1">{{Pendiente de}}</h2><ul class="lista"></ul></section>
+<section id="rutinas" hidden><h2 tabindex="-1">{{Rutinas}}</h2><ul class="lista"></ul></section>
 <p class="otra" id="solo" hidden><label><input type="checkbox" id="siempre"> {{Hacerlo también cuando Testarudo esté cerrado}}</label></p>
 <section id="marcha" hidden><h2 tabindex="-1">{{En marcha}}</h2><ul class="lista marcha"></ul></section>
 <section id="hechos" hidden><h2 tabindex="-1">{{Lo que ya has hecho}}</h2><ul class="lista"></ul><div><p class="otra"><button type="button" id="mios">{{Tus datos guardados}}</button></p><p class="mal" role="alert" hidden></p></div></section>
+<p class="otra" id="adios"><span>{{Puedes cerrar esta pestaña: Testarudo sigue en marcha, pendiente de lo que le has pedido.}}</span> <button type="button" id="cierra">{{Cerrar Testarudo}}</button></p>
 <p class="oido" id="dice" role="status"></p>
 </main><script type="module">
 /*DI*/
@@ -117,24 +122,31 @@ const trae = (ruta, donde, mas) => fetch(ruta, mas).then(async (r) => ({ ok: r.o
 const manda = async (ruta, x, donde) => { const r = await trae(ruta, donde, conDatos(x)); if (!r) return false; mal(r.j.fallo, donde); if (r.ok) pinta(r.j); return r.ok; }, enFila = (ruta, x) => (ev) => manda(ruta, x, ev.target.closest('li'));
 const ver = (h, f = 'index.html') => `ver/${h.id.split('/').map(encodeURIComponent).join('/')}/${f}`;
 const abreVer = (h, que) => { open(ver(h, que), '_blank', 'noopener'); };
-const boton = (texto, f, mas) => el('button', { type: 'button', textContent: texto, onclick: f, ...mas }), hace = (iso) => { const d = new Date(iso), m = (Date.now() - d) / 60000; return m < 2 ? di`ahora mismo` : m < 60 ? di`hace ${Math.round(m)} minutos` : d.toLocaleDateString(LENGUA, { day: 'numeric', month: 'long', ...(m < 1440 * 6 && { hour: 'numeric', minute: '2-digit' }) }); };
+const boton = (texto, f, mas) => el('button', { type: 'button', textContent: texto, onclick: f, ...mas }), hace = (iso) => { const d = new Date(iso), m = (Date.now() - d) / 60000; return m < 2 ? di`ahora mismo` : m < 60 ? di`hace ${Math.round(m)} minutos` : d.toLocaleDateString(LENGUA, { day: 'numeric', month: 'long', ...(m < 1440 * 6 && { hour: 'numeric', minute: '2-digit' }) }); }, haceDe = (iso) => el('time', { dateTime: iso, textContent: hace(iso) });
 const QUE = { hazlo: (n) => di`Haciendo «${n}»`, mira: (n) => di`Buscando lo que está roto en ${n}`, ensena: (n) => di`Haciendo una guía de ${n}`, repite: (n) => di`Comprobando «${n}»`, aldia: (n) => di`Poniendo al día «${n}»`, boton: (n) => di`El botón «Algo no va» en ${n}`, prueba: (n) => di`Una IA está usando ${n}`, repasa: (n) => di`Repitiendo los fallos de ${n}`, fallo: (n) => di`Repitiendo «${n}»`, refallo: (n) => di`Comprobando si «${n}» está arreglado` }, corto = (n) => n.replace(/^https?:\/\/(www\.)?|\/$/g, '');
 /** Por qué no se ha podido hacer ahora, en su fila. */
 const porque = (t) => (t ? el('p', { className: 'mal', role: 'alert', textContent: t }) : '');
-let antes = '', reloj;
+let antes = '', reloj, loHecho = [];
 function pinta(e) {
+  for (const t of document.querySelectorAll('.lista time')) { const x = hace(t.dateTime); if (t.textContent !== x) t.textContent = x; }
   clearTimeout(reloj); reloj = setTimeout(mira, e.charla.va ? 350 : e.cola.some((t) => !t.acaba) || e.espera.l.some((x) => x.mirando) || e.rutinas.some((x) => x.haciendo) || $('#d-movil').open ? 900 : 5000); pintaCharla(e.charla, e.hechos); pintaEspera(e.espera); pintaRutinas(e.rutinas); pintaMovil(e.movil); $('#solo').hidden = !e.espera.l.length && !e.rutinas.length;
   const ahora = JSON.stringify([e.cola, e.hechos]); if (ahora === antes) return; antes = ahora;
-  $('#marcha').hidden = !e.cola.length; $('#hechos').hidden = !e.hechos.length; ejemplos(e.hechos); cuentaMarcha(e);
+  $('#marcha').hidden = !e.cola.length; $('#hechos').hidden = !e.hechos.length; ejemplos(loHecho = e.hechos); cuentaMarcha(e);
   const suyo = (t) => e.hechos.find((x) => x.id === t.hecho);
   ponFilas($('.marcha'), e.cola.toReversed(), (t) => t.n, (t) => [{ ...t, dice: t.dice.length > 0 }, suyo(t)], (t) => enMarcha(t, suyo(t)), (li, t) => { const p = li.querySelector(':scope>pre'), dice = t.dice.join('\n'); if (p && p.textContent !== dice) p.textContent = dice; });
-  ponFilas($('#hechos .lista'), e.hechos.slice(0, 60), (h) => h.id, (h) => h, yaHecho, (li, h) => { li.querySelector('.cuando').textContent = hace(h.cuando); });
+  ponFilas($('#hechos .lista'), e.hechos.slice(0, 60), (h) => h.id, (h) => h, yaHecho);
+}
+/** Deja lo que hay en la página como lo nuevo, tocando solo lo que es distinto: lo que sigue igual ni parpadea, ni se vuelve a leer en voz alta, ni suelta el foco. Lo que la persona ha abierto o cerrado se queda así, salvo que sea de otra cosa (`data-de`). */
+function amolda(v, n) {
+  if (v.nodeName !== n.nodeName || v.dataset?.de !== n.dataset?.de) { v.replaceWith(n); return n; } if (v.nodeType === Node.TEXT_NODE) { if (v.data !== n.data) v.data = n.data; return v; }
+  const suyo = (a) => a === 'open'; for (const { name, value } of n.attributes) if (!suyo(name) && v.getAttribute(name) !== value) v.setAttribute(name, value); for (const { name } of [...v.attributes]) if (!suyo(name) && !n.hasAttribute(name)) v.removeAttribute(name); v.onclick = n.onclick;
+  const hay = [...v.childNodes]; [...n.childNodes].forEach((x, i, l) => { if (hay[i]) amolda(hay[i], x); else v.append(x); if (i === l.length - 1) for (const y of hay.slice(l.length)) y.remove(); }); return v;
 }
 /** Pone una lista cambiando solo las filas que han cambiado, para no cerrar ni soltar lo que la persona tenga entre manos. Si la que usaba ya no es la misma, el foco va a su botón de antes o, si no está, al título. */
 const puestas = new WeakMap();
-function ponFilas(ul, l, clave, dice, hazla, alDia) {
+function ponFilas(ul, l, clave, dice, hazla, alDia = () => {}, cambia = (vieja, nueva) => { vieja.replaceWith(nueva); return nueva; }) {
   const antes = puestas.get(ul) ?? new Map(), van = new Map(), foco = document.activeElement, suya = ul.contains(foco) && [...antes].find(([, x]) => x.li.contains(foco))?.[0];
-  for (const x of l) { const k = clave(x), es = JSON.stringify(dice(x)), ya = antes.get(k), f = ya?.es === es ? ya : { es, li: hazla(x) }; if (ya && f !== ya) ya.li.replaceWith(f.li); alDia(f.li, x); van.set(k, f); }
+  for (const x of l) { const k = clave(x), es = JSON.stringify(dice(x)), ya = antes.get(k), f = ya?.es === es ? ya : { es, li: ya ? cambia(ya.li, hazla(x)) : hazla(x) }; alDia(f.li, x); van.set(k, f); }
   for (const [k, { li }] of antes) if (!van.has(k)) li.remove();
   let sitio = ul.firstElementChild; for (const { li } of van.values()) if (li === sitio) sitio = sitio.nextElementSibling; else ul.insertBefore(li, sitio);
   puestas.set(ul, van); if (suya === false || document.activeElement === foco) return;
@@ -144,7 +156,7 @@ function enMarcha(t, h) {
   if (t.parado) return pregunta(t); if (t.dejado) return el('li', {}, el('div', {}, el('b', { textContent: t.nombre }), el('p', { textContent: di`No lo he hecho` })), el('div', { className: 'botones' }, boton(di`Quitar de aquí`, enFila('para', { n: t.n }))));
   return el('li', {}, el('div', {}, h ? el('a', { href: ver(h, h.abre), target: '_blank', textContent: h.nombre }) : el('b', { className: t.acaba ? '' : 'gira', textContent: (QUE[t.que] ?? ((n) => n))(corto(t.nombre)) }), h ? el('p', { className: h.rotas ? 'rota' : 'bien', textContent: h.dice }) : t.acaba && t.bien ? el('p', { className: 'bien', textContent: di`Hecho` }) : t.acaba && !t.bien ? el('p', { className: 'rota', textContent: di`No ha salido bien` }) : ''), el('div', { className: 'botones' }, h ? boton(h.encargo ? di`Ver la foto` : di`Ver el resultado`, () => abreVer(h, h.abre)) : '', boton(t.acaba ? di`Quitar de aquí` : di`Parar`, enFila('para', { n: t.n }))), h || !t.dice.length ? '' : el('pre'));
 }
-const yaHecho = (h) => { const que = (x) => enFila('haz', { que: x, id: h.id }), otra = (id) => (ev) => hazlo(id, {}, ev.target.closest('li')); return el('li', {}, h.foto ? el('img', { src: ver(h, h.foto), alt: '', loading: 'lazy' }) : el('span', { className: 'sin' }), el('div', {}, el('a', { href: ver(h, h.abre), target: '_blank', textContent: h.nombre }), el('p', { className: h.rotas ? 'rota' : h.bien ? 'bien' : '', textContent: h.dice }), el('p', { className: 'cuando' })), el('div', { className: 'botones' },
+const yaHecho = (h) => { const que = (x) => enFila('haz', { que: x, id: h.id }), otra = (id) => (ev) => hazlo(id, {}, ev.target.closest('li')); return el('li', {}, h.foto ? el('img', { src: ver(h, h.foto), alt: '', loading: 'lazy' }) : el('span', { className: 'sin' }), el('div', {}, el('a', { href: ver(h, h.abre), target: '_blank', textContent: h.nombre }), el('p', { className: h.rotas ? 'rota' : h.bien ? 'bien' : '', textContent: h.dice }), el('p', { className: 'cuando' }, haceDe(h.cuando))), el('div', { className: 'botones' },
   ...(h.encargo ? [...(h.archivos ?? []).map((f) => boton(f.length > 28 ? `${f.slice(0, 26)}…` : f, () => abreVer(h, encodeURIComponent(f)))), ...(h.id2 ? [boton(di`Hacerlo otra vez`, otra(h.id2))] : [])] : h.guia ? [...(h.haz ? [boton(di`Hacerlo`, otra(h.id), { className: 'si' })] : []), boton(di`Ver el PDF`, enFila('abre', { id: h.id, que: 'pdf' })), ...(h.programa ? [] : [boton(di`¿Sigue funcionando?`, que('repite'))])] : h.fallo ? [boton(di`¿Está ya arreglado?`, que('refallo'))] : h.sesion ? (h.repasable ? [boton(di`¿Están ya arreglados?`, que('repasa'))] : []) : h.donde ? [boton(di`Volver a mirar`, que('mira'))] : []), el('details', {}, el('summary', { textContent: di`Más` }), el('div', {}, h.guia ? boton(di`Hacer las fotos otra vez`, que('aldia')) : '', boton(di`Abrir la carpeta`, enFila('abre', { id: h.id })), boton(di`Quitar de la lista`, enFila('quita', { id: h.id })))))); };
 // «Más» se cierra con Escape, pulsando en otro sitio o abriendo otro
 document.addEventListener('keydown', (ev) => { const d = ev.key === 'Escape' && $('#hechos details[open]'); if (d) { d.open = false; d.firstChild.focus(); } }); document.addEventListener('click', (ev) => { for (const d of document.querySelectorAll('#hechos details[open]')) if (!d.contains(ev.target)) d.open = false; });
@@ -172,20 +184,22 @@ async function abreMovil() {
 const comoMovil = () => ({ detalle: !!$('#d-movil [name=detalle]:checked').value, pide: $('#d-movil [name=pide]').checked });
 $('#movil').addEventListener('click', abreMovil); $('#d-movil').addEventListener('submit', async (ev) => { ev.preventDefault(); ev.stopImmediatePropagation(); if (await manda('movil', comoMovil(), $('#d-movil'))) abreMovil(); });
 $('#d-movil').addEventListener('change', (ev) => { if (ev.target.name === 'telefono') pasosMovil(); else if (movil.puesto) manda('movil', comoMovil(), $('#d-movil')); }); $('#d-movil .apaga').addEventListener('click', async () => { if (await manda('movil', { apaga: true }, $('#d-movil'))) abreMovil(); });
+/** Un botón que ahora no se puede pulsar. No se apaga del todo: si se apagara, quien lo acaba de pulsar con el teclado se quedaría sin sitio. */
+const ocupado = (si) => (si ? { ariaDisabled: 'true', onclick: null } : {});
 /** Lo que se hace solo cada cierto tiempo, con lo último que contó. */
 let rutinasVan = ''; const vistas = new Set(JSON.parse(localStorage.rutinasVistas ?? '[]'));
 function pintaRutinas(l) {
   const ahora = JSON.stringify(l); if (ahora === rutinasVan) return; rutinasVan = ahora; $('#rutinas').hidden = !l.length;
-  $('#rutinas .lista').replaceChildren(...l.map((x) => { const u = x.ultima, clave = `${x.id} ${u?.cuando}`, sinVer = u && !vistas.has(clave), d = u && el('details', { className: 'ultimo', open: sinVer }, el('summary', { textContent: `${u.estado === 'hecho' ? di`Lo último` : u.estado === 'espera' ? di`Falta que digas que sí` : di`No ha podido ser`} (${hace(u.cuando)})` }), prosa(u.dice || '…'), u.foto ? el('img', { src: `rutina/${x.id}?${u.cuando}`, alt: '', loading: 'lazy' }) : ''); if (sinVer) d.firstChild.addEventListener('click', () => { vistas.add(clave); localStorage.rutinasVistas = JSON.stringify([...vistas].slice(-200)); });
-    return el('li', {}, el('div', {}, el('b', { textContent: x.nombre }), el('p', { className: x.haciendo ? 'gira' : '', textContent: x.haciendo ? di`Haciéndola ahora` : x.activa ? di`${x.cuando[0].toUpperCase()}${x.cuando.slice(1)}. La próxima, ${new Date(x.proxima).toLocaleString(LENGUA, { weekday: 'long', hour: 'numeric', minute: '2-digit' })}` : di`Terminada` })), el('div', { className: 'botones' }, boton(di`Hacerla ahora`, enFila('rutina', { id: x.id }), { disabled: x.haciendo }), boton(di`Quitar`, enFila('rutina', { id: x.id, quita: true }))), porque(x.fallo), d ?? ''); }));
+  ponFilas($('#rutinas .lista'), l, (x) => x.id, (x) => x, (x) => { const u = x.ultima, clave = `${x.id} ${u?.cuando}`, sinVer = u && !vistas.has(clave), d = u && el('details', { className: 'ultimo', open: sinVer }, el('summary', {}, `${u.estado === 'hecho' ? di`Lo último` : u.estado === 'espera' ? di`Falta que digas que sí` : di`No ha podido ser`} (`, haceDe(u.cuando), ')'), prosa(u.dice || '…'), u.foto ? el('img', { src: `rutina/${x.id}?${u.cuando}`, alt: '', loading: 'lazy' }) : ''); if (u) d.dataset.de = clave; if (sinVer) d.firstChild.onclick = () => { vistas.add(clave); localStorage.rutinasVistas = JSON.stringify([...vistas].slice(-200)); };
+    return el('li', {}, el('div', {}, el('b', { textContent: x.nombre }), el('p', { className: x.haciendo ? 'gira' : '', textContent: x.haciendo ? di`Haciéndola ahora` : x.activa ? di`${x.cuando[0].toUpperCase()}${x.cuando.slice(1)}. La próxima, ${new Date(x.proxima).toLocaleString(LENGUA, { weekday: 'long', hour: 'numeric', minute: '2-digit' })}` : di`Terminada` })), el('div', { className: 'botones' }, boton(di`Hacerla ahora`, enFila('rutina', { id: x.id }), ocupado(x.haciendo)), boton(di`Quitar`, enFila('rutina', { id: x.id, quita: true }))), porque(x.fallo), d ?? ''); }, undefined, amolda);
 }
 /** De qué está pendiente: cómo está ahora, y lo que ya ha pasado. */
 let esperaba = '';
 function pintaEspera({ l, siempre }) {
   const ahora = JSON.stringify([l, siempre]); if (ahora === esperaba) return; esperaba = ahora; const ya = l.filter((x) => x.avisado && !x.activa).length; document.title = ya ? `(${ya}) Testarudo` : 'Testarudo'; $('#espera').hidden = !l.length; $('#siempre').checked = siempre;
-  $('#espera .lista').replaceChildren(...l.toSorted((a, b) => !!(b.avisado && !b.activa) - !!(a.avisado && !a.activa)).map((x) => { const listo = x.avisado && !x.activa, n = (v) => v.toLocaleString(LENGUA, { maximumFractionDigits: 2 }); return el('li', {}, el('img', { src: `pendiente/${x.id}?${x.miro}`, alt: '', loading: 'lazy' }), el('div', {}, x.donde ? el('a', { href: x.donde, target: '_blank', rel: 'noreferrer', textContent: x.titulo }) : el('b', { textContent: x.titulo }), el('p', { textContent: x.cuando ? di`Te aviso cuando ${x.cuando}` : di`Te aviso en cuanto se pueda` }),
-    el('p', { className: listo ? 'bien' : x.mal ? 'rota' : '', textContent: x.mirando ? di`Lo estoy mirando…` : listo ? di`¡Ya! ${x.vio}` : x.mal ? di`No he podido mirarlo: ${x.mal}` : `${x.antes.length > 1 ? di`Ahora: ${x.vio}. Antes: ${x.antes.slice(0, -1).map(n).join(', ')}` : di`Ahora: ${x.vio}`} (${hace(x.miro)})` })),
-    el('div', { className: 'botones' }, listo && x.guia ? boton(di`Hacerlo`, (ev) => hazlo(x.guia, x.sirve, ev.target.closest('li')), { className: 'si' }) : '', boton(listo ? di`Volver a mirar` : di`Mirar ahora`, enFila('espera', { id: x.id }), { disabled: x.mirando }), boton(listo ? di`Quitar de aquí` : di`Ya no hace falta`, enFila('espera', { id: x.id, quita: true }))), porque(!x.mirando && (x.fallo ?? (listo && x.mal && di`No he podido mirarlo: ${x.mal}`)))); }));
+  ponFilas($('#espera .lista'), l.toSorted((a, b) => !!(b.avisado && !b.activa) - !!(a.avisado && !a.activa)), (x) => x.id, (x) => x, (x) => { const listo = x.avisado && !x.activa, n = (v) => v.toLocaleString(LENGUA, { maximumFractionDigits: 2 }); return el('li', {}, el('img', { src: `pendiente/${x.id}?${x.miro}`, alt: '', loading: 'lazy' }), el('div', {}, x.donde ? el('a', { href: x.donde, target: '_blank', rel: 'noreferrer', textContent: x.titulo }) : el('b', { textContent: x.titulo }), el('p', { textContent: x.cuando ? di`Te aviso cuando ${x.cuando}` : di`Te aviso en cuanto se pueda` }),
+    el('p', { className: listo ? 'bien' : x.mal ? 'rota' : '' }, ...(x.mirando ? [di`Lo estoy mirando…`] : listo ? [di`¡Ya! ${x.vio}`] : x.mal ? [di`No he podido mirarlo: ${x.mal}`] : [`${x.antes.length > 1 ? di`Ahora: ${x.vio}. Antes: ${x.antes.slice(0, -1).map(n).join(', ')}` : di`Ahora: ${x.vio}`} (`, haceDe(x.miro), ')']))),
+    el('div', { className: 'botones' }, listo && x.guia ? boton(di`Hacerlo`, (ev) => hazlo(x.guia, x.sirve, ev.target.closest('li')), { className: 'si' }) : '', boton(listo ? di`Volver a mirar` : di`Mirar ahora`, enFila('espera', { id: x.id }), ocupado(x.mirando)), boton(listo ? di`Quitar de aquí` : di`Ya no hace falta`, enFila('espera', { id: x.id, quita: true }))), porque(!x.mirando && (x.fallo ?? (listo && x.mal && di`No he podido mirarlo: ${x.mal}`)))); }, undefined, amolda);
 }
 $('#siempre').onchange = async ({ target: x }) => { await manda('espera', { siempre: x.checked }); esperaba = ''; mira(); };
 // La conversación
@@ -215,10 +229,10 @@ oscuro.addEventListener('change', () => { for (const f of marcos.keys()) alMarco
 /** Pinta solo lo que ha cambiado, y lo último arriba, al lado de donde se escribe. */
 function pintaCharla({ turnos, piensa: p }, hechos) {
   const hay = new Set(turnos.map((t) => `t${t.n}`)); for (const [k, x] of partes) if (k.startsWith('t') && !hay.has(k)) { for (const f of x.querySelectorAll('iframe')) marcos.delete(f); x.remove(); partes.delete(k); }
-  for (const e of [$('.haz'), $('.otra'), $('.ejemplos')]) e.hidden = turnos.length > 0; $('.pide .si').disabled = !!turnos.at(-1)?.va;
+  for (const e of [$('.haz'), $('.otra')]) e.hidden = turnos.length > 0; $('.ejemplos').hidden = turnos.length > 0 || !!foto; $('.pide .si').disabled = !!turnos.at(-1)?.va;
   for (const t of turnos) {
-    let a = partes.get(`t${t.n}`); if (!a) { a = el('article', { className: 'turno' }, el('h3', { textContent: t.yo }), el('p', { className: 'ahora' })); partes.set(`t${t.n}`, a); charla.prepend(a); }
-    const pie = a.querySelector('.ahora'), u = t === turnos.at(-1); pie.hidden = !t.va && !u; if (pie.dataset.es !== `${t.va}${t.hace}`) { pie.dataset.es = `${t.va}${t.hace}`; pie.replaceChildren(...(t.va ? [el('span', { className: 'gira', textContent: t.hace || di`Un momento…` }), boton(di`Parar`, () => manda('calla', {}))] : [boton(di`Empezar otra cosa`, () => { manda('nueva', {}); caja.focus(); })])); }
+    let a = partes.get(`t${t.n}`); if (!a) { a = el('article', { className: 'turno' }, el('h3', { textContent: t.yo }), t.foto ? el('img', { className: 'dada', src: `foto/${t.n}`, alt: di`La foto que has puesto` }) : '', el('p', { className: 'ahora' })); partes.set(`t${t.n}`, a); charla.prepend(a); }
+    const pie = a.querySelector('.ahora'), u = t === turnos.at(-1); pie.hidden = !t.va && !u; if (pie.dataset.es !== `${t.va}${t.hace}`) { pie.dataset.es = `${t.va}${t.hace}`; const g = t.va && pie.querySelector('.gira'); if (g) g.textContent = t.hace || di`Un momento…`; else pie.replaceChildren(...(t.va ? [el('span', { className: 'gira', textContent: t.hace || di`Un momento…` }), boton(di`Parar`, () => manda('calla', {}))] : [boton(di`Empezar otra cosa`, () => { manda('nueva', {}); caja.focus(); })])); }
     for (const x of t.partes) {
       const k = `p${x.k}`, ya = partes.get(k);
       if (!ya) { const e = x.vista ? marco(x) : x.mal ? el('p', { className: 'mal', textContent: x.mal }) : prosa(x.dice); partes.set(k, e); pie.before(e); if (x.falta) e.after(el('div', { className: 'botones' }, ...(x.guia && hechos.some((h) => h.id === x.guia) ? [boton(di`Hacerlo eligiendo yo`, () => hazlo(x.guia, x.valores), { className: 'si' })] : []), boton(di`Poner una IA`, () => abreIa(), { className: x.guia ? '' : 'si' }))); }
@@ -238,11 +252,11 @@ async function piensaAqui({ id, mensajes, forma }) {
 async function quien() {
   const j = await fetch('ias').then((r) => r.json()).catch(() => ({ modelos: [] })); locales = j.modelos.filter((m) => m.manos); mejor = j.mejor; fuera = j.fuera; suya = 'LanguageModel' in self ? await LanguageModel.availability(IDIOMAS).catch(() => 'unavailable') : 'unavailable';
   const m = locales.find((x) => x.id === mejor) ?? locales[0], p = $('.quien'), nombre = (x) => x.id.split(/[\\/]/).at(-1); p.hidden = false;
-  p.replaceChildren(fuera ? di`Lo hace la IA de ${fuera}: lo que se vea en las webs se le manda.` : m ? di`Lo hace la IA de tu ordenador (${nombre(m)}, con ${m.de}), sin mandar nada fuera.` : conSuya() ? di`Lo hace la IA que trae tu navegador, sin mandar nada fuera.` : di`Lo sencillo lo hago al momento. Para entender cualquier cosa me hace falta una IA, y puede ser gratis.`, ' ', boton(m || fuera || conSuya() ? di`Cambiar` : di`Ver cómo`, () => abreIa()));
+  p.replaceChildren(fuera ? di`Lo hace la IA de ${fuera}: lo que se vea en las webs se le manda.` : m ? di`Lo hace la IA de tu ordenador (${nombre(m)}, con ${m.de}), sin mandar nada fuera.` : conSuya() ? di`Lo hace la IA que trae tu navegador, sin mandar nada fuera.` : di`Lo sencillo lo hago al momento. Para entender cualquier cosa me hace falta una IA, y puede ser gratis.`, ' ', boton(m || fuera || conSuya() ? di`Cambiar` : di`Ver cómo`, () => abreIa())); ejemplos(loHecho); cuentaFoto();
 }
 const conSuya = () => !locales.length && (suya === 'available' || (quiereSuya && suya !== 'unavailable'));
 async function abreIa() {
-  await quien(); const d = $('#d-ia'), l = [...locales.map((m) => [m.id, `${m.id.split(/[\\/]/).at(-1)} (${m.de})`]), ...(suya !== 'unavailable' && !locales.length ? [['', suya === 'available' ? di`La que trae tu navegador. Es pequeña: vale para cosas cortas` : di`La que trae tu navegador. Se descarga la primera vez (unos 4 GB) y luego no necesita Internet`]] : [])];
+  await quien(); const d = $('#d-ia'), l = [...locales.map((m) => [m.id, `${m.id.split(/[\\/]/).at(-1)} (${m.de})${m.ojos ? di`, ve fotos` : ''}`]), ...(suya !== 'unavailable' && !locales.length ? [['', suya === 'available' ? di`La que trae tu navegador. Es pequeña: vale para cosas cortas` : di`La que trae tu navegador. Se descarga la primera vez (unos 4 GB) y luego no necesita Internet`]] : [])];
   d.querySelector('.modos').replaceChildren(...l.map(([id, texto], i) => el('label', {}, el('input', { type: 'radio', name: 'modelo', value: id, checked: id === mejor || (!i && !locales.some((m) => m.id === mejor)) }), texto))); d.querySelector('.falta').hidden = locales.length > 0; d.querySelector('.si').hidden = !l.length; mal('', d); if (!d.open) d.showModal();
 }
 $('.otra-ia').addEventListener('click', async () => { await abreIa(); if (!locales.length) mal(di`Sigo sin verla. ¿Está abierto el programa?`, $('#d-ia')); });
@@ -253,10 +267,35 @@ $('#d-ia').addEventListener('submit', async (ev) => {
   }
   if (!e.value) { quiereSuya = true; localStorage.setItem('navegador', 'si'); } d.close(); quien();
 });
-const pideselo = async (texto) => { if (!(await manda('pide', { texto, navegador: conSuya() }))) return false; caja.value = ''; return true; };
+const pideselo = async (texto, conFoto) => { if (!(await manda('pide', { texto, navegador: conSuya(), foto: conFoto }))) return false; caja.value = ''; if (conFoto) sinFoto(); return true; };
+/** La foto que va con lo que se pide: se elige, se pega o se arrastra. Se hace pequeña aquí mismo, y así de paso pierde lo que lleve apuntado dentro, como dónde se hizo. */
+let foto, dudas = 0; const cajon = $('.puesta'), leeSR = (t) => $('#dice').replaceChildren(t);
+/** Quién la va a mirar, y si puede: se dice al ponerla, no después de esperar. */
+function quienMira() {
+  const nombre = (x) => x.id.split(/[\\/]/).at(-1), m = locales.find((x) => x.id === mejor) ?? locales[0], ciega = m ? m.ojos === false : !fuera, otra = ciega && locales.find((x) => x.ojos);
+  if (ciega) return { otra, dice: m ? di`${nombre(m)} no ve fotos. Escribe tú lo que pone y te ayudo igual, o elige una IA que las vea.` : conSuya() ? di`La IA que trae tu navegador no ve fotos. Escribe tú lo que pone y te ayudo igual, o elige una IA que las vea.` : di`Para leer una foto me hace falta una IA que vea. Copia el mensaje y pégalo, y lo miro sin ninguna.`, ciega };
+  return { dice: fuera ? di`Ojo: cuando me lo pidas, la foto se le manda a ${fuera}.` : m.ojos ? di`La mira la IA de tu ordenador: no sale de aquí.` : di`La mira la IA de tu ordenador, y no sale de aquí. No sé si ${nombre(m)} ve fotos: si me dice que no, te aviso.` };
+}
+function cuentaFoto(nueva) {
+  if (!foto) return; const x = quienMira(), p = cajon.querySelector('p'), b = $('.otra-que-ve'); if (nueva || p.textContent !== x.dice) leeSR(`${nueva ? `${di`Foto añadida.`} ` : ''}${x.dice}`);
+  p.textContent = x.dice; p.className = x.ciega ? 'rota' : ''; b.hidden = !x.otra; $('.ejemplos').hidden = true; for (const e of document.querySelectorAll('.idea')) e.hidden = !!x.ciega; if (x.otra) { b.textContent = di`Usar ${x.otra.id.split(/[\\/]/).at(-1)}, que sí las ve`; b.onclick = async () => { if (await manda('ia', { modelo: x.otra.id })) { await quien(); caja.focus(); } }; } if (!x.ciega) mal('');
+}
+function sinFoto() { foto = undefined; dudas++; cajon.hidden = true; $('.ejemplos').hidden = partes.size > 0; cajon.querySelector('img').removeAttribute('src'); $('.la-foto').value = ''; }
+async function ponFoto(f) {
+  if (!f) return; mal(''); const n = ++dudas; let b; if (f.size > 5e7) { mal(di`Esa foto es demasiado grande.`); return; }
+  try { b = await createImageBitmap(f); } catch { mal(di`No puedo abrir eso como una foto. Prueba con una captura de pantalla, o con un JPG o un PNG.`); return; }
+  if (n !== dudas) return; const [corto, largo] = [b.width, b.height].sort((x, y) => x - y), k = Math.min(1, Math.max(2000 / largo, Math.min(720 / corto, 6000 / largo))), c = el('canvas', { width: Math.max(1, Math.round(b.width * k)), height: Math.max(1, Math.round(b.height * k)) }), t = c.getContext('2d'); // una conversación entera es muy larga: que se siga leyendo
+  t.fillStyle = '#fff'; t.fillRect(0, 0, c.width, c.height); t.drawImage(b, 0, 0, c.width, c.height); b.close(); const u = c.toDataURL('image/jpeg', 0.88); foto = u.split(',')[1]; cajon.querySelector('img').src = u; cajon.hidden = false; cuentaFoto(true); caja.focus();
+}
+$('.pon-foto').addEventListener('click', () => $('.la-foto').click()); $('.la-foto').addEventListener('change', (ev) => ponFoto(ev.target.files[0])); $('.quita-foto').addEventListener('click', () => { sinFoto(); mal(''); leeSR(di`Foto quitada.`); $('.pon-foto').focus(); });
+for (const b of document.querySelectorAll('.idea')) b.addEventListener('click', () => { caja.value = b.textContent; caja.focus(); });
+const imagen = (d) => [...d.files].find((f) => f.type.startsWith('image/')), traeArchivo = (ev) => !ev.target.closest?.('dialog') && ev.dataTransfer?.types.includes('Files'), cae = (si) => $('main>form').classList.toggle('cae', si);
+document.addEventListener('paste', (ev) => { const f = !ev.target.closest?.('dialog') && !ev.clipboardData.types.includes('text/plain') && imagen(ev.clipboardData); if (f) { ev.preventDefault(); ponFoto(f); } }); // Word y Excel copian el texto y, además, su dibujo: ahí vale el texto
+document.addEventListener('dragover', (ev) => { if (traeArchivo(ev)) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; cae(true); } }); document.addEventListener('dragleave', (ev) => { if (!ev.relatedTarget) cae(false); });
+document.addEventListener('drop', (ev) => { cae(false); if (traeArchivo(ev)) { ev.preventDefault(); ponFoto(imagen(ev.dataTransfer) ?? ev.dataTransfer.files[0]); } });
 caja.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('.pide .si').click(); } });
-/** Ideas para empezar: lo que ya le has enseñado y, si no hay nada, lo de cualquiera. Solo rellenan la caja, para poder cambiarlo antes. */
-const ejemplos = (hechos) => { const mias = [...new Set(hechos.filter((h) => h.guia && h.haz).map((h) => h.nombre))].slice(0, 4), l = [...mias, ...[di`¿Me fío de este mensaje? Su paquete está retenido, pague 1,99 € en…`, di`Mira qué está roto en mi-web.com`, di`Avísame cuando tienda.com/zapatillas baje de 50 €`, di`Hazme una guía de cómo se pide cita en mi-salud.es`, di`Cada mañana a las 8 mira mi-periodico.com y hazme un resumen`, di`Busca en es.wikipedia.org cuándo se inventó la imprenta`].slice(0, 5 - mias.length)]; if ($('.ejemplos').childElementCount && l.join() === $('.ejemplos').dataset.van) return; $('.ejemplos').dataset.van = l.join(); $('.ejemplos').replaceChildren(...l.map((t) => boton(t, () => { caja.value = t; caja.focus(); }))); };
+/** Ideas para empezar: lo que ya le has enseñado y, si no hay nada, lo de cualquiera. Los programas solo se manejan en Windows y con una IA. Solo rellenan la caja, para poder cambiarlo antes. */
+const ejemplos = (hechos) => { const mias = [...new Set(hechos.filter((h) => h.guia && h.haz).map((h) => h.nombre))].slice(0, 4), l = [...mias, ...[di`¿Me fío de este mensaje? Su paquete está retenido, pague 1,99 € en…`, di`Mira qué está roto en mi-web.com`, di`Avísame cuando tienda.com/zapatillas baje de 50 €`, ...(EN_WINDOWS && (locales.length || fuera) ? [di`Abre el Bloc de notas y apunta la lista de la compra`] : []), di`Hazme una guía de cómo se pide cita en mi-salud.es`, di`Cada mañana a las 8 mira mi-periodico.com y hazme un resumen`, di`Busca en es.wikipedia.org cuándo se inventó la imprenta`].slice(0, 5 - mias.length)]; if ($('.ejemplos').childElementCount && l.join() === $('.ejemplos').dataset.van) return; if ($('.ejemplos').contains(document.activeElement)) { antes = ''; return; } $('.ejemplos').dataset.van = l.join(); $('.ejemplos').replaceChildren(...l.map((t) => boton(t, () => { caja.value = t; caja.focus(); }))); };
 /** Un encargo que se ha parado: la foto, lo que lleva puesto y qué hace falta. */
 function pregunta({ n, nombre, parado: p }) {
   const sigue = (x) => manda('sigue', { n, ...x }, li), lista = (l, letrero) => { const s = el('select', {}, ...l.map(([v, t]) => el('option', { value: v, textContent: t }))); return [el('label', {}, letrero, s), s]; };
@@ -290,7 +329,7 @@ $('#mios').addEventListener('click', async () => {
 });
 $('#d-mios').addEventListener('submit', async (ev) => { ev.preventDefault(); ev.stopImmediatePropagation(); const d = $('#d-mios'); if (await manda('mios', { datos: Object.fromEntries([...d.querySelectorAll('.campos input')].map((e) => [e.name, e.value])) }, d)) d.close(); });
 const mira = () => fetch('estado').then((r) => r.json()).then((e) => { for (const m of document.querySelectorAll('.mal')) if (m.textContent === CERRADO) { m.textContent = ''; m.hidden = true; } pinta(e); }).catch(() => { reloj = setTimeout(mira, 4000); pon(CERRADO); });
-$('main>form').addEventListener('submit', async (ev) => { ev.preventDefault(); const que = ev.submitter?.value ?? 'pide'; if (que === 'pide') { await pideselo(caja.value); caja.focus(); } else if (await manda('haz', { que, donde: ev.target.donde.value })) $('#marcha').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+$('main>form').addEventListener('submit', async (ev) => { ev.preventDefault(); const que = ev.submitter?.value ?? 'pide'; if (que === 'pide') { const x = foto && quienMira(); if (x?.ciega) mal(di`No lo he pedido, porque esta IA no ve la foto. Quítala, o usa otra IA.`); else if (foto && !caja.value.trim()) mal(di`Escribe qué quieres saber de la foto.`); else await pideselo(caja.value, foto); caja.focus(); } else if (await manda('haz', { que, donde: ev.target.donde.value })) $('#marcha').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
 // Las dos cosas que hay que rellenar antes
 const abre = (d, x) => { d.querySelector('form').reset(); mal('', d); for (const [k, v] of Object.entries(x)) d.querySelector(`[name=${k}]`).value = v; d.showModal(); };
 const ias = async () => { const d = $('#d-prueba'), r = await trae('ias', d); if (!r) return undefined; const { modelos, mejor } = r.j, valen = modelos.filter((m) => m.manos); for (const e of d.querySelectorAll('.hay')) e.hidden = !valen.length; for (const e of d.querySelectorAll('.falta')) e.hidden = !!valen.length; d.querySelector('[name=modelo]').replaceChildren(...valen.map((m) => el('option', { value: m.id, textContent: `${m.id.split(/[\\/]/).at(-1)} (${m.de})`, selected: m.id === mejor }))); return valen.length; };
@@ -302,5 +341,6 @@ for (const d of document.querySelectorAll('dialog')) {
   d.querySelector('[type=file]')?.addEventListener('change', async (ev) => { const [f] = ev.target.files; if (f) d.querySelector('[name=aviso]').value = await f.text(); });
   d.addEventListener('submit', async (ev) => { ev.preventDefault(); const f = ev.target; if (await manda('haz', { que: f.dataset.que, ...Object.fromEntries([...f.elements].filter((e) => e.name).map((e) => [e.name, e.value])) }, d)) { d.close(); $('#marcha').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } });
 }
+$('#cierra').addEventListener('click', async () => { if ($('.marcha .gira') && !confirm(di`Está haciendo algo, y se quedará a medias. ¿Lo cierro?`)) return; const r = await trae('cierra', undefined, conDatos({})); if (r?.ok) { clearTimeout(reloj); mira(); scrollTo({ top: 0 }); } });
 mira(); quien();
 </script></body></html>
