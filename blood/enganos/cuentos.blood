@@ -1,0 +1,186 @@
+/// Las estafas de siempre: cómo se reconocen y cómo funcionan. La lista es la misma de enganos.mjs.
+namespace testarudo.enganos
+
+/// En qué se nota una estafa.
+priv enum Senal {
+    /// El mensaje dice algo así
+    Dice(testarudo.js.Regla)
+    /// Pide que se mande algo contestando, y no es un consejo de no mandarlo
+    Mandalo(testarudo.js.Regla)
+    /// Lleva un enlace
+    Enlace
+    /// Lleva un teléfono
+    Telefono
+    EnlaceOTelefono
+}
+
+/// Una estafa conocida. Hacen falta todas sus señales.
+priv struct Cuento {
+    priv id: str
+    priv peso: Peso
+    priv senales: Vec<Senal>
+    priv como: str
+    priv porque: str
+}
+
+priv fn cuentos() -> Vec<Cuento> {
+    [
+        Cuento {
+            id: "hijo", peso: .No,
+            senales: [
+                .Dice(testarudo.js.regla(r"(?<!\p{L})(mam[aá]|pap[aá]|mami|papi|mum|mom|dad)(?!\p{L})", "iu")),
+                .Dice(testarudo.js.regla(r"(nuevo|otro|new) (n[uú]mero|m[oó]vil|tel[eé]fono|number|phone)|(m[oó]vil|tel[eé]fono|phone)[^.]{0,40}(rot|ca[ií]do|estrope|mojad|perd|broke|lost)|(roto|estropead\w*|perdid\w*|ca[ií]do|mojad\w*) (el |mi )?(m[oó]vil|tel[eé]fono)", "i")),
+            ],
+            como: "el hijo que ha perdido el móvil",
+            porque: "Escriben desde un número nuevo haciéndose pasar por un hijo y, al rato, piden dinero con prisa. Llámale al número de siempre antes de nada.",
+        },
+        Cuento {
+            id: "codigo", peso: .No,
+            senales: [
+                .Dice(testarudo.js.regla(r"c[oó]digo|\bcode\b", "i")),
+                .Dice(testarudo.js.regla(r"(p[aá]sa|env[ií]a|manda|reenv[ií]a|dime|di|dame|send|forward|tell)\w*[^.]{0,60}(c[oó]digo|\bcode\b)|c[oó]digo[^.]{0,40}(por error|equivocad|by mistake)", "i")),
+            ],
+            como: "el código que llega «por error»",
+            porque: "Ese código abre tu cuenta, casi siempre la de WhatsApp. Quien lo pide se queda con ella. No se lo des a nadie.",
+        },
+        Cuento {
+            id: "bizum", peso: .No,
+            senales: [
+                .Dice(testarudo.js.regla(r"bizum", "i")),
+                .Dice(testarudo.js.regla(r"acepta|solicitud|autoriza|confirma[^.]{0,30}(recibir|cobr)", "i")),
+            ],
+            como: "el Bizum al revés",
+            porque: "En vez de mandarte dinero te mandan una petición: al aceptarla, pagas tú. Para cobrar un Bizum no hay que aceptar nada.",
+        },
+        Cuento {
+            id: "remoto", peso: .No,
+            senales: [
+                .Dice(testarudo.js.regla(r"anydesk|teamviewer|quick ?assist|asistencia r[aá]pida|rustdesk|control remoto|remote (access|control)", "i")),
+            ],
+            como: "el falso técnico",
+            porque: "Con ese programa ven y manejan tu ordenador o tu móvil, y con él entran en tu banco. Ni un banco ni Microsoft te lo van a pedir.",
+        },
+        Cuento {
+            id: "regalo", peso: .No,
+            senales: [
+                .Dice(testarudo.js.regla(r"tarjetas? (de )?regalo|gift cards?|(google play|steam|apple|amazon)[^.]{0,20}(c[oó]digos?|tarjetas?|cards?)", "i")),
+                .Dice(testarudo.js.regla(r"compra|manda|env[ií]a|foto|rasca|buy|send|scratch", "i")),
+            ],
+            como: "pagar con tarjetas regalo",
+            porque: "Nadie cobra una deuda, una multa ni un premio con tarjetas regalo. Una vez dado el código, el dinero no se recupera.",
+        },
+        Cuento {
+            id: "chantaje", peso: .No,
+            senales: [
+                .Dice(testarudo.js.regla(r"te (he |hemos )?(grabad|graba|infectad|hackead)|(v[ií]deo|webcam|c[aá]mara)[^.]{0,80}(contactos|familia|amigos)|recorded you", "i")),
+                .Dice(testarudo.js.regla(r"pag|bitcoin|btc|transfer|pay", "i")),
+            ],
+            como: "el chantaje con un vídeo que no existe",
+            porque: "Lo mandan igual a miles de personas. No tienen nada. No contestes ni pagues, aunque pongan una contraseña tuya: la sacan de listas robadas.",
+        },
+        Cuento {
+            id: "paquete", peso: .Ojo,
+            senales: [
+                .Dice(testarudo.js.regla(r"paquete|env[ií]o|entrega|reparto|aduana|parcel|package|delivery|customs", "i")),
+                .Dice(testarudo.js.regla(r"pag(a|o|ue|ar)|tasas?|€|\beur|direcci[oó]n (incompleta|incorrecta|err[oó]nea)|reprogram|retenid|no (hemos|se ha) podid|fee|reschedul|held", "i")),
+                .Enlace,
+            ],
+            como: "el paquete retenido",
+            porque: "Piden una cantidad pequeña para quedarse con tu tarjeta. Si esperas un paquete, entra tú en la web de la empresa y pon allí el número de seguimiento.",
+        },
+        Cuento {
+            id: "paquete", peso: .Ojo,
+            senales: [
+                .Dice(testarudo.js.regla(r"paquete|env[ií]o|entrega|aduana|parcel|package|customs", "i")),
+                .Dice(testarudo.js.regla(r"retenid|aduana|devuelt|bloquead|pendiente de pago|held|returned|customs", "i")),
+                .Dice(testarudo.js.regla(r"(?<!\p{L})(pague|paga|abone|abona|ingrese|transfiera)(?!\p{L})|(debe|debes|tiene que|tienes que|hay que|es necesario) (pagar|abonar)|(please|must|to) pay", "iu")),
+            ],
+            como: "el paquete retenido",
+            porque: "Piden una cantidad pequeña para quedarse con tu tarjeta. Si esperas un paquete, entra tú en la web de la empresa y pon allí el número de seguimiento.",
+        },
+        Cuento {
+            id: "contesta", peso: .No,
+            senales: [
+                .Mandalo(testarudo.js.regla(r"(?<!(?<!\p{L})(te|le|se|os|nos)\s)(?<!\p{L})(env[ií][ae](n?os|me)?|m[aá]nd[ae](n?os|me)?|facil[ií]t[ae](n?os|me)?|ind[ií]qu?[ae](n?os|me)?|d[ií]ga(n?os|me)|d[ií](me|nos)|respond[ae]|contest[ae]|send|reply|text)(?!\p{L})[^.!?\n]{0,40}?((?<!\p{L})(n[uú]mero|datos|foto|fotos|d[ií]gitos|number|details|photo)( y \p{L}+)? (de |of )?(la |tu |su |your |the )?(tarjeta|card)|(?<!\p{L})(su|your) (tarjeta|card)(?! (nuev|de (?!cr[eé]dito|d[eé]bito)|a |antigu|caducad|en |regalo))|(?<!\p{L})(cvv|cvc)(?!\p{L})|(?<!\p{L})(tu|su|your) (pin|clave|claves|contraseñas?|password|passcode)(?!\p{L}))", "iu")),
+            ],
+            como: "que mandes tu tarjeta o tu clave en un mensaje",
+            porque: "Ninguna empresa, ni tu banco, pide eso contestando a un mensaje. Quien lo recibe puede pagar con ello al momento.",
+        },
+        Cuento {
+            id: "multa", peso: .Ojo,
+            senales: [
+                .Dice(testarudo.js.regla(r"multa|sanci[oó]n|infracci[oó]n|\bdgt\b|(toll|unpaid)[^.]{0,20}(fee|toll|fine)|\bfine\b", "i")),
+                .Enlace,
+            ],
+            como: "la multa por mensaje",
+            porque: "La DGT no manda multas por SMS ni por correo con un enlace para pagar. Llegan por carta certificada o a su aplicación.",
+        },
+        Cuento {
+            id: "banco", peso: .Ojo,
+            senales: [
+                .Dice(testarudo.js.regla(r"cuenta|tarjeta|banc|acceso|account|card|access|log ?in|bbva|santander|caixabank|sabadell|bankinter|unicaja|kutxabank|ibercaja|abanca|paypal|\bING\b", "i")),
+                .Dice(testarudo.js.regla(r"bloquead|suspendid|limitad|desactivad|inusual|no autorizad|sospechos|nuevo dispositivo|cargo de|locked|suspend|unusual|unauthori", "i")),
+                .EnlaceOTelefono,
+            ],
+            como: "el aviso falso del banco",
+            porque: "Un banco no te manda un enlace para que entres ni te pide las claves. Abre tú su aplicación, o llama al número que viene en tu tarjeta.",
+        },
+        Cuento {
+            id: "hacienda", peso: .Ojo,
+            senales: [
+                .Dice(testarudo.js.regla(r"devoluci[oó]n|reembolso|abono|refund", "i")),
+                .Dice(testarudo.js.regla(r"hacienda|agencia tributaria|aeat|seguridad social|tax", "i")),
+                .Enlace,
+            ],
+            como: "la devolución de Hacienda",
+            porque: "Hacienda no paga las devoluciones con un enlace ni pide la tarjeta. Lo puedes ver entrando tú en su sede.",
+        },
+        Cuento {
+            id: "premio", peso: .Ojo,
+            senales: [
+                .Dice(testarudo.js.regla(r"has (ganado|sido (seleccionad|elegid))|felicidades|enhorabuena|premio|ganador|you('ve| have) (won|been selected)|congratulations|winner", "i")),
+                .Dice(testarudo.js.regla(r"reclam|recog|recib|pulsa|clic|enlace|gastos de env[ií]o|claim|click|redeem|shipping", "i")),
+            ],
+            como: "el premio de un sorteo en el que no has jugado",
+            porque: "Piden «solo los gastos de envío» para quedarse con tu tarjeta, o te apuntan a un pago de cada mes.",
+        },
+        Cuento {
+            id: "trabajo", peso: .Ojo,
+            senales: [
+                .Dice(testarudo.js.regla(r"trabajo|empleo|oferta laboral|job|part.?time|\bearn\b", "i")),
+                .Dice(testarudo.js.regla(r"(desde casa|whats?app|telegram|like|me gusta|valorar|rese[nñ]as|sin experiencia|remote|no experience)", "i")),
+                .Dice(testarudo.js.regla(r"€|\$|eur|al d[ií]a|por d[ií]a|a day|daily|comisi[oó]n|ganar?", "i")),
+            ],
+            como: "el trabajo fácil",
+            porque: "Empiezan pagando poco por dar «me gusta» y luego piden que pongas dinero tú para cobrar más. Ese dinero no vuelve.",
+        },
+        Cuento {
+            id: "inversion", peso: .Ojo,
+            senales: [
+                .Dice(testarudo.js.regla(r"invert|inversi[oó]n|cripto|bitcoin|trading|invest|crypto", "i")),
+                .Dice(testarudo.js.regla(r"garantizad|rentabilidad|beneficios?|duplica|sin riesgo|\d+ ?%|ganancias|guaranteed|profit|risk.free", "i")),
+            ],
+            como: "la inversión que no puede perder",
+            porque: "Nadie puede prometer ganancias seguras. En España puedes mirar si una empresa tiene permiso en la web de la CNMV.",
+        },
+        Cuento {
+            id: "cobro", peso: .Ojo,
+            senales: [
+                .Dice(testarudo.js.regla(r"(se (le |te )?(han? |van? a )?(cobrad|cargad|renovad|cobrar|cargar|renovar)|will be charged|has been charged|your (subscription|order)|(invoice|payment|purchase)[^]{0,80}(not|n['’]t) (authori[sz]e|recogni[sz]e|make|place))", "i")),
+                .Dice(testarudo.js.regla(r"llam|cancel|anular|call|dispute", "i")),
+                .Telefono,
+            ],
+            como: "la factura que no es tuya",
+            porque: "Quieren que llames asustado para cancelarla, y en esa llamada te sacan la tarjeta o el control del ordenador. Mira el cargo en tu banco, no llames a ese número.",
+        },
+        Cuento {
+            id: "herencia", peso: .No,
+            senales: [
+                .Dice(testarudo.js.regla(r"herencia|fondos|beneficiari|heredero|inheritance|funds|beneficiary", "i")),
+                .Dice(testarudo.js.regla(r"mill[oó]n|millones|million|abogad|lawyer|barrister", "i")),
+            ],
+            como: "la herencia de un desconocido",
+            porque: "Piden adelantar gastos para cobrar una fortuna que no existe.",
+        },
+    ]
+}

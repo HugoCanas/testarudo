@@ -17,8 +17,8 @@ pub fn Sitios.new() -> Sitios {
     Sitios {
         marcas: marcas(),
         casa: Casa.new(),
-        de_cualquiera: testarudo.js.regla(r"^((sites|docs|drive|script|forms)\.google\.com|forms\.gle|forms\.(office|microsoft)\.com|[\w-]+\.sharepoint\.com|onedrive\.live\.com|1drv\.ms|(www\.)?dropbox\.com|t\.me|wa\.me|discord\.gg|[\w.-]+\.(typeform|jotform|canva|notion|zohopublic|hubspotpagebuilder|mystrikingly|myshopify|s3\.amazonaws)\.(com|site|eu)|storage\.googleapis\.com|(www\.)?(canva|jotform|tally)\.(com|so)|linktr\.ee|telegra\.ph)$$", ""),
-        no_es: testarudo.js.regla(r"^(correo|corres|orang|oranges|sant|visas|visat|amazonas|applet|apples|steams|steamy|teams|google|telegrama|telegraf|instagrama|bookings|cooking|looking|nike|disneys|adobes|discos|discord|disco)$$", ""),
+        de_cualquiera: testarudo.js.regla(r"^((sites|docs|drive|script|forms)\.google\.com|forms\.gle|forms\.(office|microsoft)\.com|[\w-]+\.sharepoint\.com|onedrive\.live\.com|1drv\.ms|(www\.)?dropbox\.com|t\.me|wa\.me|discord\.gg|[\w.-]+\.(typeform|jotform|canva|notion|zohopublic|hubspotpagebuilder|mystrikingly|myshopify|s3\.amazonaws)\.(com|site|eu)|storage\.googleapis\.com|(www\.)?(canva|jotform|tally)\.(com|so)|linktr\.ee|telegra\.ph)$", ""),
+        no_es: testarudo.js.regla(r"^(correo|corres|orang|oranges|sant|visas|visat|amazonas|applet|apples|steams|steamy|teams|google|telegrama|telegraf|instagrama|bookings|cooking|looking|nike|disneys|adobes|discos|discord|disco)$", ""),
         trampa: testarudo.js.regla(r"pago|paquete|envio|entrega|login|acceso|cliente|segur|verif|soporte|support|secure|account|cuenta|tasa|aduana|multa|update|track|pay|bill", ""),
     }
 }

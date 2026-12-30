@@ -69,8 +69,8 @@ pub struct Casa { priv nombre: testarudo.js.Regla, priv numeros: testarudo.js.Re
 
 pub fn Casa.new() -> Casa {
     Casa {
-        nombre: testarudo.js.regla(r"^localhost\.?$$|\.(localhost|local|lan|home|internal)\.?$$", "i"),
-        numeros: testarudo.js.regla(r"^\d+(\.\d+){3}$$", ""),
+        nombre: testarudo.js.regla(r"^localhost\.?$|\.(localhost|local|lan|home|internal)\.?$", "i"),
+        numeros: testarudo.js.regla(r"^\d+(\.\d+){3}$", ""),
         suyos: testarudo.js.regla(r"^(0|10|127)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\.", ""),
         nuevos: testarudo.js.regla(r"^\[(::1?\]|::ffff:|fe80:|f[cd][\da-f]{2}:)", "i"),
     }

@@ -1,0 +1,123 @@
+/// Lo que delata a un mensaje por lo que dice, y los enlaces que lleva.
+namespace testarudo.enganos
+
+/// Lo que hace falta para mirar mensajes. Prepararlo cuesta más que usarlo: se hace una vez.
+pub struct Mensajes {
+    priv cuentos: Vec<Cuento>
+    /// Las palabras que dan la vuelta a un consejo: «nunca envíes tu clave»
+    priv negacion: testarudo.js.Regla
+    /// Lo que mete prisa
+    priv aprieta: testarudo.js.Regla
+    priv frases: testarudo.js.Regla
+    priv telefono: testarudo.js.Regla
+    priv enlace: testarudo.js.Regla
+    priv hxxp: testarudo.js.Regla
+    priv troceado: testarudo.js.Regla
+    priv sobra: testarudo.js.Regla
+    priv con_http: testarudo.js.Regla
+}
+
+pub fn Mensajes.new() -> Mensajes {
+    Mensajes {
+        cuentos: cuentos(),
+        negacion: testarudo.js.regla(r"(?<!\p{L})(no|nunca|jam[aá]s|never|not|don['’]t)$", "iu"),
+        aprieta: testarudo.js.regla(r"urgente|[uú]ltimo aviso|(en|antes de) (las pr[oó]ximas )?\d+ ?(h\b|horas)|inmediat|hoy mismo|de lo contrario|si no (lo haces|responde|paga|act[uú]a)|evitar? (el|la|un|una) (bloqueo|cargo|cancelaci|sanci|recargo)|urgent|within \d+ hours|immediately|final notice", "i"),
+        frases: testarudo.js.regla(r"(?<=[.!?\n])", ""),
+        telefono: testarudo.js.regla(r"(?:(?:\+|00)\d{1,3}[ .-]?)?(?:\d[ .-]?){9,12}", ""),
+        enlace: testarudo.js.regla(r#"(?:https?://|www\.)[^\s<>"'«»)\]]+|(?<![@\w.])(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+(?:com|es|net|org|info|top|xyz|shop|online|site|club|app|link|live|store|icu|vip|io|co|me|eu|cat|gal|eus|ly|gl|cc|pw|ru|cn|tk|ml|ga|cf|gq|life|world|today|click|buzz|fun|space|website|win|bid|loan|work|cfd|sbs|bond|help|support|pro|biz|mx|ar|cl|pe|pt|fr|it|de|uk|us|dev|gob\.es|com\.es)(?::\d+)?(?:/[^\s<>"'«»)\]]*)?"#, "iu"),
+        hxxp: testarudo.js.regla(r"hxxp", "i"),
+        troceado: testarudo.js.regla(r"\[\.\]|\(\.\)", ""),
+        sobra: testarudo.js.regla(r"[.,;:!?…]+$", ""),
+        con_http: testarudo.js.regla(r"^https?:", "i"),
+    }
+}
+
+/// Los enlaces de un mensaje, como direcciones enteras y sin repetir. También los que vienen troceados para que no
+/// salte ningún filtro: hxxps, [.]
+pub fn enlaces_de(m: Mensajes, t: str) -> Vec<str> {
+    let limpio = m.troceado.cambia_todo(m.hxxp.cambia_todo(t, "http"), ".")
+    let l: Vec<str> = []
+    for h in m.enlace.todas(limpio) {
+        let x = m.sobra.cambia_todo(h.texto(limpio), "")
+        let entera = if m.con_http.prueba(x) { x } else { "https://$x" }
+        match try testarudo.dicho.direccion(entera) {
+            .Ok(u) => if !l.contains(u.toda) { l.push(u.toda.clone()) },
+            .Err(_) => {},
+        }
+    }
+    l
+}
+
+/// Lo que delata al mensaje. Con dos estafas que se parezcan ya basta.
+pub fn mira_mensaje(m: Mensajes, t: str, i: testarudo.dicho.Idioma) -> Vec<Hecho> {
+    let sin = m.enlace.cambia_todo(t, " ")
+    let hay_enlace = !enlaces_de(m, t).is_empty()
+    let hay_telefono = m.telefono.prueba(sin)
+    let l: Vec<Hecho> = []
+    for c in m.cuentos {
+        if !las_tiene_todas(m, c, sin, hay_enlace, hay_telefono) { continue }
+        l.push(Hecho {
+            id: c.id.clone(), cuento: true, peso: c.peso, porque: i.di(c.porque),
+            dice: i.con_uno("Se parece a una estafa muy conocida: {0}", i.di(c.como)),
+        })
+        if l.len() > 1 { break }
+    }
+    if !l.is_empty() && m.aprieta.prueba(sin) {
+        l.push(Hecho { id: "prisa", peso: .Dato, dice: i.di("Mete prisa"), porque: i.di("Es para que no te dé tiempo a pensarlo. Si es de verdad, puede esperar a que lo compruebes."), cita: .Some(la_que_aprieta(m, sin)) })
+    }
+    l
+}
+
+/// La frase con la que mete prisa.
+priv fn la_que_aprieta(m: Mensajes, t: str) -> str {
+    for f in m.frases.parte(t) { if m.aprieta.prueba(f) { return corta(testarudo.dicho.limpio(f), 160) } }
+    ""
+}
+
+priv fn las_tiene_todas(m: Mensajes, c: Cuento, t: str, hay_enlace: bool, hay_telefono: bool) -> bool {
+    for s in c.senales {
+        let esta = match s {
+            .Dice(r) => r.prueba(t),
+            .Mandalo(r) => manda_que(m, r, t),
+            .Enlace => hay_enlace,
+            .Telefono => hay_telefono,
+            .EnlaceOTelefono => hay_enlace || hay_telefono,
+        }
+        if !esta { return false }
+    }
+    true
+}
+
+/// Si lo pide de verdad: hay algún sitio en el que lo dice y no tiene un «nunca» justo antes. En JavaScript va todo
+/// en la misma expresión, pero Blood no deja mirar hacia atrás sin un máximo de letras.
+priv fn manda_que(m: Mensajes, r: testarudo.js.Regla, t: str) -> bool {
+    let at: u64 = 0
+    while r.busca_desde(t, at) is .Some(h) {
+        if !esta_negado(m, t[..h.desde].clone()) { return true }
+        at = h.desde + 1
+        while at < t.len() && !t.is_char_boundary(at) { at += 1 }
+    }
+    false
+}
+
+/// Si acaba en «no », «nunca » o parecido, con tres palabras en medio como mucho: «nunca le des a nadie ».
+priv fn esta_negado(m: Mensajes, antes: str) -> bool {
+    let letras: Vec<u32> = [c for c: u32 in antes.chars()]
+    let fin = letras.len()
+    for _ in 0..4 {
+        if fin == 0 || !testarudo.js.es_espacio(letras[fin - 1]) { return false }
+        fin -= 1
+        // La palabra más larga de la lista tiene cinco letras, y hay que ver también la de delante
+        if m.negacion.prueba(de_letras(letras, if fin > 7 { fin - 7 } else { 0 }, fin)) { return true }
+        let palabra = fin
+        while fin > 0 && testarudo.js.es_letra(letras[fin - 1]) { fin -= 1 }
+        if fin == palabra { return false }
+    }
+    false
+}
+
+priv fn de_letras(l: Vec<u32>, desde: u64, hasta: u64) -> str {
+    let r = ""
+    for k in desde..hasta { testarudo.js.pon_letra(mut r, l[k]) }
+    r
+}

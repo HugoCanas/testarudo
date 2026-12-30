@@ -23,3 +23,24 @@ test "lo cifrado se lee, y lo de casa se reconoce entero" {
     assert Casa.new().es_dentro("192.168.1.1")
     assert !Casa.new().es_dentro("10.pagos.top")
 }
+
+/// Si el mensaje se parece a esa estafa.
+priv fn huele(t: str, id: str) -> bool {
+    for h in mira_mensaje(Mensajes.new(), t, testarudo.dicho.Idioma.tal_cual()) { if h.id == id { return true } }
+    false
+}
+
+test "reconoce las estafas de siempre, y no el aviso honrado de un banco" {
+    assert huele("Hola mamá, se me ha roto el móvil. Este es mi número nuevo", "hijo")
+    assert huele("Seguridad del banco: envíe su PIN de la tarjeta", "contesta")
+    assert !huele("Nunca envíe su PIN de la tarjeta", "contesta")
+}
+
+test "saca los enlaces aunque vengan troceados" {
+    assert enlaces_de(Mensajes.new(), "entra en hxxps://otra[.]xyz.") == ["https://otra.xyz/"]
+}
+
+test "entiende por qué se pregunta" {
+    let d = duda_de(Dudas.new(), Mensajes.new(), Sitios.new(), "¿Me puedo fiar de esta web? https://a.top")
+    assert d == .Some("https://a.top")
+}

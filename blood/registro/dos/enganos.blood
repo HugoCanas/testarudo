@@ -31,7 +31,83 @@ pub fn de_enganos(f: str, a: std.json.Value) -> Option<std.json.Value>
                 de_hechos(testarudo.enganos.mira_direccion(s, testarudo.js.texto_en(x, 0)?, i)) for x in l
             ]))
         },
+        "enganos.enlacesDe" => {
+            let m = testarudo.enganos.Mensajes.new()
+            .Some(testarudo.js.de_lista([
+                testarudo.js.de_textos(testarudo.enganos.enlaces_de(m, testarudo.js.texto_en(x, 0)?)) for x in l
+            ]))
+        },
+        "enganos.miraMensaje" => {
+            let m = testarudo.enganos.Mensajes.new()
+            .Some(testarudo.js.de_lista([
+                de_hechos(testarudo.enganos.mira_mensaje(m, testarudo.js.texto_en(x, 0)?, i)) for x in l
+            ]))
+        },
+        "enganos.dudaDe" => {
+            let d = testarudo.enganos.Dudas.new()
+            let m = testarudo.enganos.Mensajes.new()
+            let s = testarudo.enganos.Sitios.new()
+            .Some(testarudo.js.de_lista([
+                de_quiza(testarudo.enganos.duda_de(d, m, s, testarudo.js.texto_en(x, 0)?)) for x in l
+            ]))
+        },
+        "enganos.juicio" => .Some(testarudo.js.de_lista([un_juicio(x, i) for x in l])),
+        "enganos.deUnMensaje" => {
+            let m = testarudo.enganos.Mensajes.new()
+            let s = testarudo.enganos.Sitios.new()
+            .Some(testarudo.js.de_lista([de_un_mensaje(m, s, testarudo.js.texto_en(x, 0)?, i) for x in l]))
+        },
         _ => .None,
+    }
+}
+
+/// Todo lo que se dice de un mensaje sin abrir sus enlaces: los hechos, el juicio y los consejos.
+priv fn de_un_mensaje(m: testarudo.enganos.Mensajes, s: testarudo.enganos.Sitios, t: str, i: testarudo.dicho.Idioma)
+    -> std.json.Value {
+    let hechos = testarudo.enganos.mira_mensaje(m, t, i)
+    let enlaces = testarudo.enganos.enlaces_de(m, t)
+    for u in enlaces { for h in testarudo.enganos.mira_direccion(s, u, i) { hechos.push(h.clone()) } }
+    let que = testarudo.enganos.juicio(hechos)
+    testarudo.js.de_lista([
+        de_hechos(hechos),
+        testarudo.js.de_texto(testarudo.enganos.titulo(que, i)),
+        testarudo.js.de_textos(testarudo.enganos.consejos(hechos, que, i, false, !enlaces.is_empty())),
+    ])
+}
+
+/// El juicio y los consejos de unos hechos. Los otros argumentos: si ya está dentro de la página y si hay enlace.
+priv fn un_juicio(a: std.json.Value, i: testarudo.dicho.Idioma) -> std.json.Value {
+    let hechos: Vec<testarudo.enganos.Hecho> = []
+    if testarudo.js.dado(a, 0) is .Some(l) {
+        for k in 0..l.len() { if l.at_view(k) is .Some(x) { hechos.push(hecho_de(x)) } }
+    }
+    let que = testarudo.enganos.juicio(hechos)
+    let dentro = if testarudo.js.dado(a, 1) is .Some(x) { x.as_bool() ?? false } else { false }
+    let enlace = if testarudo.js.dado(a, 2) is .Some(x) { x.as_bool() ?? false } else { true }
+    testarudo.js.de_lista([
+        testarudo.js.de_texto(match que {
+            .No => "no",
+            .Ojo => "ojo",
+            .Nada => "nada",
+        }),
+        testarudo.js.de_texto(testarudo.enganos.titulo(que, i)),
+        testarudo.js.de_textos(testarudo.enganos.consejos(hechos, que, i, dentro, enlace)),
+    ])
+}
+
+/// De un hecho, lo que mira el juicio.
+priv fn hecho_de(x: std.json.Value) -> testarudo.enganos.Hecho {
+    testarudo.enganos.Hecho {
+        id: texto(x, "id"),
+        peso: match texto(x, "peso") {
+            "no" => .No,
+            "ojo" => .Ojo,
+            "bien" => .Bien,
+            _ => .Dato,
+        },
+        dice: "",
+        marca: texto_o_nada(x, "marca"),
+        cuento: es_cierto(x, "cuento"),
     }
 }
 

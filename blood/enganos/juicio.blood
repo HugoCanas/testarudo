@@ -1,0 +1,81 @@
+/// Lo que se dice al final: si hay que fiarse y qué hacer.
+namespace testarudo.enganos
+
+@derive(Copy, Eq)
+pub enum Juicio {
+    /// No te fíes
+    No
+    /// Con cuidado
+    Ojo
+    /// No se ve nada raro, que no es lo mismo que ser de fiar
+    Nada
+}
+
+/// Si entre los hechos está alguno de esos.
+priv fn hay(l: Vec<Hecho>, ids: Vec<str>) -> bool {
+    for h in l { if ids.contains(h.id) { return true } }
+    false
+}
+
+priv fn hay_cuento(l: Vec<Hecho>) -> bool {
+    for h in l { if h.cuento { return true } }
+    false
+}
+
+priv fn hay_peso(l: Vec<Hecho>, p: Peso) -> bool {
+    for h in l { if h.peso == p { return true } }
+    false
+}
+
+/// Lo que por separado solo da mala espina, pero junto ya es otra cosa.
+const SOSPECHA: [str; 11] = [
+    "lleva", "imita", "numeros", "nadie", "manda", "nueva", "descarga", "disfraz", "casa", "avisos", "cualquiera",
+]
+
+priv fn cuantas_sospechas(l: Vec<Hecho>) -> u64 {
+    let n: u64 = 0
+    for s in SOSPECHA { if hay(l, [s.clone()]) { n += 1 } }
+    n
+}
+
+pub fn juicio(l: Vec<Hecho>) -> Juicio {
+    let es_que_no = hay_peso(l, .No)
+        || (hay(l, ["lleva", "imita"]) && (hay(l, ["pide"]) || hay_cuento(l)))
+        || (hay_cuento(l) && hay(l, ["nueva", "descarga", "gratis", "numeros", "disfraz"]))
+        || cuantas_sospechas(l) > 2
+    if es_que_no { .No } else if hay_peso(l, .Ojo) { .Ojo } else { .Nada }
+}
+
+/// Qué hacer ahora. `dentro`: ya tiene la página delante. `enlace`: el mensaje lleva alguno.
+pub fn consejos(l: Vec<Hecho>, que: Juicio, i: testarudo.dicho.Idioma, dentro: bool, enlace: bool) -> Vec<str> {
+    if que == .Nada { return [i.di("Que no haya visto nada raro no quiere decir que sea de fiar. Si vas a pagar, busca antes el nombre de la tienda y mira qué cuentan otros.")] }
+    let puede_ser_estafa = hay_cuento(l) || hay(l, ["pasa", "ia"]) || cuantas_sospechas(l) > 0
+    if que == .Ojo && !puede_ser_estafa { return [i.di("No tiene por qué ser una estafa, pero no decidas con prisa. Lee lo que está marcado antes de aceptar.")] }
+    let r = [i.di(lo_primero(que, dentro, enlace)), compruebalo(l, i)]
+    if que == .No {
+        r.push(i.di("Si ya has puesto la tarjeta o las claves del banco, llama ahora a tu banco. Si has puesto una contraseña, cámbiala en todos los sitios donde la uses."))
+        if hay(l, ["pega", "descarga"]) { r.push(i.di("Si has pegado esa orden o has abierto ese archivo, desconecta el ordenador de Internet y pide ayuda antes de volver a entrar en tu banco.")) }
+        r.push(i.di("En España te ayudan gratis en el 017, el teléfono de INCIBE."))
+    }
+    r
+}
+
+priv fn lo_primero(que: Juicio, dentro: bool, enlace: bool) -> str {
+    if que != .No { return "No pongas ningún dato hasta estar seguro." }
+    if dentro { return "Cierra esta página y no pongas ningún dato." }
+    if enlace { "No abras el enlace, no contestes y no pongas ningún dato. Bórralo." } else { "No contestes ni des ningún dato. Bórralo." }
+}
+
+/// Cómo saber si es verdad, sin pasar por el mensaje.
+priv fn compruebalo(l: Vec<Hecho>, i: testarudo.dicho.Idioma) -> str {
+    for h in l { if h.marca is .Some(m) && !m.is_empty() { return i.con_uno("Si crees que puede ser verdad, entra tú en la web o la aplicación de {0}, escribiendo su dirección. Nunca desde el mensaje.", m) } }
+    i.di("Si crees que puede ser verdad, compruébalo por otro camino: llama tú, a un número que ya tuvieras.")
+}
+
+pub fn titulo(que: Juicio, i: testarudo.dicho.Idioma) -> str {
+    i.di(match que {
+        .No => "No te fíes",
+        .Ojo => "Ve con cuidado",
+        .Nada => "No veo nada raro",
+    })
+}

@@ -4,6 +4,7 @@ import { EN } from '../../en.mjs';
 import * as E from '../../enganos.mjs';
 import { traductor } from '../../frases.mjs';
 import { TEXTOS } from '../azar.mjs';
+import { patronesDe, queCumpla } from '../cumple.mjs';
 import { deTanda, enteras } from '../tandas.mjs';
 import { DE_DIRECCIONES, DIRECCIONES } from './dicho.mjs';
 
@@ -16,6 +17,11 @@ const SUELTAS = {
   esDentro: (_, h) => E.esDentro(h),
   deQuienEs: (_, h) => E.MARCAS.filter((m) => E.esDe(m, h)).map((m) => m.nombre),
   miraDireccion: (di, u) => E.miraDireccion(u, di),
+  enlacesDe: (_, t) => E.enlacesDe(t),
+  miraMensaje: (di, t) => E.miraMensaje(t, di),
+  dudaDe: (_, t) => E.dudaDe(t),
+  juicio: (di, l, dentro, enlace) => { const que = E.juicio(l); return [que, E.TITULO(que, di), E.consejos(l, que, di, dentro, enlace)]; },
+  deUnMensaje: (di, t) => { const u = E.enlacesDe(t), l = [...E.miraMensaje(t, di), ...u.flatMap((x) => E.miraDireccion(x, di))], que = E.juicio(l); return [l, E.TITULO(que, di), E.consejos(l, que, di, false, u.length > 0)]; },
 };
 export const funciones = { SIN_CASA: () => E.SIN_CASA, MARCAS: () => E.MARCAS, ...Object.fromEntries(Object.entries(SUELTAS).map(([k, f]) => [k, conDi(f)])) };
 
@@ -50,14 +56,34 @@ export function unaDireccion(azar) {
 }
 const suHost = (u) => { try { return new URL(u).hostname; } catch { return u; } };
 
+/** Los mensajes de mefio.test.mjs: están escritos allí uno a uno, y aquí se buscan. */
+const MENSAJES = [...readFileSync(new URL('../../mefio.test.mjs', import.meta.url), 'utf8').matchAll(/'((?:[^'\\\n]|\\.)*)'/g)].map((m) => m[1]).filter((x) => x.length > 25);
+const PATRONES = patronesDe('enganos.mjs'), CONTESTA = PATRONES.find((r) => r.source.includes('env[ií][ae]')), PREGUNTAS = ['¿Me puedo fiar?', '¿es una estafa?', '¿Esto es verdad?', 'is this a scam?', 'crees que esto es seguro', '¿Me fío de esta web?', 'mira si me puedo fiar de este mensaje:', 'es real?', 'avísame cuando', 'busca', '¿huele a timo?', 'No sé si fiarme'];
+const RELLENOS = ['urgente', 'pague hoy mismo', 'https://correos-envio.top/p', 'hxxps://otra[.]xyz', 'www.bbva.es', '600 000 000', '+34 612 345 678', 'nunca', 'no', 'jamás le', 'never', 'don’t ever', 'ana@example.com', '😀', 'tu banco', 'Hola mamá,', '1,99 €', 'gob.es', 'bizum', 'BBVA:', 'la tarjeta', 'por favor'];
+/** Un mensaje con trozos que cumplen las señales del detector, y otros que no vienen a cuento. */
+export function unMensaje(azar) {
+  const { elige, entero, uno, varias, texto } = azar;
+  if (uno() < 0.4) { const i = entero(0, PATRONES.length - 3); return [...PATRONES.slice(i, i + entero(2, 3)).map((r) => queCumpla(r, azar)), elige(RELLENOS), elige(['', 'https://a.top/', '600 123 456'])].join(elige([' ', '. '])); } // las señales de una misma estafa van seguidas en el código
+  return varias(entero(1, 6), () => { const x = uno(); return x < 0.6 ? queCumpla(elige(PATRONES), azar) : x < 0.85 ? elige(RELLENOS) : x < 0.93 ? elige(MENSAJES) : texto(6); }).join(elige([' ', ' ', '. ', '\n', ', ']));
+}
+const DE_HOST = ['dominioDe', 'descifra', 'deQuienEs', 'esDentro'], DE_MENSAJES = ['enlacesDe', 'miraMensaje', 'dudaDe', 'deUnMensaje'];
+const IDS = ['lleva', 'imita', 'numeros', 'nadie', 'manda', 'nueva', 'descarga', 'disfraz', 'casa', 'avisos', 'cualquiera', 'pide', 'pasa', 'ia', 'pega', 'gratis', 'suya', 'prisa', 'corta', 'bizum'];
+
 function* sueltos(azar, cuantos) {
+  for (const t of [...MENSAJES, ...PREGUNTAS, ...TEXTOS, ...RELLENOS]) for (const f of DE_MENSAJES) yield [f, t];
+  for (const t of MENSAJES) for (const q of PREGUNTAS) { yield ['dudaDe', `${q} ${t}`]; yield ['dudaDe', `${t}\n${q}`]; }
   const { elige, entero, texto } = azar;
-  for (const u of [...HONRADAS, ...TRAMPAS, ...DIRECCIONES, ...E.MARCAS.flatMap((m) => m.dominios.map((d) => `https://${d}/`))]) { yield ['miraDireccion', u]; for (const f of ['dominioDe', 'descifra', 'deQuienEs', 'esDentro']) yield [f, suHost(u)]; }
-  for (const h of [...CASAS, ...CIFRADAS, ...TEXTOS]) for (const f of Object.keys(SUELTAS)) yield [f, h];
+  for (const u of [...HONRADAS, ...TRAMPAS, ...DIRECCIONES, ...E.MARCAS.flatMap((m) => m.dominios.map((d) => `https://${d}/`))]) { yield ['miraDireccion', u]; for (const f of DE_HOST) yield [f, suHost(u)]; }
+  for (const h of [...CASAS, ...CIFRADAS, ...TEXTOS]) for (const f of ['miraDireccion', ...DE_HOST]) yield [f, h];
   for (let i = 0; i < cuantos; i++) {
     const u = unaDireccion(azar);
     yield ['miraDireccion', u];
-    yield [elige(['dominioDe', 'deQuienEs', 'esDentro', 'descifra']), elige([suHost(u), u, texto(6, ['.', 'com', 'es', 'co', 'a', 'bbva', '1', '10', ':', '.local', 'github.io', 'É'])])];
+    yield [elige(DE_HOST), elige([suHost(u), u, texto(6, ['.', 'com', 'es', 'co', 'a', 'bbva', '1', '10', ':', '.local', 'github.io', 'É'])])];
+    const t = unMensaje(azar);
+    yield [elige(DE_MENSAJES), t]; yield ['miraMensaje', t];
+    yield ['dudaDe', azar.varias(entero(1, 3), () => elige([elige(PREGUNTAS), elige(RELLENOS), elige(MENSAJES), queCumpla(elige(PATRONES), azar)])).join(elige([' ', '\n']))];
+    yield ['miraMensaje', `${azar.varias(entero(1, 4), () => elige(['no', 'nunca', 'never', 'no me', 'dudé', 'a', 'don’t', 'Jamás ', 'el', 'uno', 'te', 'le', 'yo', '.', 'not', '\n'])).join(' ')} ${queCumpla(CONTESTA, azar)}`];
+    yield ['juicio', azar.varias(entero(0, 4), () => ({ id: elige(IDS), peso: elige(['no', 'ojo', 'ojo', 'dato', 'dato', 'bien', undefined]), ...(azar.uno() < 0.2 && { cuento: true }), ...(azar.uno() < 0.3 && { marca: elige(['Correos', '', 'El {0}']) }) })), elige([undefined, true, false]), elige([undefined, true, false])];
     yield ['descifra', `${elige(['', 'a.'])}xn--${texto(entero(1, 6), ['a', 'b', 'pypal', '-', '4ve', '9', 'z', '0', 'qia', 'k', '7'])}${elige(['', '.com'])}`];
   }
 }
