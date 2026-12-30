@@ -23,6 +23,8 @@ priv struct Dibujo {
     letras: u64,
     raras: u64,
     fotos: u64,
+    /// Lo que de verdad dicen los dibujos que vienen, cuando el PDF lo dice aparte (`ActualText`). Se escribe una vez.
+    en_su_lugar: Option<str>,
 }
 
 /// Cómo se está escribiendo en este momento.
@@ -55,7 +57,7 @@ priv fn lee_pdf(d: [u8]) -> Leido fails { NoSeAbre } {
             falta(mut l, .Grande)
             break
         }
-        let dibujo = Dibujo { lineas: [], letras: 0, raras: 0, fotos: 0 }
+        let dibujo = Dibujo { lineas: [], letras: 0, raras: 0, fotos: 0, en_su_lugar: .None }
         let bien = match try una_pagina(mut k, d, p, mut dibujo) { .Ok(_) => true, .Err(_) => false }
         // Un par de dibujitos sin letra, como las viñetas, no estropean la página
         let mala = dibujo.raras > 2 && dibujo.raras * 40 > dibujo.letras
@@ -119,10 +121,49 @@ priv fn la_lista(mut k: Lector, d: [u8], id: Option<pdf.ObjId>) -> Vec<pdf.ObjId
 priv fn lo_de_dentro(mut k: Lector, d: [u8], id: pdf.ObjId) -> Vec<u8> fails { pdf.Error } {
     let .Stream { dict, data_src, data_start, data_len } = pdf.arena_get(k.doc.arena, id) else { return [] }
     if !(data_src is .Main) || data_start > d.len() || data_len > d.len() - data_start { return [] }
-    let r = pdf.decode_stream_with_dict(d, k.doc.arena, k.doc.objstm_pool.view_of(), dict, d[data_start..data_start + data_len], std.num.min(TOPE_PAGINA, k.queda))?
+    let crudo = d[data_start..data_start + data_len]
+    let f = el_dato(mut k, d, id, "Filter")?
+    let filtros = [nombre(k, d, .Some(x)) for x in la_lista(mut k, d, f)?]
+    if filtros.is_empty() { filtros.push(nombre(k, d, f)) }
+    // El paquete no sabe de este, y lo usan muchos programas que hacen facturas
+    if filtros[0] == "ASCII85Decode" || filtros[0] == "A85" {
+        let suelto = de_base85(crudo)
+        k.queda = k.queda.saturating_sub(suelto.len() + 2000)
+        if filtros.len() == 1 { return suelto }
+        if filtros.len() > 2 || (filtros[1] != "FlateDecode" && filtros[1] != "Fl") { fail .Unsupported { what: "filter" } }
+        let r = std.compress.deflate.inflate_zlib(suelto, std.compress.deflate.Options { max_out: std.num.min(TOPE_PAGINA, k.queda), ..std.compress.deflate.Options.default() }) catch { _ => fail .BadDecompress { msg: "a85" } }
+        k.queda = k.queda.saturating_sub(r.len())
+        return r
+    }
+    let r = pdf.decode_stream_with_dict(d, k.doc.arena, k.doc.objstm_pool.view_of(), dict, crudo, std.num.min(TOPE_PAGINA, k.queda))?
     // Aunque ocupe poco, abrirlo cuesta algo: así tampoco se puede repetir sin fin
     k.queda = k.queda.saturating_sub(r.len() + 2000)
     r
+}
+
+/// Cinco letras de estas son cuatro octetos, y una `z` son cuatro ceros.
+priv fn de_base85(t: [u8]) -> Vec<u8> {
+    let r = std.bytes.Bytes.with_capacity(t.len())
+    let junta: u64 = 0
+    let van: u64 = 0
+    for b in t {
+        if b == '~' { break }
+        if b == 'z' && van == 0 { r.push_bytes([0, 0, 0, 0]) }
+        if b < '!' || b > 'u' { continue }
+        junta = junta * 85 + (b - '!').to_u64()
+        van += 1
+        if van == 5 {
+            for i in 0..4u64 { r.push_byte(((junta >> (24 - i * 8)) & 255).to_u8()) }
+            junta = 0
+            van = 0
+        }
+    }
+    // Las que sobran al final se rellenan
+    if van > 1 {
+        for _ in van..5 { junta = junta * 85 + 84 }
+        for i in 0..van - 1 { r.push_byte(((junta >> (24 - i * 8)) & 255).to_u8()) }
+    }
+    r.view_of().to_vec()
 }
 
 priv fn una_pagina(mut k: Lector, d: [u8], p: pdf.PageInfo, mut dibujo: Dibujo) fails { pdf.Error } {
@@ -159,6 +200,8 @@ priv fn sigue_ordenes(mut k: Lector, d: [u8], t: [u8], recursos: Option<pdf.ObjI
     let guardadas: Vec<Pluma> = []
     let renglon = DE_PIE
     let letra = DE_PIE
+    // De las marcas abiertas, cuáles dicen lo que pone
+    let marcas: Vec<bool> = []
     while otra_pieza_pdf(t, mut v, mut textos) is .Some(p) {
         let .Orden(a, b) = p else {
             if pila.len() < 100_000 { pila.push(p) }
@@ -197,6 +240,12 @@ priv fn sigue_ordenes(mut k: Lector, d: [u8], t: [u8], recursos: Option<pdf.ObjI
                 g.entre_letras = num(pila, 1)
                 baja = .Some((0.0, -g.interlinea))
             },
+            "BMC" | "BDC" => {
+                let dice = lo_que_dice(t, pila, textos)
+                if marcas.len() < 100_000 { marcas.push(dice is .Some(_)) }
+                if dice is .Some(_) { dibujo.en_su_lugar = dice }
+            },
+            "EMC" => if marcas.pop() ?? false { dibujo.en_su_lugar = .None },
             "BI" => {
                 salta_foto(t, mut v)
                 dibujo.fotos += 1
@@ -214,6 +263,18 @@ priv fn sigue_ordenes(mut k: Lector, d: [u8], t: [u8], recursos: Option<pdf.ObjI
         pila.clear()
         textos.clear()
     }
+}
+
+/// El texto que va detrás de `/ActualText`.
+priv fn lo_que_dice(t: [u8], pila: Vec<Pieza>, textos: std.bytes.Bytes) -> Option<str> {
+    for i in 1..pila.len() {
+        if pila[i - 1] is .Nombre(a, b) && t[a..b].eq("ActualText") && pila[i] is .Texto(x, y) {
+            let v = textos.view_range(x, std.num.min(y, x + 2000))
+            let de_dos = v.starts_with([0xfe, 0xff])
+            return .Some(std.text.from_utf8_lossy((if de_dos { de_utf16(v[2..], true) } else { de_windows(v) }).view_of()))
+        }
+    }
+    .None
 }
 
 /// El número que va en ese sitio delante de una orden, o cero.
@@ -419,7 +480,10 @@ priv fn pon_letra(f: Fuente, n: u32, donde: [f64; 6], fin: (f64, f64), mut dibuj
     if !dibujo.lineas[u].texto.is_empty() {
         if salto > tam * 2.5 { dibujo.lineas[u].texto.push_str(" | ") } else if salto > tam * 0.17 { dibujo.lineas[u].texto.push_byte(' ') }
     }
-    if !escribe_en(f, n, mut dibujo.lineas[u].texto) { dibujo.raras += 1 }
+    if dibujo.en_su_lugar is .Some(dice) {
+        dibujo.lineas[u].texto.push_str(dice)
+        dibujo.en_su_lugar = .Some("")
+    } else if !escribe_en(f, n, mut dibujo.lineas[u].texto) { dibujo.raras += 1 }
     if hasta > dibujo.lineas[u].fin { dibujo.lineas[u].fin = hasta }
     if tam > dibujo.lineas[u].tam { dibujo.lineas[u].tam = tam }
 }
