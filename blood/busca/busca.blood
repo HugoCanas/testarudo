@@ -5,6 +5,7 @@ const AYUDA_ES: str = """
     busca PREGUNTA              busca "¿dónde estaba lo de la garantía de la lavadora?"
         --cuantas=3             cuántos documentos enseñar (son 5 si no se dice nada)
         --ia                    que además lo conteste la IA de este ordenador, si hay una abierta
+        --parecidas             buscar también palabras que se escriban parecido
         --json                  la respuesta para otro programa
     busca añade CARPETA         elige una carpeta para buscar en ella (y en las que tenga dentro)
     busca pone-al-dia           mira qué ha cambiado en tus carpetas
@@ -20,6 +21,7 @@ const AYUDA_EN: str = """
     busca QUESTION              busca "where was the washing machine warranty?"
         --cuantas=3             how many documents to show (5 if you do not say)
         --ia                    also let the AI on this computer answer, if one is running
+        --parecidas             also look for words spelt alike
         --json                  the answer for another program
     busca add FOLDER            choose a folder to search in (and the ones inside it)
     busca update                look for what has changed in your folders
@@ -67,11 +69,27 @@ priv fn la_orden(i: Idioma, args: Vec<str>) -> u8
             dice_cambios(i, pon_al_dia(mia, std.sys.Stdio.is_tty(2))?)?
             0
         },
+        "--mira" if args.len() == 1 => mira_para_otro(i, mia)?,
         _ => contesta(i, mia, args)?,
     }
 }
 
-priv fn sirve_a_la_ia(i: Idioma, mia: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
+/// Lo que falle se cuenta por la salida, que es donde lo espera quien lo ha encargado.
+priv fn mira_para_otro(i: Idioma, mia: str) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let queja_ = try { 
+        atiende_encargo(i, mia)?
+        return 0
+    } catch {
+        testarudo.js.Fallo { mensaje } => mensaje,
+        std.sys.IoError { kind, .. } => di(i, "no se ha podido leer: ${kind.message()}", "it could not be read: ${kind.message()}"),
+    }
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "queja", .Str(queja_))
+    std.sys.Stdio.write_out("${o.finish().encode()}\n")?
+    0
+}
+
+priv fn sirve_a_la_ia(i: Idioma, mia: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
     try {
         atiende_ia(i, mia)?
         0
@@ -206,7 +224,7 @@ priv fn lo_que_hay(i: Idioma, x: Indice, l: Vec<str>) -> str needs { std.sys.Env
         if sin > 0 { s.push(di(i, ", $sin sin leer del todo", ", $sin not fully read")) }
         s.push("\n")
     }
-    s.push(ultima_vez(i, x))
+    s.push(ultima_vez(i, x.cuando))
     s
 }
 
@@ -214,9 +232,9 @@ priv fn ninguna_carpeta(i: Idioma) -> str {
     di(i, "Todavía no has elegido ninguna carpeta. Empieza por la de tus documentos:\n  busca añade Documentos\n", "You have not chosen any folder yet. Start with the one with your documents:\n  busca add Documents\n")
 }
 
-priv fn ultima_vez(i: Idioma, x: Indice) -> str needs { std.sys.Env, std.sys.Fs } {
-    if x.cuando == 0 { return "" }
-    let c = testarudo.js.partes_de(testarudo.js.zona_de_aqui(), x.cuando / 1_000_000)
+priv fn ultima_vez(i: Idioma, cuando: i64) -> str needs { std.sys.Env, std.sys.Fs } {
+    if cuando == 0 { return "" }
+    let c = testarudo.js.partes_de(testarudo.js.zona_de_aqui(), cuando / 1_000_000)
     let f = "${dos_cifras(c.dia)}/${dos_cifras(c.mes + 1)}/${c.ano} ${dos_cifras(c.hora)}:${dos_cifras(c.minuto)}"
     di(i, "Puesto al día: $f\n", "Last updated: $f\n")
 }
@@ -252,96 +270,118 @@ priv fn como_quedo(i: Idioma, f: Ficha) -> str {
 
 /// Contesta a una pregunta.
 priv fn contesta(i: Idioma, mia: str, args: Vec<str>) -> u8
-    needs { std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots } fails { std.sys.IoError } {
+    needs { std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots } fails { std.sys.IoError, testarudo.js.Fallo } {
     let palabras: Vec<str> = []
     let cuantas: u64 = 5
     let en_json = false
     let con_ia = false
     let tal_cual = false
+    let parecidas = false
     for a in args {
         if tal_cual { palabras.push(a.clone()) } else if a == "--" { tal_cual = true } else if a == "--json" { en_json = true } else if a == "--ia" { con_ia = true } else if a.starts_with("--cuantas=") {
             cuantas = std.num.clamp(std.num.parse_u64(a[10..]) ?? 5, 1, 50)
-        } else if a.starts_with("--") {
+        } else if a == "--parecidas" { parecidas = true } else if a.starts_with("--") {
             return queja(di(i, "no conozco «$a». Para ver lo que hay: busca ayuda", "I do not know \"$a\". To see what there is: busca help"), 2)
         } else { palabras.push(a.clone()) }
     }
     let carpetas = las_carpetas(mia)
     if carpetas.is_empty() { return queja(ninguna_carpeta(i).trim(), 2) }
     let pregunta = corto(std.text.join(palabras, " "), 2000)
-    let x = match abre_indice(mia) {
-        .Some(x) => x,
-        .None => {
-            // Es de otra versión o está estropeado: se hace otra vez, sin mezclar lo que se cuenta con la respuesta
-            let _ = al_dia(i, mia, true)?
-            let .Some(otro) = abre_indice(mia) else { return queja(di(i, "no se ha podido hacer el índice", "the index could not be made"), 1) }
-            otro
-        },
+    let sabe = pregunta_a(i, mia, Encargo { pregunta: pregunta.clone(), cuantos: cuantas, parecidas })?
+    if sabe is .None {
+        // Es de otra versión o está estropeado: se hace otra vez, sin mezclar lo que se cuenta con la respuesta
+        let _ = al_dia(i, mia, true)?
+        sabe = pregunta_a(i, mia, Encargo { pregunta: pregunta.clone(), cuantos: cuantas, parecidas })?
     }
-    let p = entiende(pregunta, x, las_vacias())
-    let l = encuentra(x, p, carpetas, cuantas)
-    std.sys.Stdio.write_out(if en_json { aciertos_en_json(p, l).encode() } else { "${respuesta_dicha(i, p, l)}${ultima_vez(i, x)}" })?
-    if con_ia && !en_json && esta_claro(l) {
+    let .Some((r, cuando)) = sabe else { return queja(di(i, "no se ha podido hacer el índice", "the index could not be made"), 1) }
+    std.sys.Stdio.write_out(if en_json { para_otro_programa(r).encode() } else { "${respuesta_dicha(i, r)}${ultima_vez(i, cuando)}" })?
+    if con_ia && !en_json && r.claro {
         // Solo aquí se abre la red, y solo con este ordenador
         let de_casa = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
-        let d = provide { http.DnsLookup, http.ClientFetch(de_casa), testarudo.ia.RedDeCasa } { lo_dice_la_ia(pregunta, las_citas(l)) }
+        let d = provide { http.DnsLookup, http.ClientFetch(de_casa), testarudo.ia.RedDeCasa } { lo_dice_la_ia(pregunta, las_citas(r.aciertos)) }
         std.sys.Stdio.write_out(lo_dicho(i, d))?
     }
-    if esta_claro(l) { 0 } else { 1 }
+    if r.claro { 0 } else { 1 }
 }
 
-/// Las palabras de la pregunta que no están en ningún documento.
-priv fn las_que_no_estan(p: Pregunta) -> Vec<str> { [t.forma.clone() for t in p.terminos if !t.esta] }
+priv fn entre_comillas(i: Idioma, l: Vec<str>) -> str { di(i, "«${std.text.join(l, "», «")}»", "\"${std.text.join(l, "\", \"")}\"") }
 
-priv fn respuesta_dicha(i: Idioma, p: Pregunta, l: Vec<Acierto>) -> str {
+/// Lo que se dice antes de enseñar nada: si está, qué falta y qué se ha supuesto.
+priv fn la_cabecera(i: Idioma, r: Respuesta) -> str {
+    let no = entre_comillas(i, r.no_estan)
+    let faltan = if r.no_estan.is_empty() { "" } else { di(i, "En ninguno sale $no.", "None of them says $no.") }
+    if r.parecido {
+        let raras = entre_comillas(i, r.adivinadas)
+        return di(i, "No lo encuentro en tus documentos. $faltan\nPor si querías decir otra cosa, esto lleva palabras que se parecen a $raras:", "I cannot find it in your documents. $faltan\nIn case you meant something else, this has words that look like $raras:")
+    }
     let s = ""
-    let no = las_que_no_estan(p)
-    let faltan = if no.is_empty() { "" } else { di(i, "En ninguno sale «${std.text.join(no, "», «")}».", "None of them says \"${std.text.join(no, "\", \"")}\".") }
-    if !esta_claro(l) {
-        s.push(di(i, "No lo encuentro en tus documentos. ", "I cannot find it in your documents. "))
-        s.push("$faltan\n")
-        if l.is_empty() { return s }
-        s.push(di(i, "Lo que más se parece:\n", "The closest things:\n"))
-    } else if !no.is_empty() {
+    if !r.claro {
+        s.push(di(i, "No lo encuentro en tus documentos. $faltan", "I cannot find it in your documents. $faltan"))
+        if r.aciertos.is_empty() { return s }
+        s.push(di(i, "\nLo que más se parece:", "\nThe closest things:"))
+    } else if !r.no_estan.is_empty() {
         // Se enseña, pero que no parezca que habla de lo que falta
-        s.push("$faltan ${di(i, "De lo demás hay esto:", "About the rest there is this:")}\n")
+        s.push("$faltan ${di(i, "De lo demás hay esto:", "About the rest there is this:")}")
     }
-    let raras = [t.forma.clone() for t in p.terminos if t.adivinada]
-    if !raras.is_empty() { s.push(di(i, "«${std.text.join(raras, "», «")}» no sale escrito así: he buscado lo que más se le parece.\n", "\"${std.text.join(raras, "\", \"")}\" is not written that way: I looked for the closest spelling.\n")) }
-    for a in l {
-        s.push("\n${a_la_vista(a.ruta)}\n")
-        if a.cita.is_empty() {
-            s.push(di(i, "  Se llama así, pero no se ha leído: ${porque_dicho(i, a.falta)}\n", "  It has that name, but it was not read: ${porque_dicho(i, a.falta)}\n"))
-            continue
-        }
-        s.push("  «${corto(a.cita, 600)}»\n")
-        let donde = sitio_dicho(i, a.lugar)
-        let debajo = !a.seccion.is_empty() && a.seccion != a.cita
-        if debajo && a.lugar is .Fila(_) { donde = "$donde, ${di(i, "columnas", "columns")}: ${a.seccion}" } else if debajo { donde = "$donde${if donde.is_empty() { "" } else { ", " }}${di(i, "en", "under")} «${a.seccion}»" }
-        if !donde.is_empty() { s.push("  ($donde)\n") }
-        if a.otra is .Some((cita, lugar)) {
-            let alli = sitio_dicho(i, lugar)
-            s.push("  «${corto(cita, 600)}»${if alli.is_empty() { "" } else { " ($alli)" }}\n")
-        }
+    if !r.adivinadas.is_empty() {
+        let raras = entre_comillas(i, r.adivinadas)
+        if !s.is_empty() { s.push("\n") }
+        s.push(di(i, "$raras no sale escrito así: he buscado lo que más se le parece.", "$raras is not written that way: I looked for the closest spelling."))
     }
-    s.push("\n")
     s
 }
 
-priv fn aciertos_en_json(p: Pregunta, l: Vec<Acierto>) -> std.json.Value {
+priv fn respuesta_dicha(i: Idioma, r: Respuesta) -> str {
+    let s = la_cabecera(i, r)
+    if !s.is_empty() { s.push("\n") }
+    for a in r.aciertos {
+        s.push("\n${a_la_vista(a.ruta)}\n")
+        if a.cita.is_empty() {
+            s.push("  ${por_que_sin_cita(i, a)}\n")
+            continue
+        }
+        s.push("  «${corto(a.cita, 600)}»\n")
+        let donde = donde_dicho(i, a)
+        if !donde.is_empty() { s.push("  ($donde)\n") }
+        if a.otra is .Some(o) {
+            let alli = sitio_dicho(i, o.lugar)
+            s.push("  «${corto(o.texto, 600)}»${if alli.is_empty() { "" } else { " ($alli)" }}\n")
+        }
+    }
+    if !r.aciertos.is_empty() { s.push("\n") }
+    s
+}
+
+priv fn por_que_sin_cita(i: Idioma, a: Acierto) -> str {
+    let porque = porque_dicho(i, a.falta)
+    if a.se_resiste { di(i, "Puede que esté aquí, pero no se ha podido volver a leer: $porque", "It may be here, but it could not be read again: $porque") } else { di(i, "Se llama así, pero no se ha leído: $porque", "It has that name, but it was not read: $porque") }
+}
+
+/// En qué línea o página, y debajo de qué título o en qué columnas.
+priv fn donde_dicho(i: Idioma, a: Acierto) -> str {
+    let donde = sitio_dicho(i, a.lugar)
+    if a.seccion.is_empty() || a.seccion == a.cita { return donde }
+    if a.lugar is .Fila(_) { return "$donde, ${di(i, "columnas", "columns")}: ${a.seccion}" }
+    "$donde${if donde.is_empty() { "" } else { ", " }}${di(i, "en", "under")} «${a.seccion}»"
+}
+
+/// Con `--json`.
+priv fn para_otro_programa(res: Respuesta) -> std.json.Value {
     let o = std.json.object()
-    testarudo.js.pon(mut o, "encontrado", .Bool(esta_claro(l)))
-    testarudo.js.pon(mut o, "no_estan", testarudo.js.de_textos(las_que_no_estan(p)))
-    testarudo.js.pon(mut o, "adivinadas", testarudo.js.de_textos([t.forma.clone() for t in p.terminos if t.adivinada]))
+    testarudo.js.pon(mut o, "encontrado", .Bool(res.claro))
+    testarudo.js.pon(mut o, "parecido", .Bool(res.parecido))
+    testarudo.js.pon(mut o, "no_estan", testarudo.js.de_textos(res.no_estan))
+    testarudo.js.pon(mut o, "adivinadas", testarudo.js.de_textos(res.adivinadas))
     let r: Vec<std.json.Value> = []
-    for a in l {
+    for a in res.aciertos {
         let x = std.json.object()
         testarudo.js.pon(mut x, "archivo", .Str(a.ruta.clone()))
         testarudo.js.pon(mut x, "cita", .Str(a.cita.clone()))
         testarudo.js.pon(mut x, "lugar", .Str(sitio_dicho(.Es, a.lugar)))
         testarudo.js.pon(mut x, "seccion", .Str(a.seccion.clone()))
-        if a.otra is .Some((cita, lugar)) {
-            testarudo.js.pon(mut x, "otra_cita", .Str(cita.clone()))
-            testarudo.js.pon(mut x, "otro_lugar", .Str(sitio_dicho(.Es, lugar)))
+        if a.otra is .Some(c) {
+            testarudo.js.pon(mut x, "otra_cita", .Str(c.texto.clone()))
+            testarudo.js.pon(mut x, "otro_lugar", .Str(sitio_dicho(.Es, c.lugar)))
         }
         testarudo.js.pon(mut x, "leido", .Bool(a.falta == .Nada))
         r.push(x.finish())

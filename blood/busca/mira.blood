@@ -1,0 +1,140 @@
+/// Abrir documentos para enseñar lo que dicen, en otro proceso. Un archivo puede venir hecho para hacer caer o colgar a
+/// quien lo abra, o haberse estropeado después de leerlo: si pasa, cae ese proceso y la búsqueda sigue sin él.
+namespace testarudo.busca
+
+/// Lo que se le pide al otro proceso. Si trae `archivo`, es leerlo a partir de ese trozo; si no, buscar.
+pub struct Encargo {
+    pub pregunta: str = "",
+    pub cuantos: u64 = 5,
+    /// Buscar también con palabras que se parezcan, aunque haya algo sin ellas.
+    pub parecidas: bool = false,
+    pub archivo: str = "",
+    pub desde: u64 = 1,
+    /// Los que ya lo han hecho caer.
+    pub saltar: Vec<str> = [],
+}
+
+/// Cuánto se espera a que acabe con un documento, y cuántos se le perdonan.
+const ESPERA_POR_UNO: u64 = 15_000_000_000
+const CAIDAS: u64 = 8
+
+/// `busca --mira`: lee el encargo por la entrada y va diciendo por la salida qué documento abre. Lo último es el resultado.
+priv fn atiende_encargo(i: Idioma, mia: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, testarudo.js.Fallo } {
+    let e = encargo_de(std.text.from_utf8_lossy(std.sys.Stdio.read_all_bytes(1_000_000)?.view_of()))
+    let carpetas = las_carpetas(mia)
+    let o = std.json.object()
+    let .Some(x) = abre_indice(mia) else {
+        testarudo.js.pon(mut o, "sin_indice", .Bool(true))
+        std.sys.Stdio.write_out("${o.finish().encode()}\n")?
+        return
+    }
+    // Los que ya se sabe que lo hacen caer ni se intentan, mientras no cambien
+    for (ruta, sello) in los_malos(mia) {
+        if (try std.sys.Fs.lstat(ruta)) is .Ok(s) && sello_de(s) == sello { e.saltar.push(ruta.clone()) }
+    }
+    if e.archivo.is_empty() {
+        testarudo.js.pon(mut o, "respuesta", respuesta_en_json(responde(x, carpetas, e)))
+        testarudo.js.pon(mut o, "cuando", .Str("${x.cuando}"))
+    } else {
+        dice_que_abre(e.archivo)
+        testarudo.js.pon(mut o, "texto", .Str(un_documento(i, x, carpetas, e.archivo, e.desde)?))
+    }
+    std.sys.Stdio.write_out("${o.finish().encode()}\n")?
+}
+
+/// Avisa antes de abrirlo: si no se vuelve a saber nada, fue ese.
+priv fn dice_que_abre(ruta: str) needs { std.sys.Stdio } {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "abre", .Str(ruta.clone()))
+    // Si no se puede escribir es que ya nadie espera la respuesta: el siguiente intento lo dirá
+    if (try std.sys.Stdio.write_out("${o.finish().encode()}\n")) is .Err(_) { return }
+}
+
+priv fn encargo_escrito(e: Encargo) -> str {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "pregunta", .Str(e.pregunta.clone()))
+    testarudo.js.pon(mut o, "cuantos", std.json.Value.from_u64(e.cuantos))
+    testarudo.js.pon(mut o, "parecidas", .Bool(e.parecidas))
+    testarudo.js.pon(mut o, "archivo", .Str(e.archivo.clone()))
+    testarudo.js.pon(mut o, "desde", std.json.Value.from_u64(e.desde))
+    testarudo.js.pon(mut o, "saltar", testarudo.js.de_textos(e.saltar))
+    o.finish().encode()
+}
+
+priv fn encargo_de(t: str) -> Encargo {
+    let v = testarudo.datos.lee_json(t) ?? testarudo.js.indefinido()
+    Encargo {
+        pregunta: testarudo.datos.texto_de(v, "pregunta") ?? "",
+        cuantos: std.num.clamp(numero_en(v, "cuantos"), 1, 50),
+        parecidas: testarudo.datos.cierto(v, "parecidas"),
+        archivo: testarudo.datos.texto_de(v, "archivo") ?? "",
+        desde: std.num.max(numero_en(v, "desde"), 1),
+        saltar: testarudo.datos.textos_de(testarudo.datos.copia_de(v, "saltar")),
+    }
+}
+
+/// Lo que ha pasado con un encargo.
+priv enum Hecho { Dice(std.json.Value), SeResiste { ruta: str, cayo: bool }, Queja(str) }
+
+/// Hace el encargo en otro proceso. Si un documento lo tira, se lo salta y vuelve a empezar: cuesta unas centésimas.
+/// `.None` si no hay índice.
+priv fn encarga(i: Idioma, mia: str, move e: Encargo) -> Option<std.json.Value>
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, testarudo.js.Fallo } {
+    for _ in 0..CAIDAS {
+        match una_vez(e)? {
+            .Dice(v) => return if testarudo.datos.cierto(v, "sin_indice") { .None } else { .Some(v) },
+            .Queja(q) => fail testarudo.js.Fallo { mensaje: q },
+            .SeResiste { ruta, cayo } => {
+                if ruta.is_empty() { break }
+                // Si solo ha tardado puede ser cosa del ordenador; si lo ha hecho caer, se apunta
+                if cayo { apunta_malo(mia, ruta)? }
+                if !e.archivo.is_empty() { fail testarudo.js.Fallo { mensaje: porque_dicho(i, .SeCuelga) } }
+                e.saltar.push(ruta)
+            },
+        }
+    }
+    fail testarudo.js.Fallo { mensaje: di(i, "la búsqueda se ha parado sin acabar. Prueba otra vez", "the search stopped before finishing. Try again") }
+}
+
+priv fn una_vez(e: Encargo) -> Hecho needs { std.sys.Clock, std.sys.Process } fails { std.sys.IoError } {
+    let orden = std.sys.command(std.sys.Process.self_path()?)
+    orden.args = ["--mira"]
+    // Lo que diga al caerse no es para la persona
+    let hijo = std.sys.spawn_io(orden, std.sys.SpawnOptions { stderr: .Null, ..std.sys.SpawnOptions.piped() })?
+    let r = lo_que_cuenta(mut hijo, e)
+    hijo.abort() // si ya ha acabado, no hace nada
+    r
+}
+
+priv fn lo_que_cuenta(mut hijo: std.sys.IoChild, e: Encargo) -> Hecho needs { std.sys.Clock, std.sys.Process } {
+    let pedido = encargo_escrito(e)
+    // Si se cae antes de leerlo, se sabrá porque no contesta
+    if (try hijo.write_all(pedido)) is .Err(_) { return .SeResiste { ruta: "", cayo: true } }
+    hijo.close_stdin()
+    let sale = std.bytes.Bytes.new()
+    let ahora = ""
+    let desde = std.sys.Clock.now()
+    loop {
+        let pasa = std.sys.Clock.now() - desde
+        if pasa > ESPERA_POR_UNO { return .SeResiste { ruta: ahora, cayo: false } }
+        let n = hijo.read_stdout_within(mut sale, ESPERA_POR_UNO - pasa) catch { std.sys.IoError { kind, .. } => if kind is .TimedOut { continue } else { return .SeResiste { ruta: ahora, cayo: true } } }
+        if n == 0 { return .SeResiste { ruta: ahora, cayo: true } }
+        while std.bytes.find_byte_opt(sale.view_of(), '\n') is .Some(fin) {
+            let v = testarudo.datos.lee_json(std.text.from_utf8_lossy(sale.view_of()[..fin])) ?? testarudo.js.indefinido()
+            sale.consume(fin + 1)
+            if testarudo.datos.texto_de(v, "queja") is .Some(q) { return .Queja(q) }
+            if testarudo.datos.texto_de(v, "abre") is .Some(ruta) {
+                ahora = ruta
+                desde = std.sys.Clock.now()
+            } else { return .Dice(v) }
+        }
+    }
+}
+
+/// Pregunta y espera la respuesta, con la fecha del índice. `.None` si no hay índice.
+priv fn pregunta_a(i: Idioma, mia: str, move e: Encargo) -> Option<(Respuesta, i64)>
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { std.sys.IoError, testarudo.js.Fallo } {
+    let .Some(v) = encarga(i, mia, move e)? else { return .None }
+    let cuando = std.num.parse_i64(testarudo.datos.texto_de(v, "cuando") ?? "") ?? 0
+    .Some((respuesta_de_json(testarudo.datos.copia_de(v, "respuesta")), cuando))
+}

@@ -27,3 +27,16 @@ test "las palabras de la misma familia tienen la misma raíz" {
 test "lo que podría engañar en la pantalla se quita" {
     assert a_la_vista("hola\u{1b}[31m   mundo\u{202e}\n\tya\u{200b}está") == "hola [31m mundo yaestá"
 }
+
+test "una falta no es lo mismo que otra palabra" {
+    for (a, b) in [("labadora", "lavadora"), ("uevo", "huevo"), ("cosina", "cocina"), ("jeneral", "general"), ("kilo", "quilo"), ("acesorio", "accesorio"), ("yave", "llave")] {
+        assert sonido(raiz_de(a)) == sonido(raiz_de(b))
+    }
+    for (a, b) in [("barco", "banco"), ("casa", "caza"), ("fractura", "factura"), ("chica", "quica"), ("pena", "peña"), ("contrato", "contacto")] {
+        let iguales_ = sonido(raiz_de(a)) == sonido(raiz_de(b)) || cambiadas_de_sitio(raiz_de(a), raiz_de(b))
+        // Una letra con tilde o sin ella es la misma
+        assert iguales_ == (a == "pena")
+    }
+    assert se_ha_comido_una(raiz_de("fisoterpia"), raiz_de("fisioterapia")) == false && se_ha_comido_una("fisoterapi", "fisioterapi") && !se_ha_comido_una("fractur", "factur")
+    assert cambiadas_de_sitio("lavadro", "lavador") && !cambiadas_de_sitio("lavador", "lavador") && !cambiadas_de_sitio("pata", "atpa")
+}

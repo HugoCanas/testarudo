@@ -1,0 +1,156 @@
+/// Lo que se contesta a una pregunta. Lo prepara un proceso y lo enseña otro, así que también se sabe pasar a JSON y
+/// volver a leerlo.
+namespace testarudo.busca
+
+pub struct Respuesta {
+    /// Si algún documento viene de verdad a cuento.
+    pub claro: bool,
+    /// Si lo que se enseña no lleva lo que se ha preguntado, sino palabras que se le parecen. Va siempre aparte.
+    pub parecido: bool,
+    /// Las palabras de la pregunta que no salen en ningún documento.
+    pub no_estan: Vec<str>,
+    /// Las que estaban mal escritas, o se han cambiado por otras que se le parecen.
+    pub adivinadas: Vec<str>,
+    /// Si no está todo, pero se podría mirar con palabras que se parezcan.
+    pub hay_parecidas: bool,
+    pub aciertos: Vec<Acierto>,
+}
+
+/// Cuando falta una palabra de las que se han preguntado, los que tienen las demás valen si llevan al menos la mitad de
+/// lo que cuenta. Si no, se dice que no está.
+const BASTA_SIN_PALABRA: f64 = 0.5
+
+/// Busca primero lo que se ha preguntado. Solo si no hay nada, o si la persona lo pide, vale lo que se le parece.
+priv fn responde(x: Indice, carpetas: Vec<str>, e: Encargo) -> Respuesta needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let vacias = las_vacias()
+    let p = entiende(e.pregunta, x, vacias, false)
+    let hay = p.terminos.any({ t => t.hay_parecidas })
+    let q = entiende(e.pregunta, x, vacias, hay)
+    let l = if e.parecidas && hay { [] } else { encuentra(x, p, q, carpetas, e) }
+    if hay && (l.is_empty() || l[0].cubre < BASTA_SIN_PALABRA) {
+        let otros = encuentra(x, q, q, carpetas, e)
+        if esta_claro(otros) { return la_respuesta(q, otros, true, p) }
+    }
+    la_respuesta(p, l, false, p)
+}
+
+/// `de_verdad` es la pregunta sin adivinar nada: de ella salen las palabras que no están.
+priv fn la_respuesta(p: Pregunta, l: Vec<Acierto>, parecido: bool, de_verdad: Pregunta) -> Respuesta {
+    Respuesta {
+        claro: !parecido && esta_claro(l),
+        parecido,
+        no_estan: [t.forma.clone() for t in de_verdad.terminos if !t.esta],
+        adivinadas: [t.forma.clone() for t in p.terminos if t.adivinada],
+        hay_parecidas: de_verdad.terminos.any({ t => t.hay_parecidas }),
+        aciertos: l.clone(),
+    }
+}
+
+/// En qué octetos de una frase están las palabras que se han buscado, para señalarlas.
+priv fn las_marcas(cita: str, p: Pregunta) -> Vec<(u64, u64)> {
+    let r: Vec<(u64, u64)> = []
+    let w = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while otra_palabra(cita, mut at, mut w) is .Some(s) {
+        a_su_raiz(mut w)
+        let raiz = w.view_of()
+        if p.terminos.any({ t => t.variantes.any({ v => raiz.eq(std.bytes.of_str(v.raiz)) }) }) { r.push((s.desde, s.hasta)) }
+    }
+    r
+}
+
+/// La frase partida en trozos: los que van en sitio par son corrientes, y los otros, palabras buscadas.
+priv fn en_trozos(cita: str, marcas: Vec<(u64, u64)>) -> Vec<str> {
+    let r: Vec<str> = []
+    let at: u64 = 0
+    for (desde, hasta) in marcas {
+        if desde < at || hasta > cita.len() { continue }
+        r.push(cita[at..desde].clone())
+        r.push(cita[desde..hasta].clone())
+        at = hasta
+    }
+    r.push(cita[at..].clone())
+    r
+}
+
+priv fn respuesta_en_json(r: Respuesta) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "claro", .Bool(r.claro))
+    testarudo.js.pon(mut o, "parecido", .Bool(r.parecido))
+    testarudo.js.pon(mut o, "hay_parecidas", .Bool(r.hay_parecidas))
+    testarudo.js.pon(mut o, "no_estan", testarudo.js.de_textos(r.no_estan))
+    testarudo.js.pon(mut o, "adivinadas", testarudo.js.de_textos(r.adivinadas))
+    testarudo.js.pon(mut o, "aciertos", testarudo.js.de_lista([acierto_en_json(a) for a in r.aciertos]))
+    o.finish()
+}
+
+priv fn acierto_en_json(a: Acierto) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "ruta", .Str(a.ruta.clone()))
+    testarudo.js.pon(mut o, "titulo", .Str(a.titulo.clone()))
+    testarudo.js.pon(mut o, "cita", cita_en_json(a.cita, a.marcas, a.lugar))
+    if a.otra is .Some(c) { testarudo.js.pon(mut o, "otra", cita_en_json(c.texto, c.marcas, c.lugar)) }
+    testarudo.js.pon(mut o, "seccion", .Str(a.seccion.clone()))
+    testarudo.js.pon(mut o, "falta", std.json.Value.from_u64(codigo_de(a.falta).to_u64()))
+    testarudo.js.pon(mut o, "se_resiste", .Bool(a.se_resiste))
+    testarudo.js.pon(mut o, "fecha", std.json.Value.from_u64(std.num.max(a.fecha, 0).to_u64()))
+    o.finish()
+}
+
+/// Los trozos van en una lista para que las marcas no dependan de cómo cuente las letras cada lenguaje.
+priv fn cita_en_json(texto: str, marcas: Vec<(u64, u64)>, lugar: Lugar) -> std.json.Value {
+    let o = std.json.object()
+    let (clase, n) = match lugar { .Entero => (0u64, 0u64), .Linea(n) => (1u64, n), .Parrafo(n) => (2u64, n), .Fila(n) => (3u64, n), .Pagina(n) => (4u64, n) }
+    testarudo.js.pon(mut o, "trozos", testarudo.js.de_textos(en_trozos(texto, marcas)))
+    testarudo.js.pon(mut o, "clase", std.json.Value.from_u64(clase))
+    testarudo.js.pon(mut o, "numero", std.json.Value.from_u64(n))
+    o.finish()
+}
+
+/// Lee lo que escribe `respuesta_en_json`. Si falta algo, sale vacío.
+priv fn respuesta_de_json(v: std.json.Value) -> Respuesta {
+    Respuesta {
+        claro: testarudo.datos.cierto(v, "claro"),
+        parecido: testarudo.datos.cierto(v, "parecido"),
+        hay_parecidas: testarudo.datos.cierto(v, "hay_parecidas"),
+        no_estan: testarudo.datos.textos_de(testarudo.datos.copia_de(v, "no_estan")),
+        adivinadas: testarudo.datos.textos_de(testarudo.datos.copia_de(v, "adivinadas")),
+        aciertos: [acierto_de_json(a) for a in testarudo.datos.lista_de(v, "aciertos")],
+    }
+}
+
+priv fn acierto_de_json(v: std.json.Value) -> Acierto {
+    let c = cita_de_json(testarudo.datos.copia_de(v, "cita"))
+    let otra = cita_de_json(testarudo.datos.copia_de(v, "otra"))
+    Acierto {
+        ruta: testarudo.datos.texto_de(v, "ruta") ?? "",
+        titulo: testarudo.datos.texto_de(v, "titulo") ?? "",
+        cita: c.texto.clone(),
+        marcas: c.marcas.clone(),
+        lugar: c.lugar,
+        otra: if otra.texto.is_empty() { .None } else { .Some(otra) },
+        seccion: testarudo.datos.texto_de(v, "seccion") ?? "",
+        falta: porque_de(numero_en(v, "falta").to_u8()),
+        se_resiste: testarudo.datos.cierto(v, "se_resiste"),
+        fecha: numero_en(v, "fecha").to_i64(),
+        nota: 0.0,
+        cubre: 0.0,
+    }
+}
+
+priv fn cita_de_json(v: std.json.Value) -> Cita {
+    let r = Cita { texto: "", marcas: [], lugar: .Entero }
+    let trozos = testarudo.datos.textos_de(testarudo.datos.copia_de(v, "trozos"))
+    for i in 0..trozos.len() {
+        let desde = r.texto.len()
+        r.texto.push(trozos[i])
+        if i % 2 == 1 { r.marcas.push((desde, r.texto.len())) }
+    }
+    let n = numero_en(v, "numero")
+    r.lugar = match numero_en(v, "clase") { 1 => .Linea(n), 2 => .Parrafo(n), 3 => .Fila(n), 4 => .Pagina(n), _ => .Entero }
+    r
+}
+
+priv fn numero_en(v: std.json.Value, clave: str) -> u64 {
+    std.num.clamp(testarudo.datos.numero_de(v, clave) ?? 0.0, 0.0, 1.0e18).to_i64().to_u64()
+}

@@ -16,8 +16,10 @@ priv struct Termino {
     vale: f64,
     /// Si está en algún documento, ella o una que se le parezca.
     esta: bool,
-    /// Si no está escrita así, y se han buscado las que se le parecen en las letras.
+    /// Si no está escrita así en ningún sitio y se ha buscado otra: mal escrita, o una que se le parece.
     adivinada: bool,
+    /// Si no está, pero hay otras palabras que se le parecen en las letras: «barco» y «banco».
+    hay_parecidas: bool,
 }
 
 priv struct Pregunta { terminos: Vec<Termino>, quiere: Quiere, total: f64 }
@@ -43,7 +45,9 @@ priv fn lo_que_vale(total: u64, con_ella: u64) -> f64 {
     std.f64.ln(1.0 + (total.to_f64() - con_ella.to_f64() + 0.5).max(0.5) / (con_ella.to_f64() + 0.5))
 }
 
-priv fn entiende(pregunta: str, x: Indice, vacias: Set<str>) -> Pregunta {
+/// `adivina`: si de una palabra que no está valen también otras que se le parecen. Son palabras distintas («banco» no es
+/// «barco»), así que solo se hace cuando de verdad no hay nada, y lo que sale se enseña aparte.
+priv fn entiende(pregunta: str, x: Indice, vacias: Set<str>, adivina: bool) -> Pregunta {
     let llana_ = llano(pregunta)
     let formas: Vec<str> = []
     // Si todo son palabras vacías, se buscan ellas: «¿quién soy yo?»
@@ -58,7 +62,7 @@ priv fn entiende(pregunta: str, x: Indice, vacias: Set<str>) -> Pregunta {
     let flojas = en_conjunto(FLOJAS)
     let r = Pregunta { terminos: [], quiere: que_quiere(llana_), total: 0.0 }
     for f in formas {
-        let t = un_termino(f, x, total)
+        let t = un_termino(f, x, total, adivina)
         if flojas.contains(f) { t.vale *= 0.4 }
         // Dos palabras con la misma raíz cuentan una vez
         if r.terminos.any({ o => o.variantes[0].raiz == t.variantes[0].raiz }) { continue }
@@ -68,20 +72,25 @@ priv fn entiende(pregunta: str, x: Indice, vacias: Set<str>) -> Pregunta {
     r
 }
 
-priv fn un_termino(forma: str, x: Indice, total: u64) -> Termino {
+priv fn un_termino(forma: str, x: Indice, total: u64, adivina: bool) -> Termino {
     let raiz = raiz_de(forma)
     let n = en_cuantos(x, raiz)
-    let r = Termino { forma: forma.clone(), variantes: [Variante { raiz: raiz.clone(), peso: 1.0 }], vale: lo_que_vale(total, n), esta: n > 0, adivinada: false }
+    let r = Termino { forma: forma.clone(), variantes: [Variante { raiz: raiz.clone(), peso: 1.0 }], vale: lo_que_vale(total, n), esta: n > 0, adivinada: false, hay_parecidas: false }
     con_parecidas(mut r, raiz, x, total, n == 0)
-    if n == 0 {
-        for (p, lejos, m) in las_que_suenan(x, raiz) {
-            r.variantes.push(Variante { raiz: p.clone(), peso: if lejos == 1 { 0.8 } else { 0.6 } })
-            if !r.esta { r.vale = lo_que_vale(total, m) }
-            r.esta = true
-            r.adivinada = true
-            // «custo» era «costó», y eso en los papeles es «precio»
-            if lejos == 1 { con_parecidas(mut r, p, x, total, false) }
-        }
+    if n > 0 { return r }
+    let suenan = las_que_suenan(x, raiz)
+    let mal_escrita = suenan.any({ y => y.1 == MISMO_SONIDO })
+    if !mal_escrita && !adivina {
+        r.hay_parecidas = !r.esta && !suenan.is_empty()
+        return r
+    }
+    for (p, lejos, m) in suenan {
+        r.variantes.push(Variante { raiz: p.clone(), peso: if lejos <= 1 { 0.8 } else { 0.6 } })
+        if !r.esta { r.vale = lo_que_vale(total, m) }
+        r.esta = true
+        r.adivinada = true
+        // «custo» era «costó», y eso en los papeles es «precio»
+        if lejos <= 1 { con_parecidas(mut r, p, x, total, false) }
     }
     r
 }
@@ -98,17 +107,23 @@ priv fn con_parecidas(mut r: Termino, raiz: str, x: Indice, total: u64, no_estab
     }
 }
 
-/// Las palabras de los documentos que se escriben casi igual: una letra de más, de menos, cambiada o en otro orden.
+/// Lo lejos que está una palabra que es la misma, mal escrita.
+const MISMO_SONIDO: u64 = 0
+
+/// Las palabras de los documentos que se escriben casi igual, lo lejos que están y en cuántos salen. A distancia 0, las
+/// que suenan lo mismo («labadora»), tienen dos letras cambiadas de sitio («lavadroa») o, si son largas, una de más o de
+/// menos («fisoterpia»). Detrás, las demás que se escriben casi igual. Solo se dan las más cercanas.
 priv fn las_que_suenan(x: Indice, raiz: str) -> Vec<(str, u64, u64)> {
     let r: Vec<(str, u64, u64)> = []
     if raiz.len() < 4 || es_cifra(raiz.byte(0)) { return r }
     let tope: u64 = if raiz.len() >= 7 { 2 } else { 1 }
+    let suena = sonido(raiz)
     for p in x.partes {
         for i in 0..p.palabras.len() {
             let (w, _) = la_palabra(p, i)
-            if w.len() + tope < raiz.len() || w.len() > raiz.len() + tope || w.len() < 3 { continue }
+            if w.len() + 2 < raiz.len() || w.len() > raiz.len() + 2 || w.len() < 3 { continue }
             let s = std.text.from_utf8_lossy(w)
-            let lejos = std.text.damerau_levenshtein(raiz, s, tope) ?? continue
+            let lejos = if sonido(s) == suena || cambiadas_de_sitio(raiz, s) || se_ha_comido_una(raiz, s) { MISMO_SONIDO } else { std.text.damerau_levenshtein(raiz, s, tope) ?? continue }
             if !r.any({ y => y.0 == s }) { r.push((s.clone(), lejos, en_cuantos(x, s))) }
         }
     }
@@ -118,6 +133,57 @@ priv fn las_que_suenan(x: Indice, raiz: str) -> Vec<(str, u64, u64)> {
     r.retain { y => y.1 == mejor }
     r.truncate(6)
     r
+}
+
+/// Cómo suena una raíz, más o menos, en español: la b y la v son la misma, la h no suena, la z es como la s… Dos
+/// palabras que suenan igual y se escriben distinto son casi siempre la misma con una falta.
+priv fn sonido(raiz: str) -> str {
+    let b: [u8] = raiz
+    let r = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < b.len() {
+        let detras: u8 = if i + 1 < b.len() { b[i + 1] } else { 0 }
+        let suave = detras == 'e' || detras == 'i'
+        let c: u8 = b[i]
+        let pasa: u64 = 1
+        if c == 'c' && detras == 'c' {
+            // «accesorio» y «acesorio»
+            i += 1
+            continue
+        }
+        if c == 'c' && detras == 'h' {
+            r.push_byte('x')
+            i += 2
+            continue }
+        if c == 'h' {
+            i += 1
+            continue
+        }
+        if c == 'l' && detras == 'l' { c = 'y'; pasa = 2 } else if c == 'v' { c = 'b' } else if c == 'z' || (c == 'c' && suave) { c = 's' } else if c == 'g' && suave { c = 'j' } else if c == 'c' || c == 'q' {
+            c = 'k'
+            if detras == 'u' && b[i] == 'q' { pasa = 2 }
+        } else if c == 'm' && (detras == 'b' || detras == 'v' || detras == 'p') { c = 'n' }
+        // Una letra doblada suena como una
+        if c >= 0x80 || r.is_empty() || r.byte(r.len() - 1) != c { r.push_bytes([c]) }
+        i += pasa
+    }
+    r.into_str_lossy()
+}
+
+/// Si una palabra larga es la otra con una letra de más o de menos. En las cortas no se da por hecho: «fractura» y
+/// «factura» son dos cosas.
+priv fn se_ha_comido_una(a: str, b: str) -> bool {
+    a.len() != b.len() && a.len() >= 8 && b.len() >= 8 && std.text.damerau_levenshtein(a, b, 1) is .Some(_)
+}
+
+/// Si es la misma con dos letras seguidas cambiadas de sitio, que es el fallo de quien escribe deprisa.
+priv fn cambiadas_de_sitio(a: str, b: str) -> bool {
+    if a.len() != b.len() || a.len() < 5 { return false }
+    let x: [u8] = a
+    let y: [u8] = b
+    let i: u64 = 0
+    while i < x.len() && x[i] == y[i] { i += 1 }
+    i + 1 < x.len() && x[i] == y[i + 1] && x[i + 1] == y[i] && x[i + 2..] == y[i + 2..]
 }
 
 priv fn que_quiere(llana_: str) -> Quiere {
