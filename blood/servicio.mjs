@@ -45,7 +45,6 @@ const FUNCIONA = [
 /** Lo que ya se sabe que contesta distinto, y solo eso: nunca que Blood deje pasar algo que JavaScript no deja. */
 const ECHADA = (b) => b.estado === 400 && b.cuerpo === 'Bad Request\n', SABIDAS = [
   [(que, j, b) => ECHADA(b) && j.estado >= 400 && j.estado < 500, 'una dirección o un Host que no están bien escritos: Blood los echa con un 400 antes de mirar nada más'],
-  [(que, j, b) => que === 'null' && j.estado === 400 && b.estado === 400, '«null» en vez de lo que se pide: los dos dicen 400, y JavaScript enseña un fallo suyo en inglés'],
   [(que, j, b) => ECHADA(b) && que === 'al revés', 'una barra al revés: JavaScript la endereza, y Blood no la admite'],
   [(que, j, b) => /firma|\/soy\//.test(que) && j.tipo === undefined && b.tipo === 'application/octet-stream' && j.estado === b.estado && j.cuerpo === b.cuerpo, 'la firma: en Blood toda respuesta lleva su tipo'],
 ];

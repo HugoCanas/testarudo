@@ -11,8 +11,8 @@ export const funciones = {
   junta: (oidos) => { let l = []; for (const x of oidos) l = junta(l, x); return l; },
 };
 
+/** Lo que JavaScript trae en todos los objetos. */
 const DE_FABRICA = new Set(Object.getOwnPropertyNames(Object.prototype));
-export const conocidas = [{ porque: 'una acción, un dato o una tecla que se llame como algo que JavaScript trae en todos los objetos (constructor): allí sale el código de esa función', es: (f, [, p]) => f === 'frasea' && (DE_FABRICA.has(p.accion) || DE_FABRICA.has(p.dato) || (p.accion === 'tecla' && DE_FABRICA.has(p.texto))) }];
 
 const ACCIONES = ['pulsa', 'doble', 'menu', 'selecciona', 'escribe', 'elige', 'tecla', 'sube', 'arrastra', 've', 'atras', 'recarga'];
 const DATOS = ['clave', 'codigo', 'tarjeta', 'iban', 'dni', 'correo', 'telefono', 'cp', 'direccion', 'nacimiento', 'apellidos', 'usuario', 'nombre', '', 'otro'];

@@ -31,8 +31,6 @@ export const funciones = {
   },
 };
 
-const DE_FABRICA = new Set(Object.getOwnPropertyNames(Object.prototype));
-export const conocidas = [{ porque: 'pulsar una tecla que se llame como algo que JavaScript trae en todos los objetos (constructor): lo mismo que en frases', es: (f, [, escenas]) => f === 'redacta' && escenas.some((x) => x.pasos.some(({ paso: p }) => p.accion === 'tecla' && DE_FABRICA.has(p.texto))) }];
 
 const BOTONES = ['button "Comprar ya"', 'button "Pagar"', 'button "Enviar"', 'button "ENVÍAR"', 'button "Envía"', 'button "envíalo"', 'button "Guardar"', 'button "Sign up"', 'button "signup"', 'button "SIGN-UP"', 'button "Sign  up"', 'button "Sign\nup"', 'button "sign😀up"', 'button "signñup"', 'button "sign"', 'button "signsignup"', 'button "sign up', 'button "Regístrate"', 'button "REGÍSTRATE"', 'button "Registro"', 'button "Entrar"', 'button "Buscar"', 'button "Búsqueda"', 'button "Find"', 'button "Más"', '"Más"', 'textbox "Nombre"', 'searchbox "Libro"', 'button "Borrar"', 'button "Remove"', 'button "ﬁltrar"', 'button "booK"', 'button "ſend"', 'button "Aceptar"', '', 'link "Pedidos"'];
 const PALABRAS = ['sign', 'up', 'Sign', 'UP', ' ', '-', '\n', '\u2028', '\r', '😀', 'ñ', 'env', 'i', 'í', 'Í', 'I', '\u0301', 'a', 'reg', 'str', 'comp', 'ra', 'pay', 'ſ', 'İ', 'ı', '\u212a', 'boo', 'k', 'K'];

@@ -2,6 +2,7 @@
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { urlDe } from '../../direcciones.mjs';
 import { ORDEN } from '../../enganos.mjs';
 import * as M from '../../mefio.mjs';
 import { TEXTOS } from '../azar.mjs';
@@ -11,7 +12,6 @@ import { deTanda, enteras } from '../tandas.mjs';
 import { DE_DIRECCIONES, DIRECCIONES } from './dicho.mjs';
 import { unaDireccion, unaPagina, unMensaje } from './enganos.mjs';
 
-URL.canParse = (u) => { try { return Boolean(new URL(u)); } catch { return false; } }; // el de Node 22 se cansa: lo cuenta casos/direcciones.mjs
 /** Una tanda. Si un caso da un error, los demás siguen. */
 const enLista = (f) => async (lista) => { const r = []; for (const x of lista) try { r.push(enteras(await f(...x))); } catch (e) { r.push({ fallo: e.message }); } return r; };
 const ia = () => ({ url: 'http://localhost/v1', modelo: 'x', nombre: 'La mía', casa: true, memoria: 8000 }), contesta = (j) => JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(j) } }] });
@@ -73,7 +73,7 @@ function sinPegas(e, azar) { e.para = false; e.estado = 200; e.datos ??= unaPagi
 
 function* sueltos(azar, cuantos) {
   const { elige, entero, uno, varias, texto } = azar;
-  for (const u of [...DIRECCIONES.filter((x) => /^https?:/i.test(x)), ...TEXTOS.filter((x) => !URL.canParse(x))]) { yield ['sinTi', u]; if (u) yield ['paraFuera', u]; }
+  for (const u of [...DIRECCIONES.filter((x) => /^https?:/i.test(x)), ...TEXTOS.filter((x) => !urlDe(x))]) { yield ['sinTi', u]; if (u) yield ['paraFuera', u]; }
   for (const c of CORREOS) for (const f of ['utf8', 'base64', 'base64url']) for (const u of ['https://x.top/', 'https://x.top/?e=', 'https://x.top/a#']) yield ['sinTi', u + Buffer.from(c).toString(f)];
   for (const t of TEXTOS) { yield ['mefio', t]; yield ['informe', t, 1.7e12]; }
   for (let i = 0; i < cuantos; i++) {

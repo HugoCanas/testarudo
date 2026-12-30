@@ -13,8 +13,6 @@ export const funciones = {
   noLee: (html, texto) => { const r = p.noLee(html, texto); return { ...r, faltan: r.faltan.map((x) => x.toWellFormed()) }; }, // al cortar por mitad de un emoji queda media letra
   paraOfrecer: (l) => { const r = p.paraOfrecer(l); return r.map((f) => l.indexOf(f)); }, conHerramienta: p.conHerramienta,
 };
-const DE_FABRICA = Object.getOwnPropertyNames(Object.prototype);
-export const conocidas = [{ porque: 'un &constructor; en la página, o cualquier otro nombre que JavaScript trae en todos los objetos: allí se cambia por el código de esa función (es un fallo de paraia.mjs)', es: (f, [html]) => f === 'noLee' && DE_FABRICA.some((x) => html.includes(`&${x};`)) }];
 
 const NOMBRES = ['*', 'GPTBot', 'gptbot', 'OAI-SearchBot', 'ClaudeBot', 'Claude-User', 'Claude-SearchBot', 'Google-Extended', 'bingbot', 'PerplexityBot', 'otro', 'ÑBot'];
 const RUTAS = ['/', '', '*', '/*', '/$', '$', '$$', '*$', '/a', '/a$', '/a*b$', '/*.php$', '/a/*/c', '**', '/a**b', '/$a', '/a?b=c', '/(a|b)', '/[a]', '/a.b', '/ñ', '/😀', '*a*a*a*b', '/a\u2028b', '/a # nota', '#', '/a b', '*\u2028'];

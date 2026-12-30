@@ -4,9 +4,6 @@ import { TEXTOS } from '../azar.mjs';
 import { enIdioma } from '../otro_idioma.mjs';
 import { DE_DIRECCIONES } from './dicho.mjs';
 
-// Node 22 tiene un fallo: a partir de unas 6000 llamadas seguidas, URL.canParse dice que no a las direcciones con eñes o acentos («https://ñandú.es»). Aquí se hacen muchas más, así que se pregunta con new URL, que contesta siempre lo mismo.
-URL.canParse = (u) => { try { return Boolean(new URL(u)); } catch { return false; } };
-
 /** Las que dicen algo a la persona. */
 export const suyas = { porQueNoAbre: (message) => d.porQueNoAbre({ message }) };
 const enIngles = enIdioma('en', import.meta.url);

@@ -12,7 +12,6 @@ export const funciones = {
 };
 export const conocidas = [
   ...DE_DIRECCIONES.map(({ porque, es }) => ({ porque, es: (f, [u]) => f === 'sitio' && es(u) })),
-  { porque: 'una guía que empieza en una dirección con $$, $&, $` o $ y comillas: allí el replace los toma por otra cosa y el enlace sale mal escrito (es un fallo de hoja.mjs)', es: (f, [, g]) => f === 'paginaGuia' && /\$[$&`'"<>]/.test(g.donde) },
 ];
 
 const DIRECCIONES = ['https://hola.es', 'https://www.hola.es/', 'http://www.hola.es/a/b/', 'https://hola.es:8443/x?y=1#z', 'https://hola.es:443/', 'http://localhost', 'http://localhost:5173/', 'http://localhost/ruta/', 'http://127.0.0.1:80/a%20b', 'http://127.0.0.1/%E0%A4%A', 'https://hola.es/ma%C3%B1ana', 'https://hola.es/mañana y más', 'https://hola.es/%2Fa%3Fb%25', 'https://hola.es/%ff', 'https://ñandú.es/', 'https://xn--and-6ma2c.es', 'HTTPS://WWW.HOLA.ES/A', 'https://wwwhola.es', 'https://www.www.es//', 'https://usuario:clave@hola.es/', 'ftp://hola.es/a/', 'file:///C:/a/b', 'file:///a/', 'data:text/html,hola', 'about:blank', 'mailto:a@b.es', 'javascript:alert(1)', 'https://', 'http:///hola.es', 'hola.es', '//hola.es', 'https:hola.es', 'https:/hola.es/../a/./b', ' https://hola.es ', 'https://ho la.es', 'https://1.2.3', 'https://0x7f.1/', 'https://[::1]:80/a', 'https://hola.es./', 'https://hola.es\\a\\b', 'https://a.es/<b>"\'&amp;', 'https://a.es/?$&', 'https://a.es/$$', 'blob:https://a.es/1', 'https://hola.es/😀', 'https://😀.es/', 'https://hola.es/a\nb\tc', 'https://hola.es/%'];

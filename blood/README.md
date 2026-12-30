@@ -117,7 +117,6 @@ Las comparaciones cuentan esto aparte y lo enseñan siempre. Nada de aquí cambi
 - **`(?<=…)` sin un largo máximo**, como `(?<=\s+)`. Blood no puede y lo dice. Las dos que había en Testarudo se miran a mano.
 - **Un grupo dentro de una repetición**, como `(?:(a)|b)*`. JavaScript lo olvida en cada vuelta y Blood no. Donde pasa en Testarudo, da igual.
 - **`\p{Lu}` con la `i`.** Blood acepta minúsculas que no tienen una mayúscula propia, como la `ı` turca.
-- **Los nombres que JavaScript trae en todos los objetos**, como `constructor`. Si alguien llama así a una casilla, en JavaScript sale el código de una función. Blood no lo hace.
 - **JSON mal hecho.** Los dos dicen que no se entiende, cada uno con sus palabras. Con más de 2000 cosas unas dentro de otras, Blood se para antes.
 - **Fechas.** Solo se leen como las guarda Testarudo. Y para `new Date(26, 0)`, JavaScript entiende 1926 y Blood, el año 26.
 
