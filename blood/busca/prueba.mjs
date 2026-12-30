@@ -30,6 +30,7 @@ test('se pregunta con palabras corrientes y contesta con el archivo, la frase ta
   const s = sitio({ 'Casa/lavadora.txt': 'Factura\nLavadora Norden, comprada en marzo.\n\nLa garantía cubre tres años desde la compra. Precio: 429,00 euros.\n', 'Coche/taller.md': '# Taller\nCambio de aceite: 90 €.\n' });
   const r = s.di('¿Dónde', 'estaba', 'lo', 'de', 'la', 'garantía', 'de', 'la', 'lavadora?'); assert.equal(r.status, 0); assert.match(r.stdout, /lavadora\.txt\n {2}«/); assert.match(r.stdout, /«La garantía cubre tres años desde la compra\.» ?\(línea 4\)|«La garantía cubre tres años desde la compra\.»\n {2}\(línea 4\)/);
   assert.match(s.uno('CUANTO COSTO LA LAVADROA').archivo, /lavadora\.txt$/); assert.match(s.uno('how much was the oil change... aceite').cita, /90 €/);
+  const casi = s.di('garantía de la labadora'); assert.equal(casi.status, 0); assert.match(casi.stdout, /^«labadora» no sale escrito así: he buscado lo que más se le parece\./); assert.match(s.di('garantía de la motosierra').stdout, /En ninguno sale «motosierra»/);
   const no = s.di('¿cuánto mide el dromedario?'); assert.equal(no.status, 1); assert.match(no.stdout, /No lo encuentro en tus documentos\. En ninguno sale «mide», «dromedario»/);
 });
 

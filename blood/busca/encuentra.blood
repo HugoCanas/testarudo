@@ -152,7 +152,7 @@ priv fn las_mejores_frases(l: Leido, nombre_: str, p: Pregunta) -> Vec<(Frase, f
             // Lo que no dice la frase puede decirlo el título, el nombre del archivo o las de al lado
             let v = f.tiene[k]
             propio += v * p.terminos[k].vale
-            v = v.max(0.6 * secciones[l.trozos[f.trozo].seccion][k]).max(0.55 * del_nombre[k]).max(0.15 * todo[k])
+            v = v.max(0.6 * secciones[l.trozos[f.trozo].seccion][k]).max(0.95 * del_nombre[k]).max(0.15 * todo[k])
             for cerca in 1..4u64 {
                 let menos = if cerca == 1 { 0.45 } else { 0.3 }
                 if i >= cerca { v = v.max(menos * frases[i - cerca].tiene[k]) }
@@ -165,6 +165,8 @@ priv fn las_mejores_frases(l: Leido, nombre_: str, p: Pregunta) -> Vec<(Frase, f
         suya += p.total * trae
         // Un título dice de qué va, pero casi nunca contesta
         if l.trozos[f.trozo].titulo { suya *= 0.6 }
+        // Una frase entera contesta mejor que un renglón suelto
+        if f.texto.ends_with(".") { suya *= 1.1 }
         mejores.push((i, suya / p.total.max(0.001)))
     }
     mejores.sort_by { a, b => if a.1 > b.1 { .Less } else if a.1 < b.1 { .Greater } else { a.0.cmp(b.0) } }

@@ -294,14 +294,19 @@ priv fn las_que_no_estan(p: Pregunta) -> Vec<str> { [t.forma.clone() for t in p.
 
 priv fn respuesta_dicha(i: Idioma, p: Pregunta, l: Vec<Acierto>) -> str {
     let s = ""
+    let no = las_que_no_estan(p)
+    let faltan = if no.is_empty() { "" } else { di(i, "En ninguno sale «${std.text.join(no, "», «")}».", "None of them says \"${std.text.join(no, "\", \"")}\".") }
     if !esta_claro(l) {
-        s.push(di(i, "No lo encuentro en tus documentos.", "I cannot find it in your documents."))
-        let no = las_que_no_estan(p)
-        if !no.is_empty() { s.push(di(i, " En ninguno sale «${std.text.join(no, "», «")}».", " None of them says \"${std.text.join(no, "\", \"")}\".")) }
-        s.push("\n")
+        s.push(di(i, "No lo encuentro en tus documentos. ", "I cannot find it in your documents. "))
+        s.push("$faltan\n")
         if l.is_empty() { return s }
         s.push(di(i, "Lo que más se parece:\n", "The closest things:\n"))
+    } else if !no.is_empty() {
+        // Se enseña, pero que no parezca que habla de lo que falta
+        s.push("$faltan ${di(i, "De lo demás hay esto:", "About the rest there is this:")}\n")
     }
+    let raras = [t.forma.clone() for t in p.terminos if t.adivinada]
+    if !raras.is_empty() { s.push(di(i, "«${std.text.join(raras, "», «")}» no sale escrito así: he buscado lo que más se le parece.\n", "\"${std.text.join(raras, "\", \"")}\" is not written that way: I looked for the closest spelling.\n")) }
     for a in l {
         s.push("\n${a_la_vista(a.ruta)}\n")
         if a.cita.is_empty() {
@@ -326,6 +331,7 @@ priv fn aciertos_en_json(p: Pregunta, l: Vec<Acierto>) -> std.json.Value {
     let o = std.json.object()
     testarudo.js.pon(mut o, "encontrado", .Bool(esta_claro(l)))
     testarudo.js.pon(mut o, "no_estan", testarudo.js.de_textos(las_que_no_estan(p)))
+    testarudo.js.pon(mut o, "adivinadas", testarudo.js.de_textos([t.forma.clone() for t in p.terminos if t.adivinada]))
     let r: Vec<std.json.Value> = []
     for a in l {
         let x = std.json.object()

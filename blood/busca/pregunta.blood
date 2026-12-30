@@ -16,6 +16,8 @@ priv struct Termino {
     vale: f64,
     /// Si está en algún documento, ella o una que se le parezca.
     esta: bool,
+    /// Si no está escrita así, y se han buscado las que se le parecen en las letras.
+    adivinada: bool,
 }
 
 priv struct Pregunta { terminos: Vec<Termino>, quiere: Quiere, total: f64 }
@@ -69,13 +71,14 @@ priv fn entiende(pregunta: str, x: Indice, vacias: Set<str>) -> Pregunta {
 priv fn un_termino(forma: str, x: Indice, total: u64) -> Termino {
     let raiz = raiz_de(forma)
     let n = en_cuantos(x, raiz)
-    let r = Termino { forma: forma.clone(), variantes: [Variante { raiz: raiz.clone(), peso: 1.0 }], vale: lo_que_vale(total, n), esta: n > 0 }
+    let r = Termino { forma: forma.clone(), variantes: [Variante { raiz: raiz.clone(), peso: 1.0 }], vale: lo_que_vale(total, n), esta: n > 0, adivinada: false }
     con_parecidas(mut r, raiz, x, total, n == 0)
     if n == 0 {
         for (p, lejos, m) in las_que_suenan(x, raiz) {
             r.variantes.push(Variante { raiz: p.clone(), peso: if lejos == 1 { 0.8 } else { 0.6 } })
             if !r.esta { r.vale = lo_que_vale(total, m) }
             r.esta = true
+            r.adivinada = true
             // «custo» era «costó», y eso en los papeles es «precio»
             if lejos == 1 { con_parecidas(mut r, p, x, total, false) }
         }
