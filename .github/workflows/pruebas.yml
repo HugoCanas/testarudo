@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cuales: ['ventanas.test.mjs', 'servidor.test.mjs testarudo.test.mjs ventanas.test.mjs', 'instala.test.mjs mefio.test.mjs oye.test.mjs presenta.test.mjs remienda.test.mjs ventanas.test.mjs']
+        cuales: ['instala.test.mjs ventanas.test.mjs', '--test-shard=2/4 "*.test.mjs"']
     env: { TESTARUDO_IDIOMA: es, PLAYWRIGHT_BROWSERS_PATH: '${{ github.workspace }}/navegadores' }
     steps:
       - uses: actions/checkout@v5

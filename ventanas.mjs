@@ -118,7 +118,7 @@ export async function grabaVentanas({ carpeta, ajenos = [], frasea, cambia = () 
     if (accion === 'selecciona') { if (enCaja?.quien === quien) pendiente = { x: { ...enCaja, accion, texto: x.texto } }; return; }
     obra.corrige(quien, { accion, ...x });
   }
-  v = await conQue({ oye: (x) => {
+  v = await conQue({ oye: (x) => { console.log(`SONDA ${new Date().toISOString().slice(14, 23)} oye ${JSON.stringify(x).slice(0, 220)}`);
     try {
       if (x.que === 'mando') return x.cual === 'acaba' ? acaba() : g[x.cual](); // quita o pausa
       if (x.que === 'fin') return alFin?.(x.momento);
