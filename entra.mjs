@@ -11,9 +11,10 @@ import { di } from './idioma.mjs';
 import { ORDENES } from './ordenes.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url)), [que = '', ...resto] = process.argv.slice(2), sin = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const version = () => JSON.parse(readFileSync(join(AQUI, 'package.json'), 'utf8')).version;
 const ayuda = () => {
-  const { version } = JSON.parse(readFileSync(join(AQUI, 'package.json'), 'utf8')), l = ORDENES.filter((o) => !o.callada), ancho = Math.max(...l.map((o) => o.como.length)) + 3;
-  return `Testarudo ${version}\n\n  ${'testarudo'.padEnd(ancho + 10)}${di`Abre su página, con todo a mano`}\n${l.map((o) => `  testarudo ${o.como.padEnd(ancho)}${o.dice}${o.ia ? ` (${di`necesita una IA`})` : ''}`).join('\n')}\n\n${di`Ejemplo`}: ${di`testarudo mi-web.com`}`;
+  const l = ORDENES.filter((o) => !o.callada), ancho = Math.max(...l.map((o) => o.como.length)) + 3;
+  return `Testarudo ${version()}\n\n  ${'testarudo'.padEnd(ancho + 10)}${di`Abre su página, con todo a mano`}\n${l.map((o) => `  testarudo ${o.como.padEnd(ancho)}${o.dice}${o.ia ? ` (${di`necesita una IA`})` : ''}`).join('\n')}\n\n${di`Ejemplo`}: ${di`testarudo mi-web.com`}`;
 };
 /** Las opciones están en español; quien habla inglés las puede escribir en el suyo. En «haz» cada guía pone las suyas, y ahí solo se cambian las que no chocan. */
 const OPCIONES = { language: 'idioma', lang: 'idioma', yes: 'si', always: 'siempre', 'only-open': 'solo-abierto', 'on-github': 'en-github', where: 'donde', send: 'envia', forget: 'olvida', email: 'correo', ai: 'ia', sure: 'seguro', 'no-ai': 'sin-ia', pages: 'paginas', strict: 'exige', open: 'abre', close: 'cierra' };
@@ -29,7 +30,7 @@ const llama = (archivo, args) => { const mal = falla(archivo); if (mal) { consol
 
 const orden = ORDENES.find((o) => o.nombres.some((n) => sin(n) === sin(que)));
 if (/^(-h|--help|--ayuda|ayuda|help)$/.test(que)) console.log(ayuda());
-else if (/^(-v|--version)$/.test(que)) console.log(JSON.parse(readFileSync(join(AQUI, 'package.json'), 'utf8')).version);
+else if (/^(-v|--version)$/.test(que)) console.log(version());
 else if (orden) llama(orden.archivo, [...(orden.antes ?? []), ...resto]);
 else if (!que || que.startsWith('--')) llama('casa.mjs', process.argv.slice(2));
 else if (existsSync(que) || /[.:]/.test(que) || /^localhost/.test(que)) llama('vistazo.mjs', process.argv.slice(2)); // una dirección o una carpeta, sin más: lo de siempre
