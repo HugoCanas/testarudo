@@ -7,7 +7,7 @@
 //    --sin-ia        sin lo que opina la IA      --ver     abre el informe al acabar
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { aduana } from './aduana.mjs';
 import { abreFuera, carpetaNueva, guardaEn, hoy, lanzaEncerrado, MIO, PASO, pide } from './ajustes.mjs';
@@ -114,8 +114,8 @@ export function deLoVisto(url, a, b) {
   if (de(final) !== de(url)) l.push({ id: 'lleva_a', peso: 'dato', dice: di`Al abrirlo se acaba en ${de(final)}`, porque: '', cita: [...new Set([url, ...v.saltos].map(de))].join(' → ') }, ...miraDireccion(final, di).filter((x) => x.id !== 'insegura'));
   if (bajan.length) l.push({ id: 'descarga', peso: bajan.some((x) => MALOS.test(x)) ? 'no' : 'ojo', dice: di`Nada más entrar te baja un archivo: ${corta(bajan[0], 60)}`, porque: bajan.some((x) => MALOS.test(x)) ? di`Es un programa. No lo he dejado entrar. Si a ti se te ha bajado, no lo abras y bórralo.` : di`No lo he dejado entrar. No abras archivos que no has pedido.` });
   const llevan = [...a.saltos, ...(b?.saltos ?? [])].map((u) => new URL(u).hostname), dentro = [...new Set([...a.dentro, ...(b?.dentro ?? [])])].filter((h) => llevan.includes(h) || !/^(localhost|127\.)/.test(h)); if (dentro.length) l.push({ id: 'casa', peso: 'ojo', dice: di`Intenta hablar con los aparatos de tu casa (${dentro[0]})`, porque: di`Una web normal no tiene nada que hacer con tu router ni con tu impresora. No le he dejado.` });
-  const quiere = new Set([...(a.quiere ?? []), ...(b?.quiere ?? [])]), PERMITIR = /(pulsa|haz clic en|toca|click|press|tap)[^.]{0,40}(permitir|allow)/i;
-  if (quiere.has('avisos') || PERMITIR.test(v.datos?.texto ?? '')) l.push(PERMITIR.test(v.datos?.texto ?? '') ? { id: 'avisos', peso: 'no', dice: di`Te pide pulsar «Permitir» para seguir`, porque: di`Es para llenarte de anuncios falsos y sustos de virus, aunque cierres la web. Ninguna comprobación se hace así.`, cita: corta(PERMITIR.exec(v.datos.texto)[0], 120) } : { id: 'quiere', peso: 'dato', dice: di`Nada más entrar quiere mandarte avisos`, porque: di`Puedes decir que no: la web funciona igual.` });
+  const quiere = new Set([...(a.quiere ?? []), ...(b?.quiere ?? [])]), permitir = /(pulsa|haz clic en|toca|click|press|tap)[^.]{0,40}(permitir|allow)/i.exec(v.datos?.texto ?? '');
+  if (quiere.has('avisos') || permitir) l.push(permitir ? { id: 'avisos', peso: 'no', dice: di`Te pide pulsar «Permitir» para seguir`, porque: di`Es para llenarte de anuncios falsos y sustos de virus, aunque cierres la web. Ninguna comprobación se hace así.`, cita: corta(permitir[0], 120) } : { id: 'quiere', peso: 'dato', dice: di`Nada más entrar quiere mandarte avisos`, porque: di`Puedes decir que no: la web funciona igual.` });
   if (quiere.has('ubicacion')) l.push({ id: 'donde', peso: 'dato', dice: di`Nada más entrar quiere saber dónde estás`, porque: di`Puedes decir que no.` });
   const copia = [...(a.copia ?? []), ...(b?.copia ?? [])].find((t) => ORDEN.test(t)); if (copia) l.push({ id: 'pega', peso: 'no', dice: di`Te pide pegar una orden en tu ordenador. Eso instala un virus`, porque: di`Sin que toques nada, ha intentado dejar copiada esta orden para que la pegues.`, cita: corta(copia, 120) });
   // Lo que enseña a unos y a otros

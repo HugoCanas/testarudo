@@ -5,14 +5,13 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as pausa } from 'node:timers/promises';
 import { aparte, pide, tira } from './ajustes.mjs';
 import { alPulsar, noSeAbre } from './cautela.mjs';
 import { deArbol, diceNotas, loDijo, mismoTrozo, pesa, programas, seLlaman, tecla, vetado } from './manos-windows.mjs';
 import { maletin } from './mcp.mjs';
 import { charla, lasQueVan } from './pide.mjs';
 import { deAlguien, ES_WINDOWS, ventanas } from './ventanas.mjs';
-
-const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
 
 test('hay programas que no toca nunca: ni la terminal, ni las contraseñas, ni los ajustes, ni los navegadores', () => {
   for (const exe of ['cmd', 'WindowsTerminal', 'powershell', 'regedit', 'SystemSettings', 'KeePassXC', 'KeyPass', 'Ledger Live', 'Bitwarden', 'chrome', 'msedge', 'Code', 'claude', 'steamwebhelper', 'Taskmgr']) assert.ok(vetado({ exe, titulo: 'x' }), exe);
@@ -222,7 +221,7 @@ test('si se pone delante otra ventana, no sigue en ella', async () => {
   const V = { 1: { titulo: 'Carta', programa: 'Word', exe: 'winword', pid: 1 }, 2: { titulo: 'Despido confidencial', programa: 'Word', exe: 'winword', pid: 1 } }, arbol = (f, h) => [{ ventana: h, titulo: V[h].titulo, nodos: [n(1, 'textbox', 'Página 1'), n(2, 'button', 'A'), ...RESTO] }];
   await conMentira({ V, arbol, sinAbrir: true, al: (f, q, x) => { if (x.i === 2) f.delante = 2; } }, async (w, p) => { await p.abre('Carta', { suyo: true }); const r = await p.da([pulsa('A'), escribe('Página 1', 'hola')]); assert.doesNotMatch(r.texto, /confidencial/); assert.match(r.texto, /tiene delante otro programa/); assert.equal(w.h.length, 1); }); // 21: ya estaba abierta
   const V2 = { 1: V[1] }; await conMentira({ V: V2, arbol: (f, h) => [{ ventana: h, titulo: V2[h].titulo, nodos: [n(1, 'textbox', 'Página 1'), n(2, 'button', 'A'), ...RESTO] }], sinAbrir: true, al: (f, q, x) => { if (x.i === 2) { V2[2] = { ...V[1], titulo: 'Nueva' }; f.delante = 2; } } }, async (w, p) => { await p.abre('Carta', { suyo: true }); const r = await p.da([pulsa('A'), escribe('Página 1', 'hola')]); assert.match(r.texto, /se abre otra ventana[^]*«Nueva»/); assert.equal(w.h.length, 1, 'la enseña, y lo que quedaba lo decide quien lo mandó'); });
-  await conMentira({ arbol: una(n(1, 'textbox', 'Nota')) }, async (w, p) => { const { pide } = w; let k = 0; w.V[9] = { titulo: 'Otro', programa: 'Otro', exe: 'otro', pid: 9 }; w.pide = pide; const da = p.da([{ accion: 'espera', texto: '0.1' }, pulsa('Nota')]); setTimeout(() => { w.delante = 9; }, 30); const r = await da; k += w.h.length; assert.equal(k, 0, r.texto); assert.equal(w.delante, 9, 'no le quita el sitio a lo que ha puesto la persona'); }); // 8
+  await conMentira({ arbol: una(n(1, 'textbox', 'Nota')) }, async (w, p) => { w.V[9] = { titulo: 'Otro', programa: 'Otro', exe: 'otro', pid: 9 }; const da = p.da([{ accion: 'espera', texto: '0.1' }, pulsa('Nota')]); setTimeout(() => { w.delante = 9; }, 30); const r = await da; assert.equal(w.h.length, 0, r.texto); assert.equal(w.delante, 9, 'no le quita el sitio a lo que ha puesto la persona'); }); // 8
 });
 test('la persona manda: si mueve el ratón antes de empezar o para a medias, no se hace nada más', async () => {
   await conMentira({ arbol: una(n(1, 'textbox', 'Nota')) }, async (w, p) => { const da = p.da([{ accion: 'espera', texto: '0.1' }, pulsa('Nota')]); setTimeout(() => { w.raton = [300, 200]; }, 30); assert.match((await da).texto, /ha movido el ratón/); assert.equal(w.h.length, 0); }); // 8
@@ -438,8 +437,8 @@ $a.Add_TextChanged({ if ($a.Text.Length -lt 20) { $script:ya = ''; return }; if 
 `;
 test('en un Windows de verdad: deja de escribir si cambia la ventana, el ratón o el cursor, y si la persona para', { skip: !ES_WINDOWS && 'hace falta Windows', timeout: 240000 }, (x) => conCarpeta(async (d) => {
   await writeFile(join(d, 'cartas.ps1'), `\ufeff${CARTAS}`); const app = spawn('powershell.exe', ['-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', join(d, 'cartas.ps1')], { stdio: 'ignore' }), manos = await ventanas(), LARGO = 'abc '.repeat(150); let w;
-  const nodos = async (ventana) => (await manos.pide('arbol', { ventana })).flatMap((y) => y.nodos), busca = async (nombre, ventana = w.ventana) => (await nodos(ventana)).find((y) => y.nombre === nombre), va = { get ventana() { return w.ventana; } }, pon = async (nombre) => { await manos.pide('delante', { ventana: va.ventana }); await manos.pide('clic', { ventana: va.ventana, i: (await busca(nombre)).i, nombre }); await pausa(200); };
-  const escribeAlli = async (t2, dice) => { await pon('Texto'); for (const k of ['Control+End', 'Shift+Control+Home', 'Delete']) await manos.pide('teclas', { ventana: va.ventana, texto: k }); await assert.rejects(manos.pide('letras', { ventana: va.ventana, texto: `${t2} ${LARGO}`, cada: 5, casilla: true }), dice, t2); await pausa(300); };
+  const nodos = async (ventana) => (await manos.pide('arbol', { ventana })).flatMap((y) => y.nodos), busca = async (nombre, ventana = w.ventana) => (await nodos(ventana)).find((y) => y.nombre === nombre), pon = async (nombre) => { await manos.pide('delante', { ventana: w.ventana }); await manos.pide('clic', { ventana: w.ventana, i: (await busca(nombre)).i, nombre }); await pausa(200); };
+  const escribeAlli = async (t2, dice) => { await pon('Texto'); for (const k of ['Control+End', 'Shift+Control+Home', 'Delete']) await manos.pide('teclas', { ventana: w.ventana, texto: k }); await assert.rejects(manos.pide('letras', { ventana: w.ventana, texto: `${t2} ${LARGO}`, cada: 5, casilla: true }), dice, t2); await pausa(300); };
   try {
     for (let i = 0; !w && i < 60; i++) { w = (await manos.pide('ventanas')).find((y) => y.titulo === 'Carta de prueba'); if (!w) await pausa(500); } assert.ok(w, 'se abre');
     await pon('Fija'); assert.deepEqual(await manos.pide('foco'), { rol: 'textbox', nombre: 'Fija', clave: false, sololee: true }); assert.ok((await busca('Fija')).es.includes('readonly')); await assert.rejects(manos.pide('clic', { ventana: w.ventana, i: (await busca('Fija')).i, nombre: 'Otra cosa' }), /eso ha cambiado/); // 2 y 5
