@@ -16,6 +16,7 @@ import { deCasa, direccionDe } from './direcciones.mjs';
 import { lee as leeAviso } from './fallo.mjs';
 import { conTexto, estropeada, haz, parametros, pasosDe, queHaria } from './haz.mjs';
 import { apuntaFotos, buscaIA, dejaFoto, elegida, elige, fotosFuera, fueraDe, lasQueHay, prefiere, PREGUNTA_FOTO, SIN_VER, turno } from './ia.mjs';
+import { viste } from './estilo.mjs';
 import { di, FRASES, IDIOMA, LENGUA, SU_IDIOMA, traductor } from './idioma.mjs';
 import { arma, maletin } from './mcp.mjs';
 import { charla, sinIa, sitiosDe } from './pide.mjs';
@@ -56,7 +57,7 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
   try { traeLoViejo(join(suyo, 'mio')); } catch (e) { console.log(e.message); }
   const cola = []; let n = 0, lista = await hechos(suyo), falloMovil;
   const pieza = (await readFile(join(AQUI, 'casa.html'), 'utf8')).replace(/npx -y github:\S+ mcp|"npx", "args": \["-y", "github:[^"]+", "mcp"\]/g, (t) => (!AJUSTES.carpeta ? t : t[0] === '"' ? enHtml(`${JSON.stringify(process.execPath)}, "args": [${JSON.stringify(join(AQUI, 'entra.mjs'))}, "mcp"]`) : enHtml(`"${process.execPath}" "${join(AQUI, 'entra.mjs')}" mcp`))); // el que está instalado no necesita bajarse otro
-  const html = pieza.replace(/\{\{(.+?)\}\}/g, (_, t) => di(t)).replace('/*DI*/', () => `const LENGUA = '${LENGUA}', EN_WINDOWS = ${enWindows}, di = (${traductor})(${JSON.stringify(FRASES).replaceAll('<', '\\u003c')});`).replace('lang="es"', `lang="${IDIOMA}"`);
+  const html = viste(pieza).replace(/\{\{(.+?)\}\}/g, (_, t) => di(t)).replace('/*DI*/', () => `const LENGUA = '${LENGUA}', EN_WINDOWS = ${enWindows}, di = (${traductor})(${JSON.stringify(FRASES).replaceAll('<', '\\u003c')});`).replace('lang="es"', `lang="${IDIOMA}"`);
   /** Un encargo que se ha parado: qué va a hacer, con qué, y la foto. */
   const parado = ({ n, r }) => r && !['hecho', 'dejado'].includes(r.estado) ? { estado: r.estado, dice: r.dice, foto: r.ruta && `encargo/${n}/${basename(r.ruta)}`, pide: r.pide, hay: r.hay, controles: r.controles, cual: r.dato?.nombre } : undefined;
   const cuenta = ({ h, r, senal, sobra, alParar, ...t }) => ({ ...t, dice: t.dice.trimEnd().split('\n').filter(Boolean).slice(-6), parado: parado({ n: t.n, r }) }), estado = () => ({ movil: { puesto: !!elMovil(), visto: !!elMovil()?.visto, pide: !!elMovil()?.pide, mal: falloMovil }, charla: { turnos, va: !!turnos.at(-1)?.va, piensa: preguntas[0] && { id: preguntas[0].id, mensajes: preguntas[0].mensajes, forma: preguntas[0].forma } }, cola: cola.map(cuenta), rutinas: rutinas().map((x) => ({ id: x.id, nombre: x.titulo ?? x.que, cuando: diceCuando(x), duda: dudaHora(x), activa: x.activa, proxima: x.proxima, ultima: x.ultima, haciendo: haciendo.has(x.id), fallo: fallos.get(x.id) })), espera: { siempre, l: pendientes().map(({ id, titulo, cuando, donde, guia, cada, activa, vio, miro, mal: no, avisado, veces, sirve }) => ({ id, titulo, cuando, donde, cada, activa, vio, miro, mal: no, avisado, sirve, antes: veces.map((x) => x.v).filter((v, i, t) => v !== undefined && v !== t[i - 1]).slice(-4), mirando: mirando.has(id), fallo: fallos.get(id), guia: guia && lista.find((x) => x.carpeta === guia && x.haz)?.id })) }, hechos: lista.map(({ carpeta, deGuia, ...x }) => ({ ...x, ...(x.encargo && { id2: lista.find((y) => y.guia && y.carpeta === deGuia)?.id }) })) });
