@@ -8,11 +8,12 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { abreFuera, guardaEn } from './ajustes.mjs';
 import { ayudas, recoge, sobra } from './dentro.mjs';
+import { BASE } from './estilo.mjs';
 import { di } from './idioma.mjs';
 import { OYE, oyeErrores, sinSuyo } from './oye.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url)), SUYA = join(AQUI, 'extension');
-const COMUNES = ['apuntes.mjs', 'casillas.mjs', 'en.mjs', 'enganos.mjs', 'escenas.mjs', 'frases.mjs', 'hoja.mjs', 'juzga.mjs', 'retoca.mjs']; // los que no necesitan nada de fuera
+const COMUNES = ['apuntes.mjs', 'casillas.mjs', 'en.mjs', 'enganos.mjs', 'escenas.mjs', 'estilo.mjs', 'frases.mjs', 'hoja.mjs', 'juzga.mjs', 'retoca.mjs']; // los que no necesitan nada de fuera
 const HECHO = '// Hecho por extension.mjs con los trozos de Testarudo: no lo cambies aquí.\n';
 
 /** Lo que corre en las pestañas que se graban: oye lo que se hace y avisa de cada cambio, para saber cuándo hacer la foto. */
@@ -48,6 +49,7 @@ export function compartidos() {
     'manifest.json': `${JSON.stringify(manifiesto, null, 2)}\n`,
     '_locales/es/messages.json': `${JSON.stringify({ dice: { message: 'Haz algo en una web y queda explicado con fotos, cuenta un fallo con sus pasos y revisa la página que estás viendo.' } }, null, 2)}\n`,
     '_locales/en/messages.json': `${JSON.stringify({ dice: { message: 'Turn what you do on a website into a photo guide, report a bug with its steps and check the page you are looking at.' } }, null, 2)}\n`,
+    'cara.css': `/* Hecho por extension.mjs con estilo.mjs: no lo cambies aquí. */\n${BASE}\n`,
     'oido.js': `${HECHO}(${oido})(${OYE});\n`, 'errores.js': `${HECHO}(${errores})(${oyeErrores}, ${sinSuyo});\n`,
     'mira.js': `${HECHO}(() => { (${ayudas})(); window.testarudoSobra = ${sobra}; window.testarudoMira = (enSuLengua) => (${miraTodo})(${recoge}, enSuLengua); })();\n`,
     'axe.js': readFileSync(axe.resolve('axe-core/axe.min.js'), 'utf8'), 'axe-es.json': JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(readFileSync(axe.resolve('axe-core/locales/es.json'), 'utf8')).rules).map(([k, x]) => [k, x.help])), null, 1), // solo los nombres: traducir axe entero necesita eval, y en una extensión no se puede

@@ -1,12 +1,13 @@
 <!DOCTYPE html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><link rel="icon" href="data:,"><title>{{Enséñaselo una vez}}</title>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><link rel="icon" href="ICONO"><title>{{Enséñaselo una vez}}</title>
 <style>
-:root{color-scheme:light dark;--fondo:light-dark(#fff,#14161b);--tinta:light-dark(#1a1d24,#eceef2);--floja:light-dark(#555b68,#a7adba);--raya:light-dark(#d8dbe2,#30343f);--borde:light-dark(#868d9b,#6b7382);--plano:light-dark(#f2f4f7,#1d2129);--marca:light-dark(#1f4fd1,#3d6cf0);--rojo:#c4231a}
+/*ESTILO*/
 *{box-sizing:border-box}
-body{margin:0;background:var(--fondo);color:var(--tinta);font:1.0625rem/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+body{margin:0;background:var(--fondo);color:var(--tinta);font:1.0625rem/1.55 var(--texto)}
 main{width:min(76rem,100% - 2.5rem);margin-inline:auto;padding-block:clamp(2rem,6vw,4.5rem) 7rem}
 [hidden]{display:none!important}
-h1{font:700 clamp(2.4rem,6vw,4rem)/1.02 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.025em;margin:0;text-wrap:balance}
+#pregunta{position:relative}#pregunta .carnero{position:absolute;inset:8.5rem 0 auto auto;width:min(36vw,27rem)}@media (max-width:62rem){#pregunta .carnero{position:static;width:8rem;margin-bottom:1rem}}::placeholder{color:var(--floja);opacity:1;font-weight:400}
+h1{font:850 clamp(2.4rem,6.4vw,4.75rem)/.98 var(--titulos);letter-spacing:-.025em;margin:0;text-wrap:balance}
 .entrada{margin:1rem 0 2.5rem;font-size:1.25rem;line-height:1.45;color:var(--floja);max-width:46ch;text-wrap:pretty}
 form{display:grid;gap:1.5rem;max-width:36rem}
 label{display:grid;gap:.4rem;font-weight:600}label small{font-weight:400;color:var(--floja);font-size:1rem}
@@ -14,7 +15,7 @@ input[type=text]{font:inherit;font-size:1.1875rem;color:inherit;background:var(-
 input[type=text]:hover{border-color:var(--floja)}
 button{font:inherit;font-size:1.0625rem;font-weight:600;line-height:1.2;color:inherit;background:var(--plano);border:0;border-radius:9px;padding:.8rem 1.2rem;cursor:pointer}
 button:hover{background:light-dark(#e4e8ef,#2a303b)}
-button.va{background:var(--marca);color:#fff}button.va:hover{background:light-dark(#173fae,#5580ff)}
+button.va{background:var(--marca);color:var(--sobre)}button.va:hover{background:light-dark(#173fae,#5580ff)}
 :focus-visible{outline:3px solid var(--marca);outline-offset:2px}
 .mal{color:light-dark(#b3261e,#ff8a80);font-weight:600;margin:0}
 .dichos{list-style:none;counter-reset:p;padding:0;margin:0 0 2rem;display:grid;gap:.6rem;max-width:48rem}
@@ -23,7 +24,7 @@ button.va{background:var(--marca);color:#fff}button.va:hover{background:light-da
 fieldset{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:.5rem}legend{font-weight:600;padding:0;margin-bottom:.4rem}
 fieldset label{display:flex;align-items:center;gap:.55rem;font-weight:400;font-size:1.0625rem;border:1.5px solid var(--raya);border-radius:9px;padding:.7rem 1rem;cursor:pointer}fieldset label:hover{border-color:var(--floja)}fieldset label:has(:checked){border-color:var(--marca);background:light-dark(#eef3ff,#1c2540)}fieldset input{accent-color:var(--marca);width:1.1rem;height:1.1rem;margin:0}
 </style></head><body><main>
-<section id="pregunta">
+<section id="pregunta"><!--CARNERO-->
   <h1>{{Enséñamelo una vez}}</h1>
   <p class="entrada">{{Haz algo en una web como lo haces siempre. Yo apunto cada paso y te dejo la guía hecha, con sus fotos.}}</p>
   <form>

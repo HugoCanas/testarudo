@@ -6,10 +6,11 @@
 <meta name="color-scheme" content="light dark">
 <title>El Taller</title>
 <style>
-:root{color-scheme:light dark;--fondo:light-dark(#fff,#12151b);--tinta:light-dark(#171a21,#eceef2);--floja:light-dark(#565d6b,#a4abb9);--raya:light-dark(#d9dce3,#2d323d);--plano:light-dark(#f1f3f6,#1b1f28);--azul:light-dark(#1d4fd8,#8fb0ff);--rojo:light-dark(#c4231a,#ff7d72);--verde:light-dark(#17663a,#86d6a4);--titulos:Bahnschrift,"DIN Alternate","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
+/*ESTILO*/
+:root{--azul:var(--marca)}
 *{box-sizing:border-box}
 html{scroll-padding-top:6rem}
-body{margin:0;background:var(--fondo);color:var(--tinta);font:1.0625rem/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+body{margin:0;background:var(--fondo);color:var(--tinta);font:1.0625rem/1.5 var(--texto)}
 h1,h2,h3{font-family:var(--titulos);margin:0;letter-spacing:-.012em;text-wrap:balance}
 button,input{font:inherit;color:inherit}
 button{font-weight:600;padding:.5rem 1.1rem;border:1.5px solid var(--azul);border-radius:8px;background:none;color:var(--azul);cursor:pointer}

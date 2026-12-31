@@ -1,12 +1,13 @@
 // La página de una guía o de un aviso, con sus fotos y sus marcas, lista para mandarla suelta. Sin pedir nada de fuera, porque la usan el programa y la extensión del navegador.
+import { COLORES, LETRA } from './estilo.mjs';
 import { seguro } from './frases.mjs';
 
-const ESTILO = `:root{color-scheme:light dark;--fondo:light-dark(#fff,#14161b);--tinta:light-dark(#1a1d24,#eceef2);--floja:light-dark(#555b68,#a7adba);--raya:light-dark(#d8dbe2,#30343f);--plano:light-dark(#f2f4f7,#1d2129)}
+const ESTILO = `${LETRA}${COLORES}
 *{box-sizing:border-box}
-body{margin:0;background:var(--fondo);color:var(--tinta);font:1.0625rem/1.6 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+body{margin:0;background:var(--fondo);color:var(--tinta);font:1.0625rem/1.6 var(--texto)}
 header{background:var(--marca);color:#fff;padding-block:clamp(2.5rem,7vw,5rem) clamp(2rem,5vw,3.5rem)}
 header>div,main{width:min(76rem,100% - 2.5rem);margin-inline:auto}
-h1{font:700 clamp(2.2rem,6vw,4.25rem)/1.02 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.025em;text-wrap:balance;margin:0;max-width:20ch}
+h1{font:700 clamp(2.2rem,6vw,4.25rem)/1.02 var(--titulos);letter-spacing:-.025em;text-wrap:balance;margin:0;max-width:20ch}
 header p{margin:1.1rem 0 0;font-size:1.125rem;max-width:62ch;text-wrap:pretty}header a{color:inherit;text-underline-offset:.2em}
 main{padding-block:clamp(2.25rem,5vw,4rem) clamp(3rem,6vw,5rem)}
 .escena{display:grid;grid-template-columns:minmax(15rem,1fr) minmax(0,2.5fr);gap:1rem 2.5rem;align-items:start}

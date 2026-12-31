@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { AJUSTES, mata } from './ajustes.mjs';
 import { nombreDe } from './codigo.mjs';
 import { enteroDe, servidorDe } from './doble.mjs';
+import { viste } from './estilo.mjs';
 import { leidas, nota } from './informe.mjs';
 import { esApp } from './manos-android.mjs';
 import { servidor } from './servidor.mjs';
@@ -94,7 +95,7 @@ export async function taller({ puerto = PUERTO, aqui = AQUI, casas = AJUSTES.cas
   const para = () => { noApagues(); cola.splice(1); quita(cola[0]); estaba = undefined; qwen.apaga(); };
   const cuenta = (t) => ({ n: t.n, que: t.que, carpeta: t.p.carpeta, nombre: t.p.nombre, desde: t.desde, bien: t.bien, minutos: t.minutos, dice: t.dice.trimEnd().split('\n').slice(-40).join('\n') });
   const estado = async () => ({ cola: cola.map(cuenta), hechos: hechos.slice(0, 5).map(cuenta), despierto: await qwen.despierto(), libre: freemem() / 2 ** 30, luego, seApaga: seApaga && Math.max(0, Math.round((seApaga - Date.now()) / 1000)) });
-  const pagina = await readFile(join(AQUI, 'taller.html'));
+  const pagina = viste(await readFile(join(AQUI, 'taller.html'), 'utf8'));
   const s = servidor(async (q, r) => {
     const da = (x, n = 200) => r.writeHead(n, { 'content-type': 'application/json' }).end(JSON.stringify(x)), mal = (fallo) => da({ fallo }, 400);
     if (q.headers.host !== `127.0.0.1:${s.address().port}` || (q.headers.origin && q.headers.origin !== `http://${q.headers.host}`)) return r.writeHead(403).end(); // solo esta página, no otra que esté abierta en el navegador

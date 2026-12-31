@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { basename, join } from 'node:path';
 import { pide } from './ajustes.mjs';
 import { esDireccion } from './direcciones.mjs';
+import { BASE, CARNERO } from './estilo.mjs';
 import { seguro } from './frases.mjs';
 import { di, IDIOMA, LENGUA } from './idioma.mjs';
 import { VE } from './juzga.mjs';
@@ -17,13 +18,13 @@ const fecha = (iso, lengua = 'es-ES') => new Date(iso).toLocaleDateString(lengua
 /** «Desde el 3 de mayo» o, si ha sido hoy mismo, «desde las 10:30». */
 const desde = (iso, y = '') => (fecha(iso) === fecha(y || new Date()) ? di`las ${new Date(iso).toLocaleTimeString(LENGUA, { hour: 'numeric', minute: '2-digit' })}` : di`el ${fecha(iso, LENGUA)}`);
 export const cuantos = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
-const ESTILO = `:root{color-scheme:light dark;--fondo:light-dark(#fff,#12151b);--tinta:light-dark(#171a21,#eceef2);--floja:light-dark(#565d6b,#a4abb9);--raya:light-dark(#d9dce3,#2d323d);--plano:light-dark(#f1f3f6,#1b1f28);--rojo:light-dark(#c4231a,#ff7d72);--azul:light-dark(#1d4fd8,#8fb0ff);--titulos:Bahnschrift,"DIN Alternate","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
+const ESTILO = `${BASE}:root{--azul:var(--marca)}
 *{box-sizing:border-box}
-body{margin:0;background:var(--fondo);color:var(--tinta);font:1.0625rem/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
-header{background:#c4231a;color:#fff;padding-block:clamp(2.5rem,7vw,5.5rem) clamp(2rem,4vw,3.25rem)}
+body{margin:0;background:var(--fondo);color:var(--tinta);font:1.0625rem/1.55 var(--texto)}
+header{background:#bd2015;color:#fff;padding-block:clamp(2.5rem,7vw,5.5rem) clamp(2rem,4vw,3.25rem)}
 header>div,main,footer{width:min(84rem,100% - 2.5rem);margin-inline:auto}
 h1,h2{font-family:var(--titulos);text-wrap:balance;margin:0;letter-spacing:-.015em}
-h1{font-size:clamp(2.4rem,6.4vw,5rem);line-height:1.02;font-weight:700}
+h1{font-size:clamp(2.1rem,5.4vw,4.5rem);line-height:1;font-weight:800;letter-spacing:-.03em}header>div{display:flow-root}header .carnero{float:inline-end;width:clamp(6rem,21vw,17rem);margin:0 0 1rem 2rem}header .ca{fill:#ffbe1a}header .cu{fill:#fff}header .mo{fill:#ffe09a}.bien header .tr{d:path("M163 207Q168 212 170 217M197 207Q192 212 190 217M156 226Q180 246 204 226")}.bien header .ce{display:none}
 header p{max-width:62ch;margin:1.25rem 0 0;font-size:1.1875rem;text-wrap:pretty}
 .indice{list-style:none;padding:0;margin:2rem 0 0;display:grid;gap:.15rem;max-width:62rem}
 .indice a{color:inherit;display:grid;grid-template-columns:2.2rem 1fr;padding:.35rem 0;text-decoration-color:#fff6;text-underline-offset:.22em}
@@ -81,7 +82,7 @@ dl{margin:0;display:grid;gap:.9rem}dt{font-weight:600;color:var(--floja)}dd{marg
 pre{margin:0;padding:1rem;background:var(--plano);border-radius:8px;overflow:auto;font:.875rem/1.5 "Cascadia Code",Consolas,monospace}.punto img+pre{margin-top:1rem}
 .solo{max-width:65ch}.parche{margin-top:1.5rem}.parche ins,.parche del{text-decoration:none;display:inline-block;min-width:100%}.parche ins{background:light-dark(#dff3e5,#173a26)}.parche del{background:light-dark(#fbe3e1,#46201d)}.orden{display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center}.orden code{overflow-wrap:anywhere}.orden .juntos{margin:0}
 .juntos{font:inherit;font-weight:600;color:inherit;margin-top:1rem;padding:.55rem 1.1rem;border:1.5px solid currentColor;border-radius:8px;background:none;cursor:pointer}.juntos:hover{background:var(--plano)}
-.api header{background:#1d4fd8}.llamada{padding-block:1.15rem;border-top:1px solid var(--raya)}.llamada h3{font:600 1.0625rem/1.4 "Cascadia Code",Consolas,monospace;display:grid;grid-template-columns:5rem minmax(0,1fr);margin:0;overflow-wrap:anywhere}.llamada h3 span{color:var(--azul)}
+.api header{background:#2a2387}.llamada{padding-block:1.15rem;border-top:1px solid var(--raya)}.llamada h3{font:600 1.0625rem/1.4 "Cascadia Code",Consolas,monospace;display:grid;grid-template-columns:5rem minmax(0,1fr);margin:0;overflow-wrap:anywhere}.llamada h3 span{color:var(--azul)}
 .llamada p{margin:.35rem 0 .6rem;max-width:none}.llamada code,.choques code{font:.9em "Cascadia Code",Consolas,monospace;overflow-wrap:anywhere}.llamada>:not(h3){margin-inline-start:5rem}.llamada details+details{margin-top:.6rem}.llamada pre{margin-top:.7rem;max-height:26rem}.choques{margin-top:0}
 .cosas{gap:1.75rem;max-width:75ch}.cosas>li>b{font-size:1.1875rem;line-height:1.3;margin-bottom:.2rem}.cosas ul{list-style:none;margin:.5rem 0 0;padding:0}.cosas code{font:.9063rem/1.6 "Cascadia Code",Consolas,monospace;color:var(--floja);overflow-wrap:anywhere}.cosas pre{margin-top:.75rem;white-space:pre-wrap;overflow-wrap:anywhere;max-height:22rem}
 main>section:first-child{margin-top:0}main>section>h2{margin-bottom:1.5rem}.prueba{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:1.5rem 3rem;align-items:start;margin-bottom:2.5rem}.prueba.sola{grid-template-columns:minmax(0,48rem)}.prueba h3{font:600 1.375rem/1.25 var(--titulos);margin:0 0 .75rem}.prueba img{display:block;width:100%;height:auto;border-radius:8px;outline:1px solid var(--raya)}.prueba .estado{margin:0 .5rem 0 0}.prueba .lineas li{grid-template-columns:minmax(0,1fr) auto;align-items:center}
@@ -100,7 +101,7 @@ export const pagina = (titulo, cuerpo, clase = '', idioma = 'es') => `<!DOCTYPE 
 <html lang="${idioma}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${titulo}</title>
 <style>
 ${ESTILO}</style></head><body${clase && ` class="${clase}"`}>
-${cuerpo}</body></html>`;
+${cuerpo.replace('<header><div>', () => `<header><div>${CARNERO}`)}</body></html>`;
 
 const FALLO = (f, i, s) => `
 <article class="fallo" id="fallo-${i + 1}">

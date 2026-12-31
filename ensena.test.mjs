@@ -1,5 +1,6 @@
 // node --test ensena.test.mjs
 import assert from 'node:assert/strict';
+import { viste } from './estilo.mjs';
 import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -114,7 +115,7 @@ it('dos guías que se llaman igual no van a la misma carpeta, aunque se pidan a 
 it('se ve dónde se escribe, y con el teclado no se pierde el sitio al pausar', async () => {
   const nav = await lanza({ headless: true }); try {
     for (const colorScheme of ['light', 'dark']) {
-      const p = await (await nav.newContext({ colorScheme })).newPage(), html = (await readFile(new URL('ensena.html', import.meta.url), 'utf8')).replace(/\{\{(.+?)\}\}/g, '$1').replace('/*DI*/', 'const di = (t, ...v) => t.raw.reduce((s, x, i) => s + v[i - 1] + x);');
+      const p = await (await nav.newContext({ colorScheme })).newPage(), html = viste(await readFile(new URL('ensena.html', import.meta.url), 'utf8')).replace(/\{\{(.+?)\}\}/g, '$1').replace('/*DI*/', 'const di = (t, ...v) => t.raw.reduce((s, x, i) => s + v[i - 1] + x);');
       await p.route('https://testarudo.local/**', (r) => r.fulfill(r.request().url().endsWith('.mjs') ? { contentType: 'text/javascript', body: 'export const retoca = () => {};' } : { contentType: 'text/html; charset=utf-8', body: html })); await p.goto('https://testarudo.local/');
       const contraste = await p.locator('[name=titulo]').evaluate((e) => { const s = getComputedStyle(e), luz = (c) => c.match(/[\d.]+/g).slice(0, 3).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0), [a, b] = [luz(s.borderTopColor), luz(s.backgroundColor)].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05); });
       assert.ok(contraste >= 3, `el borde de la casilla, en ${colorScheme}: ${contraste.toFixed(2)} a 1`);

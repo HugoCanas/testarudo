@@ -1,5 +1,6 @@
 // El panel: lo que se puede hacer con la web que hay al lado, y lo que ya se ha hecho.
 import { redacta } from './comun/escenas.mjs';
+import { CARNERO } from './comun/estilo.mjs';
 import { fraseador } from './comun/frases.mjs';
 import { borra, guarda, medias, todas } from './cajon.mjs';
 import { meFio } from './fio.mjs';
@@ -150,6 +151,6 @@ async function rellenala(modo = '') {
     el('div', { className: 'fila' }, ...(modo ? [otro(di`Datos normales`, '')] : []), ...(modo === 'largo' ? [] : [otro(di`Textos muy largos`, 'largo')]), ...(modo === 'raro' ? [] : [otro(di`Datos raros`, 'raro')])), el('div', { className: 'mandos' }, volver, el('button', { type: 'button', textContent: di`Vaciarlas`, async onclick() { await vacialas(t, r); muestra('inicio'); } })));
 }
 
-traduce(); $('#rellena').onclick = deDonde; $('#guia').onclick = () => empieza('guia'); $('#fallo').onclick = () => empieza('fallo'); $('#revisa').onclick = mira; $('#fio').onclick = fio;
+$('#inicio').insertAdjacentHTML('afterbegin', CARNERO); traduce(); $('#rellena').onclick = deDonde; $('#guia').onclick = () => empieza('guia'); $('#fallo').onclick = () => empieza('fallo'); $('#revisa').onclick = mira; $('#fio').onclick = fio;
 const enlaza = () => chrome.runtime.connect({ name: 'panel' }).onDisconnect.addListener(enlaza); enlaza(); // al cerrarse el panel, `fondo.js` se entera y devuelve el permiso; si es él quien se ha dormido, se le despierta
 await pintaTuyas(); addEventListener('focus', pintaTuyas);

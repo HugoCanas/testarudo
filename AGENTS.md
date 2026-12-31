@@ -13,7 +13,7 @@ node --test --test-name-pattern="móvil" movil.test.mjs
 
 - Cada herramienta tiene sus pruebas al lado: `avisame.mjs` y `avisame.test.mjs`. Un cambio lleva la suya.
 - Las pruebas no salen a Internet: levantan una web de mentira y una IA de mentira. Las que tocan el sistema (el reloj de `reloj.test.mjs`, la instalación de `instala.test.mjs`) solo corren en GitHub; la de la instalación sí descarga Node y las dos librerías.
-- Si cambias `frases.mjs`, `escenas.mjs`, `hoja.mjs`, `retoca.mjs`, `juzga.mjs`, `enganos.mjs`, `dentro.mjs`, `oye.mjs`, `apuntes.mjs`, `en.mjs` o `casillas.mjs`, ejecuta después `node extension.mjs`: la extensión del navegador lleva una copia.
+- Si cambias `frases.mjs`, `escenas.mjs`, `estilo.mjs`, `hoja.mjs`, `retoca.mjs`, `juzga.mjs`, `enganos.mjs`, `dentro.mjs`, `oye.mjs`, `apuntes.mjs`, `en.mjs` o `casillas.mjs`, ejecuta después `node extension.mjs`: la extensión del navegador lleva una copia.
 
 ## Antes de hacer algo nuevo: busca si hay una habilidad
 
@@ -50,6 +50,7 @@ Para añadir otra: de un autor conocido, con licencia, y leída entera antes de 
 | `arranca.test.mjs` | Lanza las órdenes de verdad, como procesos. Lo que un archivo hace al ejecutarlo suelto va en `(async () => { … })()`: con un `await` a secas, si algo que carga necesita ese mismo archivo, se quedan esperándose y se cierra sin hacer nada |
 | `Instalar Testarudo.cmd`, `windows/instala.ps1` | Instalarlo en Windows con doble clic, ponerlo al día y quitarlo. Prepara lo nuevo al lado, lo prueba y lo cambia de una vez. El programa va en `%LOCALAPPDATA%\Programs\Testarudo\programa`, y ahí no se guarda nada de la persona: cada versión lo sustituye entero. Lo que se hace va en la carpeta `testarudo` de su usuario (`carpeta`, en el `ajustes.json` que escribe el instalador). Un archivo nuevo del proyecto se instala solo, salvo que lo deje fuera `.gitignore`. El ciclo entero se prueba en los Windows de GitHub, con `instala.test.mjs` |
 | `actualiza.mjs`, `hecha.txt` | Ponerlo al día desde dentro, con el botón de la página o con `testarudo actualiza`. Solo mira en GitHub cuando se lo piden, no guarda contraseñas y solo ofrece lo que ha pasado `pruebas.yml`: si le cambias el nombre a ese archivo, cámbialo también ahí. En Windows llama al instalador de la versión nueva; en Mac y Linux prepara la carpeta al lado y la cambia. GitHub apunta en `hecha.txt` de qué día es cada ZIP (`.gitattributes`) |
+| `estilo.mjs` | La cara de todo: la letra, los colores y el carnero. Una página nueva pone `/*ESTILO*/` y `<!--CARNERO-->` y pasa por `viste`; no le inventes otros colores. El manual, la memoria y la defensa no lo llevan: van con los de la web de la persona |
 | `servidor.mjs` | Lo que comparten las páginas que se sirven en este ordenador: que una petición mala no las cierre, y la llave para que solo entre su dueño |
 | `ajustes.mjs` | Lo que usan todos. Dónde se guarda cada cosa: `guardaEn`, `MIO`, `carpetaNueva` (la crea, y si ya existe le pone detrás -2). Guardar sin dejar nada a medias: `guardaEntero`. Que dos Testarudos no hagan lo mismo a la vez: `candado`. Abrir un navegador: `lanza` para lo de casa, `lanzaDeFuera` para las webs de fuera y `lanzaEncerrado` para lo que no es de fiar |
 | `testarudo.mjs`, `manos-*.mjs` | Que una IA use un programa hasta encontrar lo que falla |

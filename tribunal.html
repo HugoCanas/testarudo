@@ -6,23 +6,25 @@
 <meta name="color-scheme" content="light dark">
 <title>El Tribunal</title>
 <style>
-:root{color-scheme:light dark;--pizarra:#1d4a3b;--fondo:light-dark(#fff,#111513);--tinta:light-dark(#18201c,#e9efeb);--floja:light-dark(#53605a,#a3b0a9);--raya:light-dark(#cfd8d3,#323b36);--plano:light-dark(#f1f5f3,#1a201d);--vivo:light-dark(#1d4a3b,#93d3b8);--bien:light-dark(#17663a,#86d6a4);--medio:light-dark(#7a5200,#efc164);--mal:light-dark(#b3261e,#ff9c94)}
+/*ESTILO*/
+:root{--pizarra:#2a2387;--vivo:var(--marca);--bien:var(--verde);--medio:light-dark(#7a5200,#efc164);--mal:var(--rojo)}
 *{box-sizing:border-box}
-body{margin:0;background:var(--fondo);color:var(--tinta);font:1.0625rem/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
-.pizarra{background:var(--pizarra);color:#f4f8f5}
+body{margin:0;background:var(--fondo);color:var(--tinta);font:1.0625rem/1.55 var(--texto)}
+.pizarra{background:var(--pizarra);color:#fff}
 .pizarra>div,main{width:min(92rem,100% - 2.5rem);margin-inline:auto}
 .pizarra>div{padding-block:clamp(1.5rem,3.5vw,2.75rem) clamp(2rem,4.5vw,3.5rem)}
-.paso{margin:0 0 1rem;color:#c5dacf;font-variant-numeric:tabular-nums}
-h1{margin:0;max-width:44ch;font:600 clamp(1.5rem,3.1vw,2.5rem)/1.25 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.015em;text-wrap:pretty}
+.pizarra .carnero{float:inline-end;width:clamp(5rem,14vw,11rem);margin-inline-start:2rem}.pizarra .ca{fill:#ffbe1a}.pizarra .cu{fill:#fff}.pizarra .mo{fill:#ffe09a}
+.paso{margin:0 0 1rem;color:#d6d2ff;font-variant-numeric:tabular-nums}
+h1{margin:0;max-width:44ch;font:750 clamp(1.5rem,3.1vw,2.5rem)/1.2 var(--titulos);letter-spacing:-.015em;text-wrap:pretty}
 h1:focus,h2:focus{outline:0}
 main{padding-block:clamp(1.5rem,3vw,2.5rem) 4rem}
 .mesa{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:2rem clamp(1.5rem,3.5vw,3.5rem);align-items:start}
-h2{font:600 1.35rem/1.3 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;margin:0 0 .5rem;text-wrap:balance}
+h2{font:600 1.35rem/1.3 var(--titulos);margin:0 0 .5rem;text-wrap:balance}
 label{display:block;font-weight:600;margin-bottom:.5rem;text-wrap:pretty}
 textarea{display:block;width:100%;min-height:10rem;max-height:60vh;field-sizing:content;resize:vertical;padding:.85rem 1rem;font:inherit;color:inherit;background:var(--fondo);border:1.5px solid var(--floja);border-radius:8px}
 .botones{display:flex;flex-wrap:wrap;gap:.6rem .9rem;align-items:center;margin-top:.9rem}
 .botones small{color:var(--floja);font-size:.9375rem}
-button{font:inherit;font-weight:600;padding:.6rem 1.25rem;border-radius:8px;border:1.5px solid var(--vivo);background:var(--vivo);color:light-dark(#fff,#0f1a15);cursor:pointer}
+button{font:inherit;font-weight:600;padding:.6rem 1.25rem;border-radius:8px;border:1.5px solid var(--vivo);background:var(--vivo);color:var(--sobre);cursor:pointer}
 button[type=button].otro{background:none;color:var(--vivo)}
 button:hover{filter:brightness(1.12)}button.otro:hover{background:var(--plano)!important;filter:none}
 button[aria-disabled=true]{opacity:.65;cursor:progress}
@@ -56,7 +58,7 @@ details{margin:0 0 1.5rem}summary{cursor:pointer;font-weight:600}details p{max-w
 </style>
 </head>
 <body>
-<header class="pizarra"><div><p class="paso" id="paso" role="status">&nbsp;</p><h1 id="pregunta" tabindex="-1">Estoy leyendo tu proyecto…</h1></div></header>
+<header class="pizarra"><div><!--CARNERO--><p class="paso" id="paso" role="status">&nbsp;</p><h1 id="pregunta" tabindex="-1">Estoy leyendo tu proyecto…</h1></div></header>
 <main>
   <div class="mesa" id="mesa" hidden>
     <section aria-label="Tu respuesta">
