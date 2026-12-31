@@ -145,9 +145,10 @@ ${l.map((a, i) => `${i + 1}. ${a.titulo}: ${a.para}`).join('\n')}
 
 Di cómo se llama el programa (tal y como sale en su pantalla; si no sale, ${nombre}) y qué es, para alguien que no lo conoce: qué hace y para qué le sirve. Nada de cómo está programado.`, [foto], { type: 'object', additionalProperties: false, required: ['nombre', 'que'], properties: { nombre: TEXTO('Solo el nombre'), que: TEXTO('Dos o tres frases, sin repetir el nombre al empezar') } });
 
+const descodifica = (foto) => (foto[0] === 0xff ? jpegjs.decode(foto) : PNG.sync.read(foto));
 /** La foto con un recuadro rojo alrededor de `caja` (en tantos por ciento). */
 export function marcada(foto, caja) {
-  const f = foto[0] === 0xff ? jpegjs.decode(foto) : PNG.sync.read(foto), { data, width: w, height: h } = f, g = Math.ceil(w / 130), [x, y, x2, y2] = [caja[0] * w, caja[1] * h, (caja[0] + caja[2]) * w, (caja[1] + caja[3]) * h].map((v) => Math.round(v / 100));
+  const f = descodifica(foto), { data, width: w, height: h } = f, g = Math.ceil(w / 130), [x, y, x2, y2] = [caja[0] * w, caja[1] * h, (caja[0] + caja[2]) * w, (caja[1] + caja[3]) * h].map((v) => Math.round(v / 100));
   for (let j = Math.max(0, y - g); j < Math.min(h, y2 + g); j++) for (let i = Math.max(0, x - g); i < Math.min(w, x2 + g); i++) if (i < x || i >= x2 || j < y || j >= y2) data.set([255, 0, 0, 255], (j * w + i) * 4);
   return jpegjs.encode(f, 85).data;
 }
@@ -178,7 +179,7 @@ const capitulos = async (l, nombre) => (await pregunta(`Este es el manual de usu
 const paraVideo = async (l, nombre) => (await pregunta(`Un vídeo de dos minutos va a enseñar «${nombre}» a gente que no lo conoce. Estas son las cosas que se pueden enseñar:\n${lista(l)}\n\nElige entre cinco y siete: las que mejor cuentan para qué sirve y por qué merece la pena, y que cada una enseñe algo distinto. Mejor hacer algo que solo mirar. Entrar, salir o darse de alta no le interesa a nadie en un vídeo.`, [], { type: 'object', additionalProperties: false, required: ['elegidos'], properties: { elegidos: { type: 'array', minItems: 5, maxItems: 7, items: { enum: l.map((a) => a.titulo) } } } })).elegidos;
 
 /** El color que manda en la foto, oscurecido lo justo para que se lean encima letras blancas. Si todo es gris, casi negro. */
-export const color = (foto) => colorDe((foto[0] === 0xff ? jpegjs.decode(foto) : PNG.sync.read(foto)).data);
+export const color = (foto) => colorDe(descodifica(foto).data);
 
 /** La portada, el índice y las letras: lo que comparten el manual y la memoria. */
 export const TAPA = `:root{color-scheme:light dark;--fondo:light-dark(#fff,#14161b);--tinta:light-dark(#1a1d24,#eceef2);--floja:light-dark(#555b68,#a7adba);--raya:light-dark(#d8dbe2,#30343f)}

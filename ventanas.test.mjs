@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { aparte, pide, tira } from './ajustes.mjs';
 import { ensena, frasea } from './ensena.mjs';
-import { datoDe, deAlguien, ES_WINDOWS, grabaVentanas, lee, loQuePone, ventanas } from './ventanas.mjs';
+import { datoDe, deAlguien, ES_WINDOWS, grabaVentanas, loQuePone, ventanas } from './ventanas.mjs';
 
 const { jpegjs } = pide('playwright-core/lib/utilsBundle'), pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
 const dichos = (l) => l.flatMap((e) => e.pasos.map((p) => frasea(p.paso))), palabras = (t, y = 100, h = 20, hueco = 8) => { let x = 40; return t.split(' ').map((w) => { const c = [x, y, w.length * 10, h]; x += w.length * 10 + hueco; return { t: w, c }; }); };

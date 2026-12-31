@@ -363,7 +363,7 @@ it('lo que se abre desde la página usa los mismos datos de la persona, y lo que
 });
 
 it('al parar un encargo que esperaba, no queda en el disco la foto con los datos', async () => {
-  const hace = [], c1 = await conGuias(['Encargar pan'], { encarga: async () => ({ estado: 'pregunta', dice: 'Me he parado', pide: [], sigue: async () => {}, deja: async () => { hace.push('deja'); }, cierra: async () => { hace.push('cierra'); } }) }), { c } = c1;
+  const hace = [], { c } = await conGuias(['Encargar pan'], { encarga: async () => ({ estado: 'pregunta', dice: 'Me he parado', pide: [], sigue: async () => {}, deja: async () => { hace.push('deja'); }, cierra: async () => { hace.push('cierra'); } }) });
   try { await manda(c, 'hazlo', { id: 'guias/g-0', valores: {} }); await espera(() => c.cola[0]?.r); await manda(c, 'para', { n: c.cola[0].n }); assert.deepEqual([hace, c.cola.length], [['deja'], 0]); } finally { c.cierra(); }
 });
 

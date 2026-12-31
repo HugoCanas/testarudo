@@ -61,6 +61,7 @@ export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, pu
   const { di, enOtro } = enDos(), t0 = Date.now(), salen = [], paginas = [], enlaces = new Map(), pesos = new Map(), codigos = new Map(), fotos = {}, retratos = new Set(), fallan = new Map(), noLlegan = new Set(), formularios = new Map(), paraIa = { herramientas: [], formularios: [] }; // los del pie salen en todas las páginas: basta con probarlos una vez
   let inicio = new URL(donde).href, casa, casera;
   const corto = (u) => { const x = new URL(u, inicio); if (x.origin !== casa) return corta(x.href, 90); try { return decodeURIComponent(x.pathname + x.search + (x.hash.startsWith('#/') ? x.hash : '')); } catch { return x.pathname; } }, sale = (tipo, x) => { salen.push({ tipo, ...x, ...(x.quien && { quien: nombra(x.quien, di) }) }); return salen.at(-1); }, noVa = (texto) => Object.assign(new Error(texto), { portada: true });
+  const claves = (texto, pagina) => { for (const x of secretos(texto)) sale('clave', { pagina, dice: di`Una clave ${di(x.de)} (${x.clave.slice(0, 6)}…)` }); };
   await mkdir(destino, { recursive: true });
   const siguen = () => { if (senal?.aborted) throw new Error(di`Parado.`); }; siguen();
   const nav = await (deCasa(inicio) ? lanza : lanzaDeFuera)({ args: ['--disable-lcd-text'] }), abiertos = new Set([nav]), cierraTodo = () => { for (const n of abiertos) n.close().catch(() => {}); }, comun = { locale: LENGUA_WEB, reducedMotion: 'reduce', serviceWorkers: 'block' };
@@ -170,7 +171,7 @@ export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, pu
         for (const x of await p.evaluate(falsos).catch(() => [])) await retrata(p, sale('falso', { pagina, ...x }), x.sel);
         for (const x of await p.evaluate(queOfrece).catch(() => [])) if (!paraIa.herramientas.some((y) => y.nombre === x.nombre)) paraIa.herramientas.push({ ...x, pagina });
         for (const [tipo, { src, ...x }] of deLoLeido({ sueltos, faltas, imagenes }, { corto, di, pesa: (u) => pesos.get(u) })) { if (src) fallan.delete(src); const y = sale(tipo, { pagina, ...x }); if (tipo !== 'pesada') await retrata(p, y, x.sel); }
-        for (const x of secretos(await p.content())) sale('clave', { pagina, dice: di`Una clave ${di(x.de)} (${x.clave.slice(0, 6)}…)` });
+        claves(await p.content(), pagina);
         if (AXE) {
           await p.evaluate(AXE[0]); if (IDIOMA === 'es') await p.evaluate((l) => axe.configure({ locale: l }), AXE[1]);
           const { violations = [] } = await p.evaluate(() => axe.run(document, { resultTypes: ['violations'], iframes: false, runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] })).catch(() => ({}));
@@ -240,7 +241,7 @@ export async function vistazo({ donde, nombre, destino, pulsa, copia, varias, pu
       if (['pagina', 'fuera'].includes(tipo)) for (const e of enlaces.get(u) ?? []) sale(tipo, { pagina: e.pagina, quien: e.nombre, dice: `${corto(u)} ${n}`, sel: e.sel });
       else for (const pagina of fallan.get(u).paginas) sale(tipo === 'image' ? 'fondo' : 'falta', { pagina, dice: `${corto(u)} ${n}` });
     } }));
-    for (const [u, t] of codigos) for (const x of secretos(t)) sale('clave', { pagina: corto(u), dice: di`Una clave ${di(x.de)} (${x.clave.slice(0, 6)}…)` });
+    for (const [u, t] of codigos) claves(t, corto(u));
 
     // Lo que dice de sí misma: el nombre de la pestaña, cómo sale al compartirla y en qué idioma está
     const hola = portada?.pagina ?? '/';
