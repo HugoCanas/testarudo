@@ -104,6 +104,7 @@ export const carpetaGuia = (titulo, carpetas = guardaEn('guias')) => carpetaNuev
 
 const HOJA = 'https://testarudo.local/', AQUI = fileURLToPath(new URL('.', import.meta.url));
 /** Las ventanas: la de Testarudo, con la pregunta y luego la guía para retocarla, y la de la web. En un programa de Windows, la de la web no hace falta. Si se corta con `senal`, se cierran y no se guarda nada a medias. `alGrabar` deja a las pruebas hacer de persona, y `conVentanas`, de Windows. */
+const SONDA = (x) => console.log(`SONDA ${new Date().toISOString().slice(14, 23)} ${x}`);
 export async function ensena({ donde = '', titulo = '', programa = false, carpetas = guardaEn('guias'), avisa = console.log, sinVentana, alGrabar, alEditar, conVentanas, senal } = {}) {
   const nav = await lanza({ headless: !!sinVentana, args: ['--window-size=1180,860'] }); let g, suya, casa, copia, carpeta, guia, destino, hecho, fase = 'pregunta', listo, falla;
   const acabado = new Promise((ok, mal) => { listo = ok; falla = mal; }), corta = () => falla(new Error(di`Parado.`)); acabado.catch(() => {}); // puede fallar antes de que se espere
@@ -147,12 +148,12 @@ export async function ensena({ donde = '', titulo = '', programa = false, carpet
       quita: () => g?.quita(), async pausa() { if (g?.pausa) g.pausa(); else if (g) g.pausado = !g.pausado; await pinta(); return g?.pausado; },
       async acaba() {
         if (fase !== 'graba' || senal?.aborted) return;
-        fase = 'espera'; await pinta();
-        const visto = await g.fin(); if (senal?.aborted) return; await suya?.close().catch(() => {}); if (programa && !sinVentana) await mide(m, { windowState: 'normal' }).catch(() => {});
+        SONDA('acaba'); fase = 'espera'; await pinta(); SONDA('pintado');
+        const visto = await g.fin(); SONDA(`fin ${visto.escenas.length}`); if (senal?.aborted) return; await suya?.close().catch(() => {}); if (programa && !sinVentana) await mide(m, { windowState: 'normal' }).catch(() => {}); SONDA('ventana de vuelta');
         if (!visto.escenas.length) { fase = 'pregunta'; g = undefined; return void (await pinta()); }
         guia = { ...redacta(visto, { titulo, donde: casa || programa ? undefined : donde }), ...(programa && { programas: visto.programas }), ...(carpeta && { carpeta }) }; // la carpeta solo sirve para repetirla en este ordenador
-        destino = carpetaGuia(titulo, carpetas); await guarda(); // ya está guardada: si cierra la ventana sin tocar nada, no se pierde
-        fase = 'edita'; await m.bringToFront().catch(() => {}); /* puede que la haya cerrado */ await pinta(); avisa(di`Guía hecha: ${hecho.html}`); alEditar?.(m, hace).catch(falla);
+        destino = carpetaGuia(titulo, carpetas); await guarda(); SONDA('guardada'); // ya está guardada: si cierra la ventana sin tocar nada, no se pierde
+        fase = 'edita'; await m.bringToFront().catch(() => {}); SONDA('delante'); /* puede que la haya cerrado */ await pinta(); avisa(di`Guía hecha: ${hecho.html}`); alEditar?.(m, hace).catch(falla);
       },
       async guarda(x) {
         const antes = guia; guia = conCambios(guia, x);
@@ -168,7 +169,7 @@ export async function ensena({ donde = '', titulo = '', programa = false, carpet
     if (alGrabar) { if (programa) await m.check('[name=en][value=programa]'); await m.click('#va'); }
     await acabado;
     return hecho && { ...hecho, destino };
-  } finally { await nav.close().catch(() => {}); casa?.cierra(); g?.cierra?.(); await tira(copia); }
+  } catch (e) { SONDA(`mal ${e.message}`); throw e; } finally { SONDA('cierra'); await nav.close().catch(() => {}); SONDA('cerrado'); casa?.cierra(); g?.cierra?.(); await tira(copia); }
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {

@@ -1,40 +1,21 @@
-# Pasa las pruebas solo, en ordenadores de GitHub, cada vez que se sube algo: en Windows y en Linux. En Mac, en mac.yml. Lo de Android y Angular se salta: allí no están.
-name: Pruebas
-on:
-  push:
-    paths-ignore: ['*.md', 'fotos/**'] # lo que solo se lee no hace falta probarlo
-  workflow_dispatch:
-permissions:
-  contents: read
-concurrency: # si se sube algo más, lo de antes ya no hace falta
-  group: pruebas-${{ github.ref }}
-  cancel-in-progress: true
+name: Sonda
+on: { push: {} }
+permissions: { contents: read }
 jobs:
-  accion: # lo que usa quien pone Testarudo en su GitHub, tal como lo usa
-    name: la acción de GitHub
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v5
-      - run: mkdir -p ../una-web && echo '<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Pan</title><h1>Pan</h1><a href="no.html">Rebajas</a>' > ../una-web/index.html
-      - uses: ./
-        id: mira
-        with: { web: ../una-web, fail: false, language: es }
-      - run: test "${{ steps.mira.outputs.broken }}" = 1 && test -f "${{ steps.mira.outputs.folder }}/index.html"
-  pruebas:
-    name: ${{ matrix.en }}, parte ${{ matrix.parte }} de ${{ matrix.de }}
-    runs-on: ${{ matrix.en }}
-    timeout-minutes: 30
+  sonda:
+    runs-on: windows-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        en: [windows-latest, ubuntu-24.04] # el navegador de Playwright no va todavía en Ubuntu 26
-        parte: [1, 2, 3, 4]
-        de: [4]
-    env:
-      TESTARUDO_IDIOMA: es
-      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/navegadores
+        cuales: ['ventanas.test.mjs', 'servidor.test.mjs testarudo.test.mjs ventanas.test.mjs', 'instala.test.mjs mefio.test.mjs oye.test.mjs presenta.test.mjs remienda.test.mjs ventanas.test.mjs']
+    env: { TESTARUDO_IDIOMA: es, PLAYWRIGHT_BROWSERS_PATH: '${{ github.workspace }}/navegadores' }
     steps:
       - uses: actions/checkout@v5
-      - uses: ./.github/actions/prueba
-        with: { parte: '${{ matrix.parte }}', de: '${{ matrix.de }}' }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci && npx playwright install chromium
+        shell: bash
+      - run: node --test --test-concurrency=1 ${{ matrix.cuales }}
+        shell: bash
+        env: { TEMP: '${{ runner.temp }}', TMP: '${{ runner.temp }}' }
