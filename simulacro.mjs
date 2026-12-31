@@ -1,10 +1,10 @@
 // El Simulacro: escribe un examen práctico nuevo sobre un proyecto, para practicar, con su tiempo y sus puntos. Luego lo corrige el Examinador.
 // node simulacro.mjs CARPETA [EXAMEN_DE_MUESTRA(.pdf .md .txt)] [MINUTOS] [--abre]
-import { spawn } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { abreFuera } from './ajustes.mjs';
 import { codigo, nombreDe } from './codigo.mjs';
 import { frase, objeto } from './doble.mjs';
 import { enunciado } from './examina.mjs';
@@ -102,5 +102,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   await enciende();
   const { pagina: f, total } = await simulacro({ carpeta, minutos, muestra: muestra && (await enunciado(muestra)), destino: join(AQUI, 'simulacros', `${nombreDe(carpeta)}-${new Date().toLocaleString('sv-SE').replace(/[ :]/g, '-').slice(0, 16)}`) });
   console.log(`\nExamen de ${total} minutos: ${f}`);
-  if (process.argv.includes('--abre')) spawn('explorer.exe', [f]);
+  if (process.argv.includes('--abre')) abreFuera(f);
 }

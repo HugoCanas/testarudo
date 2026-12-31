@@ -6,7 +6,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { freemem } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AJUSTES, mata } from './ajustes.mjs';
+import { abreFuera, AJUSTES, mata } from './ajustes.mjs';
 import { nombreDe } from './codigo.mjs';
 import { enteroDe, servidorDe } from './doble.mjs';
 import { viste } from './estilo.mjs';
@@ -60,7 +60,7 @@ const QWEN = { despierto, apaga: () => { try { execFileSync('taskkill', ['/im', 
 const PC = () => spawn('shutdown', ['/s', '/t', '0'], { windowsHide: true, stdio: 'ignore' }); // la cuenta atrás la llevamos aquí: con la de Windows se cierra todo a la fuerza, también lo que tengas sin guardar
 
 /** Abre el Taller. `casas`, `ordenes`, `qwen` y `apagaPC` se pueden cambiar para probarlo sin la IA. */
-export async function taller({ puerto = PUERTO, aqui = AQUI, casas = AJUSTES.casas, ordenes = ORDENES, qwen = QWEN, ensena = (f) => spawn('explorer.exe', [f]), apagaPC = PC, margen = 120000 } = {}) {
+export async function taller({ puerto = PUERTO, aqui = AQUI, casas = AJUSTES.casas, ordenes = ORDENES, qwen = QWEN, ensena = abreFuera, apagaPC = PC, margen = 120000 } = {}) {
   const cola = [], hechos = [];
   let lista = await programas(casas, aqui), ultimo = 0, estaba, abierta, luego = false, seApaga, reloj; // si hay que apagar el PC cuando acabe todo, y a qué hora, si ya ha acabado
   const noApagues = () => { luego = false; seApaga = undefined; clearTimeout(reloj); };
@@ -150,9 +150,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const { url, cola, cierra } = await taller();
     console.log(`\n${url}\nPara cerrarlo, cierra esta ventana: se para lo que esté haciendo.\n`);
     for (const x of ['SIGINT', 'SIGHUP']) process.on(x, () => { cierra(); if (cola[0]?.h) mata(cola[0].h.pid); process.exit(); }); // SIGHUP es cerrar la ventana
-    spawn('explorer.exe', [url]);
+    abreFuera(url);
   } catch (e) {
     if (e.code !== 'EADDRINUSE') throw e;
-    spawn('explorer.exe', [`http://127.0.0.1:${PUERTO}/`]); // ya estaba abierto
+    abreFuera(`http://127.0.0.1:${PUERTO}/`); // ya estaba abierto
   }
 }

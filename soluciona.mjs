@@ -1,10 +1,10 @@
 // El Solucionario: el examen de práctica, resuelto en una copia de tu proyecto. Hermes hace cada ejercicio y comprueba cada punto usando el programa, como el profesor. Qwen4 explica cada cambio.
 // node soluciona.mjs CARPETA_DEL_PROYECTO(su último simulacro) o CARPETA_DEL_SIMULACRO [número de ejercicio...] [--abre]
-import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { abreFuera } from './ajustes.mjs';
 import { editor, repaso, taller } from './arregla.mjs';
 import { CLAVE, codigo, nombreDe, PRUEBA } from './codigo.mjs';
 import { ultima } from './defensa.mjs';
@@ -190,5 +190,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   await enciende(esApp(examen.carpeta));
   const { ejercicios, pagina: f } = await soluciona({ examen, numeros, destino: join(donde, `solucion-${new Date().toLocaleString('sv-SE').replace(/[ :]/g, '-').slice(0, 16)}`) }).finally(apaga);
   console.log(`\n${ejercicios.filter((e) => e.estado === 'resuelto').length} de ${ejercicios.length} resueltos\n${f}`);
-  if (process.argv.includes('--abre')) spawn('explorer.exe', [f]);
+  if (process.argv.includes('--abre')) abreFuera(f);
 }

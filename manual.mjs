@@ -1,10 +1,9 @@
 // El Manual: usa un programa y escribe su manual de usuario, con fotos de cada paso, en una página, en PDF y en vídeo. El programa no se toca.
 // node manual.mjs CARPETA [--abre]
-import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { lanza, pide } from './ajustes.mjs';
+import { abreFuera, lanza, pide } from './ajustes.mjs';
 import { nombreDe } from './codigo.mjs';
 import { colorDe } from './hoja.mjs';
 import { seguro } from './informe.mjs';
@@ -318,5 +317,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const { html, pdf, video } = await manual({ carpeta, destino: join(dirname(fileURLToPath(import.meta.url)), 'manuales', `${nombreDe(resolve(carpeta))}-${new Date().toLocaleString('sv-SE').replace(/[ :]/g, '-').slice(0, 16)}`) });
   await apaga();
   console.log(['', html, pdf, video].filter((x) => x !== undefined).join('\n'));
-  if (process.argv.includes('--abre')) spawn('explorer.exe', [html]);
+  if (process.argv.includes('--abre')) abreFuera(html);
 }

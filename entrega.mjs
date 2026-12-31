@@ -1,7 +1,7 @@
 // Deja un trabajo listo para entregar: un ZIP sin lo que sobra, probado en una carpeta vacía como si lo abriera otra persona. Sin IA y sin tarjeta gráfica: vale también en clase.
 // node entrega.mjs CARPETA [--abre]
 import { isUtf8 } from 'node:buffer';
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,7 +9,7 @@ import { delimiter, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { crc32, deflateRawSync } from 'node:zlib';
-import { AJUSTES } from './ajustes.mjs';
+import { abreFuera, AJUSTES } from './ajustes.mjs';
 import { CLAVE, nombreDe, secretos } from './codigo.mjs';
 import { peso, pintaEntrega } from './informe.mjs';
 import { abre, compila, dobleDe, hecha, NG, pasada, sirve, VITE } from './manos-web.mjs';
@@ -236,6 +236,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const d = new Date(), destino = join(AQUI, 'entregas', `${nombreDe(resolve(carpeta))}-${[d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()].map((x) => String(x).padStart(2, '0')).join('-')}`);
   try {
     const { pagina, titulo } = await entrega({ carpeta, destino }); console.log(`\n${titulo}\n${pagina}`);
-    if (process.argv.includes('--abre')) spawn('explorer.exe', [pagina]);
+    if (process.argv.includes('--abre')) abreFuera(pagina);
   } catch (e) { console.error(`\nNo se ha podido: ${e.message}`); process.exitCode = 1; }
 }

@@ -1,9 +1,9 @@
 // El Tribunal: lee un proyecto y hace las preguntas que haría un profesor al defenderlo. Se contesta escribiendo y dice qué ha faltado, con la línea delante.
 // node tribunal.mjs CARPETA
-import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { abreFuera } from './ajustes.mjs';
 import { codigo, PRUEBA, nombreDe } from './codigo.mjs';
 import { viste } from './estilo.mjs';
 import { servidor } from './servidor.mjs';
@@ -149,5 +149,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   await enciende();
   const { url } = await tribunal(carpeta);
   console.log(`\n${url}\nPara acabar, cierra esta ventana.\n`);
-  spawn('explorer.exe', [url]);
+  abreFuera(url);
 }

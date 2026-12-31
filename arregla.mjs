@@ -1,11 +1,12 @@
 // El Arreglador: Hermes y Qwen4 intentan arreglar en una copia lo que encontró Testarudo en una web de Vite, de Angular o de Ionic, o en una app de Android Studio.
 // Un arreglo solo vale si el proyecto compila, pasa sus pruebas y, al repetir los pasos, el fallo ya no sale. El proyecto de verdad no se toca.
 // node arregla.mjs CARPETA [número de fallo...] [--abre]   (los fallos de su última sesión)
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { cp, mkdir, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { abreFuera } from './ajustes.mjs';
 import { codigo, PRUEBA, nombreDe } from './codigo.mjs';
 import { servidorDe } from './doble.mjs';
 import { leidas, pinta, pintaArreglos, portada } from './informe.mjs';
@@ -224,5 +225,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   await enciende(esApp(s.carpeta));
   const pagina = await arreglaSesion(sesiones, s, resto.map(Number)).finally(apaga);
   if (!pagina) console.log('No hay nada que arreglar: los fallos que encontró Testarudo ya no salen.');
-  else if (process.argv.includes('--abre')) spawn('explorer.exe', [pagina]);
+  else if (process.argv.includes('--abre')) abreFuera(pagina);
 })();

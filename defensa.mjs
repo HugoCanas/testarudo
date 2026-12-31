@@ -1,12 +1,12 @@
 // La Defensa: las diapositivas para defender un proyecto, en un PowerPoint que se puede editar, con lo que hay que decir en cada una y una demostración paso a paso.
 // Todo sale de lo que ya han averiguado las otras: la Memoria (lo que hay en el código), el Manual (pasos que se sabe que funcionan) y Testarudo (lo que falla).
 // node defensa.mjs CARPETA [minutos] [--abre]     Si aún no tiene la Memoria, la escribe antes.
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { lanza } from './ajustes.mjs';
+import { abreFuera, lanza } from './ajustes.mjs';
 import { codigo, nombreDe } from './codigo.mjs';
 import { enteroDe, frase, junta, objeto } from './doble.mjs';
 import { leidas, seguro } from './informe.mjs';
@@ -216,5 +216,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const cuenta = suyas.map((c) => json(join(AQUI, 'dobles', nombreDe(c), 'doble.json'))?.entra.usuario).find(Boolean), r = await defensa({ memoria, carpetas: suyas, manual, sesion, cuenta, minutos: Number(minutos) || 15, destino: join(AQUI, 'defensas', `${nombreDe(entero)}-${new Date().toLocaleString('sv-SE').replace(/[ :]/g, '-').slice(0, 16)}`) });
   if (r.mal.length) console.log(`No cabe bien:\n${r.mal.map((x) => `   ${x}`).join('\n')}`);
   console.log(`\nHecha en ${((Date.now() - t0) / 60000).toFixed(1)} minutos\n${r.html}\n${r.pptx}\n${r.pdf}\n${r.guion}`);
-  if (process.argv.includes('--abre')) spawn('explorer.exe', [r.html]);
+  if (process.argv.includes('--abre')) abreFuera(r.html);
 }
