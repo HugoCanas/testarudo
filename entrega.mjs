@@ -120,11 +120,12 @@ const npm = (donde, ...a) => (NPM ? corre(process.execPath, [NPM, ...a], { ...OP
 const SIN_RED = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|ETIMEDOUT/;
 /** Lo que haría quien lo recibe: npm ci si hay package-lock.json, y si no, npm install. */
 export async function instala(copia) {
-  if (!existsSync(join(copia, 'package-lock.json'))) return void (await npm(copia, 'install', '--no-audit', '--no-fund', '--prefer-offline'));
-  try { await npm(copia, 'ci', '--no-audit', '--no-fund', '--prefer-offline'); }
+  const con = (que) => npm(copia, que, '--no-audit', '--no-fund', '--prefer-offline');
+  if (!existsSync(join(copia, 'package-lock.json'))) return void (await con('install'));
+  try { await con('ci'); }
   catch (e) {
     if (!/EUSAGE|in sync/.test(`${e.stderr}${e.stdout}`)) throw e;
-    await npm(copia, 'install', '--no-audit', '--no-fund', '--prefer-offline');
+    await con('install');
     return 'package.json y package-lock.json no dicen lo mismo: con npm ci no se instala, solo con npm install. En tu carpeta, haz npm install y vuelve a hacer el ZIP.';
   }
 }
