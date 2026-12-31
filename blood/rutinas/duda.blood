@@ -19,13 +19,29 @@ pub fn Duda.dice(d: Duda) -> str {
 const MEDIO_DIA: i64 = 720
 
 /// La duda que hay con esa rutina, si la hay. Solo se sabe de las que llevan la hora escrita en lo que hay que
-/// hacer: al apuntarla, lo normal es quitarla de ahí.
+/// hacer (al apuntarla, lo normal es quitarla de ahí) y dejan claro qué parte del día es: con «cada día a las 9»
+/// puesta a las 21:00 no se duda, que las 9 pueden ser de la noche.
 pub fn duda_hora(x: std.json.Value, z: time.TimeZone, ahora: i64) -> Option<Duda> {
     if !testarudo.datos.cierto(x, "activa") || testarudo.datos.cierto(x, "horaVista") { return .None }
     let puesta = la_puesta(x, z)?
-    let dicha = la_hora_de(cuando_de(testarudo.datos.texto_de(x, "que") ?? "", z, ahora)?.vez, z)?
+    let que = testarudo.datos.texto_de(x, "que") ?? ""
+    let y = cuando_de(que, z, ahora)?
+    let dicha = la_hora_de(y.vez, z)?
+    if !esta_claro(lo_del_cuando(que, y.que)) && en_numeros(dicha).0 <= 12 { return .None }
     let distan = minutos_de(dicha) - minutos_de(puesta)
     if distan == MEDIO_DIA || distan == -MEDIO_DIA { .Some(Duda { puesta, dicha }) } else { .None }
+}
+
+/// Solo lo que dice cuándo, sin lo que hay que hacer: en «cada día a las 9 mira la tarde de cine», la tarde no cuenta.
+priv fn lo_del_cuando(que: str, resto: str) -> str {
+    if resto.is_empty() || !liso(que).ends_with(liso(resto)) { return que.clone() }
+    let t = testarudo.js.recorta(que)
+    testarudo.js.corta(t, 0, testarudo.js.largo(t).to_i64() - testarudo.js.largo(resto).to_i64())
+}
+
+/// Si dice qué parte del día es.
+priv fn esta_claro(cuando: str) -> bool {
+    testarudo.js.regla(r"noche|tarde|madrugada|mediod[ií]a|(?:cada|por la|de la|todas las) mañanas?|night|evening|afternoon|morning|noon|\d\s*[ap]\.?m\b", "i").prueba(cuando)
 }
 
 /// A qué hora está puesta. Las que se hacen cada tantos minutos no tienen hora.

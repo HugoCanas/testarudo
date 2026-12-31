@@ -141,6 +141,7 @@ priv fn la_ia(v: std.json.Value, idioma: str) -> testarudo.ia.Ia {
         datos: v.clone(),
         sin_manos: testarudo.datos.cierto(v, "sinManos"),
         sin_ojos: testarudo.datos.cierto(v, "sinOjos"),
+        deja_fotos: testarudo.datos.cierto(v, "dejaFotos"),
         quita: testarudo.datos.textos_de(testarudo.datos.copia_de(v, "quita")),
     }
 }
@@ -157,7 +158,7 @@ priv fn la_peticion(a: std.json.Value) -> testarudo.ia.Peticion {
     }
 }
 
-/// Lo que se ha dicho de mandar fotos: lo que había escrito, varios pasos `[qué, dirección, respuesta]` y, al final,
+/// Lo que se ha dicho de mandar fotos: lo que había escrito, varios pasos `[qué, IA, respuesta]` y, al final,
 /// lo que ha quedado.
 priv fn las_fotos(a: std.json.Value) -> std.json.Value
     needs { std.sys.Env, std.sys.Fs } fails { testarudo.js.MalPedido } {
@@ -181,15 +182,15 @@ priv fn las_fotos(a: std.json.Value) -> std.json.Value
 
 priv fn un_paso_de_fotos(p: std.json.Value) -> std.json.Value
     needs { std.sys.Env, std.sys.Fs } fails { testarudo.js.Fallo, testarudo.js.MalPedido, std.sys.IoError } {
-    let url = testarudo.js.texto_en(p, 1)?
+    let ia = dato_en(p, 1)
     let contesta: Option<bool> = if dato_en(p, 2) is .Bool(b) { .Some(b) } else { .None }
     match testarudo.js.texto_en(p, 0)? {
-        "deja" => testarudo.js.de_logico(testarudo.ia.deja_foto(mio(), url, contesta)?),
+        "deja" => testarudo.js.de_logico(testarudo.ia.deja_foto(mio(), ia, contesta)?),
         "apunta" => {
-            testarudo.ia.apunta_fotos(mio(), url, contesta ?? false)?
+            testarudo.ia.apunta_fotos(mio(), ia, contesta ?? false)?
             testarudo.js.indefinido()
         },
-        _ => match testarudo.ia.fotos_fuera(mio(), url)? {
+        _ => match testarudo.ia.fotos_fuera(mio(), ia)? {
             .Some(b) => testarudo.js.de_logico(b),
             .None => testarudo.js.indefinido(),
         },

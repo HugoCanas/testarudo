@@ -54,7 +54,8 @@ priv fn lo_dice_la_ia(pregunta: str, citas: Vec<str>) -> LoDicho
         .Ok(.None) => return .NoHay,
         .Err(testarudo.js.Fallo { mensaje }) => return .Falla { porque: mensaje },
     }
-    if !es_de_aqui(ia.dato("url")) { return .NoHay }
+    // Ollama enseña también modelos que contestan desde Internet
+    if !es_de_aqui(ia.dato("url")) || !testarudo.ia.esta_en_casa(ia.datos) { return .NoHay }
     let quien = ia.dato("modelo")
     let numeradas = [ "[${i + 1}] ${citas[i]}" for i in 0..citas.len()]
     let manda = "${std.text.join(numeradas, "\n")}\n\nPregunta: $pregunta"

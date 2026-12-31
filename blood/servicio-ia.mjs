@@ -13,10 +13,10 @@ Object.assign(process.env, { TESTARUDO_IDIOMA: 'es', NO_PROXY: '*' });
 const ia = await import('../ia.mjs'), dato = (n, si) => Number(process.argv.find((x) => x.startsWith(`--${n}=`))?.split('=')[1] ?? si);
 
 const j = (x, estado = 200) => ({ estado, texto: JSON.stringify(x) });
-const show = { grande: { capabilities: ['tools', 'vision', 'completion'], model_info: { 'q.context_length': 40000 } }, lento: { capabilities: ['completion'], model_info: { 'general.x': 1, 'l.context_length': 4096 } } };
+const show = { grande: { capabilities: ['tools', 'vision', 'completion'], model_info: { 'q.context_length': 40000 } }, lento: { capabilities: ['completion'], model_info: { 'general.x': 1, 'l.context_length': 4096 } }, 'lo-dice-luego': { remote_host: 'http://uno.es:81', remote_model: 'x' } };
 /** Lo que contesta cada servidor de mentira a cada cosa. `veces` cuenta las que se lo han pedido. */
 const CLASES = {
-  ollama: { '/api/tags': () => j({ models: [{ name: 'lento', size: 4e9 }, { name: 'nomic-embed', size: 1 }, { name: 'grande', size: 5e9 }, { name: 'raro' }] }), '/api/ps': () => j({ models: [{ name: 'lento' }] }), '/api/show': (c) => (show[c.model] ? j(show[c.model]) : j({ error: 'no' }, 404)) },
+  ollama: { '/api/tags': () => j({ models: [{ name: 'lento', size: 4e9 }, { name: 'nomic-embed', size: 1 }, { name: 'grande', size: 5e9 }, { name: 'raro' }, { name: 'de-fuera', size: 1, remote_host: 'https://ollama.com:443', remote_model: 'x' }, { name: 'otro-cloud' }, { name: 'sin-dibujo', remote_host: 'ollama.com:443' }, { name: 'lo-dice-luego' }] }), '/api/ps': () => j({ models: [{ name: 'lento' }] }), '/api/show': (c) => (show[c.model] ? j(show[c.model]) : j({ error: 'no' }, 404)) },
   ollamaVacio: { '/api/tags': () => j({ models: [] }), '/api/ps': () => j({}) },
   lmstudio: { '/api/v0/models': () => j({ data: [{ id: 'uno-9b', type: 'llm', state: 'loaded', capabilities: ['tool_use'], loaded_context_length: 5000, max_context_length: 90000 }, { id: 'dos', type: 'vlm', state: 'not-loaded' }, { id: 'x', type: 'embeddings' }, { id: 'whisper-1', type: 'llm' }] }) },
   llamacpp: { '/v1/models': () => j({ data: [{ id: 'Ñandú-8b' }] }), '/props': () => j({ modalities: { vision: true }, default_generation_settings: { n_ctx: 12345 } }) },
@@ -57,7 +57,7 @@ try {
   const dos = Object.entries(casas).filter(([k]) => k !== 'cargando').map(([k, s]) => ({ nombre: `IA de ${k}`, url: s.url })), todos = Object.values(casas);
   await compara('las que hay', todos, () => ia.lasQueHay(dos), { haz: 'hay', conocidas: dos }, b);
   for (const [k, s] of Object.entries(casas)) {
-    for (const o of [{ pedida: s.url }, { pedida: `127.0.0.1:${s.puerto}` }, { pedida: `${s.url}/` }, { pedida: `iade${k}` }, { suya: { url: s.url } }, { suya: { url: s.url, modelo: 'dos', piensa: true } }, { pedida: s.url, modelo: 'NDÚ' }, { pedida: s.url, modelo: 'no-hay' }, { pedida: s.url, modelo: 'b' }, { pedida: s.url, modelo: '' }, { modelo: 'uno' }]) {
+    for (const o of [{ pedida: s.url }, { pedida: `127.0.0.1:${s.puerto}` }, { pedida: `${s.url}/` }, { pedida: `iade${k}` }, { suya: { url: s.url } }, { suya: { url: s.url, modelo: 'dos', piensa: true } }, { suya: { url: s.url }, modelo: 'B' }, { suya: { url: s.url }, modelo: 'otro-cloud' }, { pedida: s.url, modelo: 'NDÚ' }, { pedida: s.url, modelo: 'no-hay' }, { pedida: s.url, modelo: 'b' }, { pedida: s.url, modelo: '' }, { modelo: 'uno' }]) {
       const x = { suya: {}, ...o, conocidas: k === 'cargando' ? [] : dos };
       if (k === 'cargando' && !('pedida' in o && Object.keys(o).length === 1 && o.pedida === s.url)) continue; // cada una son dos segundos de espera
       await compara(`busca ${k} ${JSON.stringify(o)}`, todos, () => ia.buscaIA({ pedida: undefined, modelo: undefined, ...x, env: {} }), { haz: 'busca', ...x }, b);

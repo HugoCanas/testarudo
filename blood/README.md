@@ -73,7 +73,7 @@ Algunos archivos los escribe un programa a partir del JavaScript: si cambian las
 | `frases.mjs` | `frases/` | Entero | |
 | `haz.mjs` | `maletin/parecida.blood`, `maletin/estropeadas.blood` | `cual`: saber cuál se pide con otras palabras. Y qué guías están estropeadas | Lo demás maneja el navegador |
 | `hoja.mjs` | `hoja/` | La página de una guía entera | El programa que lleva dentro se copia tal cual: lo ejecuta el navegador |
-| `ia.mjs` | `ia/` | Encontrar las IA de este ordenador, hablar con ellas, entender lo que contestan, llevar un encargo entero (`encarga`) y apuntar si se le pueden mandar fotos a una de fuera. Eso último no lo usa todavía ningún programa de Blood, porque solo hablan con las de aquí | Las IA de fuera: van cifradas, y esa parte de Blood no la ha revisado nadie de fuera. `examina` y elegir una para siempre: faltan |
+| `ia.mjs` | `ia/` | Encontrar las IA de este ordenador, hablar con ellas, entender lo que contestan, llevar un encargo entero (`encarga`) distinguir las que Ollama enseña como tuyas pero contestan desde Internet, y apuntar si se les pueden mandar fotos. Mientras no se diga que sí, no les llega ninguna; preguntarlo no lo hace todavía ningún programa de Blood | Las IA de fuera: van cifradas, y esa parte de Blood no la ha revisado nadie de fuera. `examina` y elegir una para siempre: faltan |
 | `informe.mjs` | `mefio/informe.blood` | Solo lo que usa ¿Me fío? | Los informes de las pruebas largas: no se ha hecho |
 | `juzga.mjs` | `juzga/`, `paraia/`, `codigo/` | Entero | |
 | `mcp.mjs` | `maletin/` | Hablar con la IA, leer las guías, decir cuáles están estropeadas, `rutina`, y ver y quitar en `avisa` | Las demás herramientas: usan el navegador o Windows |
@@ -102,6 +102,7 @@ Lo que no sale en la tabla no está pasado. Casi todo maneja el navegador (`moto
 | `js/acentos.blood` | `normalize('NFD')` y quitar acentos |
 | `js/numero.blood` | escribir números como `String(n)`, y `Math.round` |
 | `js/regla.blood` | expresiones regulares |
+| `js/patron.blood` | escribir una expresión regular de JavaScript como la entiende Blood |
 | `js/fecha.blood` | `new Date(…)` con la hora de un sitio y sus cambios de hora |
 | `js/fecha_escrita.blood` | leer una fecha escrita como la guarda Testarudo |
 | `js/base64.blood` | leer lo que va escrito en base64 |

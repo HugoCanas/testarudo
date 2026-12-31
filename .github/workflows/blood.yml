@@ -20,6 +20,7 @@ on:
       - 'enganos.mjs'
       - 'entra.mjs'
       - 'escenas.mjs'
+      - 'estilo.mjs'
       - 'formularios.mjs'
       - 'frases.mjs'
       - 'haz.mjs'

@@ -5,12 +5,51 @@ namespace testarudo.ia
 
 priv fn sus_fotos(mio: str) -> str { testarudo.datos.dentro_de(mio, "fotos-fuera.json") }
 
-/// La dirección de la IA, sin lo que cambia de una vez a otra: lo de detrás del `?` y las barras del final.
-priv fn sitio_ia(url: str) -> str fails { testarudo.js.Fallo } {
+/// Si es un modelo que Ollama enseña como los demás pero contesta desde Internet, el sitio adonde va lo que se le dice.
+/// Lo dicen su ficha o su nombre: `gpt-oss:120b-cloud`.
+priv fn nube_de(m: std.json.Value) -> Option<str> {
+    if testarudo.datos.cierto(m, "remote_host") || testarudo.datos.cierto(m, "remote_model") {
+        let u = (try testarudo.dicho.direccion(testarudo.datos.texto_de(m, "remote_host") ?? "")).ok()
+        return match u {
+            .Some(d) if !d.host.is_empty() => .Some(con_puerto(d)),
+            _ => .Some("ollama.com"),
+        }
+    }
+    let nombre = testarudo.datos.texto_de(m, "name") ?? ""
+    if testarudo.js.regla("[:-]cloud$", "i").prueba(nombre) { .Some("ollama.com") } else { .None }
+}
+
+priv fn con_puerto(u: testarudo.dicho.Direccion) -> str {
+    if u.puerto.is_empty() { u.host.clone() } else { "${u.host}:${u.puerto}" }
+}
+
+/// Adónde va lo que se le dice a esa IA, si sale de este ordenador. Si se queda aquí, nada. `mia.localhost` cuenta como
+/// de fuera: fuera del navegador, ese nombre lo resuelve quien lleve la red.
+pub fn fuera_de(ia: std.json.Value) -> Option<str> fails { testarudo.js.Fallo } {
+    if testarudo.datos.texto_de(ia, "nube") is .Some(n) { return .Some(n.clone()) }
+    let suyo = testarudo.datos.copia_de(ia, "modelo")
+    if nube_de(con_un_campo("name", suyo)) is .Some(n) { return .Some(n) }
+    let url = testarudo.datos.texto_de(ia, "url") ?? ""
     let u = testarudo.dicho.direccion(url)?
-    let puerto = if u.puerto.is_empty() { "" } else { ":${u.puerto}" }
+    if testarudo.direcciones.de_casa(url)? && !testarudo.js.regla(r".\.localhost\.?$", "i").prueba(u.host) { return .None }
+    .Some(con_puerto(u))
+}
+
+/// Si lo que se le dice se queda aquí. Si no se entiende su dirección, no.
+pub fn esta_en_casa(ia: std.json.Value) -> bool { (try fuera_de(ia)) is .Ok(.None) }
+
+/// Si le pueden llegar fotos: por aquí pasa todo lo que se manda, y si a quien la usa se le ha olvidado preguntar, la
+/// foto no sale.
+priv fn le_van_fotos(ia: Ia) -> bool { ia.deja_fotos || esta_en_casa(ia.datos) }
+
+/// La dirección de la IA, sin lo que cambia de una vez a otra: lo de detrás del `?` y las barras del final.
+/// La que se usa desde aquí y contesta desde otra parte se apunta por el sitio adonde va.
+priv fn sitio_ia(ia: std.json.Value, fuera: str) -> str fails { testarudo.js.Fallo } {
+    let u = testarudo.dicho.direccion(testarudo.datos.texto_de(ia, "url") ?? "")?
+    let sitio = con_puerto(u)
+    if sitio != fuera { return "por $fuera" }
     let camino = testarudo.js.regla(r"\/+$", "").cambia_todo(u.camino, "")
-    "${u.protocolo}//${u.host}$puerto$camino"
+    "${u.protocolo}//$sitio$camino"
 }
 
 priv fn lo_apuntado(mio: str) -> std.json.Value needs { std.sys.Fs } {
@@ -19,38 +58,39 @@ priv fn lo_apuntado(mio: str) -> std.json.Value needs { std.sys.Fs } {
 
 /// Lo que dijo la persona de mandar fotos a esa IA: sí, no, o nada todavía. A la de este ordenador, siempre: de aquí
 /// no salen.
-pub fn fotos_fuera(mio: str, url: str) -> Option<bool> needs { std.sys.Fs } fails { testarudo.js.Fallo } {
-    if testarudo.direcciones.de_casa(url)? { return .Some(true) }
-    match testarudo.datos.texto_de(lo_apuntado(mio), sitio_ia(url)?) ?? "" {
+pub fn fotos_fuera(mio: str, ia: std.json.Value) -> Option<bool> needs { std.sys.Fs } fails { testarudo.js.Fallo } {
+    let .Some(fuera) = fuera_de(ia)? else { return .Some(true) }
+    match testarudo.datos.texto_de(lo_apuntado(mio), sitio_ia(ia, fuera)?) ?? "" {
         "si" => .Some(true),
         "no" => .Some(false),
         _ => .None,
     }
 }
 
-/// Apunta lo que ha dicho. Vale para esa dirección y para ninguna otra.
-pub fn apunta_fotos(mio: str, url: str, si: bool)
+/// Apunta lo que ha dicho. Vale para esa dirección y para ninguna otra. De una de este ordenador no hay nada que apuntar.
+pub fn apunta_fotos(mio: str, ia: std.json.Value, si: bool)
     needs { std.sys.Fs } fails { testarudo.js.Fallo, std.sys.IoError } {
+    let .Some(fuera) = fuera_de(ia)? else { return }
     let como = testarudo.js.de_texto(if si { "si" } else { "no" })
-    let y = testarudo.datos.con_campo(lo_apuntado(mio), sitio_ia(url)?, como)
+    let y = testarudo.datos.con_campo(lo_apuntado(mio), sitio_ia(ia, fuera)?, como)
     testarudo.datos.carpeta_privada(mio)?
     testarudo.datos.guarda_entero(sus_fotos(mio), testarudo.datos.en_json_bonito(y), 0o666)?
 }
 
 /// Si se le puede mandar una foto a esa IA. `contesta` es lo que ha dicho la persona, si hacía falta preguntarle:
 /// sin respuesta no se manda, ni se apunta.
-pub fn deja_foto(mio: str, url: str, contesta: Option<bool>) -> bool
+pub fn deja_foto(mio: str, ia: std.json.Value, contesta: Option<bool>) -> bool
     needs { std.sys.Fs } fails { testarudo.js.Fallo, std.sys.IoError } {
-    if fotos_fuera(mio, url)? is .Some(ya) { return ya }
+    if fotos_fuera(mio, ia)? is .Some(ya) { return ya }
     let .Some(si) = contesta else { return false }
-    apunta_fotos(mio, url, si)?
+    apunta_fotos(mio, ia, si)?
     si
 }
 
 /// Lo que se le pregunta. `de` es el sitio de la IA.
 pub fn pregunta_foto(h: testarudo.idioma.Habla, de: str) -> str {
     h.di(
-        "La IA de {0} no está en este ordenador, y para seguir tengo que mandarle una foto. Puede ser la que has puesto o la de lo que se ve en la pantalla. ¿Se la mando? Me acuerdo de lo que digas, pero solo para esa dirección.",
+        "La IA de {0} no está en este ordenador, y para seguir tengo que mandarle fotos. Pueden ser las que pongas tú o las de lo que se ve en la pantalla. ¿Se las mando? Me acuerdo de lo que digas, pero solo para esa dirección.",
         [de.clone()],
     )
 }
@@ -62,4 +102,20 @@ pub fn sin_foto(h: testarudo.idioma.Habla, de: str) -> str {
         [de.clone()],
     )
     "$no ${h.dice("Si cambias de idea: testarudo ia --fotos=si")}"
+}
+
+priv fn ia_de(modelo: str) -> std.json.Value {
+    testarudo.datos.lee_json("{\"url\":\"http://127.0.0.1:11434/v1\",\"nombre\":\"Ollama\",\"modelo\":\"$modelo\"}") ?? .Null
+}
+
+test "un modelo de Ollama que contesta desde Internet no es de aquí, y sin permiso no le llegan fotos" {
+    assert esta_en_casa(ia_de("gemma4:4b"))
+    assert !esta_en_casa(ia_de("gpt-oss:120b-cloud"))
+    assert nube_de(testarudo.datos.lee_json(r#"{"remote_host":"ollama.com:443"}"#) ?? .Null) == .Some("ollama.com")
+    let ia = Ia.new(ia_de("gpt-oss:120b-cloud"), testarudo.dicho.Idioma.tal_cual())
+    let m = testarudo.datos.en_lista(testarudo.datos.lee_json(r#"[{"role":"user","content":"mira","fotos":["abc"]}]"#) ?? .Null)
+    let p = Peticion { mensajes: move m, herramientas: [], forma: .Null, tope: 10.0, suelta: 0.2 }
+    assert !testarudo.datos.en_json(lo_que_se_manda(ia, p).1).contains("abc")
+    ia.deja_fotos = true
+    assert testarudo.datos.en_json(lo_que_se_manda(ia, p).1).contains("abc")
 }

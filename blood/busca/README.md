@@ -82,7 +82,7 @@ Si tienes abierta una, como Ollama o LM Studio, con `--ia` redacta además la re
 busca --ia "¿cuándo toca la revisión de la caldera?"
 ```
 
-Primero salen las frases de siempre y debajo lo que dice la IA, con el número de las que ha usado. Solo se le dan esas frases. Si no dice de cuáles lo saca, o pone un número que no está en ellas, no se enseña. Aun así puede entender algo mal: lo que vale son las frases. Solo habla con una IA de este mismo ordenador; con `BUSCA_IA=http://127.0.0.1:1234/v1` y `BUSCA_MODELO` eliges cuál.
+Primero salen las frases de siempre y debajo lo que dice la IA, con el número de las que ha usado. Solo se le dan esas frases. Si no dice de cuáles lo saca, o pone un número que no está en ellas, no se enseña. Aun así puede entender algo mal: lo que vale son las frases. Solo habla con una IA de este mismo ordenador (los modelos de nube de Ollama, los que acaban en `-cloud`, no lo son y no los usa); con `BUSCA_IA=http://127.0.0.1:1234/v1` y `BUSCA_MODELO` eliges cuál.
 
 ## Qué lee y qué no
 

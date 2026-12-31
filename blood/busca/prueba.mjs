@@ -129,14 +129,15 @@ test('dentro de una IA solo lee, solo en las carpetas elegidas, y los documentos
 });
 
 test('con una IA de este ordenador, lo redacta solo con las frases encontradas, y se comprueba', async () => {
-  const s = sitio({ 'caldera.txt': 'La revisión de la caldera toca en octubre de 2027.' }); let dice, visto = [];
-  const srv = createServer(async (q, r) => { let t = ''; for await (const x of q) t += x; visto.push([q.url, t]); const x = q.url === '/v1/models' ? { data: [{ id: 'chiquita-3b' }] } : q.url === '/v1/chat/completions' ? { choices: [{ message: { content: dice }, finish_reason: 'stop' }] } : null; r.writeHead(x ? 200 : 404, { 'content-type': 'application/json' }); r.end(JSON.stringify(x ?? {})); });
+  const s = sitio({ 'caldera.txt': 'La revisión de la caldera toca en octubre de 2027.' }); let dice, visto = [], modelo = 'chiquita-3b';
+  const srv = createServer(async (q, r) => { let t = ''; for await (const x of q) t += x; visto.push([q.url, t]); const x = q.url === '/v1/models' ? { data: [{ id: modelo }] } : q.url === '/v1/chat/completions' ? { choices: [{ message: { content: dice }, finish_reason: 'stop' }] } : null; r.writeHead(x ? 200 : 404, { 'content-type': 'application/json' }); r.end(JSON.stringify(x ?? {})); });
   await new Promise((ok) => { srv.listen(0, '127.0.0.1', ok); }); s.env.BUSCA_IA = `http://127.0.0.1:${srv.address().port}/v1`;
   const pregunta = () => new Promise((ok) => { const p = spawn(BUSCA, ['--ia', '¿cuándo toca la revisión de la caldera?'], { env: s.env }); let t = ''; p.stdout.setEncoding('utf8').on('data', (x) => { t += x; }); p.on('exit', () => ok(t)); });
   try {
     dice = '{"esta":true,"respuesta":"Toca en octubre de 2027.","citas":[1]}'; let t = await pregunta(); assert.match(t, /«La revisión de la caldera toca en octubre de 2027\.»[\s\S]*La IA de tu ordenador \(chiquita-3b\) lo dice así: Toca en octubre de 2027\. \[1\]/); assert.match(visto.at(-1)[1], /\[1\] caldera\.txt/);
     dice = '{"esta":true,"respuesta":"Toca en octubre de 2028.","citas":[1]}'; t = await pregunta(); assert.match(t, /no te lo enseño/); assert.doesNotMatch(t, /2028/);
     dice = '{"esta":true,"respuesta":"Toca en octubre.","citas":[7]}'; assert.match(await pregunta(), /no te lo enseño/); dice = 'pues no sé'; assert.match(await pregunta(), /no te lo enseño/); dice = '{"esta":false,"respuesta":"","citas":[]}'; assert.match(await pregunta(), /no contestan a tu pregunta/);
+    modelo = 'gpt-oss:120b-cloud'; visto = []; assert.match(await pregunta(), /No hay ninguna IA abierta en este ordenador/); assert.ok(visto.every(([u]) => u !== '/v1/chat/completions')); // Ollama enseña también modelos que contestan desde Internet
     visto = []; s.env.BUSCA_IA = 'http://ejemplo.test:80/v1'; assert.match(await pregunta(), /No he podido preguntar/); s.env.BUSCA_IA = `http://127.0.0.1:80@ejemplo.test/v1`; assert.match(await pregunta(), /No he podido preguntar/); assert.equal(visto.length, 0);
   } finally { srv.close(); srv.closeAllConnections(); }
 });

@@ -1,7 +1,7 @@
 /// Qué IA se usa de las que haya, cuánto se le deja recordar y cómo se encoge una conversación que no le cabe.
 namespace testarudo.ia
 
-/// El mejor para esto: el que sabe usar herramientas, el que cabe con holgura (`tope` es lo que cabe), el que ya
+/// El mejor para esto: el que está de verdad en este ordenador, el que sabe usar herramientas, el que cabe con holgura (`tope` es lo que cabe), el que ya
 /// está encendido, el que ve fotos y, a igualdad, el más grande. Si no cabe ninguno, el más pequeño.
 pub fn elige(modelos: Vec<std.json.Value>, tope: f64) -> Option<std.json.Value> {
     let mejor: Option<std.json.Value> = .None
@@ -14,6 +14,8 @@ pub fn elige(modelos: Vec<std.json.Value>, tope: f64) -> Option<std.json.Value> 
 
 /// Si `a` es mejor que `b`. Si son iguales, no: se queda el que estaba antes.
 priv fn es_mejor(a: std.json.Value, b: std.json.Value, tope: f64) -> bool {
+    let fuera_a = testarudo.datos.cierto(a, "nube")
+    if fuera_a != testarudo.datos.cierto(b, "nube") { return !fuera_a }
     let pesa_a = testarudo.datos.numero_de(a, "pesa") ?? 0.0
     let pesa_b = testarudo.datos.numero_de(b, "pesa") ?? 0.0
     let sin_a = testarudo.datos.copia_de(a, "manos") is .Bool { value: false }
@@ -44,7 +46,7 @@ pub fn pequena(ia: std.json.Value) -> bool {
     pesa > 0.0 && pesa < 7000000000.0
 }
 
-/// Si esa IA está en este mismo ordenador. Si no se entiende su dirección, no.
+/// Si esa dirección es de este mismo ordenador. Si no se entiende, no.
 priv fn de_casa(u: str) -> bool { testarudo.direcciones.de_casa(u) ?? false }
 
 const MUCHA: f64 = 30_064_771_072.0
@@ -52,7 +54,7 @@ const MUCHA: f64 = 30_064_771_072.0
 /// Cuánta conversación se le deja recordar. Ollama solo guarda un poco si no se le dice otra cosa, y lo que no
 /// cabe lo olvida sin avisar: el encargo, lo primero. `tiene` es la memoria del ordenador.
 pub fn prepara(ia: std.json.Value, tiene: f64) -> std.json.Value {
-    let casa = de_casa(testarudo.datos.texto_de(ia, "url") ?? "")
+    let casa = esta_en_casa(ia)
     let cabe = testarudo.datos.numero_de(ia, "cabe")
     let memoria = cabe ?? (if casa { 8192.0 } else { 100000.0 })
     if testarudo.datos.cierto(ia, "ollama") {

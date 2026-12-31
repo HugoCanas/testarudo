@@ -197,7 +197,7 @@ priv fn usa_una(ia: Ia, x: std.json.Value, quedan: i64, mut m: Marcha) needs { M
     }
     Manos.anota(testarudo.datos.en_json(lo_usado(x, texto)))
     m.mensajes.push(el_resultado(x, texto))
-    if h.foto.is_empty() || !ve_fotos(ia) { return }
+    if h.foto.is_empty() || !ve_fotos(ia) || !le_van_fotos(ia) { return }
     let foto = un_mensaje("user", ia.habla.di("Esta es la foto."))
     m.mensajes.push(testarudo.datos.con_campo(foto, "fotos", testarudo.js.de_textos([h.foto.clone()])))
 }

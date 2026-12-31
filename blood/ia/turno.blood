@@ -20,10 +20,12 @@ pub struct Ia {
     pub sin_manos: bool
     pub sin_ojos: bool
     pub quita: Vec<str>
+    /// Si la persona ha dicho que se le pueden mandar fotos aunque no esté en este ordenador. Mientras no se diga, no.
+    pub deja_fotos: bool
 }
 
 pub fn Ia.new(datos: std.json.Value, move habla: testarudo.dicho.Idioma) -> Ia {
-    Ia { datos: datos.clone(), habla: move habla, sin_manos: false, sin_ojos: false, quita: [] }
+    Ia { datos: datos.clone(), habla: move habla, sin_manos: false, sin_ojos: false, quita: [], deja_fotos: false }
 }
 
 /// Uno de sus datos, si es un texto.
@@ -69,7 +71,7 @@ priv fn aprende(mut ia: Ia, p: Peticion, cuerpo: std.json.Value, t: str) -> bool
         ia.sin_manos = true
         return true
     }
-    let con_fotos = p.mensajes.any { m => !testarudo.datos.lista_de(m, "fotos").is_empty() }
+    let con_fotos = le_van_fotos(ia) && p.mensajes.any { m => !testarudo.datos.lista_de(m, "fotos").is_empty() }
     if !ia.sin_ojos && con_fotos && testarudo.js.regla("image|vision|multimodal|mmproj", "i").prueba(t) {
         ia.sin_ojos = true
         return true

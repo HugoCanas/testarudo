@@ -33,7 +33,7 @@ function pide(url, cuerpo, { llave, tope = 20 * 60000, senal } = {}) {
 const enJSON = (r) => { try { return r.estado < 300 ? JSON.parse(r.texto) : undefined; } catch { return undefined; } };
 
 /** Los modelos de Ollama que en realidad piensan en Internet: el programa está aquí, pero le pasa todo a otro. Él lo dice en remote_host y, si no, se nota en el nombre: gpt-oss:120b-cloud, kimi-k2:cloud. */
-const nubeDe = ({ remote_host: h, remote_model: m, name = '' } = {}) => { if (h || m) try { return new URL(h).host; } catch { return 'ollama.com'; } return /[:-]cloud$/i.test(name) ? 'ollama.com' : undefined; };
+const nubeDe = ({ remote_host: h, remote_model: m, name = '' } = {}) => { if (h || m) try { return new URL(h).host || 'ollama.com'; } catch { return 'ollama.com'; } return /[:-]cloud$/i.test(name) ? 'ollama.com' : undefined; };
 /** Dónde está de verdad la que va a leer lo que se le mande: el sitio, si no es este ordenador, o nada si lo es. Un nombre como «algo.localhost» lo puede llevar a otro sitio quien lleve la red, así que no cuenta como de aquí. */
 export const fueraDe = (ia) => ia.nube ?? nubeDe({ name: ia.modelo ?? '' }) ?? (deCasa(ia.url) && !/.\.localhost\.?$/i.test(new URL(ia.url).hostname) ? undefined : new URL(ia.url).host);
 

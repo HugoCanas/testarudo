@@ -13,8 +13,10 @@ pub fn dice_estropeadas(l: Vec<str>) -> str needs { std.sys.Fs } {
     std.text.join(r, "\n")
 }
 
-/// El nombre de esa guía si está estropeada; si está bien, nada.
+/// El nombre de esa guía si está estropeada; si está bien, nada. La que no se puede leer ahora no cuenta: en Windows
+/// la puede tener cogida el antivirus.
 pub fn estropeada(d: str) -> Option<str> needs { std.sys.Fs } {
+    if testarudo.datos.lee_texto(el_archivo(d)) is .None { return .None }
     let g = la_leida(d)
     let titulo = testarudo.datos.texto_de(g, "titulo")
     if titulo is .Some(_) && se_puede_usar(g) { return .None }

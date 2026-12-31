@@ -22,6 +22,9 @@ test "si pide la noche y está puesta a la mañana, lo pregunta, y no se cambia 
         assert duda_hora(x, z, 0) == .Some(Duda { puesta: "09:00", dicha: "21:00" })
         assert duda_hora(testarudo.datos.con_campo(x, "horaVista", testarudo.js.de_logico(true)), z, 0) is .None
         assert duda_hora(testarudo.datos.con_campo(x, "hora", testarudo.js.de_texto("21:00")), z, 0) is .None
+        let sin_decir = testarudo.js.de_texto("Cada día a las 9 mira la tarde de cine")
+        let de_noche = testarudo.datos.con_campo(x, "hora", testarudo.js.de_texto("21:00"))
+        assert duda_hora(testarudo.datos.con_campo(de_noche, "que", sin_decir), z, 0) is .None
     }
 }
 

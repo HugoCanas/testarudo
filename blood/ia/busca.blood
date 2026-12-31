@@ -104,6 +104,9 @@ priv fn los_de_ollama(raiz: str, suyos: std.json.Value, llave: str, tope: u64) -
         let o = std.json.object()
         testarudo.js.pon(mut o, "id", nombre.clone())
         testarudo.js.pon(mut o, "pesa", testarudo.datos.copia_de(m, "size"))
+        let nube = nube_de(m)
+        if nube is .None { nube = nube_de(s) }
+        if nube is .Some(n) { testarudo.js.pon(mut o, "nube", testarudo.js.de_texto(n)) }
         testarudo.js.pon(mut o, "encendido", testarudo.js.de_logico(van.contains(testarudo.datos.escrito(nombre))))
         testarudo.js.pon(mut o, "manos", si_sabe(s, "tools"))
         testarudo.js.pon(mut o, "ojos", si_sabe(s, "vision"))
@@ -200,6 +203,14 @@ pub fn busca_ia(b: Busca) -> Option<std.json.Value>
         }
     }
     if l.is_empty() { l = las_que_hay(b.sitios) }
+    // La que se elige para una vez puede ser de otro programa
+    let otra = b.modelo.clone() ?? ""
+    if !otra.is_empty() && !de.is_empty() && b.pedida is .None && !l.any({ x => lo_tiene(x, otra) }) {
+        let ya = [testarudo.datos.escrito_de(x, "url") for x in l]
+        for x in las_que_hay(b.sitios) {
+            if !ya.contains(testarudo.datos.escrito_de(x, "url")) { l.push(x.clone()) }
+        }
+    }
     let todos: Vec<std.json.Value> = []
     for x in l {
         for m in testarudo.datos.lista_de(x, "modelos") { todos.push(testarudo.datos.con_campo(m, "ia", x)) }
@@ -213,6 +224,10 @@ pub fn busca_ia(b: Busca) -> Option<std.json.Value>
         return .None
     }
     .Some(prepara(la_ficha(m, b.suya), b.tiene))
+}
+
+priv fn lo_tiene(x: std.json.Value, modelo: str) -> bool {
+    testarudo.datos.lista_de(x, "modelos").any { m => testarudo.datos.escrito_de(m, "id") == modelo }
 }
 
 priv fn nadie_en(url: str, llave: str) -> str {

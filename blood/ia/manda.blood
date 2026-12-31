@@ -25,14 +25,15 @@ priv fn sin_lo_quitado(ia: Ia, v: std.json.Value) -> std.json.Value {
     o.finish()
 }
 
-/// Los mensajes, sin fotos para las que no ven, y con las herramientas explicadas por escrito para las que no
+/// Los mensajes, sin fotos para las que no ven ni para las de fuera a las que no se les pueden mandar, y con las herramientas explicadas por escrito para las que no
 /// saben pedirlas.
 priv fn los_mensajes(ia: Ia, p: Peticion) -> Vec<std.json.Value> {
+    let sin_fotos = ia.sin_ojos || !le_van_fotos(ia)
     let l: Vec<std.json.Value> = []
     for i in 0..p.mensajes.len() {
         let m = p.mensajes[i].clone()
         let texto = testarudo.datos.texto_de(m, "content") ?? ""
-        if ia.sin_ojos { m = sin_campo(m, "fotos") }
+        if sin_fotos { m = sin_campo(m, "fotos") }
         if ia.sin_manos {
             if i == 0 && !p.herramientas.is_empty() { texto = "$texto${a_mano(ia.habla, p.herramientas)}" }
             if es_de(m, "tool") {
