@@ -176,7 +176,7 @@ namespace Testarudo {
     AutomationElement caja; string cajaQuien = "", antes, visto, puesto, leido; readonly System.Threading.Timer para, ojea, reposa; volatile bool escribiendo, ojeando; long cada = 40; readonly AutomationFocusChangedEventHandler alFoco;
     bool deEl, otraCosa, winBaja, winSola; long tabulado; // si la casilla la ha elegido la persona, y si después ha pulsado otra cosa que pueda cambiarla
 
-    public Grabadora(Action<object> cuenta, string carpeta, IEnumerable<int> ajenos) {
+    public Grabadora(Action<object> cuenta, string carpeta, IEnumerable<int> ajenos, Action lista) {
       this.cuenta = cuenta; this.carpeta = carpeta; this.ajenos = new HashSet<int>(ajenos) { Process.GetCurrentProcess().Id };
       CreateHandle(new CreateParams { Caption = "Testarudo oye", Parent = new IntPtr(-3) });
       var l = new[] { new Win.Aparato { Pagina = 1, Uso = 2, Banderas = 0x100, Ventana = Handle }, new Win.Aparato { Pagina = 1, Uso = 6, Banderas = 0x100, Ventana = Handle } };
@@ -184,7 +184,7 @@ namespace Testarudo {
       var t = new Thread(() => { Win.SetThreadDpiAwarenessContext(new IntPtr(-4)); foreach (var f in cola.GetConsumingEnumerable()) try { f(); } catch (Exception e) { cuenta(new { que = "aviso", dice = e.Message }); } }) { IsBackground = true }; t.SetApartmentState(ApartmentState.MTA); t.Start();
       para = Reloj(Lee); ojea = Reloj(Repasa); reposa = Reloj(() => { if (!escribiendo && caja != null && Largo(antes)) antes = Suyo(caja); });
       alFoco = (s, e) => { if (Pausado) return; var x = s as AutomationElement; if (x != null) cola.Add(() => { if (TOMA.Contains(Mira.Rol(x)) && !ajenos_(x)) { var q = Mira.Quien(x); if (q != cajaQuien) { Suelta(); Coge(x, q); } if (Foto.Ahora() - tabulado < 1500) deEl = true; } }); };
-      cola.Add(() => { Win.Punto p; Win.GetCursorPos(out p); Mira.En(p.X, p.Y); Automation.AddAutomationFocusChangedEventHandler(alFoco); }); // la primera vez tarda: que no le toque al primer clic
+      cola.Add(() => { try { Win.Punto p; Win.GetCursorPos(out p); Mira.En(p.X, p.Y); Automation.AddAutomationFocusChangedEventHandler(alFoco); } finally { lista(); } }); // la primera vez tarda: que no le toque al primer clic
     }
     bool ajenos_(AutomationElement e) { try { return ajenos.Contains(e.Current.ProcessId); } catch { return true; } }
     System.Threading.Timer Reloj(Action f) { return new System.Threading.Timer(_ => cola.Add(f), null, Timeout.Infinite, Timeout.Infinite); }
@@ -350,7 +350,7 @@ namespace Testarudo {
     public Mando(Action<object> cuenta, Dictionary<string, string> t) {
       this.cuenta = cuenta; T = t; var g = 1f; using (var x = CreateGraphics()) g = x.DpiX / 96f; Func<int, int> e = v => (int)(v * g);
       Text = "Testarudo"; TopMost = true; FormBorderStyle = FormBorderStyle.FixedToolWindow; StartPosition = FormStartPosition.Manual; ClientSize = new Size(e(330), e(300)); BackColor = Color.White; ForeColor = Color.FromArgb(26, 29, 36); Font = new Font("Segoe UI", 10f); AutoScaleMode = AutoScaleMode.None;
-      var a = Screen.PrimaryScreen.WorkingArea; Location = new Point(a.Right - Width - e(16), a.Bottom - Height - e(16));
+      var a = Screen.PrimaryScreen.WorkingArea; Location = new Point(a.Right - Width - e(16), a.Top + (a.Height - Height) / 2); // abajo salen los avisos de Windows, y taparían el botón de Terminar
       dice.SetBounds(e(14), e(10), e(300), e(44)); dice.Text = T["haz"]; dice.ForeColor = Color.FromArgb(85, 91, 104); Controls.Add(dice);
       lista.SetBounds(e(14), e(58), e(302), e(140)); lista.BorderStyle = BorderStyle.None; lista.IntegralHeight = false; lista.SelectionMode = SelectionMode.None; lista.HorizontalScrollbar = true; Controls.Add(lista);
       Boton(quita, T["quita"], e(14), e(206), e(147), e(36), () => cuenta(new { que = "mando", cual = "quita" })); Boton(pausa, T["pausa"], e(169), e(206), e(147), e(36), () => cuenta(new { que = "mando", cual = "pausa" })); Boton(acaba, T["acaba"], e(14), e(250), e(302), e(40), () => cuenta(new { que = "mando", cual = "acaba" }));
@@ -379,7 +379,7 @@ namespace Testarudo {
         foreach (var x in cola.GetConsumingEnumerable()) {
           var d = x; var que = Da(d, "que", "");
           try {
-            if (que == "graba") ancla.BeginInvoke((Action)(() => { try { mando = new Mando(Cuenta, Textos(d)); mando.Show(); Win.ShowWindow(mando.Handle, 4); /* la primera ventana de un programa que se abre escondido sale escondida: la segunda vez ya no */ g = new Grabadora(Cuenta, Da(d, "carpeta", Path.GetTempPath()), Da(d, "ajenos", new System.Collections.ArrayList()).Cast<object>().Select(Convert.ToInt32)); Cuenta(new { que = "listo" }); } catch (Exception e) { Cuenta(new { que = "roto", dice = e.Message }); } }));
+            if (que == "graba") ancla.BeginInvoke((Action)(() => { try { mando = new Mando(Cuenta, Textos(d)); g = new Grabadora(Cuenta, Da(d, "carpeta", Path.GetTempPath()), Da(d, "ajenos", new System.Collections.ArrayList()).Cast<object>().Select(Convert.ToInt32), () => ancla.BeginInvoke((Action)(() => { mando.Show(); Win.ShowWindow(mando.Handle, 4); /* la primera ventana de un programa que se abre escondido sale escondida: la segunda vez ya no */ Cuenta(new { que = "listo" }); }))); } catch (Exception e) { Cuenta(new { que = "roto", dice = e.Message }); } }));
             else if (que == "dichos") ancla.BeginInvoke((Action)(() => { if (mando != null) mando.Pinta(Da(d, "lista", new System.Collections.ArrayList()).ToArray(), Da(d, "pausado", false)); if (g != null) g.Pausado = Da(d, "pausado", false); }));
             else if (que == "acaba") ancla.BeginInvoke((Action)(() => { if (mando != null) mando.Hide(); if (g == null) Cuenta(new { que = "fin" }); else g.Fin(m => Cuenta(new { que = "fin", momento = m })); }));
             else Manos.Haz(que, d, Cuenta);

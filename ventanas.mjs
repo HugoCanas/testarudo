@@ -94,7 +94,7 @@ const DE_ESCRIBIR = /^(textbox|combobox|spinbutton) /, nombreDe = (en) => en.rep
  * `ajenos` son los programas que no hay que mirar (la ventana de Testarudo), y `carpeta`, donde se dejan las fotos mientras tanto.
  */
 export async function grabaVentanas({ carpeta, ajenos = [], frasea, cambia = () => {}, acaba = () => {}, avisa = () => {}, abre: conQue = ventanas, lee: leeFotos = lee }) {
-  const obra = escenario(), hojas = new Map(), rutas = new Map(), mios = new Map(), programas = []; let pendiente, enCaja, alFin, v;
+  const obra = escenario(), hojas = new Map(), rutas = new Map(), mios = new Map(), programas = []; let pendiente, enCaja, alFin, listo, v; const oyendo = new Promise((ok) => { listo = ok; });
   const g = { escenas: obra.escenas, pausado: false, quita() { if (pendiente) pendiente = undefined; else obra.quita(); pinta(); }, pausa() { g.pausado = !g.pausado; pinta(); return g.pausado; } };
   const pinta = () => { v.manda('dichos', { lista: [...obra.escenas.flatMap((e) => e.pasos.map((p) => frasea(p.paso))), ...(pendiente ? [frasea(pendiente.x)] : [])], pausado: g.pausado }); cambia(g); };
   /** Cada ventana, con la última foto que se le ha hecho. */
@@ -122,13 +122,15 @@ export async function grabaVentanas({ carpeta, ajenos = [], frasea, cambia = () 
     try {
       if (x.que === 'mando') return x.cual === 'acaba' ? acaba() : g[x.cual](); // quita o pausa
       if (x.que === 'fin') return alFin?.(x.momento);
-      if (x.que === 'roto') return avisa(x.dice);
+      if (x.que === 'listo') return listo();
+      if (x.que === 'roto') { listo(); return avisa(x.dice); }
       if (x.que === 'aviso' || x.que === 'mal') return process.env.TESTARUDO_CUENTA ? avisa(x.dice) : undefined; // tropezones de un momento: el paso siguiente sale igual
       if (x.que === 'paso' && !g.pausado) paso(x); else if (x.que === 'corrige' && !g.pausado) corrige(x); else return undefined;
       return pinta();
     } catch (e) { return avisa(e.message); }
   } });
   v.manda('graba', { carpeta, ajenos: [process.pid, ...ajenos], textos: { haz: di`Haz lo que quieras enseñar. Cuando acabes, pulsa Terminar.`, admin: di`Este programa está abierto como administrador y Windows no me deja ver lo que haces en él. Abre Testarudo también como administrador.`, quita: di`Quitar el último`, pausa: di`Pausa`, sigue: di`Seguir`, acaba: di`Terminar`, grabando: di`Grabando`, quieta: di`En pausa` } });
+  const tope = setTimeout(listo, 15000); await oyendo; clearTimeout(tope); // en un ordenador lento tarda: lo que se hiciera antes se perdería
 
   return Object.assign(g, {
     v, cierra: () => v.cierra(),
