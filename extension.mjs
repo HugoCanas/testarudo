@@ -1,8 +1,8 @@
 // La extensión del navegador: guías, avisos de fallos y revisar la página abierta, sin instalar nada más.
 // node extension.mjs                → pone al día la carpeta extension/ con los trozos que comparte con el programa
 // testarudo extension [CARPETA]     → deja ahí la extensión y dice cómo ponerla en Chrome, Edge o Brave
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { cp, mkdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

@@ -98,7 +98,7 @@ export function viva({ sinVentana = !HAY_PANTALLA, ventana = false, avisa = () =
       if (!p) throw new Error(di`Primero hay que abrir una web, con «donde».`); descansa(); let l = await mira(), dijo; const url0 = p.url();
       for (const [i, crudo] of pasos.entries()) {
         if (i < desde) continue;
-        const paso = { ...crudo }, seguro = vale && i === desde, donde = p.url(), sigue = async (x = {}) => { Object.assign(mios, x.datos); if (x.datos) permite(Object.keys(x.datos), deSitio(donde)); /* los acaba de dar para esta web */ return yo.da(pasos, { desde: i, vale: x.datos ? false : true, contado, conFoto }); }, deja = async () => ({ estado: 'dejado', titulo: await titulo(), dice: di`No lo he hecho` });
+        const paso = { ...crudo }, seguro = vale && i === desde, donde = p.url(), sigue = async (x = {}) => { Object.assign(mios, x.datos); if (x.datos) permite(Object.keys(x.datos), deSitio(donde)); /* los acaba de dar para esta web */ return yo.da(pasos, { desde: i, vale: !x.datos, contado, conFoto }); }, deja = async () => ({ estado: 'dejado', titulo: await titulo(), dice: di`No lo he hecho` });
         if (!PUEDE.includes(paso.accion)) throw new Error(di`No sé hacer «${paso.accion}». Lo que sé: ${PUEDE.join(', ')}`);
         const faltan = (claves) => { const tiene = { ...misDatos(), ...mios }, no = [...new Set([...claves, ...pasos.slice(i + 1).map((x) => datoDe(x.texto))].filter((k) => k && !DE_ELLA.has(k) && !tiene[k]))]; return conTodo({ estado: 'falta', falta: no.map((k) => ({ clave: k, nombre: TUYO[k], dato: k })), dice: di`Falta ${new Intl.ListFormat(LENGUA).format(no.map((k) => TUYO[k]))}`, sigue, deja }); }; // todos los que hagan falta, de una vez
         if (paso.accion === 'usa') { // algo que ofrece la propia web
