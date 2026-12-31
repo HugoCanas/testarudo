@@ -36,7 +36,6 @@ namespace Testarudo {
     [DllImport("user32.dll")] public static extern int GetAwarenessFromDpiAwarenessContext(IntPtr c);
     [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint hilo, ref Hilo h);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr c);
-    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
     [DllImport("user32.dll", SetLastError = true)] public static extern bool RegisterRawInputDevices(Aparato[] l, uint n, uint mide);
     [DllImport("user32.dll")] public static extern uint GetRawInputData(IntPtr h, uint que, IntPtr sitio, ref uint mide, uint cabeza);
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out Punto p);
@@ -91,7 +90,7 @@ namespace Testarudo {
   }
 
   /// <summary>Una cosa de la pantalla, con el nombre que le daría un lector de pantalla.</summary>
-  class Cosa { public string Rol = "", Nombre = "", Quien = "", Id = "", Ayuda = ""; public Rectangle Caja; public bool Clave; public AutomationElement E; }
+  class Cosa { public string Rol = "", Nombre = "", Quien = "", Id = ""; public Rectangle Caja; public bool Clave; public AutomationElement E; }
 
   static class Mira {
     static readonly Dictionary<ControlType, string> ROL = new Dictionary<ControlType, string> {
@@ -142,9 +141,9 @@ namespace Testarudo {
   }
 
   class Foto : IDisposable {
-    public long T; public Bitmap Todo; public Rectangle Donde;
+    public Bitmap Todo; public Rectangle Donde;
     public static long Ahora() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds; }
-    public static Foto De(Rectangle s) { var b = new Bitmap(s.Width, s.Height, PixelFormat.Format24bppRgb); using (var g = Graphics.FromImage(b)) g.CopyFromScreen(s.Location, Point.Empty, s.Size, CopyPixelOperation.SourceCopy); return new Foto { T = Ahora(), Todo = b, Donde = s }; }
+    public static Foto De(Rectangle s) { var b = new Bitmap(s.Width, s.Height, PixelFormat.Format24bppRgb); using (var g = Graphics.FromImage(b)) g.CopyFromScreen(s.Location, Point.Empty, s.Size, CopyPixelOperation.SourceCopy); return new Foto { Todo = b, Donde = s }; }
     /// <summary>La pantalla entera en la que está ese punto.</summary>
     public static Foto En(Point p) { return De(Screen.FromPoint(p).Bounds); }
     public Bitmap Trozo(Rectangle r) { return Todo.Clone(new Rectangle(r.X - Donde.X, r.Y - Donde.Y, r.Width, r.Height), PixelFormat.Format24bppRgb); }

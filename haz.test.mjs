@@ -10,7 +10,7 @@ import { after, before, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 process.env.TESTARUDO_CARPETA = await mkdtemp(join(tmpdir(), 'haz-suyo-')); // lo que se guarde aquí no se mezcla con lo de verdad
-const [{ aFecha, conTexto, cual, habilidad, haz: deVerdad, herramientaDe, laQueSeLlama, parametros, pasosDe, sabe }, { ensena }, { guardaDatos, misDatos, olvida, recordadas, recuerda }, { pide }] = await Promise.all([import('./haz.mjs'), import('./ensena.mjs'), import('./cuentas.mjs'), import('./ajustes.mjs')]);
+const [{ aFecha, conTexto, cual, estropeada, habilidad, haz: deVerdad, herramientaDe, laQueSeLlama, parametros, pasosDe, sabe }, { ensena }, { guardaDatos, misDatos, olvida, recordadas, recuerda }, { pide }] = await Promise.all([import('./haz.mjs'), import('./ensena.mjs'), import('./cuentas.mjs'), import('./ajustes.mjs')]);
 const { jpegjs } = pide('playwright-core/lib/utilsBundle');
 
 /** Un club de verdad, en pequeño: aviso de cookies, hay que entrar con la cuenta, el buscador de pueblos propone, pregunta «¿Seguro?» y al final se descarga un justificante. */
@@ -165,7 +165,7 @@ it('un dato de la persona que esta versión no conoce se pide por el nombre de s
   for (const v of [{}, { talla: ' ' }]) { const r = await deVerdad(d, v); assert.deepEqual(paso(r), ['falta', 'Falta «Talla»']); }
 });
 it('una guía de un programa, o una que no se ha podido leer en ese momento, no se da por estropeada', async () => {
-  const { estropeada } = await import('./haz.mjs'), d = await mkdtemp(join(tmpdir(), 'haz-sana-')), pon = async (n, g) => { await mkdir(join(d, n), { recursive: true }); await writeFile(join(d, n, 'guia.json'), typeof g === 'string' ? g : JSON.stringify(g)); return join(d, n); };
+  const d = await mkdtemp(join(tmpdir(), 'haz-sana-')), pon = async (n, g) => { await mkdir(join(d, n), { recursive: true }); await writeFile(join(d, n, 'guia.json'), typeof g === 'string' ? g : JSON.stringify(g)); return join(d, n); };
   assert.equal(estropeada(await pon('notas', { titulo: 'Apuntar la compra', programas: ['Bloc de notas'], escenas: [{ programa: 'Bloc de notas', pasos: [{ dicho: 'Escribe «pan»', paso: { accion: 'escribe', en: 'document "Editor de texto"', texto: 'pan' } }] }], final: { dicho: 'Ya está.' } })), undefined);
   assert.equal(estropeada(await pon('rota', '{"titulo":')), 'rota'); await mkdir(join(d, 'cogida', 'guia.json'), { recursive: true }); assert.equal(estropeada(join(d, 'cogida')), undefined, 'leerla da error, como cuando la tiene cogida el antivirus');
 });
