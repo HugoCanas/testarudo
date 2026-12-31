@@ -16,7 +16,7 @@ const { jpegjs } = pide('playwright-core/lib/utilsBundle');
 /** Tapa esos trozos de la foto y le quita lo que le sobre por abajo si está vacío. Devuelve también qué parte del alto queda. */
 export function apana(foto, tapa = [], cajas = []) {
   const im = jpegjs.decode(foto, { maxMemoryUsageInMB: 1024 }), queda = recorta(im.data, im.width, im.height, tapa, cajas);
-  if (queda === im.height) return tapa.length ? { foto: jpegjs.encode(im, 88).data, alto: queda, queda: 1 } : { foto, alto: queda, queda: 1 };
+  if (queda === im.height) return { foto: tapa.length ? jpegjs.encode(im, 88).data : foto, alto: queda, queda: 1 };
   return { foto: jpegjs.encode({ data: im.data.subarray(0, queda * im.width * 4), width: im.width, height: queda }, 90).data, alto: queda, queda: queda / im.height };
 }
 

@@ -4,9 +4,11 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { setTimeout as pausa } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { abreFuera, aparte, carpetaNueva, guardaEn, hoy, lanza, tira } from './ajustes.mjs';
 import { conCambios, dondePara, escenario, redacta as deEscenas } from './escenas.mjs';
+import { viste } from './estilo.mjs';
 import { fraseador } from './frases.mjs';
 import { di, FRASES, LENGUA_WEB, traductor } from './idioma.mjs';
 import { porQueNoAbre } from './direcciones.mjs';
@@ -16,7 +18,6 @@ import { OYE } from './oye.mjs';
 import { ES_WINDOWS, grabaVentanas } from './ventanas.mjs';
 import { direccionDe, esDireccion } from './vistazo.mjs';
 
-const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
 export const { TUYO, frasea } = fraseador(di);
 export { dondePara };
 /** Los que cuentan visitas no son la web haciendo algo: que manden un aviso con cada clic no quiere decir que ese clic envíe nada. */
@@ -109,7 +110,7 @@ export async function ensena({ donde = '', titulo = '', programa = false, carpet
   if (senal?.aborted) corta(); else senal?.addEventListener('abort', corta, { once: true });
   try {
     const mando = await nav.newContext({ viewport: sinVentana ? { width: 1280, height: 900 } : null, colorScheme: 'light' }), m = await mando.newPage();
-    const retoca = await readFile(join(AQUI, 'retoca.mjs'), 'utf8'), html = (await readFile(join(AQUI, 'ensena.html'), 'utf8')).replace(/\{\{(.+?)\}\}/g, (_, t) => di(t)).replace('/*DI*/', () => `const di = (${traductor})(${JSON.stringify(FRASES).replaceAll('<', '\\u003c')});`);
+    const retoca = await readFile(join(AQUI, 'retoca.mjs'), 'utf8'), html = viste(await readFile(join(AQUI, 'ensena.html'), 'utf8')).replace(/\{\{(.+?)\}\}/g, (_, t) => di(t)).replace('/*DI*/', () => `const di = (${traductor})(${JSON.stringify(FRASES).replaceAll('<', '\\u003c')});`);
     await m.route(`${HOJA}**`, (r) => {
       const [, i] = /\/foto\/(\w+)/.exec(r.request().url()) ?? [], f = i === 'final' ? guia?.final : guia?.escenas[i];
       if (r.request().url().endsWith('/retoca.mjs')) return r.fulfill({ contentType: 'text/javascript; charset=utf-8', body: retoca });

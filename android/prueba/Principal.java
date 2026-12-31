@@ -99,7 +99,7 @@ public class Principal extends Activity {
 
     private Button boton(LinearLayout v, String t, Runnable hace) { Button x = new Button(this); x.setText(t); x.setOnClickListener(e -> hace.run()); v.addView(x); return x; }
 
-    private EditText caja(LinearLayout v, String pista, int tipo) { EditText x = new EditText(this); x.setId(android.view.View.generateViewId()); x.setHint(pista); x.setInputType(tipo); v.addView(x); return x; }
+    private EditText caja(LinearLayout v, String pista, int tipo) { EditText x = new EditText(this); x.setId(View.generateViewId()); x.setHint(pista); x.setInputType(tipo); v.addView(x); return x; }
 
     /** Un diálogo que sigue abierto al girar. */
     public static class Aguanta extends android.app.DialogFragment {

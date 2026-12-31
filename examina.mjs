@@ -1,10 +1,10 @@
 // El Examinador: usa un programa y dice, punto por punto, si cumple su enunciado, con la prueba de cada cosa. El programa no se toca.
 // node examina.mjs ENUNCIADO(.pdf .md .txt) CARPETA [--abre]
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AJUSTES } from './ajustes.mjs';
+import { abreFuera, AJUSTES } from './ajustes.mjs';
 import { codigo, nombreDe } from './codigo.mjs';
 import { pintaExamen } from './informe.mjs';
 import { apaga, esApp } from './manos-android.mjs';
@@ -149,5 +149,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const { lista, pagina } = await examina({ texto: await enunciado(hoja), hoja, carpeta, destino: join(dirname(fileURLToPath(import.meta.url)), 'examinados', `${nombreDe(carpeta)}-${new Date().toLocaleString('sv-SE').replace(/[ :]/g, '-').slice(0, 16)}`) });
   await apaga();
   console.log(`\n${RESULTADOS.map((r) => [r, lista.filter((p) => p.resultado === r).length]).filter(([, n]) => n).map(([r, n]) => `${n} ${r}`).join(' · ')}\n${pagina}`);
-  if (process.argv.includes('--abre')) spawn('explorer.exe', [pagina]);
+  if (process.argv.includes('--abre')) abreFuera(pagina);
 }

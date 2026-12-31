@@ -1,11 +1,10 @@
 // La presentación: convierte un manual en un vídeo (mp4, 1920×1080) que enseña el programa paso a paso, con el cursor y acercándose a lo que se toca.
 // No usa la IA ni abre el programa: sale de lo que guardó el Manual. node presenta.mjs CARPETA-DEL-MANUAL [--abre]
-import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pide } from './ajustes.mjs';
+import { abreFuera, pide } from './ajustes.mjs';
 
 const { chromium } = pide('playwright');
 const W = 1920, H = 1080, FPS = 60;
@@ -228,5 +227,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (!carpeta) { console.log('Falta la carpeta de un manual ya escrito.'); process.exit(1); }
   const video = await presenta(resolve(carpeta));
   console.log(video);
-  if (process.argv.includes('--abre')) spawn('explorer.exe', [video]);
+  if (process.argv.includes('--abre')) abreFuera(video);
 }

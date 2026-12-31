@@ -166,7 +166,7 @@ export function entradas(ventanas, paquete, area) {
         for (const h of n.hijos) anda(h, nivel + 1, l, rol === 'list');
       } else if (toca(n) && dentro(n).filter(toca).length < 4) { // con más dentro no es una fila, es la pantalla entera: muchas se dejan tocar para cerrar el teclado
         rol ??= enLista ? 'option' : 'button';
-        const dentroToca = dentro(n).filter(toca), nombre = letras(n).join(' · ') || (n.id ? `${n.id}` : '');
+        const dentroToca = dentro(n).filter(toca), nombre = letras(n).join(' · ') || (n.id || '');
         if (nombre || !dentroToca.length) pon({ ...base, rol, nombre, estado: [...estado, ...(letras(n).length || !n.id ? [] : ['sin texto: es un dibujo'])] }); // sin nombre y con botones dentro es solo lo que los envuelve
         if (dentroToca.length) for (const h of n.hijos) if (toca(h) || dentro(h).some(toca)) anda(h, nombre ? nivel + 1 : nivel, !nombre ? lugar : [lugar, `fila "${nombre.slice(0, 60)}"`].filter(Boolean).join(' › '));
       } else if (n.texto || n.dice) { pon(clase === 'ImageView' ? { ...base, rol: 'img', nombre: n.dice || n.texto } : { ...base, rol: 'text', valor: n.texto || n.dice, estado }); for (const h of n.hijos) if (h.hijos.length || h.texto !== (n.texto || n.dice)) anda(h, nivel + 1, lugar); }

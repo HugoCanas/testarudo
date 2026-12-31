@@ -37,7 +37,7 @@ export const enlaces = (m = elMovil()) => { const u = new URL(m.servidor); retur
 /** Lo que devuelve el servidor, con algo de paciencia: si no contesta, dos veces más. */
 async function deja(m, x) {
   for (let i = 0; ; i++) {
-    try { const r = await fetch(m.servidor, { method: 'POST', body: JSON.stringify({ topic: m.canal, tags: [MIA], ...x }), signal: AbortSignal.timeout(15000) }); if (r.ok) return await r.json(); if (r.status < 500 && r.status !== 429) throw Object.assign(new Error(di`El servicio de avisos ha contestado ${r.status}`), { fijo: true }); throw new Error(di`El servicio de avisos ha contestado ${r.status}`); }
+    try { const r = await fetch(m.servidor, { method: 'POST', body: JSON.stringify({ topic: m.canal, tags: [MIA], ...x }), signal: AbortSignal.timeout(15000) }); if (r.ok) return await r.json(); throw Object.assign(new Error(di`El servicio de avisos ha contestado ${r.status}`), { fijo: r.status < 500 && r.status !== 429 }); }
     catch (e) { if (e.fijo || i === 2) throw e.fijo ? e : new Error(di`No he podido avisar al móvil: ${e.name === 'TimeoutError' ? di`no contesta` : e.cause?.code ?? e.message}`); await pausa(m.pausa ?? 4000); }
   }
 }

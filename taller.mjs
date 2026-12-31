@@ -6,9 +6,10 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { freemem } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AJUSTES, mata } from './ajustes.mjs';
+import { abreFuera, AJUSTES, mata } from './ajustes.mjs';
 import { nombreDe } from './codigo.mjs';
 import { enteroDe, servidorDe } from './doble.mjs';
+import { viste } from './estilo.mjs';
 import { leidas, nota } from './informe.mjs';
 import { esApp } from './manos-android.mjs';
 import { servidor } from './servidor.mjs';
@@ -59,7 +60,7 @@ const QWEN = { despierto, apaga: () => { try { execFileSync('taskkill', ['/im', 
 const PC = () => spawn('shutdown', ['/s', '/t', '0'], { windowsHide: true, stdio: 'ignore' }); // la cuenta atrás la llevamos aquí: con la de Windows se cierra todo a la fuerza, también lo que tengas sin guardar
 
 /** Abre el Taller. `casas`, `ordenes`, `qwen` y `apagaPC` se pueden cambiar para probarlo sin la IA. */
-export async function taller({ puerto = PUERTO, aqui = AQUI, casas = AJUSTES.casas, ordenes = ORDENES, qwen = QWEN, ensena = (f) => spawn('explorer.exe', [f]), apagaPC = PC, margen = 120000 } = {}) {
+export async function taller({ puerto = PUERTO, aqui = AQUI, casas = AJUSTES.casas, ordenes = ORDENES, qwen = QWEN, ensena = abreFuera, apagaPC = PC, margen = 120000 } = {}) {
   const cola = [], hechos = [];
   let lista = await programas(casas, aqui), ultimo = 0, estaba, abierta, luego = false, seApaga, reloj; // si hay que apagar el PC cuando acabe todo, y a qué hora, si ya ha acabado
   const noApagues = () => { luego = false; seApaga = undefined; clearTimeout(reloj); };
@@ -94,7 +95,7 @@ export async function taller({ puerto = PUERTO, aqui = AQUI, casas = AJUSTES.cas
   const para = () => { noApagues(); cola.splice(1); quita(cola[0]); estaba = undefined; qwen.apaga(); };
   const cuenta = (t) => ({ n: t.n, que: t.que, carpeta: t.p.carpeta, nombre: t.p.nombre, desde: t.desde, bien: t.bien, minutos: t.minutos, dice: t.dice.trimEnd().split('\n').slice(-40).join('\n') });
   const estado = async () => ({ cola: cola.map(cuenta), hechos: hechos.slice(0, 5).map(cuenta), despierto: await qwen.despierto(), libre: freemem() / 2 ** 30, luego, seApaga: seApaga && Math.max(0, Math.round((seApaga - Date.now()) / 1000)) });
-  const pagina = await readFile(join(AQUI, 'taller.html'));
+  const pagina = viste(await readFile(join(AQUI, 'taller.html'), 'utf8'));
   const s = servidor(async (q, r) => {
     const da = (x, n = 200) => r.writeHead(n, { 'content-type': 'application/json' }).end(JSON.stringify(x)), mal = (fallo) => da({ fallo }, 400);
     if (q.headers.host !== `127.0.0.1:${s.address().port}` || (q.headers.origin && q.headers.origin !== `http://${q.headers.host}`)) return r.writeHead(403).end(); // solo esta página, no otra que esté abierta en el navegador
@@ -149,9 +150,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const { url, cola, cierra } = await taller();
     console.log(`\n${url}\nPara cerrarlo, cierra esta ventana: se para lo que esté haciendo.\n`);
     for (const x of ['SIGINT', 'SIGHUP']) process.on(x, () => { cierra(); if (cola[0]?.h) mata(cola[0].h.pid); process.exit(); }); // SIGHUP es cerrar la ventana
-    spawn('explorer.exe', [url]);
+    abreFuera(url);
   } catch (e) {
     if (e.code !== 'EADDRINUSE') throw e;
-    spawn('explorer.exe', [`http://127.0.0.1:${PUERTO}/`]); // ya estaba abierto
+    abreFuera(`http://127.0.0.1:${PUERTO}/`); // ya estaba abierto
   }
 }

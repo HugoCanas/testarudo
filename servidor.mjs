@@ -1,6 +1,6 @@
 // Lo que comparten las páginas que Testarudo sirve en este ordenador: que una petición que salga mal no lo cierre, y que solo entre su dueño.
 import { createHmac, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { MIO } from './ajustes.mjs';
@@ -17,7 +17,7 @@ export const servidor = (atiende) => createServer(async (q, r) => {
 /** La llave de la persona. No sale de su archivo: lo que se enseña son cosas hechas con ella. Es siempre la misma, para que la página abierta siga valiendo al volver a abrir Testarudo. */
 export function llave() {
   const f = join(MIO, 'llave'), lee = () => { try { return /^[\w-]{43}$/.exec(readFileSync(f, 'utf8'))?.[0]; } catch { return undefined; } }, hay = lee(); if (hay) return hay;
-  mkdirSync(MIO, { recursive: true, mode: 0o700 }); if (existsSync(f)) rmSync(f); // la que había no se entiende
+  mkdirSync(MIO, { recursive: true, mode: 0o700 }); rmSync(f, { force: true }); // la que había no se entiende
   const nueva = randomBytes(32).toString('base64url'); try { writeFileSync(f, nueva, { mode: 0o600, flag: 'wx' }); return nueva; } catch (e) { const otra = lee(); if (otra) return otra; throw e; } // la acaba de poner otro Testarudo
 }
 /** Con esto se sabe si el que contesta en ese puerto tiene la misma llave, sin enseñársela. El puerto va dentro: así no vale lo que conteste el Testarudo de al lado y otro programa traiga aquí. */

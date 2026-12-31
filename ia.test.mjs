@@ -5,8 +5,9 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
-import { buscaIA, delTexto, elige, encarga, encoge, endereza, examina, flojo, leeJSON, pequena, prepara, turno } from './ia.mjs';
-import { cuaderno, sesion } from './testarudo.mjs';
+
+process.env.TESTARUDO_CARPETA = await mkdtemp(join(tmpdir(), 'ia-suyo-')); // lo que se apunte aquí no se mezcla con lo de verdad
+const [{ buscaIA, dejaFoto, delTexto, elige, encarga, encoge, endereza, examina, flojo, fueraDe, leeJSON, pequena, prepara, turno }, { cuaderno, sesion }] = await Promise.all([import('./ia.mjs'), import('./testarudo.mjs')]);
 
 /** Una IA de mentira. `contesta` recibe la ruta y lo que se le manda, y devuelve lo que diría. */
 async function falsa(contesta) {
@@ -82,4 +83,21 @@ it('no se le olvida el encargo, y si se atasca lo deja', async () => {
   const r = await encarga(prepara({ url: 'http://localhost:1/v1', nombre: 'Otra', modelo: 'm' }), 'Prueba', 45, { herramientas, usa: async () => { usos++; return { texto: 'La pantalla' }; }, trae: igual }); assert.deepEqual([usos, r.corte], [6, '']); assert.match(r.medias, /repetía siempre lo mismo/);
   const muda = await encarga(prepara({ url: 'http://localhost:1/v1', nombre: 'Otra', modelo: 'm' }), 'Prueba', 45, { herramientas, usa: async () => ({ texto: '' }), trae: async () => ({ estado: 200, texto: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'Claro, dime qué web.' } }] }) }) }); assert.match(muda.corte, /no usa las herramientas/);
   const e = await examina(prepara({ url: 'http://localhost:1/v1', nombre: 'Otra', modelo: 'm' }), { foto: Buffer.from('x'), trae: async (u, b) => ({ estado: 200, texto: JSON.stringify({ choices: [{ finish_reason: 'stop', message: b.tools ? { content: '', tool_calls: [{ id: 'a', function: { name: 'usar', arguments: '{"pasos":[{"accion":"escribe","en":"Correo","texto":"ana@example.com"},{"accion":"pulsa","en":"Enviar"}]}' } }] } : { content: 'Pone 472.' } }] }) }) }); assert.deepEqual([e.manos, e.ojos], [true, true]);
+});
+
+it('sabe qué IA no está de verdad en este ordenador, y a esa no le llega una foto sin permiso aunque nadie se acuerde de preguntar', async () => {
+  const L = 'http://127.0.0.1:11434/v1', van = [], trae = async (_, b) => { van.push(/image_url|"images"/.test(JSON.stringify(b))); return { estado: 200, texto: JSON.stringify({ message: { content: 'Hola.' }, choices: [{ finish_reason: 'stop', message: { content: 'Hola.' } }] }) }; }, manda = (ia, mas) => turno(ia, [{ role: 'user', content: 'Mira', fotos: ['iVBORw0'] }], { trae, ...mas }).then(() => van.pop());
+  for (const u of ['http://localhost:1/v1', L, 'http://[::1]:1/v1', 'http://0.0.0.0:1/v1', 'http://[::ffff:127.0.0.1]:1/v1']) assert.equal(fueraDe({ url: u, modelo: 'm' }), undefined, u);
+  for (const u of ['http://localhost.malo.example/v1', 'http://127.0.0.1.malo.example/v1', 'http://localhost@malo.example/v1', 'http://malo.localhost/v1', 'http://192.168.1.20:11434/v1', 'http://[::2]:1/v1', 'http://100.64.0.1/v1']) { assert.equal(fueraDe({ url: u, modelo: 'm' }), new URL(u).host, u); assert.equal(await manda({ url: u, modelo: 'm' }), false, u); }
+  // Ollama está aquí, pero algunos de sus modelos piensan en Internet
+  for (const modelo of ['gpt-oss:120b-cloud', 'kimi-k2:cloud']) { const x = { url: L, modelo, ollama: true }; assert.equal(fueraDe(x), 'ollama.com'); assert.equal(prepara(x).casa, false); assert.equal(await manda(x), false, modelo); } assert.equal(await manda({ url: L, modelo: 'cloudy:7b', ollama: true }), true);
+  const o = await falsa((u) => (u === '/api/tags' ? { models: [{ name: 'mia:latest', size: 300, remote_host: 'https://ollama.com:443', remote_model: 'gpt-oss:120b' }, { name: 'casera:4b', size: 3e9 }] } : u === '/api/show' ? { capabilities: ['tools', 'vision'] } : u === '/api/ps' ? { models: [] } : undefined));
+  try { const con = [{ nombre: 'Ollama', url: o.url }], x = await buscaIA({ conocidas: con, suya: {} }); assert.equal(x.modelo, 'casera:4b', 'sin decir nada, la de aquí'); const y = await buscaIA({ conocidas: con, suya: {}, modelo: 'mia:latest' }); assert.deepEqual([y.nube, y.casa], ['ollama.com', false], 'aunque se le haya cambiado el nombre'); assert.equal(await manda(y), false);
+    const z = await buscaIA({ conocidas: con, suya: { url: 'http://127.0.0.1:9/v1', modelo: 'x' }, modelo: 'casera:4b' }); assert.equal(z.modelo, 'casera:4b'); } finally { o.cierra(); }
+  // El permiso es de esa dirección, y con un sí, va
+  const nube = { url: L, modelo: 'kimi-k2:cloud', ollama: true }, otra = { url: 'https://una.example/v1', modelo: 'm' }, dichas = []; assert.equal(await dejaFoto(nube, async (de) => { dichas.push(de); return true; }), true); assert.deepEqual(dichas, ['ollama.com']); assert.equal(await manda(nube), true); assert.equal(await manda(otra), false); assert.equal(await manda(otra, { inventada: true }), true);
+});
+it('si esa dirección manda a otra, no se le sigue: el permiso no era para ella', async () => {
+  const era = globalThis.fetch, van = []; globalThis.fetch = async (u, x) => { van.push([u, x.redirect]); return new Response('', { status: 307, headers: { location: 'https://otra.example/v1' } }); };
+  try { await assert.rejects(turno({ url: 'https://una.example/v1', nombre: 'una', modelo: 'm' }, [{ role: 'user', content: 'Hola' }]), /lleva a otra, https:\/\/otra\.example\/v1, y ahí no mando nada/); assert.deepEqual(van, [['https://una.example/v1/chat/completions', 'manual']]); } finally { globalThis.fetch = era; }
 });

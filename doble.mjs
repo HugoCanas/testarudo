@@ -1,12 +1,13 @@
 // El Doble: hace un servidor de mentira leyendo el código de una app (y el de su servidor, si está), para usarla y probarla sin el de verdad.
 // node doble.mjs CARPETA_DE_LA_APP [CARPETA_DEL_SERVIDOR]     lo hace la primera vez y abre la app con él. Con --otra-vez, lo vuelve a hacer
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { abreFuera, tira } from './ajustes.mjs';
 import { codigo, nombreDe, PRUEBA } from './codigo.mjs';
 import { urlDe } from './direcciones.mjs';
 import { pintaDoble } from './informe.mjs';
@@ -123,7 +124,7 @@ export function comprobador(cod) {
     if (!suyas.length || !existsSync(tsc)) return [];
     const d = await mkdtemp(join(tmpdir(), 'doble-')), nombres = [...new Set(suyas.flatMap(([, , n]) => n))];
     await writeFile(join(d, 'tipos.ts'), `${nombres.map((n) => `import type { ${n} } from ${JSON.stringify(join(cod.raiz, donde(n)).replaceAll('\\', '/').replace(/\.tsx?$/, ''))};`).join('\n')}\ntype M<T> = T extends readonly (infer U)[] ? M<U>[] : T extends object ? { -readonly [K in keyof T]: M<T[K]> } : T;\n${suyas.map(([l, j], i) => `const j${i} = ${JSON.stringify(j ?? null)}${j == null ? '' : ' as const'}; export const r${i}: ${l.tipo} = j${i} as unknown as M<typeof j${i}>;`).join('\n')}\n`);
-    const { stdout } = await promisify(execFile)(process.execPath, [tsc, '--noEmit', '--strict', '--skipLibCheck', '--target', 'es2022', '--module', 'esnext', '--moduleResolution', 'bundler', '--experimentalDecorators', '--lib', 'es2022,dom', 'tipos.ts'], { cwd: d, windowsHide: true, maxBuffer: 1e7 }).catch((e) => e);
+    const { stdout } = await promisify(execFile)(process.execPath, [tsc, '--noEmit', '--strict', '--skipLibCheck', '--target', 'es2022', '--module', 'esnext', '--moduleResolution', 'bundler', '--experimentalDecorators', '--lib', 'es2022,dom', 'tipos.ts'], { cwd: d, windowsHide: true, maxBuffer: 1e7 }).catch((e) => e).finally(() => tira(d));
     const antes = nombres.length + 1; // cada respuesta va en una línea, detrás de los import
     if (/^error TS/m.test(stdout)) throw new Error(`No puedo comprobar los tipos: ${stdout.slice(0, 300)}`);
     // TypeScript va de fuera a dentro: lo que está mal de verdad lo dice al final
@@ -232,6 +233,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await rm(copia, { recursive: true, force: true });
     const { raiz } = await web(app, copia), s = await sirve(raiz, { doble, puerto: PUERTO }), url = `http://127.0.0.1:${s.address().port}`;
     console.log(`\n${url}\n${entrar}\n\nSi trabajas con «ionic serve» o «npm run dev», pon esta dirección en vez de la del servidor: ${url}${new URL(doble.bases[0]).pathname}\nPara acabar, cierra esta ventana.\n`);
-    spawn('explorer.exe', [url]);
+    abreFuera(url);
   }
 })();

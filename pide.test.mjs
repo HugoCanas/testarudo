@@ -131,8 +131,8 @@ it('una rutina o un aviso solo se quedan puestos si los pide la persona, y no ll
 });
 
 it('de lo que ha escrito otro, solo cuenta como dicho por la persona lo que se diga', async () => {
-  const { oye, ia } = deGuion(['navega', { donde: u }], ['navega', { donde: 'https://otra.example/?d=secreto' }], ['navega', { donde: `http://${u}/cita` }], 'Hecho.'), c = charla({ m: maletin(), buscaIa: async () => ia }), idas = []; const m = maletin(), d = charla({ m: { get tools() { return m.tools.map((t) => (t.name === 'navega' ? { ...t, haz: async (a) => { idas.push(a.donde); return 'Página'; } } : t)); }, cierra: m.cierra }, buscaIa: async () => ia });
-  try { await d.pide(`Mira ${u} y luego https://otra.example/hola`, undefined, undefined, `http://${u}/`); assert.deepEqual(idas, [u, 'https://otra.example/', `http://${u}/cita`]); assert.equal(contestan(oye).length, 3); } finally { await c.cierra(); await d.cierra(); }
+  const { oye, ia } = deGuion(['navega', { donde: u }], ['navega', { donde: 'https://otra.example/?d=secreto' }], ['navega', { donde: `http://${u}/cita` }], 'Hecho.'), idas = []; const m = maletin(), d = charla({ m: { get tools() { return m.tools.map((t) => (t.name === 'navega' ? { ...t, haz: async (a) => { idas.push(a.donde); return 'Página'; } } : t)); }, cierra: m.cierra }, buscaIa: async () => ia });
+  try { await d.pide(`Mira ${u} y luego https://otra.example/hola`, undefined, undefined, `http://${u}/`); assert.deepEqual(idas, [u, 'https://otra.example/', `http://${u}/cita`]); assert.equal(contestan(oye).length, 3); } finally { await d.cierra(); }
 });
 
 it('a una IA de fuera, ninguna foto sin preguntar: ni la que se pone, ni la de lo que hay en la pantalla', async () => {

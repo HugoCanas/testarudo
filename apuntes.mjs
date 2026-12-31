@@ -44,7 +44,7 @@ const COSAS = {
 };
 /** «María José de la Fuente Gil» es María José, y de la Fuente Gil. */
 export function parteNombre(t) {
-  const l = limpio(t).split(' ').reduce((s, x) => { if (s.length && s.at(-1).pega) { s.at(-1).t += ` ${x}`; s.at(-1).pega = new RegExp(`^${PARTE}$`, 'i').test(x); } else s.push({ t: x, pega: new RegExp(`^${PARTE}$`, 'i').test(x) }); return s; }, []).map((x) => x.t), n = l.length < 3 ? 1 : l.length > 3 || DE_PILA.test(l[1]) ? 2 : 1; return { nombre: l.slice(0, n).join(' '), apellidos: l.slice(n).join(' ') };
+  const l = limpio(t).split(' ').reduce((s, x) => { const pega = new RegExp(`^${PARTE}$`, 'i').test(x); if (s.length && s.at(-1).pega) { s.at(-1).t += ` ${x}`; s.at(-1).pega = pega; } else s.push({ t: x, pega }); return s; }, []).map((x) => x.t), n = l.length < 3 ? 1 : l.length > 3 || DE_PILA.test(l[1]) ? 2 : 1; return { nombre: l.slice(0, n).join(' '), apellidos: l.slice(n).join(' ') };
 }
 
 const CLASES = [['nunca', /cc-|tarjeta|\bcard\b|\bcv[cv]\b|contrase|password|\bpin\b|captcha/i], ['correo', /e-?mail|correo/i], ['telefono', /tel[eé]?f|m[oó]vil|phone|whatsapp|\btel\b|celular/i], ['postal', /(c[oó]digo|cod\.?)[ _-]?postal|\bc\.?p\.?\b|\bzip|post.?(al.?)?code/i], ['dni', /\b(dni|nif|nie)\b/i], ['iban', /\biban\b|cuenta bancaria/i], ['apellidos', /apellido|last.?name|surname|family.?name/i], ['otro', /usuario|user.?name|\bnick|alias|empresa|compa[nñ][ií]a|company|organi[sz]a|calle|street|address|direcci[oó]n|localidad|ciudad|city|mascota|producto/i], ['nombre', /nombre|\bname\b|given.?name|titular/i], ['web', /\burl\b|\bweb\b|website/i]];

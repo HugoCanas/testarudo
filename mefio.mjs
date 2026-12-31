@@ -7,15 +7,14 @@
 //    --sin-ia        sin lo que opina la IA      --ver     abre el informe al acabar
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
-import { createInterface } from 'node:readline/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { aduana } from './aduana.mjs';
 import { abreFuera, carpetaNueva, guardaEn, hoy, lanzaEncerrado, MIO, PASO, pide } from './ajustes.mjs';
 import { ayudas } from './dentro.mjs';
 import { claveDe, direccionDe, NO_ABRE, urlDe } from './direcciones.mjs';
 import { consejos, dominioDe, enlacesDe, esDe, esDentro, juicio, loQuePide, miraDireccion, miraMensaje, miraPagina, mirada, ORDEN, PRISA, prisas, quienMira, relojes, sePresenta, SIN_CASA, TITULO, trucos } from './enganos.mjs';
-import { buscaIA, CAMBIA_FOTO, dejaFoto, leeJSON, PREGUNTA_FOTO, SIN_FOTO, turno, veFotos } from './ia.mjs';
+import { buscaIA, CAMBIA_FOTO, dejaFoto, enTerminal, fueraDe, leeJSON, SIN_FOTO, turno, veFotos } from './ia.mjs';
 import { di, IDIOMA, LENGUA, LENGUA_WEB } from './idioma.mjs';
 import { pagina, seguro } from './informe.mjs';
 import { NO_TOCAR } from './juzga.mjs';
@@ -115,8 +114,8 @@ export function deLoVisto(url, a, b) {
   if (de(final) !== de(url)) l.push({ id: 'lleva_a', peso: 'dato', dice: di`Al abrirlo se acaba en ${de(final)}`, porque: '', cita: [...new Set([url, ...v.saltos].map(de))].join(' → ') }, ...miraDireccion(final, di).filter((x) => x.id !== 'insegura'));
   if (bajan.length) l.push({ id: 'descarga', peso: bajan.some((x) => MALOS.test(x)) ? 'no' : 'ojo', dice: di`Nada más entrar te baja un archivo: ${corta(bajan[0], 60)}`, porque: bajan.some((x) => MALOS.test(x)) ? di`Es un programa. No lo he dejado entrar. Si a ti se te ha bajado, no lo abras y bórralo.` : di`No lo he dejado entrar. No abras archivos que no has pedido.` });
   const llevan = [...a.saltos, ...(b?.saltos ?? [])].map((u) => new URL(u).hostname), dentro = [...new Set([...a.dentro, ...(b?.dentro ?? [])])].filter((h) => llevan.includes(h) || !/^(localhost|127\.)/.test(h)); if (dentro.length) l.push({ id: 'casa', peso: 'ojo', dice: di`Intenta hablar con los aparatos de tu casa (${dentro[0]})`, porque: di`Una web normal no tiene nada que hacer con tu router ni con tu impresora. No le he dejado.` });
-  const quiere = new Set([...(a.quiere ?? []), ...(b?.quiere ?? [])]), PERMITIR = /(pulsa|haz clic en|toca|click|press|tap)[^.]{0,40}(permitir|allow)/i;
-  if (quiere.has('avisos') || PERMITIR.test(v.datos?.texto ?? '')) l.push(PERMITIR.test(v.datos?.texto ?? '') ? { id: 'avisos', peso: 'no', dice: di`Te pide pulsar «Permitir» para seguir`, porque: di`Es para llenarte de anuncios falsos y sustos de virus, aunque cierres la web. Ninguna comprobación se hace así.`, cita: corta(PERMITIR.exec(v.datos.texto)[0], 120) } : { id: 'quiere', peso: 'dato', dice: di`Nada más entrar quiere mandarte avisos`, porque: di`Puedes decir que no: la web funciona igual.` });
+  const quiere = new Set([...(a.quiere ?? []), ...(b?.quiere ?? [])]), permitir = /(pulsa|haz clic en|toca|click|press|tap)[^.]{0,40}(permitir|allow)/i.exec(v.datos?.texto ?? '');
+  if (quiere.has('avisos') || permitir) l.push(permitir ? { id: 'avisos', peso: 'no', dice: di`Te pide pulsar «Permitir» para seguir`, porque: di`Es para llenarte de anuncios falsos y sustos de virus, aunque cierres la web. Ninguna comprobación se hace así.`, cita: corta(permitir[0], 120) } : { id: 'quiere', peso: 'dato', dice: di`Nada más entrar quiere mandarte avisos`, porque: di`Puedes decir que no: la web funciona igual.` });
   if (quiere.has('ubicacion')) l.push({ id: 'donde', peso: 'dato', dice: di`Nada más entrar quiere saber dónde estás`, porque: di`Puedes decir que no.` });
   const copia = [...(a.copia ?? []), ...(b?.copia ?? [])].find((t) => ORDEN.test(t)); if (copia) l.push({ id: 'pega', peso: 'no', dice: di`Te pide pegar una orden en tu ordenador. Eso instala un virus`, porque: di`Sin que toques nada, ha intentado dejar copiada esta orden para que la pegues.`, cita: corta(copia, 120) });
   // Lo que enseña a unos y a otros
@@ -165,10 +164,10 @@ export function paraFuera(paso = PASO) {
 /** `preguntaFoto` pregunta a la persona si se le puede mandar una foto a una IA que no está en este ordenador.
  * Lo hace todo: `que` es un mensaje entero o solo un enlace, y `foto`, la captura de uno. `buscaIa` da la IA que haya: solo se le pregunta si hace falta. `nav` es para probarlo con un navegador ya abierto, y `puerta`, con la aduana por la que sale. */
 export async function mefio(que, { abre = true, nav, puerta, foto, buscaIa, senal, trae, preguntaFoto, destinos = guardaEn('mefio'), destino, avisa = () => {}, edad = edadDe, espera, ahora = new Date() } = {}) {
-  const mas = { senal, ...(trae && { trae }) }; let suIa, puede, texto = String(que ?? '').trim(); const laIa = async () => (suIa ??= (await buscaIa?.().catch(() => undefined)) ?? false) || undefined, laDejan = async () => (puede ??= await dejaFoto(suIa, preguntaFoto)); // una vez, para la foto del mensaje y para las de las webs
+  const mas = { senal, ...(trae && { trae }) }; let suIa, puede, texto = String(que ?? '').trim(); const laIa = async () => (suIa ??= (await buscaIa?.().catch(() => undefined)) ?? false) || undefined, laDejan = async () => { if (puede === undefined) { puede = await dejaFoto(suIa, preguntaFoto); if (!puede && texto) avisa(SIN_FOTO(fueraDe(suIa))); } return puede; }; // una vez, para la foto del mensaje y para las de las webs
   if (foto) {
     const ciega = () => { if (!texto) throw new Error(di`Para leer una foto me hace falta una IA que vea. Copia el mensaje y pégalo, y lo miro sin ninguna.`); };
-    if (!veFotos(await laIa())) ciega(); else if (!(await laDejan())) { if (!texto) throw new Error(`${SIN_FOTO(new URL(suIa.url).host)} ${CAMBIA_FOTO()}`); } else { avisa(di`Leo lo que pone en la foto.`); const lee = await leeFoto(suIa, foto, mas); if (suIa.sinOjos) ciega(); else if (!lee && !texto) throw new Error(di`No consigo leer nada en la foto. Prueba con otra más grande o más clara, o escribe tú lo que pone.`); else texto = [texto, lee].filter(Boolean).join('\n'); }
+    if (!veFotos(await laIa())) ciega(); else if (!(await laDejan())) { if (!texto) throw new Error(`${SIN_FOTO(fueraDe(suIa))} ${CAMBIA_FOTO()}`); } else { avisa(di`Leo lo que pone en la foto.`); const lee = await leeFoto(suIa, foto, mas); if (suIa.sinOjos) ciega(); else if (!lee && !texto) throw new Error(di`No consigo leer nada en la foto. Prueba con otra más grande o más clara, o escribe tú lo que pone.`); else texto = [texto, lee].filter(Boolean).join('\n'); }
   }
   if (!texto) throw new Error(di`Pega el mensaje, o escribe la dirección de la web.`);
   const suelta = direccionDe(texto), enlaces = suelta ? [suelta] : enlacesDe(texto), l = [...(suelta ? [] : miraMensaje(texto, di)), ...enlaces.flatMap((u) => miraDireccion(u, di))], r = { texto: suelta ? '' : texto, enlaces, cuando: ahora.toISOString() };
@@ -219,7 +218,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
   const args = process.argv.slice(2), van = args.filter((x) => !x.startsWith('--')).join(' ').trim();
   try {
     const foto = /\.(png|jpe?g|webp)$/i.test(van) && existsSync(van) ? readFileSync(van) : undefined, que = foto ? '' : van === '-' ? readFileSync(0, 'utf8') : /\.(txt|eml|md)$/i.test(van) && existsSync(van) ? readFileSync(van, 'utf8') : van; if (!foto && !que.trim()) throw new Error(di`Pega el mensaje, o escribe la dirección de la web: testarudo mefio "Su paquete está retenido…"`);
-    const r = await mefio(que, { foto, abre: !args.includes('--sin-abrir'), ...(!args.includes('--sin-ia') && { buscaIa: () => buscaIA() }), ...(process.stdin.isTTY && process.stdout.isTTY && { preguntaFoto: async (de) => { const c = createInterface({ input: process.stdin, output: process.stdout }), v = (await c.question(`\n${PREGUNTA_FOTO(de)} ${di`[s/N]`} `)).trim(); c.close(); return v ? /^[sy]/i.test(v) : undefined; } }), avisa: (x) => console.error(`   ${x}`) }); console.log(`\n${enTexto(r)}\n\n${di`Con la foto`}: ${join(r.carpeta, 'index.html')}`); if (args.includes('--ver')) abreFuera(join(r.carpeta, 'index.html')); process.exitCode = r.que === 'no' ? 1 : 0;
+    const r = await mefio(que, { foto, abre: !args.includes('--sin-abrir'), ...(!args.includes('--sin-ia') && { buscaIa: () => buscaIA() }), preguntaFoto: enTerminal(), avisa: (x) => console.error(`   ${x}`) }); console.log(`\n${enTexto(r)}\n\n${di`Con la foto`}: ${join(r.carpeta, 'index.html')}`); if (args.includes('--ver')) abreFuera(join(r.carpeta, 'index.html')); process.exitCode = r.que === 'no' ? 1 : 0;
   } catch (e) { console.log(`\n${e.message}`); process.exitCode = 2; }
   process.exit();
 }

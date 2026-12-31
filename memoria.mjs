@@ -1,13 +1,12 @@
 // La Memoria: la documentación técnica de un proyecto, para entregarla. Las tablas, las rutas, las versiones y las pruebas las saca un programa del código, así que son las que hay;
 // Qwen4 solo escribe para qué sirve cada cosa, con el archivo donde está delante. No necesita a Hermes.
 // node memoria.mjs CARPETA [--abre]     una app, o la carpeta de un trabajo en grupo con la app, el servidor…
-import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { appendFile, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { lanza } from './ajustes.mjs';
+import { abreFuera, lanza } from './ajustes.mjs';
 import { taller } from './arregla.mjs';
 import { CLAVE, codigo, nombreDe, PRUEBA } from './codigo.mjs';
 import { enteroDe, frase, junta, objeto } from './doble.mjs';
@@ -267,5 +266,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   await enciende();
   const t0 = Date.now(), { html, pdf, md } = await memoria({ carpeta, recuerda: join(AQUI, 'memorias', `${nombreDe(carpeta)}.jsonl`), destino: join(AQUI, 'memorias', `${nombreDe(carpeta)}-${new Date().toLocaleString('sv-SE').replace(/[ :]/g, '-').slice(0, 16)}`) });
   console.log(`\nHecha en ${((Date.now() - t0) / 60000).toFixed(1)} minutos\n${html}\n${pdf}\n${md}`);
-  if (process.argv.includes('--abre')) spawn('explorer.exe', [html]);
+  if (process.argv.includes('--abre')) abreFuera(html);
 }

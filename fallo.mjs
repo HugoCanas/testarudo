@@ -75,7 +75,7 @@ async function repasa(fallo, casa, { envia, ventana, datos, tope }) {
     if (r.noAbre) return { ...r, p: undefined, escenas, errores, fallan };
     for (let i = 0, ya = -1; i < 12 && (i < 4 || ya !== piden); i++) { ya = piden; await pausa(300); } // que acabe lo que haya empezado
     const luego = [firma(await aria(r.p)), r.p.url(), ctx.pages().length], ultimo = fallo.pasos.at(-1);
-    return { escenas, errores, fallan, mal: r.mal, parado: r.parado, nada: !!antes && !r.mal && r.parado === undefined && ultimo.accion === 'pulsa' && !piden && luego.every((x, i) => x === antes[i]) && !fallo.pasos.at(-1).pestana, final: await foto(r.p) };
+    return { escenas, errores, fallan, mal: r.mal, parado: r.parado, nada: !!antes && !r.mal && r.parado === undefined && ultimo.accion === 'pulsa' && !piden && luego.every((x, i) => x === antes[i]) && !ultimo.pestana, final: await foto(r.p) };
   } finally { await nav.close(); }
 }
 

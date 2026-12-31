@@ -11,7 +11,7 @@ import { deserialize, serialize } from 'node:v8';
 import { abreFuera, AJUSTES, guardaEn, hoy, mata, SUYO } from './ajustes.mjs';
 import { claveDe, deCasa, direccionDe, esDireccion } from './direcciones.mjs';
 import { graba } from './graba-web.mjs';
-import { buscaIA, elegida, encarga as conLaIA, flojo, NO_HAY, pequena, turno } from './ia.mjs';
+import { buscaIA, dejaFoto, elegida, encarga as conLaIA, enTerminal, flojo, fueraDe, NO_HAY, pequena, SIN_VER, turno } from './ia.mjs';
 import { informe, leidas, portada } from './informe.mjs';
 import * as android from './manos-android.mjs';
 import * as manosWeb from './manos-web.mjs';
@@ -277,13 +277,14 @@ const CHINO = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/; // a veces se le esca
 /** Le hace una pregunta a Qwen4, con fotos si hace falta, y devuelve su respuesta con la forma que se le pide (un esquema JSON). Con `modelo` se le pregunta a otro de los que tenga Basalt, con sus propios ajustes. Sin forma, el texto tal cual, y con `piensa` se lo piensa antes: tarda más y acierta más. */
 export async function pregunta(texto, fotos, forma, { tope = 6000, piensa = false, repetida = false, modelo = 'qwen4' } = {}) {
   const { ia } = modelo === 'qwen4' ? await quienLleva() : {};
+  const conForma = forma ? `${texto}\n\nContesta solo con un JSON así, con lo que explica cada ‹…› en su sitio:\n${enClaro(forma)}` : texto;
   if (ia) {
-    const desde = Date.now(), r = await turno({ ...ia, piensa: !forma && piensa }, [{ role: 'user', content: forma ? `${texto}\n\nContesta solo con un JSON así, con lo que explica cada ‹…› en su sitio:\n${enClaro(forma)}` : texto, fotos: ia.ojos === false ? undefined : fotos.map((f) => f.toString('base64')) }], { forma, tope }); gasta.preguntando += Date.now() - desde;
+    const desde = Date.now(), r = await turno({ ...ia, piensa: !forma && piensa }, [{ role: 'user', content: conForma, fotos: ia.ojos === false ? undefined : fotos.map((f) => f.toString('base64')) }], { forma, tope }); gasta.preguntando += Date.now() - desde;
     if (r.corta) throw new Error(`${ia.modelo} no ha acabado de contestar: le falta sitio`);
     return forma ? flojo(r.dice.replace(/^[^[{]*|[^\]}]*$/g, '')) : r.dice;
   }
   const desde = Date.now(), r = await fetch(`${QWEN}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: modelo, ...(modelo === 'qwen4' ? { temperature: 0 } : { seed: 1 }), max_tokens: tope,
-    messages: [{ role: 'user', content: [...fotos.map((f) => ({ type: 'image_url', image_url: { url: `data:image/png;base64,${f.toString('base64')}` } })), { type: 'text', text: forma ? `${texto}\n\nContesta solo con un JSON así, con lo que explica cada ‹…› en su sitio:\n${enClaro(forma)}` : texto }] }],
+    messages: [{ role: 'user', content: [...fotos.map((f) => ({ type: 'image_url', image_url: { url: `data:image/png;base64,${f.toString('base64')}` } })), { type: 'text', text: conForma }] }],
     ...(!forma && { chat_template_kwargs: { enable_thinking: piensa } }), ...(forma && { response_format: { type: 'json_schema', json_schema: { name: 'respuesta', strict: true, schema: forma } } }) }) }), j = await r.json();
   gasta.preguntando += Date.now() - desde;
   if (j.choices?.[0].finish_reason !== 'stop') throw new Error(`${modelo === 'qwen4' ? 'Qwen4' : modelo} no ha contestado: ${j.error?.message ?? j.choices?.[0].finish_reason ?? r.status}`);
@@ -453,7 +454,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const sesiones = guardaEn('sesiones');
   if (!carpetas.length) { console.log('Escribe detrás la dirección de una web (mi-web.com, localhost:5173) o la carpeta de un proyecto.'); process.exit(1); }
   const quien = await quienLleva().catch((e) => { console.log(e.message); process.exit(1); });
-  if (quien.ia) console.log(`Lo prueba ${quien.quien}.${quien.ia.casa ? '' : ` Ojo: esa IA no está en tu ordenador, así que lo que se vea en la pantalla se le manda a ${new URL(quien.ia.url).host}.`}`);
+  if (quien.ia) console.log(`Lo prueba ${quien.quien}.${quien.ia.casa ? '' : ` Ojo: esa IA no está en tu ordenador, así que lo que se vea en la pantalla se le manda a ${fueraDe(quien.ia)}.`}`);
+  if (quien.ia && fueraDe(quien.ia) && !(await dejaFoto(quien.ia, enTerminal()))) console.log(SIN_VER(fueraDe(quien.ia))); // si no hay nadie delante, sigue sin fotos
   let hecho;
   for (const pedida of carpetas) {
     const carpeta = existsSync(pedida) ? pedida : direccionDe(pedida);

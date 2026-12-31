@@ -20,7 +20,7 @@ export const separecen = (a, b) => { const [x, y] = [palabras(a), palabras(b)]; 
 
 const BORRA = /borr|elimin|quit|vaci|cancel|baja|delete|remove|empty|unsubscribe|(log|sign) ?out|cerrar? .*(cuenta|sesi[oó]n)/i, PULSA = /^(button|link|menuitem|tab|option|switch|checkbox|radio)$/, ESCRIBE = /^(textbox|searchbox|combobox|spinbutton)$/, rolDe = (en) => /^[a-z]+(?= )/.exec(en ?? '')?.[0] ?? '';
 /** Si ese puede ocupar el sitio del otro: una caja no hace de botón, y lo que borra o compra no vale por lo que no lo hacía. */
-const vale = (paso, c) => (paso.accion === 'escribe' ? ESCRIBE.test(c.rol) : paso.accion === 'elige' ? /^(combobox|listbox)$/.test(c.rol) : PULSA.test(c.rol) && ESCRIBE.test(rolDe(paso.en)) === false) && !(BORRA.test(c.nombre) && !BORRA.test(paso.en)) && !(suenaA(c.en) && !suenaA(paso.en));
+const vale = (paso, c) => (paso.accion === 'escribe' ? ESCRIBE.test(c.rol) : paso.accion === 'elige' ? /^(combobox|listbox)$/.test(c.rol) : PULSA.test(c.rol) && !ESCRIBE.test(rolDe(paso.en))) && !(BORRA.test(c.nombre) && !BORRA.test(paso.en)) && !(suenaA(c.en) && !suenaA(paso.en));
 
 /** Va dentro de la página: lo que hay metido en menús y apartados cerrados, y qué puede abrirlo, lo más probable primero. */
 const ESCONDIDOS = () => {

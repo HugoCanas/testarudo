@@ -1,10 +1,11 @@
 // El Tribunal: lee un proyecto y hace las preguntas que haría un profesor al defenderlo. Se contesta escribiendo y dice qué ha faltado, con la línea delante.
 // node tribunal.mjs CARPETA
-import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { abreFuera } from './ajustes.mjs';
 import { codigo, PRUEBA, nombreDe } from './codigo.mjs';
+import { viste } from './estilo.mjs';
 import { servidor } from './servidor.mjs';
 import { enciende, llano, pregunta } from './testarudo.mjs';
 
@@ -116,7 +117,7 @@ export async function tribunal(carpeta, { puerto = PUERTO, guarda = join(AQUI, '
     listo = prepara().catch((e) => { fallo = e.message; avisa(`No he podido preparar más preguntas: ${e.message}`); }).finally(() => { preparando = false; });
   };
   empieza();
-  const web = await readFile(join(AQUI, 'tribunal.html'));
+  const web = viste(await readFile(join(AQUI, 'tribunal.html'), 'utf8'));
   const s = servidor(async (q, r) => {
     const da = (x, n = 200) => r.writeHead(n, { 'content-type': 'application/json' }).end(JSON.stringify(x));
     if (q.headers.host !== `127.0.0.1:${s.address().port}` || (q.headers.origin && q.headers.origin !== `http://${q.headers.host}`)) return r.writeHead(403).end(); // solo esta página, no otra que esté abierta en el navegador
@@ -148,5 +149,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   await enciende();
   const { url } = await tribunal(carpeta);
   console.log(`\n${url}\nPara acabar, cierra esta ventana.\n`);
-  spawn('explorer.exe', [url]);
+  abreFuera(url);
 }
