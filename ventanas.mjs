@@ -99,7 +99,7 @@ export async function grabaVentanas({ carpeta, ajenos = [], frasea, cambia = () 
   const pinta = () => { v.manda('dichos', { lista: [...obra.escenas.flatMap((e) => e.pasos.map((p) => frasea(p.paso))), ...(pendiente ? [frasea(pendiente.x)] : [])], pausado: g.pausado }); cambia(g); };
   /** Cada ventana, con la última foto que se le ha hecho. */
   const hoja = (m) => { const h = hojas.get(m.ventana) ?? hojas.set(m.ventana, {}).get(m.ventana), f = { data: readFileSync(m.foto), mide: m.mide }; rutas.set(f.data, m.foto); h.antesDe = h.ultima = () => f; return h; };
-  const apunta = (x) => { const { momento: m } = x; if (m.programa && !programas.includes(m.programa)) programas.push(m.programa); obra.apunta(hoja(m), x, { ...m, titulo: m.titulo, tapa: [] }); };
+  const apunta = (x) => { const { momento: m } = x; if (m.programa && !programas.includes(m.programa)) programas.push(m.programa); obra.apunta(hoja(m), x, { ...m, tapa: [] }); };
   const suelta = () => { const p = pendiente; pendiente = undefined; if (p) apunta(p.x); };
   function paso(x) {
     if (x.accion === 'escribe') {

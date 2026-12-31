@@ -6,13 +6,13 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { codigo, nombreDe } from './codigo.mjs';
+import { frase, objeto } from './doble.mjs';
 import { enunciado } from './examina.mjs';
 import { pagina, seguro } from './informe.mjs';
 import { enciende, pregunta } from './testarudo.mjs';
 import { leeTodo } from './tribunal.mjs';
 
 const AQUI = dirname(fileURLToPath(import.meta.url)), CUANTOS = 5, RONDAS = 4;
-const frase = (description) => ({ type: 'string', description }), objeto = (properties) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
 const n = (x) => x.toLocaleString('es-ES', { maximumFractionDigits: 2 });
 
 const PROFESOR = (nombre, texto) => `Eres profesor de Desarrollo de Aplicaciones Multiplataforma. En tus exámenes prácticos cada alumno añade cosas nuevas a su propio proyecto. Este es el código del proyecto de un alumno, «${nombre}»:\n\n${texto}`;
