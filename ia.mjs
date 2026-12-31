@@ -9,7 +9,7 @@ import { homedir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import { MIO } from './ajustes.mjs';
+import { lanza, MIO } from './ajustes.mjs';
 import { deCasa, esDireccion } from './direcciones.mjs';
 import { di, IDIOMA } from './idioma.mjs';
 
@@ -273,7 +273,7 @@ if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[
     const ia = await buscaIA({ ...(quiere && { modelo: quiere }) }); if (!ia) { console.log(NO_HAY()); process.exit(1); }
     if (quiere) { prefiere(ia.modelo, ia.url, undefined, ia.nube); console.log(di`A partir de ahora se usa ${ia.modelo}.`); }
     console.log(di`Probando ${ia.modelo} (${ia.nombre})…`);
-    const { lanza } = await import('./ajustes.mjs'), n = await lanza(); let foto; try { const p = await n.newPage({ viewport: { width: 640, height: 360 } }); await p.setContent('<body style="margin:0;display:grid;place-items:center;height:360px;font:700 60px sans-serif">472</body>'); foto = await p.screenshot(); } finally { await n.close(); }
+    const n = await lanza(); let foto; try { const p = await n.newPage({ viewport: { width: 640, height: 360 } }); await p.setContent('<body style="margin:0;display:grid;place-items:center;height:360px;font:700 60px sans-serif">472</body>'); foto = await p.screenshot(); } finally { await n.close(); }
     const e = await examina(ia, { foto });
     console.log([e.manos ? di`✔ Sabe usar las herramientas${e.escrito ? di`, aunque a su manera` : ''}.` : di`✘ No usa bien las herramientas: prueba con otro modelo.`, e.ojos ? di`✔ Ve las fotos.` : di`· No ve las fotos: probará por lo que ponga en la pantalla.`, di`· Ha tardado ${(e.tarda / 1000).toLocaleString(IDIOMA, { maximumFractionDigits: 1 })} segundos en contestar${e.tarda > 60000 ? di`: una prueba entera puede llevar horas` : ''}.`, ia.memoria < 12000 && di`· Recuerda poca conversación (${ia.memoria}). Si puedes, súbesela a 16000 en ${ia.nombre}.`, !ia.casa && di`· Ojo: no está en tu ordenador. Lo que se vea en la web que pruebes se le manda a ${fueraDe(ia)}.`].filter(Boolean).join('\n'));
     process.exit(e.manos ? 0 : 1);

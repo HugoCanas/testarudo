@@ -12,7 +12,7 @@ import { actualiza, hayOtra } from './actualiza.mjs';
 import { abreFuera, AJUSTES, aparte, mata, MIO, SUYO, tira } from './ajustes.mjs';
 import { notifica, olvidalo, pasada, pendientes } from './avisame.mjs';
 import { DATOS, guardaDatos, misDatos, olvida, recordadas, traeLoViejo } from './cuentas.mjs';
-import { deCasa, direccionDe } from './direcciones.mjs';
+import { direccionDe } from './direcciones.mjs';
 import { lee as leeAviso } from './fallo.mjs';
 import { conTexto, estropeada, haz, parametros, pasosDe, queHaria } from './haz.mjs';
 import { apuntaFotos, buscaIA, dejaFoto, elegida, elige, fotosFuera, fueraDe, lasQueHay, prefiere, PREGUNTA_FOTO, SIN_VER, turno } from './ia.mjs';

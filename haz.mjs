@@ -21,7 +21,7 @@ import { DE_ELLA, pasosDe } from './paradas.mjs';
 import { arregla, controles, loHecho, remedio, saca } from './remienda.mjs';
 import { anda, guiasDe, halla, misGuias, pausa, sitioDe } from './repite.mjs';
 
-export { arregla, DE_ELLA, pasosDe };
+export { DE_ELLA, pasosDe };
 
 const OTRA_VEZ = /repi|confirm|again|otra vez|verif/i, DE_AVISO = /cookie|acept|rechaz|consent|de acuerdo|entendid|agree|accept|reject|deny|decline|got it|allow|permit|cerrar|close|m[aá]s tarde|ahora no|not now|later|necesarias|necessary/i, FECHA = /^\d{4}-\d\d-\d\d$/;
 const liso = (t) => String(t ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\d]+/gu, ' ').trim(), corta = (t, n = 80) => (t.length > n ? `${t.slice(0, n).trimEnd()}…` : t);
@@ -204,7 +204,7 @@ export async function haz(carpeta, valores = {}, mas = {}) {
       if (k < 0) throw Object.assign(new Error(di`no está «${v}»`), { x: q.x, hay: [...new Set(hay.filter((x) => !x.no).map((x) => x.dice))] });
       const es = hay[k].dice; elegido.set(q.x.clave, es); diceSe(i, elige ? { ...paso, texto: es } : { ...paso, en: `${/^[a-z]+ /.exec(paso.en)?.[0] ?? ''}"${es}"`, letrero: undefined });
       if (elige) return { ...paso, texto: es }; if (radio) return { ...paso, en: `radio "${es}"`, sel: undefined };
-      const { nombres, ...entre } = paso.entre, n = (await marco(paso).evaluate(LISTA, { ...entre })).findIndex((x) => x.dice === es); await marco(paso).evaluate(LISTA, { ...entre, elige: n }); return { ...paso, en: '', letrero: undefined, sel: '[data-testarudo-elige]' };
+      const { nombres, ...entre } = paso.entre, n = (await marco(paso).evaluate(LISTA, entre)).findIndex((x) => x.dice === es); await marco(paso).evaluate(LISTA, { ...entre, elige: n }); return { ...paso, en: '', letrero: undefined, sel: '[data-testarudo-elige]' };
     }
     async function antes(pagina, i) {
       p = pagina; actual = i; tarde = false;
@@ -330,7 +330,7 @@ ${entrar.hasta >= 0 ? `\n${di`Entra con la cuenta de la persona: la primera vez 
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const args = process.argv.slice(2), ops = Object.fromEntries(args.filter((x) => x.startsWith('--')).map((x) => { const [, k, v] = /^--([^=]+)(?:=(.*))?$/s.exec(x) ?? [, x, true]; return [k.replace(/-/g, '_'), v ?? true]; })), quiere = args.filter((x) => !x.startsWith('--')).join(' '), { si, ventana, habilidad: aHabilidad, donde, idioma, json, con, ...valores } = ops;
-  const consola = json ? undefined : process.stdin.isTTY && process.stdout.isTTY ? createInterface({ input: process.stdin, output: process.stdout }) : undefined, dice = json ? () => {} : console.log, tapado = (x) => (consola || !x.tapado ? x.valor : `[${x.tapado}]`), tapa = (t = '') => (consola ? t : r.tapa?.(t) ?? t); let r; // sin nadie delante, quien lo lee es otro programa o una IA: lo guardado de la persona no se le enseña
+  const consola = !json && process.stdin.isTTY && process.stdout.isTTY ? createInterface({ input: process.stdin, output: process.stdout }) : undefined, dice = json ? () => {} : console.log, tapado = (x) => (consola || !x.tapado ? x.valor : `[${x.tapado}]`), tapa = (t = '') => (consola ? t : r.tapa?.(t) ?? t); let r; // sin nadie delante, quien lo lee es otro programa o una IA: lo guardado de la persona no se le enseña
   try {
     const l = sabe();
     if (!quiere) {
@@ -346,7 +346,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     if (consola) for (const x of parametros(g).filter((q) => !q.entra && q.vale === undefined && !(q.clave in valores) && !(q.dato && misDatos()[q.dato]))) valores[x.clave] = (await consola.question(`${x.dice}: `)).trim();
     r = await haz(carpeta, valores, { ventana: !!ventana, donde: donde || undefined, datos: process.env, ia: buscaIA, avisa: (x) => dice(`   ${x}`) });
     for (;;) {
-      if (['pregunta', 'elige', 'mal'].includes(r.estado) || r.estado === 'falta') dice(`\n${tapa(r.dice)}${r.ruta ? `\n${di`La foto`}: ${r.ruta}` : ''}`);
+      if (['pregunta', 'elige', 'mal', 'falta'].includes(r.estado)) dice(`\n${tapa(r.dice)}${r.ruta ? `\n${di`La foto`}: ${r.ruta}` : ''}`);
       if (r.estado === 'pregunta') {
         dice(r.pide.map((x) => `   ${x.nombre}: ${tapado(x)}`).join('\n')); const vale = si || (consola && /^(s|y)/i.test(liso(await consola.question(`\n${di`¿Lo hago? [s/N]`} `))));
         if (!vale) { if (consola) await r.deja(); else await r.cierra(); /* la foto se queda, para que se la enseñen */ dice(consola ? di`No lo he hecho.` : di`No lo he hecho. Para hacerlo de verdad, repite lo mismo con --si`); process.exitCode = 2; break; }

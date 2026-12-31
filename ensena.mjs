@@ -4,6 +4,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { setTimeout as pausa } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { abreFuera, aparte, carpetaNueva, guardaEn, hoy, lanza, tira } from './ajustes.mjs';
 import { conCambios, dondePara, escenario, redacta as deEscenas } from './escenas.mjs';
@@ -17,7 +18,6 @@ import { OYE } from './oye.mjs';
 import { ES_WINDOWS, grabaVentanas } from './ventanas.mjs';
 import { direccionDe, esDireccion } from './vistazo.mjs';
 
-const pausa = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
 export const { TUYO, frasea } = fraseador(di);
 export { dondePara };
 /** Los que cuentan visitas no son la web haciendo algo: que manden un aviso con cada clic no quiere decir que ese clic envíe nada. */
