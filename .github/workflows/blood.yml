@@ -8,6 +8,8 @@ on:
       - '.github/workflows/blood.yml'
       - 'aduana.mjs'
       - 'fallo.mjs'
+      - 'halla.mjs'
+      - 'pide.mjs'
       - 'package-lock.json'
       - 'actualiza.mjs' # de aquí sale qué archivos le faltan a una copia
       - 'ajustes.mjs'
@@ -88,7 +90,7 @@ jobs:
         working-directory: blood
       - run: blood test
         working-directory: blood
-      - name: Compilar los siete programas
+      - name: Compilar los ocho programas
         working-directory: blood
         run: |
           blood build -o salida/testarudo-blood
@@ -98,6 +100,7 @@ jobs:
           blood build testarudo.testigo.main -o salida/testigo
           blood build testarudo.busca.main -o salida/busca
           blood build testarudo.navegador.main -o salida/navegador
+          blood build testarudo.pregunta.main -o salida/pregunta
       - run: node blood/iguales.mjs --casos=2500
       - run: node blood/servicio.mjs # el servidor de este ordenador, hablando de verdad con los dos
       - run: node blood/servicio-ia.mjs
@@ -111,6 +114,10 @@ jobs:
         timeout-minutes: 5
         env:
           CHROME_PATH: /usr/bin/google-chrome
+      - run: node blood/halla/prueba.mjs # «pregunta» entero, contra servidores de mentira
+        timeout-minutes: 5
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
       - name: Lo que se hace solo está recién hecho
         run: |
           node blood/tablas.mjs
@@ -119,6 +126,7 @@ jobs:
           node blood/hoja/piezas.mjs
           node blood/mefio/piezas.mjs
           node blood/cautela/piezas.mjs
+          node blood/halla/piezas.mjs
           git diff --exit-code -- blood
   windows:
     # Blood dice que en Windows todavía es un experimento: si esto falla, se ve, pero no tira lo demás
@@ -151,12 +159,12 @@ jobs:
         working-directory: blood
       - run: blood check --frozen
         working-directory: blood
-      - name: Compilar los siete programas
+      - name: Compilar los ocho programas
         working-directory: blood
         run: |
           New-Item -ItemType Directory -Force salida | Out-Null
           $mal = @()
-          foreach ($x in @(@('testarudo.main', 'testarudo-blood'), @('testarudo.servicio.main', 'servicio-blood'), @('testarudo.ia.main', 'ia-blood'), @('testarudo.maletin.main', 'mcp-blood'), @('testarudo.testigo.main', 'testigo'), @('testarudo.busca.main', 'busca'), @('testarudo.navegador.main', 'navegador'))) {
+          foreach ($x in @(@('testarudo.main', 'testarudo-blood'), @('testarudo.servicio.main', 'servicio-blood'), @('testarudo.ia.main', 'ia-blood'), @('testarudo.maletin.main', 'mcp-blood'), @('testarudo.testigo.main', 'testigo'), @('testarudo.busca.main', 'busca'), @('testarudo.navegador.main', 'navegador'), @('testarudo.pregunta.main', 'pregunta'))) {
             blood build $x[0] -o "salida/$($x[1]).exe"
             if ($LASTEXITCODE -ne 0) { $mal += $x[1] }
           }

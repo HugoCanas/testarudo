@@ -104,7 +104,7 @@ priv fn estado_de(p: u64) -> u64 needs { testarudo.navegador.Navegador } fails {
 
 /// Lo que se ve, para saber si pide comprobar que hay una persona: el principio y si hay algún recuadro de esos a la vista.
 priv fn pide_persona(m: Marcha, p: u64) -> bool needs { testarudo.navegador.Navegador } fails { testarudo.js.Fallo } {
-    let visto = testarudo.js.corta(evalua_texto(p, r"`$${document.title}\n$${document.body?.innerText ?? ''}`.slice(0, 1500)")?, 0, 1500)
+    let visto = testarudo.js.corta(evalua_texto(p, r"`${document.title}\n${document.body?.innerText ?? ''}`.slice(0, 1500)")?, 0, 1500)
     if testarudo.js.largo(visto) >= 900 { return false }
     if testarudo.js.regla(ROBOT, ROBOT_BANDERAS).prueba(visto) { return true }
     let a_la_vista = "[...document.querySelectorAll(${std.json.encode<str>(PIDE_PERSONA)})].some((e) => { const c = e.getBoundingClientRect(); return c.width > 0 && c.height > 0 && getComputedStyle(e).visibility !== 'hidden'; })"

@@ -1,0 +1,37 @@
+/// Lo de pregunta/ que se compara con pide.mjs. Entero, con un navegador y servidores de mentira, en ../halla/prueba.mjs.
+namespace testarudo.registro
+
+priv fn de_t(x: std.json.Value, k: str) -> str { testarudo.datos.texto_de(x, k) ?? "" }
+
+priv fn un_hallado(v: std.json.Value) -> testarudo.halla.Hallado {
+    testarudo.halla.Hallado {
+        citas: [testarudo.halla.Cita { n: testarudo.datos.entero_de(c, "n").to_u64(), texto: de_t(c, "texto"), titulo: de_t(c, "titulo"), url: de_t(c, "url"), sitio: de_t(c, "sitio") }
+            for c in testarudo.datos.lista_de(v, "citas")],
+        precios: [testarudo.halla.Precio { nombre: de_t(x, "nombre"), precio: testarudo.datos.numero_de(x, "precio") ?? 0.0, moneda: de_t(x, "moneda"), url: de_t(x, "url"), sitio: de_t(x, "sitio") }
+            for x in testarudo.datos.lista_de(v, "precios")],
+        fuentes: [testarudo.halla.Fuente { n: testarudo.datos.entero_de(f, "n").to_u64(), titulo: de_t(f, "titulo"), url: de_t(f, "url"), sitio: de_t(f, "sitio") }
+            for f in testarudo.datos.lista_de(v, "fuentes")],
+        fallos: testarudo.datos.textos_de(testarudo.datos.copia_de(v, "fallos")),
+        buscar: de_t(v, "buscar"),
+    }
+}
+
+fn de_pregunta(f: str, a: std.json.Value) -> Option<std.json.Value>
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    let habla = testarudo.idioma.habla("es")
+    match f {
+        "pregunta.cifra" => .Some(testarudo.js.de_texto(testarudo.pregunta.cifra(false, (dato_en(a, 0).as_f64() ?? 0.0), testarudo.js.texto_en(a, 1)?))),
+        "pregunta.preciosEn" => .Some(testarudo.js.de_lista([testarudo.js.de_decimal(x) for x in testarudo.pregunta.precios_en(testarudo.js.texto_en(a, 0)?)])),
+        "pregunta.sinInventadas" => {
+            let hay = [(x.as_f64() ?? 0.0).to_u64() for x in testarudo.datos.en_lista(dato_en(a, 1))]
+            .Some(testarudo.js.de_texto(testarudo.pregunta.sin_inventadas(testarudo.js.texto_en(a, 0)?, hay)))
+        },
+        "pregunta.enTexto" => .Some(testarudo.js.de_texto(testarudo.pregunta.en_texto(habla, un_hallado(dato_en(a, 0)), testarudo.datos.es_cierto(dato_en(a, 1))))),
+        "pregunta.encargo" => {
+            let fecha = testarudo.pregunta.fecha_larga(false, (dato_en(a, 2).as_f64() ?? 0.0).to_u64())
+            let (sistema, suyo) = testarudo.pregunta.encargo(habla, testarudo.js.texto_en(a, 0)?, un_hallado(dato_en(a, 1)), fecha)
+            .Some(testarudo.js.de_textos([sistema, suyo]))
+        },
+        _ => .None,
+    }
+}

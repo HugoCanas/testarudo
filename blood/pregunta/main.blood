@@ -87,7 +87,7 @@ layer EnPantalla(move consola: std.sync.Shared<std.sync.Mutex<Consola>>, habla: 
         let t: str = if fase == "escribe" {
             let t = sin_inventadas(texto, hay)
             // La última palabra puede ir a medias, y con ella un precio
-            let sin = testarudo.js.regla(r"\S*$$", "").cambia_todo(t, "")
+            let sin = testarudo.js.regla(r"\S*$", "").cambia_todo(t, "")
             if es_ajeno(sin, vale) { "" } else { t }
         } else {
             ""

@@ -22,7 +22,7 @@ pub fn cifra(ingles: bool, precio: f64, moneda: str) -> str {
     "$miles,$resto\u{a0}$signo"
 }
 
-const PRECIO: str = r"(?:[€$$£]\s?)?\d+(?:[.,\u00a0\u202f]\d{3})*(?:[.,]\d{1,2})?\s?(?:€|EUR\b|euros?\b|US\$$|\$$|£)|[€$$£]\s?\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?"
+const PRECIO: str = r"(?:[€$£]\s?)?\d+(?:[.,\u00a0\u202f]\d{3})*(?:[.,]\d{1,2})?\s?(?:€|EUR\b|euros?\b|US\$|\$|£)|[€$£]\s?\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?"
 
 /// Los precios que se nombran en un texto, en céntimos: «1.299,90 €» es 129990.
 pub fn precios_en(t: str) -> Vec<f64> {

@@ -45,4 +45,4 @@ Inventario de los `.mjs` de la raíz que no estaban pasados. Lo ya pasado está 
 | `vistazo.mjs` | `aQuien`, `compara`, `resumen` | Navegador |
 | `motor.mjs` | Casi nada: ejecuta JavaScript (`node:vm`) | |
 | `extension.mjs` | Nada suelto | Copia código JavaScript al navegador |
-| `casa.mjs`, `ia.mjs`, `pide.mjs`, `halla.mjs` | Los llevan otros | |
+| `casa.mjs`, `ia.mjs`, `pide.mjs` | Los llevan otros | |

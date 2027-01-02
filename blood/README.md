@@ -8,7 +8,7 @@
 - En Windows está a medias, y Testarudo se usa sobre todo en Windows.
 - Para compilarlo hace falta tener Clang instalado, y Testarudo quiere funcionar con lo que ya tienes.
 
-Tampoco hay en Blood un Playwright. Para eso está `navegador/`, que habla él solo con Chrome o Edge; los módulos que manejan el navegador todavía no lo usan.
+Tampoco hay en Blood un Playwright. Para eso está `navegador/`, que habla él solo con Chrome o Edge; de los módulos, de momento lo usa `halla/`.
 
 ## Mirar un mensaje raro sin Internet
 
@@ -31,6 +31,7 @@ Hace falta Clang 16 o más nuevo, Node y [Blood 0.0.26](https://github.com/anoma
 | `testarudo-blood` | `me-fio`, `qr` y las comparaciones | `blood build -o salida/testarudo-blood` | 3,8 MB |
 | `servicio-blood` | la puerta y una parte de la página de casa, en `127.0.0.1` | `blood build testarudo.servicio.main -o salida/servicio-blood` | 3 MB |
 | `ia-blood` | dice qué IA hay en marcha en este ordenador | `blood build testarudo.ia.main -o salida/ia-blood` | 2,6 MB |
+| `pregunta` | contesta lo que se sabe leyendo Internet: `pregunta "¿cuánto cuestan 32 GB de RAM?"` enseña lo hallado enseguida y, si hay una IA en el ordenador, su respuesta según la escribe. Con Ctrl+C se corta. Usa un Chrome o Edge | `blood build testarudo.pregunta.main -o salida/pregunta` | 2,3 MB |
 | `mcp-blood` | Testarudo dentro de una IA, con dos herramientas: `avisa` y `rutina` | `blood build testarudo.maletin.main -o salida/mcp-blood` | 2,1 MB |
 | `testigo` | apunta lo que una IA hace con sus herramientas y te pregunta antes de borrar, enviar o comprar. No sale del JavaScript: es nuevo ([cómo se usa](testigo/README.md)) | `blood build testarudo.testigo.main -o salida/testigo` | 2 MB |
 | `busca` | encuentra lo que dicen tus documentos, con la frase exacta y sin Internet; también se le puede dar a una IA. No sale del JavaScript: es nuevo ([cómo se usa](busca/README.md)) | `blood build testarudo.busca.main -o salida/busca` | 3,9 MB |
@@ -48,11 +49,12 @@ node servicio.mjs                        # el servidor, preguntando lo mismo a l
 node servicio-ia.mjs                     # hablar con una IA, que es de mentira
 node servicio-mcp.mjs                    # las herramientas para otras IA
 node --test navegador/prueba.mjs         # el navegador, con el Chrome o Edge que haya (o CHROME_PATH)
+node halla/prueba.mjs                    # `pregunta` entero, con Wikipedia, buscador, tiendas e IA de mentira
 ```
 
 `iguales.mjs` les hace las mismas preguntas al JavaScript de verdad y al programa de Blood, y compara las respuestas letra por letra. Los casos son textos raros elegidos a mano y miles inventados. Con otra `--semilla=` salen otros.
 
-Algunos archivos los escribe un programa a partir del JavaScript: si cambian las frases o el aspecto de una página, se vuelven a hacer con `node idioma/ingles.mjs`, `node hoja/piezas.mjs`, `node mefio/piezas.mjs` y `node cautela/piezas.mjs`.
+Algunos archivos los escribe un programa a partir del JavaScript: si cambian las frases o el aspecto de una página, se vuelven a hacer con `node idioma/ingles.mjs`, `node hoja/piezas.mjs`, `node halla/piezas.mjs`, `node mefio/piezas.mjs` y `node cautela/piezas.mjs`.
 
 ## Qué está pasado
 
@@ -77,8 +79,9 @@ Algunos archivos los escribe un programa a partir del JavaScript: si cambian las
 | `formularios.mjs` | `formularios/` | Cuáles se prueban y qué se cuenta de ellos | Rellenarlos y enviarlos: es el navegador |
 | `frases.mjs` | `frases/` | Entero | |
 | `haz.mjs` | `haz/`, `maletin/parecida.blood`, `maletin/estropeadas.blood` | Qué se puede cambiar al repetir una guía, las fechas y tapar lo de la persona. `cual`: saber cuál se pide con otras palabras. Y qué guías están estropeadas | Lo demás maneja el navegador |
+| `halla.mjs` | `halla/` | Entero: buscar en Wikipedia y en el buscador, leer cinco páginas a la vez, los trozos que contestan y los precios | La aduana: en su lugar, el navegador pregunta antes de cada cosa que pide (`navegador/guarda.blood`), pero no se queda fijada la dirección a la que se ha mirado. Wikipedia se pide también con el navegador |
 | `hoja.mjs` | `hoja/` | La página de una guía entera | El programa que lleva dentro se copia tal cual: lo ejecuta el navegador |
-| `ia.mjs` | `ia/` | Encontrar las IA de este ordenador, hablar con ellas, entender lo que contestan, llevar un encargo entero (`encarga`) distinguir las que Ollama enseña como tuyas pero contestan desde Internet, y apuntar si se les pueden mandar fotos. Mientras no se diga que sí, no les llega ninguna; preguntarlo no lo hace todavía ningún programa de Blood | Las IA de fuera: van cifradas, y esa parte de Blood no la ha revisado nadie de fuera. `examina` y elegir una para siempre: faltan |
+| `ia.mjs` | `ia/` | Encontrar las IA de este ordenador, hablar con ellas recibiendo la respuesta según la escriben y sin esperar minutos a una que se ha parado, entender lo que contestan, llevar un encargo entero (`encarga`) distinguir las que Ollama enseña como tuyas pero contestan desde Internet, y apuntar si se les pueden mandar fotos. Mientras no se diga que sí, no les llega ninguna; preguntarlo no lo hace todavía ningún programa de Blood | Las IA de fuera: van cifradas, y esa parte de Blood no la ha revisado nadie de fuera. `examina` y elegir una para siempre: faltan |
 | `informe.mjs` | `mefio/informe.blood` | Solo lo que usa ¿Me fío? | Los informes de las pruebas largas: no se ha hecho |
 | `juzga.mjs` | `juzga/`, `paraia/`, `codigo/` | Entero | |
 | `mcp.mjs` | `maletin/` | Hablar con la IA, leer las guías, decir cuáles están estropeadas, `rutina`, y ver y quitar en `avisa` | Las demás herramientas: usan el navegador o Windows |
@@ -87,6 +90,7 @@ Algunos archivos los escribe un programa a partir del JavaScript: si cambian las
 | `pantalla.mjs` | `pantalla/` | Entero | |
 | `paradas.mjs` | `paradas/` | Entero | |
 | `paraia.mjs` | `paraia/` | Cómo ve una web una IA | `ofrecidas` y `queOfrece`: se ejecutan dentro de la página |
+| `pide.mjs` | `pregunta/` | El camino rápido de lo que se pregunta: lo hallado, el encargo a la IA, su respuesta según la escribe y los precios que no estaban, que no se enseñan | La conversación entera, con herramientas, rutinas y fotos |
 | `planos.mjs` | `planos/` | Entero | |
 | `prueba.mjs` | `prueba/` | La prueba de Playwright que se hace con unos pasos | `pasa`, que lanza Playwright |
 | `qr.mjs` | `qr/` | Entero | |
