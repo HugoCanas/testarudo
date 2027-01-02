@@ -30,14 +30,15 @@ export const DICHO = (di) => ({
   ejemplo: (r) => di`se envía a una dirección de ejemplo, sin cambiar: ${corta(r.a.replace(/^https?:\/\//, ''), 90)}`, noexiste: (r) => di`se envía a ${new URL(r.a).pathname}, que no existe`,
 });
 
+const deArriba = (q) => { try { return !q.frame().parentFrame(); } catch { return true; } }; // no lo es la de un recuadro; la de una pestaña que se está abriendo aún no tiene página
 const MIRONES = /\/_vercel\/|plausible|umami|matomo|posthog|sentry|\/cdn-cgi\/|\/collect\b|\/rum\b/i; // los que cuentan visitas no son a quien se le escribe
-/** Rellena ese formulario de una página recién abierta, lo envía y dice qué ha pasado. Desde que se empieza a escribir no sale nada del navegador: se apunta a dónde iba y se para. `cuenta` dice si esa dirección es de las que siguen a la gente. */
-export async function envia(contexto, url, f, { cuenta = () => false, estatica, espera = 5000 } = {}) {
-  const p = await contexto.newPage(), sale = [], errores = []; let cerrado = false, avisos = '', consola;
+/** Rellena ese formulario de una página recién abierta, lo envía y dice qué ha pasado. Desde que se empieza a escribir no sale nada del navegador: se apunta a dónde iba y se para. `nuevo` da un contexto solo para esto, que se cierra al acabar: lo que se pone en una página no vale para la primera petición de las pestañas que abra, y un formulario con target="_blank" se enviaba de verdad. `cuenta` dice si esa dirección es de las que siguen a la gente. */
+export async function envia(nuevo, url, f, { cuenta = () => false, estatica, espera = 5000 } = {}) {
+  const contexto = await nuevo(), sale = [], errores = []; let cerrado = false, avisos = '', consola;
   try {
-    await p.route('**/*', (r) => { const q = r.request(), u = q.url(); if (!cerrado || !/^https?:/.test(u)) return r.continue(); if (!MIRONES.test(u) && !cuenta(u)) sale.push({ u, metodo: q.method(), va: q.isNavigationRequest() && !q.frame().parentFrame(), lleva: q.postData() ?? '' }); return r.abort('aborted'); });
-    await p.routeWebSocket?.(/./, (w) => { const s = w.connectToServer(); w.onMessage((m) => (cerrado ? sale.push({ u: w.url(), metodo: 'WS' }) : s.send(m))); });
-    p.on('console', (m) => { if (cerrado && /prueba@example\.com|Esto es una prueba/.test(m.text())) consola = true; });
+    await contexto.route('**/*', (r) => { const q = r.request(), u = q.url(); if (!cerrado || !/^https?:/.test(u)) return r.continue(); if (!MIRONES.test(u) && !cuenta(u)) sale.push({ u, metodo: q.method(), va: q.isNavigationRequest() && deArriba(q), lleva: q.postData() ?? '' }); return r.abort('aborted'); });
+    await contexto.routeWebSocket?.(/./, (w) => { const s = w.connectToServer(); w.onMessage((m) => (cerrado ? sale.push({ u: w.url(), metodo: 'WS' }) : s.send(m))); });
+    const p = await contexto.newPage(); p.on('console', (m) => { if (cerrado && /prueba@example\.com|Esto es una prueba/.test(m.text())) consola = true; });
     p.on('dialog', (d) => { avisos += ` ${d.message()}`; d.accept().catch(() => {}); }); p.on('popup', (o) => { sale.push({ u: o.url(), metodo: 'VENTANA' }); o.close().catch(() => {}); });
     await p.addInitScript(() => { let n = 0; for (const [de, l] of [[Storage.prototype, ['setItem']], [IDBObjectStore.prototype, ['add', 'put']]]) for (const k of l) { const suya = de[k]; de[k] = function (...a) { n++; return suya.apply(this, a); }; } window.vistazoGuarda = () => n; });
     await p.goto(url, { waitUntil: 'load', timeout: 20000 }); await p.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
@@ -63,5 +64,5 @@ export async function envia(contexto, url, f, { cuenta = () => false, estatica, 
       if (distinta(sinPulsar, await foto()) < 0.004) return { que: 'nada', consola };
     }
     return { que: 'cambia', dice: corta(dice, 120), guardado };
-  } finally { await p.close().catch(() => {}); }
+  } finally { await contexto.close().catch(() => {}); }
 }
