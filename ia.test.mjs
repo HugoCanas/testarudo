@@ -101,3 +101,56 @@ it('si esa dirección manda a otra, no se le sigue: el permiso no era para ella'
   const era = globalThis.fetch, van = []; globalThis.fetch = async (u, x) => { van.push([u, x.redirect]); return new Response('', { status: 307, headers: { location: 'https://otra.example/v1' } }); };
   try { await assert.rejects(turno({ url: 'https://una.example/v1', nombre: 'una', modelo: 'm' }, [{ role: 'user', content: 'Hola' }]), /lleva a otra, https:\/\/otra\.example\/v1, y ahí no mando nada/); assert.deepEqual(van, [['https://una.example/v1/chat/completions', 'manual']]); } finally { globalThis.fetch = era; }
 });
+
+/** Una IA de mentira que contesta a trozos: `contesta` escribe en la respuesta como quiera. */
+async function aTrozos(contesta, t) {
+  const pedido = [], s = createServer(async (q, r) => { let x = ''; for await (const y of q) x += y; pedido.push(JSON.parse(x)); contesta(r, pedido.length); });
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => { s.close(); s.closeAllConnections(); });
+  return { pedido, ia: { url: `http://127.0.0.1:${s.address().port}/v1`, nombre: 'De mentira', modelo: 'x', casa: true, memoria: 8000 } };
+}
+const sse = (r, ...l) => { if (!r.headersSent) r.writeHead(200, { 'content-type': 'text/event-stream' }); for (const x of l) r.write(`data: ${typeof x === 'string' ? x : JSON.stringify(x)}\n\n`); };
+const da = (delta, finish_reason = null) => ({ choices: [{ delta, finish_reason }] });
+const HOLA = [{ role: 'user', content: 'hola' }], SUMA = [{ name: 'suma', description: 'suma', inputSchema: { type: 'object', properties: { a: { type: 'integer' }, b: { type: 'integer' } } } }];
+const pausa = () => new Promise((ok) => { setTimeout(ok, 10); });
+
+it('recibe la respuesta según se escribe, aunque llegue partida a mitad de una letra o de una línea', async (t) => {
+  const { ia, pedido } = await aTrozos(async (r) => {
+    const todo = Buffer.from([{ ...da({ content: null }), prompt_progress: { total: 10, processed: 5 } }, da({ reasoning_content: 'mmm' }), da({ content: '<think>a ver</think>Canción ' }), da({ content: 'ñ' }, 'stop'), { choices: [], usage: { prompt_tokens: 10, completion_tokens: 3 }, timings: { prompt_ms: 7, predicted_ms: 9 } }, '[DONE]'].map((x) => `data: ${typeof x === 'string' ? x : JSON.stringify(x)}\r\n\r\n`).join(''));
+    r.writeHead(200, { 'content-type': 'text/event-stream' }); const corte = todo.indexOf(Buffer.from('ó')) + 1;
+    for (const x of [todo.subarray(0, 20), todo.subarray(20, corte), todo.subarray(corte)]) { r.write(x); await pausa(); }
+    // no se cierra: con [DONE] ya está todo
+  }, t);
+  const pasos = [], r = await turno(ia, HOLA, { alPaso: (p) => pasos.push(p) });
+  assert.equal(r.dice, 'Canción ñ'); assert.deepEqual(r.cuenta, { leido: 10, recordado: 0, escrito: 3, leyendo: 7, escribiendo: 9 });
+  assert.deepEqual(pasos.map((p) => [p.fase, p.parte, p.texto]), [['lee', 0.5, ''], ['piensa', undefined, ''], ['escribe', undefined, 'Canción'], ['escribe', undefined, 'Canción ñ']]);
+  const [p] = pedido; assert.deepEqual([p.stream, p.stream_options, p.return_progress], [true, { include_usage: true }, true]);
+});
+
+it('junta lo que quiere hacer aunque llegue a trozos, y entiende a Ollama, que manda un JSON por línea', async (t) => {
+  const { ia } = await aTrozos((r) => { sse(r, da({ tool_calls: [{ index: 0, id: 'a1', type: 'function', function: { name: 'suma', arguments: '{"a":' } }] }), da({ tool_calls: [{ index: 0, function: { arguments: '2,"b"' } }] }), da({ tool_calls: [{ index: 1, id: 'a2', function: { name: 'suma', arguments: '{}' } }] }), da({ tool_calls: [{ index: 0, function: { arguments: ':3}' } }] }), da({}, 'tool_calls'), '[DONE]'); r.end(); }, t);
+  assert.deepEqual((await turno(ia, HOLA, { herramientas: SUMA })).llama, [{ id: 'a1', name: 'suma', arguments: { a: 2, b: 3 } }, { id: 'a2', name: 'suma', arguments: {} }]);
+  const o = await aTrozos((r) => { r.writeHead(200, { 'content-type': 'application/x-ndjson' }); for (const x of [{ message: { content: '', thinking: 'mm' }, done: false }, { message: { content: 'Ho' }, done: false }, { message: { content: 'la', tool_calls: [{ function: { name: 'suma', arguments: { a: 1 } } }] }, done: false }, { message: { content: '' }, done: true, done_reason: 'stop', prompt_eval_count: 4, eval_count: 2 }]) r.write(`${JSON.stringify(x)}\n`); r.end(); }, t);
+  const pasos = [], r = await turno({ ...o.ia, ollama: true }, HOLA, { herramientas: SUMA, alPaso: (p) => pasos.push(p.fase) });
+  assert.deepEqual([r.dice, r.llama, r.cuenta.leido, r.cuenta.escrito, pasos], ['Hola', [{ id: 't0', name: 'suma', arguments: { a: 1 } }], 4, 2, ['piensa', 'escribe', 'escribe']]);
+  assert.equal(o.pedido[0].stream, true); assert.equal(o.pedido[0].return_progress, undefined);
+});
+
+it('si no sabe contestar a trozos o se queja de un campo nuevo, se le pide como antes', async (t) => {
+  const { ia, pedido } = await aTrozos((r, n) => { if (n === 1) return r.writeHead(400).end('unknown field return_progress'); if (n === 2) return r.writeHead(500).end('Cannot use tools with stream'); r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: 'vale' } }] })); }, t);
+  assert.equal((await turno(ia, HOLA, { herramientas: SUMA })).dice, 'vale'); assert.deepEqual(ia.quita, ['return_progress', 'stream']); assert.equal(ia.sinManos, undefined); assert.equal(pedido[2].stream, false);
+});
+
+it('no se queda colgada: si calla, si se corta a medias, si está cargando o si la paran, lo dice', async (t) => {
+  const esperas = { conecta: 500, primera: 150, entre: 60, carga: 40, reintenta: 5 }, con = async (contesta) => { const x = await aTrozos(contesta, t); return { ...x.ia, esperas }; };
+  await assert.rejects(turno(await con(() => {}), HOLA), /sin dar señales/);
+  await assert.rejects(turno(await con((r) => sse(r, da({ content: 'ho' }))), HOLA), /parada a media respuesta/);
+  // mientras llegue algo no hay tope: tarda más que las dos esperas juntas
+  assert.equal((await turno(await con(async (r) => { for (let i = 0; i < 12; i++) { sse(r, da({ content: 'a' })); await new Promise((ok) => { setTimeout(ok, 25); }); } sse(r, '[DONE]'); r.end(); }), HOLA)).dice, 'a'.repeat(12));
+  await assert.rejects(turno(await con((r) => { sse(r, da({ content: 'ho' })); setTimeout(() => r.destroy(), 10); }), HOLA), /cortado a medias/);
+  await assert.rejects(turno(await con((r) => { sse(r, da({ content: 'ho' })); r.end('data: {"choi'); }), HOLA), /cortado a medias/);
+  assert.equal((await turno(await con((r, n) => (n < 3 ? r.writeHead(503).end('{"error":{"message":"Loading model"}}') : (sse(r, da({ content: 'ya' }, 'stop')), r.end()))), HOLA)).dice, 'ya');
+  await assert.rejects(turno(await con((r) => r.writeHead(503).end('Loading model')), HOLA), /encendiéndose/);
+  const para = new AbortController(), desde = Date.now();
+  await assert.rejects(turno({ ...(await con((r) => sse(r, da({ content: 'ho' })))), esperas: undefined }, HOLA, { senal: para.signal, alPaso: () => para.abort() }), { name: 'AbortError' });
+  assert.ok(Date.now() - desde < 2000);
+});

@@ -99,7 +99,7 @@ const conGuias = async (nombres, mas = {}) => {
   const suyo = await mkdtemp(join(tmpdir(), 'casa-')), falso = join(suyo, 'falso.mjs'), paso = (accion, en, x) => ({ dicho: en, paso: { accion, en, sel: '', ...x }, caja: null });
   for (const [i, titulo] of nombres.entries()) { const d = join(suyo, 'guias', `g-${i}`); await mkdir(d, { recursive: true }); await writeFile(join(d, 'guia.json'), JSON.stringify({ titulo, hecha: new Date(Date.UTC(2026, 0, 28 - i)).toISOString(), donde: 'http://127.0.0.1:9/', escenas: [{ url: 'http://127.0.0.1:9/', pasos: [paso('escribe', 'textbox "Qué pan"', { texto: 'Hogaza' }), paso('pulsa', 'button "Mirar"')] }], final: {} })); }
   await writeFile(falso, `for (let i = 0; i < 60; i++) { console.log('Mirando la página ' + i); await new Promise((ok) => setTimeout(ok, 500)); }`);
-  return { suyo, c: await casa({ puerto: 0, suyo, ias: async () => [], buscaIa: async () => undefined, trabajos: { mira: () => [falso], repite: () => [falso] }, ...mas }) };
+  return { suyo, c: await casa({ puerto: 0, suyo, ias: async () => [], buscaIa: async () => undefined, quiereSaber: () => undefined, trabajos: { mira: () => [falso], repite: () => [falso] }, ...mas }) };
 };
 const manda = (c, ruta, x) => fetch(c.url + ruta, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(x) }).then(async (r) => ({ estado: r.status, ...(await r.json().catch(() => ({}))) })), espera = async (que, veces = 100) => { for (let i = 0; i < veces; i++) { const x = await que(); if (x) return x; await new Promise((ok) => setTimeout(ok, 50)); } return assert.fail(`no llega: ${que}`); };
 
@@ -375,5 +375,21 @@ it('se cierra desde la propia página: si está haciendo algo pregunta antes, y 
     await p.getByLabel('Lo que necesitas').fill('mi-web.com'); await p.getByRole('button', { name: 'Buscar lo que está roto' }).click(); await p.locator('.marcha .gira').waitFor(); await b.click(); assert.equal(cerrada, 0); assert.match(dichos[0], /se quedará a medias/); assert.equal(await fetch(`${c.url}estado`).then((r) => r.status), 200);
     if (process.env.TESTARUDO_FOTOS) await p.screenshot({ path: join(process.env.TESTARUDO_FOTOS, 'cerrar.png'), fullPage: true });
     si = true; await b.click(); await p.getByText('Testarudo está cerrado').waitFor(); assert.equal(cerrada, 1); assert.equal(c.s.listening, false); assert.ok(c.cola.every((t) => t.h.killed || t.h.exitCode !== null || t.h.signalCode), 'lo que estaba haciendo también se para');
+  } finally { await n.close(); c.cierra(); }
+});
+
+it('lo hallado se ve con sus precios y sus fuentes antes de que conteste la IA, se puede parar, y los números llevan a su fuente', async () => {
+  const precios = [['Kit barato <img src=x onerror=alert(1)>', 64.9, 'https://uno.example/a'], ['Otro kit', 71.5, 'javascript:alert(1)']].map(([nombre, precio, url]) => ({ nombre, precio, moneda: '€', url, sitio: 'uno.example' }));
+  const h = { precios, citas: [{ n: 1, texto: 'Desde 64,90 €', titulo: 'Memorias', url: 'https://uno.example/x', sitio: 'uno.example' }], fuentes: [{ n: 1, titulo: 'Memorias', url: 'https://uno.example/x', sitio: 'uno.example' }], fallos: ['dos.example no deja leer'], buscar: 'https://busca.example/?q=ram' };
+  let contesta; const ia = { nombre: 'Prueba', modelo: 'm', url: 'http://localhost', casa: true, memoria: 16000, trae: () => new Promise((ok) => { contesta = (content) => ok({ estado: 200, texto: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content } }] }) }); }) };
+  const c = await casa({ puerto: 0, suyo: await mkdtemp(join(tmpdir(), 'casa-')), buscaIa: async () => ia, quiereSaber: () => ({ que: 'ram', precio: true }), halla: async () => h }), n = await lanza();
+  try {
+    const p = await n.newPage({ viewport: { width: 360, height: 700 } }), pide = async (t) => { await p.getByLabel('Lo que necesitas').fill(t); await p.getByLabel('Lo que necesitas').press('Enter'); }; await p.goto(c.url);
+    await pide('precio de la ram'); await p.locator('.precios .barato', { hasText: '64,90' }).waitFor(); await p.getByRole('button', { name: 'Parar' }).click(); await p.getByText('Parado.').waitFor(); // la IA no contesta nunca, y aun así se para
+    await p.getByRole('button', { name: 'Empezar otra cosa' }).click(); await p.locator('.turno').waitFor({ state: 'detached' });
+    contesta = undefined; await pide('precio de la ram'); await p.locator('.ahora .rato').waitFor(); while (!contesta) await new Promise((ok) => { setTimeout(ok, 20); }); contesta('Cuesta 64,90 € [1].');
+    await p.locator('.turno a.cita').click(); assert.equal(await p.locator('.fuentes li:target').count(), 1); assert.equal(await p.locator('.fuentes q').isVisible(), false);
+    assert.deepEqual(await p.locator('.hallado a').evaluateAll((l) => l.map((a) => [a.getAttribute('href'), a.rel])), ['https://uno.example/a', 'https://uno.example/x', 'https://busca.example/?q=ram'].map((u) => [u, 'noopener noreferrer'])); assert.equal(await p.locator('.hallado img').count(), 0);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 360));
   } finally { await n.close(); c.cierra(); }
 });

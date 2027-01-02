@@ -47,6 +47,7 @@ Its page opens in your browser.
 | You want… | Type, for example |
 |---|---|
 | To know whether a message or a shop is a scam | Can I trust this message? Your parcel is on hold… |
+| To know something, or the lowest price | How much is 32 GB of RAM? |
 | To hear when something happens on a website | Let me know when shop.com/trainers drops below €50 |
 | Something done every so often * | Every morning at 8 look at my-newspaper.com and give me a summary |
 | Something done in a Windows program * | Open Notepad and write the shopping list |
@@ -127,6 +128,7 @@ In those set up with a file, it's usually like this:
 What you do stays on your computer. Something goes out only in these cases:
 
 - **The websites you ask it to open** get the visit, as if you opened them yourself. Opening the link in a message can tell whoever sent it that someone has opened it.
+- **If you ask something that has to be looked up**, the search words go to DuckDuckGo and Wikipedia, with nothing about you, and the pages found are opened. If one doesn't let programs in, it doesn't insist: it tells you and gives you the link.
 - **In “Can I trust it?”** the official register of addresses is asked how long that website has existed. Only its name is sent.
 - **If you connect your phone**, alerts go through [ntfy](https://ntfy.sh). The name of your channel is the key: don't give it to anyone. You can also use your own server.
 - **If you use it from another AI**, that AI sees what Testarudo tells it.
