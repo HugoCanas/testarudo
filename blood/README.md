@@ -24,9 +24,17 @@ salida/testarudo-blood avisa --mira                                    # mira lo
 
 `me-fio` abre el enlace en un navegador aparte, como móvil y como ordenador, sin dejarle llegar a los aparatos de casa ni bajar nada, y deja el informe con las fotos en `mefio/`. Pregunta a la IA que haya (`--sin-ia`, no). Acaba con un 1 si no hay que fiarse, con un 0 si no lo ve tan claro y con un 2 si no ha podido mirar.
 
-`avisa` comparte los avisos con el de siempre y avisa con lo que trae cada sistema (`notify-send`, `osascript`, el aviso de Windows). `mcp-blood` tiene las dos herramientas, `mefio` y `avisa`.
+`avisa` comparte los avisos con el de siempre y avisa con lo que trae cada sistema (`notify-send`, `osascript`, el aviso de Windows). `mcp-blood` tiene las dos herramientas, `mefio` y `avisa`, y también `revisa` (solo con direcciones).
 
 Lo que todavía hace solo el de siempre: leer la foto de un mensaje y reconocer un logotipo, los avisos que necesitan una IA, los de una guía, los de una web en la que se ha entrado con cuenta, avisar al móvil, mirar solo cada cierto tiempo (hay que llamar a `avisa --mira`) y salir por un intermediario que vaya cifrado (`https://`).
+
+## Mira qué está roto en una web, sin Node
+
+```bash
+salida/testarudo-blood mira tienda.com                 # --paginas=N, --json, --exige (acaba con un 1 si hay algo roto)
+```
+
+Es el Vistazo: abre la portada y las páginas a las que lleva en un PC y en un móvil, pregunta por los enlaces, rellena los formularios sin que salga nada del navegador y deja la página con las fotos en `testarudo/vistazos/`, comparada con la vez anterior. Lo que se ejecuta dentro de la web es el mismo JavaScript (`node vistazo/piezas.mjs` lo saca). Lo que no hace, y el informe o la orden lo dicen: pulsar los botones (`--pulsa`) ni mirar carpetas. Para saber si la puede usar quien no ve, lee `axe-core` (650 KB, MPL-2.0, no va dentro) de `node_modules` o de la carpeta de `TESTARUDO_AXE`; sin él, no mira contraste, tamaño para el dedo, nombres ni el resto de esas reglas. Va más despacio que el de siempre, porque abre las páginas de una en una. El idioma de la vez anterior tiene que ser el mismo para comparar.
 
 ## Hacer los programas (en Linux)
 
@@ -34,10 +42,10 @@ Hace falta Clang 16 o más nuevo, Node y [Blood 0.0.26](https://github.com/anoma
 
 | Programa | Qué hace | Cómo se hace | Ocupa |
 | --- | --- | --- | --- |
-| `testarudo-blood` | `me-fio`, `avisa`, `qr` y las comparaciones | `blood build -o salida/testarudo-blood` | 5,9 MB |
+| `testarudo-blood` | `me-fio`, `mira`, `avisa`, `qr` y las comparaciones | `blood build -o salida/testarudo-blood` | 6,3 MB |
 | `servicio-blood` | la puerta y una parte de la página de casa, en `127.0.0.1` | `blood build testarudo.servicio.main -o salida/servicio-blood` | 3 MB |
 | `ia-blood` | dice qué IA hay en marcha en este ordenador | `blood build testarudo.ia.main -o salida/ia-blood` | 2,6 MB |
-| `mcp-blood` | Testarudo dentro de una IA, con tres herramientas: `mefio`, `avisa` y `rutina` | `blood build testarudo.maletin.main -o salida/mcp-blood` | 4,4 MB |
+| `mcp-blood` | Testarudo dentro de una IA, con cuatro herramientas: `revisa`, `mefio`, `avisa` y `rutina` | `blood build testarudo.maletin.main -o salida/mcp-blood` | 5,2 MB |
 | `testigo` | apunta lo que una IA hace con sus herramientas y te pregunta antes de borrar, enviar o comprar. No sale del JavaScript: es nuevo ([cómo se usa](testigo/README.md)) | `blood build testarudo.testigo.main -o salida/testigo` | 2 MB |
 | `busca` | encuentra lo que dicen tus documentos, con la frase exacta y sin Internet; también se le puede dar a una IA. No sale del JavaScript: es nuevo ([cómo se usa](busca/README.md)) | `blood build testarudo.busca.main -o salida/busca` | 3,9 MB |
 | `navegador` | maneja un Chrome o Edge: una orden de JSON por línea (`--ordenes`), para probar `navegador/`. No sale del JavaScript | `blood build testarudo.navegador.main -o salida/navegador` | 0,9 MB |
@@ -54,12 +62,12 @@ node servicio.mjs                        # el servidor, preguntando lo mismo a l
 node servicio-ia.mjs                     # hablar con una IA, que es de mentira
 node servicio-mcp.mjs                    # las herramientas para otras IA
 node --test navegador/prueba.mjs         # el navegador, con el Chrome o Edge que haya (o CHROME_PATH)
-node --test mefio/prueba.mjs avisame/prueba.mjs maletin/prueba.mjs  # abrir webs, los dos contra las mismas páginas
+node --test mefio/prueba.mjs avisame/prueba.mjs maletin/prueba.mjs vistazo/prueba.mjs  # abrir webs, los dos contra las mismas páginas
 ```
 
 `iguales.mjs` les hace las mismas preguntas al JavaScript de verdad y al programa de Blood, y compara las respuestas letra por letra. Los casos son textos raros elegidos a mano y miles inventados. Con otra `--semilla=` salen otros.
 
-Algunos archivos los escribe un programa a partir del JavaScript: si cambian las frases o el aspecto de una página, se vuelven a hacer con `node idioma/ingles.mjs`, `node guiones/guiones.mjs` (el JavaScript que se ejecuta dentro de las webs, tal cual), `node hoja/piezas.mjs`, `node mefio/piezas.mjs` y `node cautela/piezas.mjs`.
+Algunos archivos los escribe un programa a partir del JavaScript: si cambian las frases o el aspecto de una página, se vuelven a hacer con `node idioma/ingles.mjs`, `node guiones/guiones.mjs` (el JavaScript que se ejecuta dentro de las webs, tal cual), `node hoja/piezas.mjs`, `node mefio/piezas.mjs`, `node vistazo/piezas.mjs` y `node cautela/piezas.mjs`.
 
 ## Qué está pasado
 
@@ -86,9 +94,9 @@ Algunos archivos los escribe un programa a partir del JavaScript: si cambian las
 | `haz.mjs` | `haz/`, `maletin/parecida.blood`, `maletin/estropeadas.blood` | Qué se puede cambiar al repetir una guía, las fechas y tapar lo de la persona. `cual`: saber cuál se pide con otras palabras. Y qué guías están estropeadas | Lo demás maneja el navegador |
 | `hoja.mjs` | `hoja/` | La página de una guía entera | El programa que lleva dentro se copia tal cual: lo ejecuta el navegador |
 | `ia.mjs` | `ia/` | Encontrar las IA de este ordenador, hablar con ellas, entender lo que contestan, llevar un encargo entero (`encarga`) distinguir las que Ollama enseña como tuyas pero contestan desde Internet, y apuntar si se les pueden mandar fotos. Mientras no se diga que sí, no les llega ninguna; preguntarlo no lo hace todavía ningún programa de Blood | Las IA de fuera: van cifradas, y esa parte de Blood no la ha revisado nadie de fuera. `examina` y elegir una para siempre: faltan |
-| `informe.mjs` | `mefio/informe.blood` | Solo lo que usa ¿Me fío? | Los informes de las pruebas largas: no se ha hecho |
+| `informe.mjs` | `mefio/informe.blood` | Lo que usa ¿Me fío?, y `pintaVistazo` en `vistazo/informe.blood` | Los informes de las pruebas largas: no se ha hecho |
 | `juzga.mjs` | `juzga/`, `paraia/`, `codigo/` | Entero | |
-| `mcp.mjs` | `maletin/` | Hablar con la IA, leer las guías, decir cuáles están estropeadas, `rutina`, `mefio` y `avisa` | Las demás herramientas: usan el navegador o Windows |
+| `mcp.mjs` | `maletin/` | Hablar con la IA, leer las guías, decir cuáles están estropeadas, `rutina`, `revisa`, `mefio` y `avisa` | Las demás herramientas: usan el navegador o Windows |
 | `mefio.mjs` | `mefio/` | Mirar el mensaje, abrir el enlace, cuándo se hizo la web, qué opina la IA y el informe con fotos | Leer la foto de un mensaje y reconocer un logotipo |
 | `movil.mjs` | `movil/` | Encenderlo, apagarlo y preparar el mensaje | Mandarlo y escuchar: van cifrados |
 | `pantalla.mjs` | `pantalla/` | Entero | |
@@ -102,15 +110,16 @@ Algunos archivos los escribe un programa a partir del JavaScript: si cambian las
 | `servidor.mjs` | `servidor/` | La llave y la firma. Lo que contesta por la red está en `servicio/` | |
 | `usado.mjs` | `usado/` | Qué código no se usa | `vigila`: habla con el navegador |
 | `vistas.mjs` | `vistas/` | Lo que se manda a las pantallas del chat | |
+| `vistazo.mjs` | `vistazo/` | El recorrido, los enlaces, los formularios, las fotos, lo que cambia y la página | `--pulsa`, las carpetas y mirar varias páginas a la vez |
 | `viva.mjs` | `viva/` | Si un botón de una web borra, compra o envía algo | Abrir la web y usarla, que es del navegador |
 
 ## El navegador
 
-`navegador/` da a los demás un servicio, `Navegador` (`abre`, `ve_a`, `espera`, `evalua`, `pulsa`, `escribe`, `tecla`, `foto`, `url`, `titulo`, `cierra_pestana`, `cierra`; y para mirar algo de lo que no se fía uno, `abre_como`, `registro`, `quieta`, `en_marcos` y `foto_jpg`), y su capa de verdad, `DeVerdad`. En las pruebas se pone otra de mentira. El cifrado lo hace el navegador. Usa una carpeta nueva que borra al acabar, no deja que se descargue nada ni que entren imágenes, vídeo o letras, contesta que no a los diálogos y no esconde que es un programa. Con `CHROME_PATH` se le dice cuál abrir; con `TESTARUDO_SIN_CAJA=1`, que lo abra sin su caja de seguridad (como root o en un contenedor); y `HTTPS_PROXY` se le pasa.
+`navegador/` da a los demás un servicio, `Navegador` (`abre`, `ve_a`, `espera`, `evalua`, `pulsa`, `escribe`, `tecla`, `foto`, `url`, `titulo`, `cierra_pestana`, `cierra`; `ordena` (una orden suelta al navegador), `sucesos` y `modo` (cortarle la red a la pestaña); y para mirar algo de lo que no se fía uno, `abre_como`, `registro`, `quieta`, `en_marcos` y `foto_jpg`), y su capa de verdad, `DeVerdad`. En las pruebas se pone otra de mentira. El cifrado lo hace el navegador. Usa una carpeta nueva que borra al acabar, no deja que se descargue nada ni que entren imágenes, vídeo o letras, contesta que no a los diálogos y no esconde que es un programa. Con `CHROME_PATH` se le dice cuál abrir; con `TESTARUDO_SIN_CAJA=1`, que lo abra sin su caja de seguridad (como root o en un contenedor); y `HTTPS_PROXY` se le pasa.
 
 Una pestaña de `abre_como` es como de otra persona, y de ella se apunta por dónde pasa, qué pide, qué intenta bajar y qué dice; las ventanas que abra se cierran y a lo de casa no llega. Lo que no hace: con `abre`, las ventanas que abra una web por su cuenta no las vigila; un intermediario con usuario y contraseña no le vale; `pulsa` no espera a que aparezca lo que se pide; y en Windows, si se mata el programa, el navegador se cierra pero su carpeta se queda en la temporal.
 
-Lo que no sale en la tabla no está pasado: [PENDIENTE.md](PENDIENTE.md) dice qué se puede pasar de cada archivo y qué no. Casi todo maneja el navegador (`motor.mjs`, `vistazo.mjs`, `ensena.mjs`, `dentro.mjs`…) o los programas de Windows.
+Lo que no sale en la tabla no está pasado: [PENDIENTE.md](PENDIENTE.md) dice qué se puede pasar de cada archivo y qué no. Casi todo maneja el navegador (`motor.mjs`, `ensena.mjs`, `dentro.mjs`…) o los programas de Windows.
 
 `datos/`, `dicho/`, `ficha/` y `listas/` son ayudas que usan varios. Lo de `js/` no es de Testarudo: es lo que JavaScript trae hecho y en Blood falta o funciona distinto:
 

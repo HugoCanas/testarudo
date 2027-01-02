@@ -49,6 +49,7 @@ on:
       - 'servidor.mjs'
       - 'usado.mjs'
       - 'vista.html'
+      - 'vistazo.mjs'
       - 'vistas.mjs'
       - 'viva.mjs'
   workflow_dispatch:
@@ -112,8 +113,8 @@ jobs:
         timeout-minutes: 5
         env:
           CHROME_PATH: /usr/bin/google-chrome
-      - run: node --test blood/mefio/prueba.mjs blood/avisame/prueba.mjs blood/maletin/prueba.mjs # abrir webs: lo mismo que el JavaScript
-        timeout-minutes: 8
+      - run: node --test blood/mefio/prueba.mjs blood/avisame/prueba.mjs blood/maletin/prueba.mjs blood/vistazo/prueba.mjs # abrir webs: lo mismo que el JavaScript
+        timeout-minutes: 12
         env:
           CHROME_PATH: /usr/bin/google-chrome
       - name: Lo que se hace solo está recién hecho
@@ -124,6 +125,7 @@ jobs:
           node blood/guiones/guiones.mjs
           node blood/hoja/piezas.mjs
           node blood/mefio/piezas.mjs
+          node blood/vistazo/piezas.mjs
           node blood/cautela/piezas.mjs
           git diff --exit-code -- blood
   windows:

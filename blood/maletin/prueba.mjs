@@ -31,10 +31,16 @@ after(() => { mcp?.kill(); web.close(); web.closeAllConnections(); rmSync(raiz, 
 
 test('mefio abre el enlace y avisa se queda pendiente', { timeout: 200000 }, async () => {
   const nombres = (await pide('tools/list', {})).result.tools.map((t) => t.name);
-  assert.deepEqual(nombres.sort(), ['avisa', 'mefio', 'rutina']);
+  assert.deepEqual(nombres.sort(), ['avisa', 'mefio', 'revisa', 'rutina']);
   const fio = await usa('mefio', { texto: `${base}/paga` });
   assert.match(fio.content[0].text, /tarjeta[\s\S]*La página con la foto: .*index\.html/i, JSON.stringify(fio));
   const aviso = await usa('avisa', { donde: `${base}/zapas`, cuando: 'baje de 50 €' });
   assert.match(aviso.content[0].text, /Ahora cuesta 80,00 €/, JSON.stringify(aviso));
   assert.match((await usa('avisa', {})).content[0].text, /Zapatillas Pico: baje de 50 €\. Lo último que vi: 80,00 €/);
+});
+
+test('revisa mira una web entera y dice dónde queda la página', { timeout: 200000 }, async () => {
+  const r = await usa('revisa', { donde: `${base}/paga`, paginas: 1 });
+  assert.ok(!r.isError, JSON.stringify(r));
+  assert.match(r.content[0].text, /^(Hay \d+ cosas? rotas?|No he encontrado nada roto)\.[^]*La página con las fotos: .*index\.html\nMirado a las /);
 });

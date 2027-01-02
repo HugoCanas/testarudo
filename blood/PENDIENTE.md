@@ -41,7 +41,6 @@ Inventario de los `.mjs` de la raíz que no estaban pasados. Lo ya pasado está 
 | `manos-windows.mjs` | `deArbol`, `deLetras`, `mismoTrozo`, `seLlaman`, `loDijo`, `diceNotas` | `programas`: Windows |
 | `manos-android.mjs` | `entradas`, `punto`, `dicho`, `cierre`, `esApp` | Emulador y `adb` |
 | `ventanas.mjs` | `datoDe`, `comoSeLee`, `deAlguien`, `loQuePone` | Lo demás: Windows |
-| `vistazo.mjs` | `aQuien`, `compara`, `resumen` | Navegador |
 | `motor.mjs` | Casi nada: ejecuta JavaScript (`node:vm`) | |
 | `extension.mjs` | Nada suelto | Copia código JavaScript al navegador |
 | `casa.mjs`, `ia.mjs`, `pide.mjs`, `halla.mjs` | Los llevan otros | |
