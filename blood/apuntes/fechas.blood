@@ -76,7 +76,7 @@ pub fn Dia.fecha(d: Dia) -> std.time.Date { std.time.civil_from_days(d.n) }
 priv fn Dia.ano(d: Dia) -> i64 { d.fecha().year.to_i64() }
 
 /// Dentro de unos días. Nada, si es más lejos de lo que llega el calendario de JavaScript.
-priv fn Dia.mas(d: Dia, dias: f64) -> Option<Dia> {
+pub fn Dia.mas(d: Dia, dias: f64) -> Option<Dia> {
     if !(dias < 100_000_000.0) { return .None }
     let r = Dia { n: d.n + dias.to_i64() }
     if r.n > 100_000_000 { .None } else { .Some(r) }
@@ -86,7 +86,7 @@ priv fn Dia.mas(d: Dia, dias: f64) -> Option<Dia> {
 pub fn Dia.semana(d: Dia) -> i64 { std.i64.rem_floor(d.n + 4, 7) }
 
 /// 2027-03-15
-priv fn Dia.escrito(d: Dia) -> str {
+pub fn Dia.escrito(d: Dia) -> str {
     let f = d.fecha()
     "${f.year}-${testarudo.js.con_ceros(f.month.to_i64(), 2)}-${testarudo.js.con_ceros(f.day.to_i64(), 2)}"
 }

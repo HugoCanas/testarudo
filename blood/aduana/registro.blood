@@ -1,0 +1,12 @@
+/// La función de aduana/ que se compara con la de aduana.mjs.
+namespace testarudo.aduana
+
+pub fn llama(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
+    match f {
+        "aduana.deQuien" => .Some(match de_quien(testarudo.js.texto_en(a, 0)?) {
+            .Some(s) => testarudo.js.de_texto(s),
+            .None => testarudo.js.indefinido(),
+        }),
+        _ => .None,
+    }
+}

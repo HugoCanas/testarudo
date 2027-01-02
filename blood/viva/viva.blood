@@ -1,0 +1,38 @@
+/// Lo que solo piensa de viva.mjs: si un botón hace algo serio y hay que preguntar antes de pulsarlo. La web que
+/// hay abierta la lleva quien maneja el navegador.
+namespace testarudo.viva
+
+/// Lo que se sabe del botón.
+pub struct Boton {
+    pub enlace: bool = false
+    /// Es de buscar
+    pub busca: bool = false
+    /// Está en un formulario que manda, con método POST, y cuántas casillas tiene
+    pub manda: bool = false
+    pub post: bool = false
+    pub cajas: i64 = 0
+}
+
+/// Si pulsar eso borra, compra o envía algo. `lleva` es si ya se ha escrito algo.
+pub fn pesa_mucho(nombre: str, b: Boton, lleva: bool) -> bool {
+    if testarudo.js.regla(r"filtr|b[uú]squeda|search|cookie", "i").prueba(nombre) { return false }
+    // Lo que solo cambia cómo se ve un texto, y se deshace con otro clic: «Quitar negrita» no quita nada
+    let de_estilo = testarudo.js.regla(
+        r#"(?<!\p{L})(negritas?|cursivas?|subrayados?|tachados?|sangr[ií]as?|vi[ñn]etas?|bold|italics?|underlin\w*|strikethrough|indent\w*|bullets?)"?$$"#,
+        "iu",
+    )
+    if de_estilo.prueba(nombre) { return false }
+    let borra = testarudo.js.regla(
+        r"borr|elimin|cancel|cerrar? .*(cuenta|sesi[oó]n)|dar(me|se)? de baja|delete|remove|unsubscribe|(close|cancel) .*account|(log|sign) ?out",
+        "i",
+    )
+    if borra.prueba(nombre) { return true }
+    if b.enlace || b.busca { return false }
+    // Botones que hacen algo serio de una vez: repetir un pedido, devolverlo, salir en directo, juntar el código
+    // de otro o meter datos de fuera
+    let de_golpe = testarudo.js.regla(
+        r"(?<!\p{L})(devu[eé]lv|devolver|repetir (el |mi |este |[uú]ltimo )*(pedido|compra)|volver a (pedir|comprar)|reorder|order again|buy again|refund|go live|(emitir|salir|transmitir) en directo|merge(?! (cells|column))|fusionar|import(ar?)?(?!\p{L}))",
+        "iu",
+    )
+    de_golpe.prueba(nombre) || (lleva && (testarudo.escenas.suena_a(nombre) || (b.manda && (b.post || b.cajas > 1))))
+}

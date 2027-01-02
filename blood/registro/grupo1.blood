@@ -18,6 +18,11 @@ pub fn grupo1(f: str, a: std.json.Value) -> Option<std.json.Value>
         "paraia" => testarudo.paraia.llama(f, a)?,
         "codigo" => testarudo.codigo.llama(f, a)?,
         "direcciones" => testarudo.direcciones.llama(f, a)?,
+        "prueba" => testarudo.prueba.llama(f, a)?,
+        "fallo" => testarudo.fallo.llama(f, a)?,
+        "aduana" => testarudo.aduana.llama(f, a)?,
+        "viva" => testarudo.viva.llama(f, a)?,
+        "haz" => testarudo.haz.llama(f, a)?,
         _ => .None,
     }
 }

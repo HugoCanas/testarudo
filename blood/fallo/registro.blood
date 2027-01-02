@@ -1,0 +1,75 @@
+/// Las funciones de fallo/ que se comparan con las de fallo.mjs. Reciben delante el idioma.
+namespace testarudo.fallo
+
+pub fn llama(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    if !f.starts_with("fallo.") { return .None }
+    let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
+    match f {
+        "fallo.lee" => {
+            let z = time.TimeZone.fixed(0, "")
+            .Some(lee(h, z, testarudo.js.texto_en(a, 1)?)?)
+        },
+        "fallo.veredicto" => {
+            let x = ficha_en(a, 1)
+            let otra = ficha_en(a, 3)
+            let r = veredicto(h, aviso_de(x), visto_de(ficha_en(a, 2)), Otra {
+                estado: otra.texto("estado"),
+                visto: visto_de(testarudo.ficha.Ficha.de(otra.tal_cual("visto"))),
+            })
+            let o = testarudo.ficha.Ficha {}
+            o.pon("estado", testarudo.js.de_texto(r.estado))
+            if r.nada { o.pon("nada", std.json.Value.Bool(true)) }
+            o.pon("titulo", testarudo.js.de_texto(r.titulo))
+            .Some(o.valor())
+        },
+        "fallo.respuesta" => {
+            let x = ficha_en(a, 1)
+            let r = ficha_en(a, 2)
+            let fotos: Option<str> = if testarudo.js.dado(a, 3) is .Some(v) { .Some(v.as_str() ?? "") } else { .None }
+            let visto = visto_de(testarudo.ficha.Ficha.de(r.tal_cual("visto")))
+            let dicho = respuesta(h, aviso_de(x).pasos, r.texto("estado"), r.texto("titulo"), visto, fotos)
+            .Some(testarudo.js.de_texto(dicho))
+        },
+        _ => .None,
+    }
+}
+
+priv fn ficha_en(a: std.json.Value, i: u64) -> testarudo.ficha.Ficha { testarudo.ficha.Ficha.de(a.at_view(i) ?? .Null) }
+
+priv fn salta_de(o: testarudo.ficha.Ficha) -> Salta {
+    Salta { dice: o.texto("dice"), sitio: o.texto("sitio"), tras: numero_suyo(o, "tras") }
+}
+
+priv fn pide_de(o: testarudo.ficha.Ficha) -> Pide {
+    Pide { que: o.texto("que"), donde: o.texto("donde"), da: numero_suyo(o, "da"), tras: numero_suyo(o, "tras") }
+}
+
+priv fn numero_suyo(o: testarudo.ficha.Ficha, clave: str) -> f64 {
+    match o.mira(clave) {
+        .Some(v) => v.as_f64() ?? 0.0,
+        .None => 0.0,
+    }
+}
+
+priv fn visto_de(o: testarudo.ficha.Ficha) -> Visto {
+    Visto {
+        errores: [salta_de(x) for x in testarudo.ficha.varias(o.tal_cual("errores"))],
+        fallan: [pide_de(x) for x in testarudo.ficha.varias(o.tal_cual("fallan"))],
+        mal: match o.mira("mal") {
+            .Some(m) => testarudo.ficha.Ficha.de(m.to_owned()).entero("i"),
+            .None => .None,
+        },
+        parado: o.entero("parado"),
+        nada: o.cierto("nada"),
+        no_abre: o.texto("noAbre"),
+    }
+}
+
+priv fn aviso_de(o: testarudo.ficha.Ficha) -> Aviso {
+    Aviso {
+        pasos: [testarudo.frases.Paso.de(x) for x in testarudo.ficha.varias(o.tal_cual("pasos"))],
+        errores: [salta_de(x) for x in testarudo.ficha.varias(o.tal_cual("errores"))],
+        fallan: [pide_de(x) for x in testarudo.ficha.varias(o.tal_cual("fallan"))],
+        agente: testarudo.ficha.Ficha.de(o.tal_cual("equipo")).texto("agente"),
+    }
+}
