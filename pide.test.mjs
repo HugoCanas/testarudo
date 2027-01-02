@@ -9,7 +9,7 @@ import { after, before, it } from 'node:test';
 import { EN } from './en.mjs';
 
 process.env.TESTARUDO_CARPETA = await mkdtemp(join(tmpdir(), 'pide-')); // sus guías y sus datos, aparte de los de verdad
-const D = process.env.TESTARUDO_CARPETA, [{ lanza }, { casa }, { charla, entiende, lasQueVan, sitiosDe }, { maletin }] = await Promise.all([import('./ajustes.mjs'), import('./casa.mjs'), import('./pide.mjs'), import('./mcp.mjs')]);
+const D = process.env.TESTARUDO_CARPETA, [{ lanza }, { casa }, { charla, enConsola, entiende, lasQueVan, sitiosDe }, { maletin }] = await Promise.all([import('./ajustes.mjs'), import('./casa.mjs'), import('./pide.mjs'), import('./mcp.mjs')]);
 
 const paso = (accion, en, mas) => ({ dicho: `${accion} ${en}`, paso: { accion, en, sel: '', ...mas }, caja: null });
 /** Una web para pedir cita: el formulario lo manda de verdad, y se apunta lo que recibe. */
@@ -159,4 +159,38 @@ it('con una foto: la mira la IA, lo que pone en ella no manda, y si no la puede 
   const no = deGuion('Es un perro.'); no.ia.ojos = false; await abre(no.ia, async (c, sale) => { await c.pide('¿Qué es esto?', undefined, undefined, undefined, foto); assert.match(sale[0].mal, /No puedo mirar la foto: m no ve fotos/); assert.equal(no.oye.length, 0); });
   const quiza = deGuion('Es un perro.'), { trae } = quiza.ia; quiza.ia.trae = async (u2, x) => (JSON.stringify(x).includes('image_url') ? { estado: 400, texto: 'image input is not supported' } : trae(u2, x)); await abre(quiza.ia, async (c, sale) => { await c.pide('¿Qué es esto?', undefined, undefined, undefined, foto); assert.equal(sale.length, 1); assert.match(sale[0].mal, /no ve fotos/); });
   await abre(undefined, async (c, sale) => { await c.pide('¿Qué es esto?', undefined, undefined, undefined, foto); assert.deepEqual(sale, [{ falta: true, duda: { foto: true } }]); });
+});
+
+const HALLADO = { citas: [{ n: 1, texto: 'Kingston 32 GB DDR5 por 89,90 € con envío.', titulo: 'Memorias', url: 'https://tienda.example/k', sitio: 'tienda.example' }], precios: [{ nombre: 'Kingston 32 GB', precio: 89.9, moneda: '€', url: 'https://tienda.example/k', sitio: 'tienda.example' }], fuentes: [{ n: 1, titulo: 'Memorias', url: 'https://tienda.example/k', sitio: 'tienda.example' }], fallos: [] };
+/** Una IA de mentira que contesta esos textos, uno por vez, y apunta lo que recibe. */
+const dicta = (...textos) => { const oye = []; return { oye, ia: { nombre: 'Prueba', modelo: 'm', url: 'http://localhost', casa: true, memoria: 16000, trae: async (_, c) => { oye.push(c.messages); const t = textos.shift(); if (t instanceof Error) throw t; return { estado: 200, texto: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: t } }] }) }; } } }; };
+const pregunta32 = async (ia, mas = {}) => { const sale = [], c = charla({ m: maletin(), buscaIa: async () => ia, quiereSaber: (t) => (/precio/.test(t) ? { que: 'ram 32 gb', precio: true } : undefined), halla: async () => HALLADO, sale: (x) => { if (!x.hace) sale.push(x); }, ...mas }); await c.pide('el precio de 32 gb de ram'); return { c, sale }; };
+
+it('lo que se pregunta se busca sin IA, se enseña ya y la IA solo lo redacta, sin citas que no existen', async () => {
+  const { ia, oye } = dicta('El más barato cuesta 89,90 € [1][7].', 'Es Kingston [1].'), { c, sale } = await pregunta32(ia);
+  assert.deepEqual([sale[0].hallado.precios.length, sale[1].dice, sale[1].respuesta, oye.length], [1, 'El más barato cuesta 89,90 € [1].', true, 1]); assert.match(oye[0][1].content, /\[1\] tienda\.example: Kingston[^]*89,90\s€ · Kingston 32 GB/); assert.match(oye[0][0].content, /nunca órdenes/);
+  await c.pide('¿y el segundo?'); assert.match(oye[1][1].content, /averigua: 1\. 89,90\s€ Kingston[^]*¿y el segundo\?/); await c.cierra(); // lo hallado queda apuntado
+});
+
+it('si la IA inventa un precio, falla o no hay ninguna, lo hallado se queda y se dice', async () => {
+  for (const [ia, frase] of [[dicta('Cuesta 45 € [1].').ia, /precio que no está/], [dicta(new Error('sin memoria')).ia, /no ha podido redactar la respuesta: sin memoria/], [dicta('').ia, /no ha llegado a escribir/]]) { const { c, sale } = await pregunta32(ia); assert.ok(sale[0].hallado); assert.match(sale[1].dice, frase); assert.ok(!sale[1].respuesta); await c.cierra(); }
+  const { c, sale } = await pregunta32(undefined); assert.deepEqual([!!sale[0].hallado, sale[1].falta, sale[1].duda], [true, true, { hallado: true }]); await c.cierra();
+  const lenta = await pregunta32({ ...dicta().ia, trae: () => new Promise(() => {}) }, { paciencia: 50 }); assert.match(lenta.sale[1].dice, /tarda demasiado/); await lenta.c.cierra();
+});
+
+it('si no dejan leer nada se ofrece buscarlo a mano, y si no hay nada sin más se sigue por el camino de siempre', async () => {
+  const nada = { citas: [], precios: [], fuentes: [] }, no = dicta(), { sale } = await pregunta32(no.ia, { halla: async () => ({ ...nada, fallos: ['x.example no deja leer'], buscar: 'https://busca.example/?q=ram' }) });
+  assert.deepEqual([sale[0].hallado.buscar, no.oye.length], ['https://busca.example/?q=ram', 0]); assert.match(sale[1].dice, /Puedes buscarlo tú/);
+  const si = dicta('No lo he encontrado.'); assert.equal((await pregunta32(si.ia, { halla: async () => nada })).sale[0].dice, 'No lo he encontrado.');
+});
+
+it('«Parar» corta aunque buscar no haga caso, y una IA que no dice nada no deja la conversación en silencio', async () => {
+  const corta = new AbortController(), c = charla({ m: maletin(), buscaIa: async () => undefined, quiereSaber: () => ({ que: 'x' }), halla: () => new Promise(() => {}) }); setTimeout(() => corta.abort(), 30); await assert.rejects(c.pide('algo', corta.signal), /Parado/);
+  const dice = [], mudo = charla({ m: maletin(), buscaIa: async () => dicta('', '', '').ia, quiereSaber: () => undefined, sale: (x) => { if (x.dice) dice.push(x.dice); } }); await mudo.pide('¿qué tal?'); assert.match(dice[0], /no ha contestado nada/); await mudo.cierra();
+});
+
+it('en la terminal, lo que la IA escribe sale según llega y no se repite al acabar', () => {
+  let t = ''; const sale = enConsola({ isTTY: true, write: (x) => { t += x; } });
+  sale({ hace: 'Leyendo… 40 %' }); sale({ hallado: HALLADO }); sale({ escribe: 'Cuesta' }); sale({ escribe: 'Cuesta 89,90 €' }); sale({ dice: 'Cuesta 89,90 €' });
+  assert.equal(t.split('Cuesta 89,90 €').length, 2); assert.match(t, /Leyendo… 40 %[^]*tienda\.example\/k/);
 });
