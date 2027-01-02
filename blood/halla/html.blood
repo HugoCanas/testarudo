@@ -1,0 +1,356 @@
+/// El HTML de un artículo de Wikipedia como texto: `deHtml` de halla.mjs. Allí son expresiones regulares; aquí, pasadas a
+/// mano, una por expresión y en el mismo orden, porque un artículo ocupa más de un millón de letras y el motor de
+/// expresiones de Blood se cansa con una así.
+namespace testarudo.halla
+
+/// Los apartados con «## » delante, y cada fila de una tabla en una línea.
+pub fn de_html(html: str) -> str fails { testarudo.js.Fallo } {
+    let s = testarudo.js.cambia_espacios(antes_de_las_cajas(sin_recetas(html)), " ")
+    let s2 = sin_estorbos(s)
+    let s3 = con_filas(s2)
+    let s4 = cambia_etiquetas(s3, { n => if es_apartado(n) { .Some("\n## ") } else { .None } }, false)
+    let s5 = cambia_etiquetas(s4, { n => if es_de_bloque(n) { .Some("\n") } else { .None } }, true)
+    let s6 = sin_etiquetas(s5)
+    let s7 = con_letras(s6)?
+    let l: Vec<str> = []
+    for x in s7.split("\n") {
+        let limpia = testarudo.js.recorta(sin_huecos_de_mas(x.clone()))
+        if !limpia.is_empty() && limpia != "##" && limpia != "|" { l.push(limpia) }
+    }
+    std.text.join(l, "\n")
+}
+
+/// Si `lit` está en el octeto `i`.
+priv fn hay(s: [u8], i: u64, lit: [u8]) -> bool {
+    if i + lit.len() > s.len() { return false }
+    for k in 0..lit.len() { if s[i + k] != lit[k] { return false } }
+    true
+}
+
+/// El primer sitio a partir de `desde` donde está `lit`.
+priv fn donde_esta(s: [u8], desde: u64, lit: [u8]) -> Option<u64> {
+    if lit.len() > s.len() { return .None }
+    let primera = lit[0]
+    let i = desde
+    while i + lit.len() <= s.len() {
+        if s[i] == primera && hay(s, i, lit) { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+priv fn es_letra_corriente(c: u8) -> bool { testarudo.js.es_de_palabra(c.to_u32()) }
+
+/// `\b` detrás de un nombre de etiqueta que acaba en letra.
+priv fn acaba_ahi(s: [u8], i: u64) -> bool { i >= s.len() || !es_letra_corriente(s[i]) }
+
+priv fn parte_de(s: str, a: u64, b: u64) -> str { s[a..b].clone() }
+
+/// Quita los ` data-mw='…'`, que llevan dentro la receta de la plantilla, con sus propios «>».
+priv fn sin_recetas(s: str) -> str {
+    let b: [u8] = s.clone()
+    let sale = ""
+    let puesto: u64 = 0
+    let i: u64 = 0
+    while donde_esta(b, i, " data-mw=") is .Some(a) {
+        let c = a + 9
+        if c < b.len() && (b[c] == '\'' || b[c] == '"') && donde_esta(b, c + 1, if b[c] == '"' { "\"" } else { "'" }) is .Some(f) {
+            sale.push(parte_de(s, puesto, a))
+            puesto = f + 1
+            i = f + 1
+        } else {
+            i = a + 1
+        }
+    }
+    sale.push(parte_de(s, puesto, s.len()))
+    sale
+}
+
+/// `.split(/<(?:table|div)[^>]*class="[^"]*\bnavbox/)[0]`
+priv fn antes_de_las_cajas(s: str) -> str {
+    let b: [u8] = s.clone()
+    let i: u64 = 0
+    while donde_esta(b, i, "<") is .Some(a) {
+        i = a + 1
+        let tras: u64 = if hay(b, a, "<table") { a + 6 } else if hay(b, a, "<div") { a + 4 } else { continue }
+        let p = tras
+        while p < b.len() {
+            if hay(b, p, "class=\"") && es_caja(b, p + 7) { return parte_de(s, 0, a) }
+            if b[p] == '>' { break }
+            p += 1
+        }
+    }
+    s.clone()
+}
+
+/// `[^"]*\bnavbox` a partir de `i`.
+priv fn es_caja(b: [u8], i: u64) -> bool {
+    let q = i
+    while q < b.len() {
+        if hay(b, q, "navbox") && !es_letra_corriente(b[q - 1]) { return true }
+        if b[q] == '"' { return false }
+        q += 1
+    }
+    false
+}
+
+/// Estilos, guiones, comentarios, las llamadas a las referencias y su lista, los «editar» y lo escondido.
+priv fn sin_estorbos(s: str) -> str {
+    let b: [u8] = s.clone()
+    let sale = ""
+    let puesto: u64 = 0
+    let i: u64 = 0
+    while donde_esta(b, i, "<") is .Some(a) {
+        match estorbo(b, a) {
+            .Some(fin) => {
+                sale.push(parte_de(s, puesto, a))
+                puesto = fin
+                i = fin
+            },
+            .None => i = a + 1,
+        }
+    }
+    sale.push(parte_de(s, puesto, s.len()))
+    sale
+}
+
+/// Dónde acaba lo que sobra que empieza en `a`, si empieza ahí algo.
+priv fn estorbo(b: [u8], a: u64) -> Option<u64> {
+    for (abre, cierra) in [("<style", "</style>"), ("<script", "</script>")] {
+        if hay(b, a, abre) && acaba_ahi(b, a + abre.len()) && donde_esta(b, a + abre.len(), cierra) is .Some(f) {
+            return .Some(f + cierra.len())
+        }
+    }
+    if hay(b, a, "<!--") && donde_esta(b, a + 4, "-->") is .Some(f) { return .Some(f + 3) }
+    if hay(b, a, "<sup") && acaba_ahi(b, a + 4) && referencia(b, a + 4) is .Some(f) { return .Some(f) }
+    if hay(b, a, "<ol class=\"references\"") && donde_esta(b, a + 22, "</ol>") is .Some(f) { return .Some(f + 5) }
+    if hay(b, a, "<span class=\"mw-editsection\"") && donde_esta(b, a + 28, "]</span></span>") is .Some(f) {
+        return .Some(f + 15)
+    }
+    if hay(b, a, "<span") && acaba_ahi(b, a + 5) { return escondido(b, a + 5) }
+    .None
+}
+
+/// `[^>]*class="[^"]*reference.*?<\/sup>`
+priv fn referencia(b: [u8], desde: u64) -> Option<u64> {
+    let tope = donde_esta(b, desde, ">") ?? b.len()
+    let p = std.num.min(tope, b.len())
+    loop {
+        if hay(b, p, "class=\"") {
+            let q = donde_esta(b, p + 7, "\"") ?? b.len()
+            loop {
+                if hay(b, q, "reference") && donde_esta(b, q + 9, "</sup>") is .Some(f) { return .Some(f + 6) }
+                if q <= p + 7 { break }
+                q -= 1
+            }
+        }
+        if p <= desde { break }
+        p -= 1
+    }
+    .None
+}
+
+/// `[^>]*display: ?none[^>]*>[^<]*<\/span>`
+priv fn escondido(b: [u8], desde: u64) -> Option<u64> {
+    let fin = donde_esta(b, desde, ">")?
+    let visto = false
+    let p = desde
+    while p < fin {
+        if hay(b, p, "display:none") || hay(b, p, "display: none") { visto = true }
+        p += 1
+    }
+    if !visto { return .None }
+    let q = donde_esta(b, fin + 1, "<") ?? b.len()
+    if hay(b, q, "</span>") { .Some(q + 7) } else { .None }
+}
+
+/// `<tr\b[^>]*>(?:(?!<tr\b|<\/tr>).)*<\/tr>`: cada fila en su línea, con las casillas separadas por « | ».
+priv fn con_filas(s: str) -> str {
+    let b: [u8] = s.clone()
+    let sale = ""
+    let puesto: u64 = 0
+    let i: u64 = 0
+    while donde_esta(b, i, "<tr") is .Some(a) {
+        i = a + 1
+        if !acaba_ahi(b, a + 3) { continue }
+        let .Some(abre) = donde_esta(b, a + 3, ">") else { break }
+        let j = abre + 1
+        let fin: u64 = 0
+        while donde_esta(b, j, "<") is .Some(x) {
+            if hay(b, x, "</tr>") {
+                fin = x + 5
+                break
+            }
+            if hay(b, x, "<tr") && acaba_ahi(b, x + 3) { break }
+            j = x + 1
+        }
+        if fin == 0 { continue }
+        let fila = cambia_etiquetas(parte_de(s, a, fin), { n => if es_de_dentro(n) { .Some(" ") } else { .None } }, true)
+        sale.push(parte_de(s, puesto, a))
+        sale.push("\n")
+        sale.push(con_barras(fila))
+        sale.push("\n")
+        puesto = fin
+        i = fin
+    }
+    sale.push(parte_de(s, puesto, s.len()))
+    sale
+}
+
+/// `.replace(/<\/t[dh]> *(?=<t[dh])/g, ' | ')`
+priv fn con_barras(s: str) -> str {
+    let b: [u8] = s.clone()
+    let sale = ""
+    let puesto: u64 = 0
+    let i: u64 = 0
+    while donde_esta(b, i, "</t") is .Some(a) {
+        i = a + 1
+        if !(hay(b, a + 3, "d>") || hay(b, a + 3, "h>")) { continue }
+        let j = a + 5
+        while j < b.len() && b[j] == ' ' { j += 1 }
+        if !(hay(b, j, "<td") || hay(b, j, "<th")) { continue }
+        sale.push(parte_de(s, puesto, a))
+        sale.push(" | ")
+        puesto = j
+        i = j
+    }
+    sale.push(parte_de(s, puesto, s.len()))
+    sale
+}
+
+priv fn es_apartado(n: str) -> bool { n.len() == 2 && n.byte(0) == 'h' && n.byte(1) >= '1' && n.byte(1) <= '6' }
+
+priv fn es_de_dentro(n: str) -> bool { n == "p" || n == "div" || n == "br" || n == "li" || n == "ul" }
+
+priv fn es_de_bloque(n: str) -> bool {
+    es_de_dentro(n) || es_apartado(n) || n == "ol" || n == "table" || n == "caption" || n == "dl" || n == "dd" || n == "dt"
+}
+
+/// Cambia cada etiqueta (de su `<` a su primer `>`) por lo que diga `por` de su nombre. Con `cierres`, también las de
+/// cerrar.
+priv fn cambia_etiquetas(s: str, por: str -> Option<str>, cierres: bool) -> str {
+    let b: [u8] = s.clone()
+    let sale = ""
+    let puesto: u64 = 0
+    let i: u64 = 0
+    while donde_esta(b, i, "<") is .Some(a) {
+        i = a + 1
+        let n = a + 1
+        if cierres && n < b.len() && b[n] == '/' { n += 1 }
+        let f = n
+        while f < b.len() && es_letra_corriente(b[f]) { f += 1 }
+        if f == n { continue }
+        let .Some(nuevo) = por(parte_de(s, n, f)) else { continue }
+        let .Some(fin) = donde_esta(b, f, ">") else { break }
+        sale.push(parte_de(s, puesto, a))
+        sale.push(nuevo)
+        puesto = fin + 1
+        i = fin + 1
+    }
+    sale.push(parte_de(s, puesto, s.len()))
+    sale
+}
+
+/// `.replace(/<[^>]*>/g, '')`
+priv fn sin_etiquetas(s: str) -> str {
+    let b: [u8] = s.clone()
+    let sale = ""
+    let puesto: u64 = 0
+    let i: u64 = 0
+    while donde_esta(b, i, "<") is .Some(a) {
+        let .Some(fin) = donde_esta(b, a + 1, ">") else { break }
+        sale.push(parte_de(s, puesto, a))
+        puesto = fin + 1
+        i = fin + 1
+    }
+    sale.push(parte_de(s, puesto, s.len()))
+    sale
+}
+
+priv fn es_hexa(c: u8) -> bool { std.enc.hex_nibble(c) is .Some(_) }
+
+/// `.replace(/&(#x?[\da-f]+|\w+);/gi, …)`: las letras escritas con su número o su nombre.
+priv fn con_letras(s: str) -> str fails { testarudo.js.Fallo } {
+    let b: [u8] = s.clone()
+    let sale = ""
+    let puesto: u64 = 0
+    let i: u64 = 0
+    while donde_esta(b, i, "&") is .Some(a) {
+        i = a + 1
+        let numero = a + 1 < b.len() && b[a + 1] == '#'
+        let j = a + 1
+        if numero {
+            j = a + 2
+            if j + 1 < b.len() && (b[j] == 'x' || b[j] == 'X') && es_hexa(b[j + 1]) { j += 1 }
+        }
+        let desde = j
+        while j < b.len() && (if numero { es_hexa(b[j]) } else { es_letra_corriente(b[j]) }) { j += 1 }
+        if j == desde || j >= b.len() || b[j] != ';' { continue }
+        let nueva: str = if numero {
+            la_letra(parte_de(s, a + 2, j))?
+        } else {
+            let nombre = parte_de(s, desde, j)
+            let suya = parte_de(s, a, j + 1)
+            for k in 0..ENTIDAD.len() {
+                if ENTIDAD[k] == nombre { suya = ENTIDAD_ES[k].clone() }
+            }
+            suya
+        }
+        sale.push(parte_de(s, puesto, a))
+        sale.push(nueva)
+        puesto = j + 1
+        i = j + 1
+    }
+    sale.push(parte_de(s, puesto, s.len()))
+    sale
+}
+
+/// `String.fromCodePoint` de lo que va detrás de `&#`. Como allí, `&#X41;` o `&#12a;` dan un error.
+priv fn la_letra(x: str) -> str fails { testarudo.js.Fallo } {
+    let n = if x.starts_with("x") { en_base(x[1..].clone(), 16.0) } else { como_numero(x) }
+    if !(n >= 0.0 && n <= 1114111.0) {
+        let dicho = if n >= 0.0 || n < 0.0 { testarudo.js.de_numero(n) } else { "NaN" }
+        fail testarudo.js.Fallo { mensaje: "Invalid code point $dicho" }
+    }
+    let c = testarudo.js.redondea(n).to_u32()
+    let r = ""
+    // Media letra de las de dos no cabe en un texto de Blood
+    testarudo.js.pon_letra(mut r, if c >= 0xd800 && c <= 0xdfff { 0xfffd } else { c })
+    r
+}
+
+/// Las cifras en esa base; si alguna no lo es, no es un número.
+priv fn en_base(x: str, base: f64) -> f64 {
+    if x.is_empty() { return 0.0 / 0.0 }
+    let n = 0.0
+    for c: u32 in x.chars() {
+        let v = (std.enc.hex_nibble(c.to_u8()) ?? 99).to_f64()
+        if v >= base { return 0.0 / 0.0 }
+        n = n * base + v
+    }
+    n
+}
+
+/// `Number(x)` de un texto de cifras y letras de la a a la f: «12», «1e3», «0b11».
+priv fn como_numero(x: str) -> f64 {
+    if x.starts_with("0b") || x.starts_with("0B") { return en_base(x[2..].clone(), 2.0) }
+    for c: u32 in x.chars() {
+        if !(testarudo.js.es_cifra(c) || c == 'e' || c == 'E') { return 0.0 / 0.0 }
+    }
+    if !testarudo.js.es_cifra(std.text.scalar_at(x, 0)) { return 0.0 / 0.0 }
+    std.num.parse_f64(x) ?? (0.0 / 0.0)
+}
+
+/// `.replace(/ +/g, ' ')`
+priv fn sin_huecos_de_mas(s: str) -> str {
+    if !s.contains("  ") { return s }
+    let r = std.bytes.Bytes.new()
+    let antes = false
+    let b: [u8] = s.clone()
+    for i in 0..b.len() {
+        let hueco = b[i] == ' '
+        if !(hueco && antes) { r.push_byte(b[i]) }
+        antes = hueco
+    }
+    std.text.from_utf8_lossy(r.view_of().to_vec())
+}

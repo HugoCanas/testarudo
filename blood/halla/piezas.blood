@@ -1,0 +1,203 @@
+/// Lo que halla.blood saca de halla.mjs. Este archivo no se toca a mano: lo escribe `node halla/piezas.mjs`.
+namespace testarudo.halla
+
+pub const CORTESIA: str = r#"^(?:(?:oye|hola|hey|hi|hello|buenas|buenos dias|por favor|porfa|porfi|testarudo|please|vale|ok|perdona|a ver)\s+)+"#
+pub const CORTESIA_BANDERAS: str = ""
+pub const PUEDES: str = r#"^(?:(?:me\s+)?(?:puedes|podrias|podras|sabes|can you|could you|would you)\s+(?:me\s+)?(?:please\s+)?|(?:(?:quiero|necesito) que me|me gustaria que me)\s+|(?:quiero|necesito|me gustaria|querria|quisiera|i want to|i need to|id like to)\s+(?=\S*(?:ar|er|ir|arme|irme|erme|me)\b|know|find|search))"#
+pub const PUEDES_BANDERAS: str = ""
+pub const ACCION: str = r#"(?:^|\s(?:y|and|luego|then)\s+)(?:compra\p{L}*|reserva(?:r|me)?|encarga(?:r|me)?|pide(?:me)?|pidas|pedir(?:me)?|envia(?:r|me)?|manda(?:r|me|le)?|escribe(?:le|me)?|escribir|borra(?:r|me)?|elimina(?:r)?|rellena(?:r|me)?|descarga(?:r|me)?|bajame|apunta(?:r|me)?|anota(?:r|me)?|abre(?:me)?|abrir(?:me)?|haz(?:me|lo)?|hacer|pon(?:me)?|poner|guarda(?:r|me)?|paga(?:r|me)?|cancela(?:r|me)?|revisa(?:r|me)?|comprueba|comprobar|analiza(?:r)?|pulsa|entra|instala(?:r|me)?|arregla(?:r|me)?|crea(?:r|me)?|traduce(?:me)?|traducir|resume(?:me)?|recuerda(?:me)?|llama|imprime(?:me)?|sube|publica|copia|mueve|cierra|anade|sign|buy|book|order|send|write|delete|remove|fill|download|open|make|save|pay|cancel|check|fix|create|translate|remind|call|print|upload|post|copy|move|close|add|set|log)(?!\p{L})"#
+pub const ACCION_BANDERAS: str = "u"
+pub const PREGUNTA: str = r#"^(?:que|cual|cuales|quien|quienes|cuanto|cuanta|cuantos|cuantas|cuando|donde|como|por que|para que|a que|en que|de que|what|whats|which|who|whos|how|when|where|why|is|are|does|did|will|was)\b"#
+pub const PREGUNTA_BANDERAS: str = ""
+pub const BUSCA: str = r#"^(?:(?:me\s+)?(?:dices|dime|diga|digas|dinos|decirme|decir|buscame|busca|buscar|busques|buscarme|averigua\p{L}*|encuentra(?:me)?|encontrar(?:me)?|investiga(?:r|me)?|quiero saber|necesito saber|saber|cuentame|explicame|tell me|find(?: me)?|search(?: for)?|look up|google|know)(?!\p{L})\s*)+"#
+pub const BUSCA_BANDERAS: str = "u"
+pub const PRECIO: str = r#"\b(?:precios?|barat[oa]s?|cuesta[ns]?|cuanto (?:vale|valen)|coste|ofertas?|comparador|prices?|cheap(?:er|est)?|cost|how much|deals?)\b"#
+pub const PRECIO_BANDERAS: str = ""
+pub const RUTINA: str = r#"\b(?:cada|every|each) (?:\d+|media|dia|manana|tarde|noche|hora|semana|mes|lunes|martes|miercoles|jueves|viernes|sabado|domingo|day|morning|night|hour|week|month|monday|friday)|\btod[oa]s l[oa]s\b|\ba diario\b|\brutina\b|\bdaily\b|\ba las? \d"#
+pub const RUTINA_BANDERAS: str = ""
+pub const SITIO: str = r#"https?:|\bwww\.|[\p{L}\d-]+\.(?:com|es|org|net|eu|io|example|top|info|gov|edu|cat|eus|gal|uk|de|fr|it|pt|mx|ar|co)(?![\p{L}\d])|\blocalhost\b|\b\d{1,3}(?:\.\d{1,3}){3}\b|[a-z]:\\|(?:^|\s)[~.]{0,2}\/[\p{L}.]"#
+pub const SITIO_BANDERAS: str = "iu"
+pub const ONCE: str = r#"(?<![\p{L}\d])(?:11(?: inicial)?|once(?: inicial)?|onces?|alineaci[oó]n(?:es)?|titulares|plantilla|equipo inicial|line-?up|starting (?:11|xi|eleven)|squad)(?![\p{L}\d])"#
+pub const ONCE_BANDERAS: str = "iu"
+pub const DE_AHORA: str = r#"\b(?:est[ea]|this) (?:año|temporada|year|season)\b|\b(?:actual|ahora|hoy|current|today)\b"#
+pub const DE_AHORA_BANDERAS: str = "iu"
+pub const NOMBRE: str = r#"^\p{Lu}[\p{L}'’.-]*(?:\s+(?:de\s+|del\s+|van\s+)?\p{Lu}[\p{L}'’.-]*){0,3}$"#
+pub const NOMBRE_BANDERAS: str = "u"
+pub const APARTADO_ONCE: str = r#"alineaci|\bonce\b|titulares|plantilla|squad|line-?up"#
+pub const APARTADO_ONCE_BANDERAS: str = "i"
+pub const DINERO: str = r#"(?:(€|\$|£)\s?(\d{1,3}(?:[.,  ]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)|(?<![\d.,])(\d{1,3}(?:[.,  ]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s?(€|\$|£|EUR\b|USD\b|GBP\b|euros?\b))"#
+pub const DINERO_BANDERAS: str = "iu"
+pub const OTRA_COSA: str = r#"^(?:portatil|ordenador|pc|mini ?pc|sobremesa|laptop|movil|smartphone|tablet|funda|cable|adaptador|soporte|disipador)\b"#
+pub const OTRA_COSA_BANDERAS: str = ""
+pub const RUIDO: str = r#"env[ií]o|stock|valoraci|opinion|ofertas?$|^tienda|a[nñ]adir|^comprar|^ver |iva inc|cuota|ahorra|^antes|entrega|rec[ií]belo|cup[oó]n|shipping|add to|reviews"#
+pub const RUIDO_BANDERAS: str = "i"
+pub const ROBOT: str = r#"just a moment|checking (if the site|your browser)|attention required|verif(y|ying|ica|icando) (that )?(you are|que eres) (a )?hum|verificaci[oó]n de seguridad|security verification|are you (a )?(robot|human)|eres un robot|access denied|acceso denegado|captcha|bots use duckduckgo|unusual traffic|enable javascript and cookies"#
+pub const ROBOT_BANDERAS: str = "i"
+pub const COMPARAN: str = r#"(^|\.)(idealo|pccomponentes|coolmod|neobyte|wipoid|pcbox|alternate|geizhals|chollometro|amazon|mediamarkt|ebay|elcorteingles|fnac|newegg|pcpartpicker|pricespy|kelkoo|ldlc)\."#
+pub const COMPARAN_BANDERAS: str = ""
+pub const NO_LEER: str = r#"(^|\.)(duckduckgo\.com|duck\.ai|play\.google\.com|apps\.apple\.com|wikipedia\.org|youtube\.com|facebook\.com|instagram\.com|tiktok\.com|twitter\.com|x\.com)$"#
+pub const NO_LEER_BANDERAS: str = ""
+
+pub const UNIDAD: str = r#"(gb|tb|mb|mhz|ghz|hz|mah|w|pulgadas|inch(?:es)?|"|kg|litros|l|ml|cm|mm)(?![\p{L}\d])"#
+
+pub const NO_ES: [str; 9] = [
+    r#"\b(?:avisa\p{L}*|aviseme|vigila\p{L}*|pendiente de|notifica\p{L}*|alert me|notify|let me know|warn me|remind me)\b|^tell me (?:when|if) .*(?:drops?|available|there is|goes|changes)"#,
+    r#"\b(?:me fio|de fiar|estafa|timo|fraude|engano|phishing|scam|legit|trustworthy|can i trust)\b"#,
+    r#"\b(?:una guia|guia de como|tutorial|ensename|muestrame como|show me how|a guide)\b"#,
+    r#"\b(?:mi|mis|my) (?:correo|email|cita|pedido|factura|cuenta|web|pagina|archivo|carpeta|ordenador|foto|nota|banco|contrasena|calendario|agenda|movil|programa|escritorio|documento|mensaje|paquete|computer|file|folder|account|order|password|photo|website|appointment)"#,
+    r#"\b(?:en|on|at|in)(?: la| el)? (?:amazon|ebay|wallapop|wikipedia|youtube|google(?! shopping)|idealista|pccomponentes|mediamarkt|aliexpress|booking|renfe|twitter|instagram|facebook|tiktok|milanuncios|vinted|biblioteca|sede|web de|pagina de)\b"#,
+    r#"\b(?:roto|rotos|rota|rotas|broken)\b.*\b(?:web|pagina|site)\b|\b(?:web|pagina|site)\b.*\b(?:roto|rota|broken)\b"#,
+    r#"\bsiguen? (?:funcionando|valiendo|yendo)\b|\bstill work"#,
+    r#"^(?:y|and)\s|^(?:quien eres|que eres|que puedes|que sabes hacer|como estas|que tal|who are you|what can you|how are you)\b"#,
+    r#"\b(?:esto|eso|aquello|ahi|aqui|here)\b|(?<!\b(?:al|el) )\b(?:este|ese|esa) (?!(?:ano|temporada|mes|fin|siglo|mundial|verano|invierno|otono)\b)|\b(?:de|en|a|con|sobre|in|on|of|about) (?:esta|this|that) (?!(?:semana|tarde|noche|manana|liga|temporada|primavera|jornada|eurocopa|year|season|week|month|weekend|morning|evening|summer|winter)\b)|\b(?:esta|this|that) (?:foto|web|pagina|imagen|carta|pantalla|photo|page|picture|message|website)\b"#,
+]
+pub const NO_ES_BANDERAS: [str; 9] = ["u", "", "", "", "", "", "", "", ""]
+
+pub const VACIAS: [str; 99] = [
+    r#"a"#,
+    r#"al"#,
+    r#"ante"#,
+    r#"algo"#,
+    r#"como"#,
+    r#"con"#,
+    r#"cual"#,
+    r#"cuales"#,
+    r#"cuando"#,
+    r#"cuanto"#,
+    r#"cuanta"#,
+    r#"cuantos"#,
+    r#"cuantas"#,
+    r#"de"#,
+    r#"del"#,
+    r#"desde"#,
+    r#"dime"#,
+    r#"donde"#,
+    r#"el"#,
+    r#"ella"#,
+    r#"en"#,
+    r#"entre"#,
+    r#"es"#,
+    r#"esta"#,
+    r#"este"#,
+    r#"estos"#,
+    r#"estas"#,
+    r#"ese"#,
+    r#"esa"#,
+    r#"eso"#,
+    r#"fue"#,
+    r#"hay"#,
+    r#"la"#,
+    r#"las"#,
+    r#"le"#,
+    r#"lo"#,
+    r#"los"#,
+    r#"mas"#,
+    r#"me"#,
+    r#"mi"#,
+    r#"muy"#,
+    r#"o"#,
+    r#"para"#,
+    r#"pero"#,
+    r#"por"#,
+    r#"que"#,
+    r#"quien"#,
+    r#"quienes"#,
+    r#"se"#,
+    r#"ser"#,
+    r#"si"#,
+    r#"sin"#,
+    r#"sobre"#,
+    r#"son"#,
+    r#"su"#,
+    r#"sus"#,
+    r#"tal"#,
+    r#"te"#,
+    r#"tiene"#,
+    r#"un"#,
+    r#"una"#,
+    r#"unos"#,
+    r#"unas"#,
+    r#"y"#,
+    r#"ya"#,
+    r#"hoy"#,
+    r#"ahora"#,
+    r#"the"#,
+    r#"an"#,
+    r#"and"#,
+    r#"are"#,
+    r#"at"#,
+    r#"be"#,
+    r#"by"#,
+    r#"did"#,
+    r#"do"#,
+    r#"does"#,
+    r#"for"#,
+    r#"from"#,
+    r#"how"#,
+    r#"in"#,
+    r#"is"#,
+    r#"it"#,
+    r#"its"#,
+    r#"of"#,
+    r#"on"#,
+    r#"or"#,
+    r#"that"#,
+    r#"this"#,
+    r#"to"#,
+    r#"was"#,
+    r#"what"#,
+    r#"when"#,
+    r#"where"#,
+    r#"which"#,
+    r#"who"#,
+    r#"with"#,
+    r#"my"#,
+    r#"please"#,
+]
+
+/// Lo que quiere decir lo mismo al preguntar: las palabras de cada grupo, separadas por huecos.
+pub const IGUALES: [str; 7] = [
+    r#"11 once alineacion titulares lineup plantilla squad"#,
+    r#"inicial titular once alineacion"#,
+    r#"gano campeon ganador vencio won winner"#,
+    r#"nacio nacimiento born"#,
+    r#"mide altura metros altitud tall height"#,
+    r#"murio fallecio muerte died"#,
+    r#"entrenador tecnico coach manager"#,
+]
+
+pub const ENTIDAD: [str; 9] = [
+    r#"amp"#,
+    r#"lt"#,
+    r#"gt"#,
+    r#"quot"#,
+    r#"apos"#,
+    r#"nbsp"#,
+    r#"ndash"#,
+    r#"mdash"#,
+    r#"euro"#,
+]
+pub const ENTIDAD_ES: [str; 9] = [
+    r#"&"#,
+    r#"<"#,
+    r#">"#,
+    r#"""#,
+    r#"'"#,
+    r#" "#,
+    r#"–"#,
+    r#"—"#,
+    r#"€"#,
+]
+
+/// Lo que se ejecuta dentro de la página.
+pub const LEE: str = r#"(tope) => {
+  for (const e of document.querySelectorAll('body *')) if (getComputedStyle(e).textDecorationLine.includes('line-through')) e.remove();
+  for (const e of document.querySelectorAll('nav,aside,footer,body>header,script,style,noscript,template,[role=navigation],[aria-hidden=true],[id*=cookie i],[class*=cookie i]')) if (e !== document.body && e !== document.documentElement) e.remove();
+  const uno = document.querySelector('main,[role=main]') ?? (document.querySelectorAll('article').length === 1 ? document.querySelector('article') : null), t = uno?.innerText ?? '';
+  return (t.length > 500 ? t : document.body?.innerText ?? '').slice(0, tope);
+}"#
+pub const RESULTADOS: str = r#"() => {
+  const suyos = [...document.querySelectorAll('article[data-testid=result] a[data-testid=result-title-a]')];
+  return (suyos.length ? suyos : [...document.querySelectorAll('a[href^=http]')].filter((a) => a.host !== location.host && a.textContent.trim().length > 15)).map((a) => ({ url: a.href, titulo: a.textContent.trim() }));
+}"#
+pub const PIDE_PERSONA: str = r#"iframe[src*="recaptcha/api2/bframe"],iframe[src*="hcaptcha.com"][src*="challenge"],iframe[src*="challenges.cloudflare.com"],.g-recaptcha,.h-captcha,.cf-turnstile"#
