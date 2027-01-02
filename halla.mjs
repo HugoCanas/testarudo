@@ -72,11 +72,14 @@ export const ONCE = /(?<![\p{L}\d])(?:11(?: inicial)?|once(?: inicial)?|onces?|a
 const DE_AHORA = /\b(?:est[ea]|this) (?:año|temporada|year|season)\b|\b(?:actual|ahora|hoy|current|today)\b/iu;
 /** La temporada de fútbol y demás en esa fecha («2027-01-02»): empieza en julio. */
 export function temporada(hoy) { const a = Number(hoy.slice(0, 4)) - (Number(hoy.slice(5, 7)) < 7 ? 1 : 0); return `${a}-${String((a + 1) % 100).padStart(2, '0')}`; }
+const VERBO = /^(?:gan(?:o|aron)|venci\w+|mide[n]?|pesa[n]?|naci(?:o|eron)|muri(?:o|eron)|falleci\w+|invent(?:o|aron)|descubri\w+|escribi\w+|pint[oa]\w*|tiene[n]?|vive[n]?|esta[n]?|hizo|hicieron|won|wins|born|died|invented|discovered|wrote|painted|tall|does|has|have|lives?)$/;
 /** Con qué palabras se busca en Wikipedia, lo mejor primero. `hoy` es la fecha, «2027-01-02». */
 export function variantes(que, hoy, idioma = 'es') {
   const once = new RegExp(ONCE.source, 'iu').test(que), base = consulta(once ? que.replace(ONCE, ' ') : que) || consulta(que), t = temporada(hoy);
   if (once || /\b(?:temporada|season)\b/i.test(que)) return [idioma === 'es' ? `${base} temporada ${t}` : `${t.replace('-', '–')} ${base} season`, base];
-  return DE_AHORA.test(que) ? [`${base} ${hoy.slice(0, 4)}`, base] : [base];
+  // Wikipedia pide que estén todas las palabras, y «ganó» o «mide» no suelen estar en el artículo
+  const sin = base.split(' ').filter((w) => !VERBO.test(liso(w))).join(' ');
+  return [...new Set([...(DE_AHORA.test(que) ? [`${base} ${hoy.slice(0, 4)}`] : []), base, sin || base])];
 }
 
 /** La raíz de una palabra: sin plural y, si es larga, sus cinco primeras letras. */
@@ -91,7 +94,9 @@ export function mejoresTitulos(listas, que, hoy) {
     const suma = comunes * 3 + (comunes && s.includes(t) ? 4 : 0) - (otro && !pide.includes(otro) ? 5 : 0) - (s.match(/\d{4}/) && !s.includes(t) && !pide.includes(s.match(/\d{4}/)[0]) ? 4 : 0) + 2 / (i + 1);
     puntos.set(titulo, Math.max(suma, puntos.get(titulo) ?? -99));
   }
-  return [...puntos].sort((a, b) => b[1] - a[1]).filter(([, p]) => p > 0).map(([x]) => x);
+  // Si hay uno que se llama justo así, los que solo se parecen son otros: el Athletic Club no es el Athletic Club Ajaccien
+  const es = (x) => liso(x) === liso(variantes(que, hoy).at(-1)), justo = [...puntos.keys()].some(es);
+  return [...puntos].sort((a, b) => b[1] - a[1]).filter(([x, p]) => p > 0 && (!justo || es(x) || x.replace(/–/g, '-').includes(t))).map(([x]) => x);
 }
 
 const ENTIDADES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', euro: '€' };
