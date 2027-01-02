@@ -74,7 +74,7 @@ Algunos archivos los escribe un programa a partir del JavaScript: si cambian las
 | `fallo.mjs` | `fallo/` | Leer un aviso de «Algo no va», qué se puede decir al repetirlo y qué se contesta | Repetirlo y hacer la página, que son del navegador; del aviso, fechas que no sean como las de `toISOString` |
 | `formularios.mjs` | `formularios/` | Cuáles se prueban y qué se cuenta de ellos | Rellenarlos y enviarlos: es el navegador |
 | `frases.mjs` | `frases/` | Entero | |
-| `haz.mjs` | `maletin/parecida.blood`, `maletin/estropeadas.blood` | `cual`: saber cuál se pide con otras palabras. Y qué guías están estropeadas | Lo demás maneja el navegador |
+| `haz.mjs` | `haz/`, `maletin/parecida.blood`, `maletin/estropeadas.blood` | Qué se puede cambiar al repetir una guía, las fechas y tapar lo de la persona. `cual`: saber cuál se pide con otras palabras. Y qué guías están estropeadas | Lo demás maneja el navegador |
 | `hoja.mjs` | `hoja/` | La página de una guía entera | El programa que lleva dentro se copia tal cual: lo ejecuta el navegador |
 | `ia.mjs` | `ia/` | Encontrar las IA de este ordenador, hablar con ellas, entender lo que contestan, llevar un encargo entero (`encarga`) distinguir las que Ollama enseña como tuyas pero contestan desde Internet, y apuntar si se les pueden mandar fotos. Mientras no se diga que sí, no les llega ninguna; preguntarlo no lo hace todavía ningún programa de Blood | Las IA de fuera: van cifradas, y esa parte de Blood no la ha revisado nadie de fuera. `examina` y elegir una para siempre: faltan |
 | `informe.mjs` | `mefio/informe.blood` | Solo lo que usa ¿Me fío? | Los informes de las pruebas largas: no se ha hecho |

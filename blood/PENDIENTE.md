@@ -1,15 +1,14 @@
 # Lo que queda por pasar a Blood
 
-Inventario de los `.mjs` de la raíz. «Se puede» es lo que solo piensa (textos, datos, decidir, hacer una página, leer y escribir archivos). Lo demás necesita algo que Blood no maneja aquí.
+Inventario de los `.mjs` de la raíz que no estaban pasados. Lo ya pasado está en la tabla del [README](README.md). «Se puede» es lo que solo piensa (textos, datos, decidir, hacer una página, leer y escribir archivos). Lo demás necesita algo que Blood no maneja aquí.
 
 | Archivo | Se puede pasar | Todavía no, y por qué |
 | --- | --- | --- |
-| `cautela.mjs` | Entero: qué se pregunta antes de pulsar, escribir o teclear | |
-| `prueba.mjs` | `enPlaywright` | `pasa`: lanza Playwright |
-| `fallo.mjs` | `lee`, `veredicto`, `respuesta` | Repetir los pasos (navegador), pedir el aviso a GitHub (Internet) |
-| `aduana.mjs` | `deQuien` | El intermediario: abre un servidor y habla con Internet |
-| `viva.mjs` | `pesaMucho` | `viva`: maneja el navegador |
-| `haz.mjs` | `parametros`, `aFecha`, `apodo`, `tapador`, `queHaria` | Hacer la guía: navegador |
+| `prueba.mjs` | Nada más | `pasa`: lanza Playwright |
+| `fallo.mjs` | Nada más | Repetir los pasos (navegador), pedir el aviso a GitHub (Internet) |
+| `aduana.mjs` | Nada más | El intermediario: abre un servidor y habla con Internet |
+| `viva.mjs` | Nada más | `viva`: maneja el navegador |
+| `haz.mjs` | Nada más | Hacer la guía: navegador |
 | `usa.mjs` | `pasoDe`, `pasosDe` | La orden: usa las herramientas de `mcp` |
 | `promesas.mjs` | `calcula`, `cuadra`, `señala`, `fichas` | `guiada`: conduce el navegador con una IA |
 | `entrega.mjs` | `reune`, `repasa` | El ZIP (comprimir igual que zlib), instalar, compilar y abrir: programas de fuera y navegador |
