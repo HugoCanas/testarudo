@@ -1,0 +1,391 @@
+/// Averiguar algo leyendo Internet, sin IA: la mitad de halla.mjs que no toca la red ni el navegador. Con lo mismo sale
+/// siempre lo mismo. La que busca y lee está en busca.blood.
+namespace testarudo.halla
+
+/// Las expresiones ya hechas: hacerlas cuesta mucho más que usarlas, así que se hacen una vez.
+pub struct Reglas {
+    cortesia: testarudo.js.Regla,
+    puedes: testarudo.js.Regla,
+    accion: testarudo.js.Regla,
+    pregunta: testarudo.js.Regla,
+    busca: testarudo.js.Regla,
+    precio: testarudo.js.Regla,
+    rutina: testarudo.js.Regla,
+    programas: testarudo.js.Regla,
+    sitio: testarudo.js.Regla,
+    once: testarudo.js.Regla,
+    de_ahora: testarudo.js.Regla,
+    verbo: testarudo.js.Regla,
+    nombre: testarudo.js.Regla,
+    apartado_once: testarudo.js.Regla,
+    dinero: testarudo.js.Regla,
+    otra_cosa: testarudo.js.Regla,
+    ruido: testarudo.js.Regla,
+    no_es: Vec<testarudo.js.Regla>,
+    por_favor: testarudo.js.Regla,
+    final_de_busqueda: testarudo.js.Regla,
+    delante_del_precio: testarudo.js.Regla,
+    cuesta: testarudo.js.Regla,
+    barato: testarudo.js.Regla,
+    articulo: testarudo.js.Regla,
+    puntos_sueltos: testarudo.js.Regla,
+    cuentas: testarudo.js.Regla,
+    cuanto_es: testarudo.js.Regla,
+    de_este_ano: testarudo.js.Regla,
+    entre_palabras: testarudo.js.Regla,
+    temporada: testarudo.js.Regla,
+    otro: testarudo.js.Regla,
+    alineacion: testarudo.js.Regla,
+    de_un_ano: testarudo.js.Regla,
+    antes_de_nombres: testarudo.js.Regla,
+    entre_nombres: testarudo.js.Regla,
+    sin_dorsal: testarudo.js.Regla,
+    sobra: testarudo.js.Regla,
+    por_mes: testarudo.js.Regla,
+    no_es_el_precio: testarudo.js.Regla,
+    medida_por: testarudo.js.Regla,
+    por_medida: testarudo.js.Regla,
+    medida: testarudo.js.Regla,
+    medida_de_modelo: testarudo.js.Regla,
+    unidad: testarudo.js.Regla,
+    no_cuenta: testarudo.js.Regla,
+    ram: testarudo.js.Regla,
+    suelta: testarudo.js.Regla,
+}
+
+const UN_SITIO_DE_DATOS: str = r"(?:en|con|usando|mirando|on|in|using)(?: un| algun| el| a| the)? (?:comparador(?: de precios)?|price comparison(?: site| website)?|internet|la web|google)$"
+
+const DELANTE_DEL_PRECIO: str = r"^(?:(?:cual es |what is |whats )?(?:el |la |los |las |the )?(?:(?:mejor |best )?(?:precios?|coste|ofertas?|price|deals?)(?: mas (?:barat[oa]|bajo|economico))?|(?:mas barat[oa]|cheapest|lowest) price|cheapest)(?: que (?:haya|encuentres))? (?:de |del |para |of |for |en )?|cuanto (?:me )?(?:cuesta|vale|cuestan|valen) |how much (?:is|are|does|do) )+"
+
+priv fn r(p: str, b: str) -> testarudo.js.Regla { testarudo.js.regla(p, b) }
+
+pub fn Reglas.new() -> Reglas {
+    Reglas {
+        cortesia: r(CORTESIA, CORTESIA_BANDERAS),
+        puedes: r(PUEDES, PUEDES_BANDERAS),
+        accion: r(ACCION, ACCION_BANDERAS),
+        pregunta: r(PREGUNTA, PREGUNTA_BANDERAS),
+        busca: r(BUSCA, BUSCA_BANDERAS),
+        precio: r(PRECIO, PRECIO_BANDERAS),
+        rutina: r(RUTINA, RUTINA_BANDERAS),
+        programas: r(r"\b(?:bloc de notas|word|excel|powerpoint|outlook|paint|calculadora|explorador|notepad|calculator)\b", ""),
+        sitio: r(SITIO, SITIO_BANDERAS),
+        once: r(ONCE, ONCE_BANDERAS),
+        de_ahora: r(DE_AHORA, DE_AHORA_BANDERAS),
+        verbo: r(VERBO, VERBO_BANDERAS),
+        nombre: r(NOMBRE, NOMBRE_BANDERAS),
+        apartado_once: r(APARTADO_ONCE, APARTADO_ONCE_BANDERAS),
+        dinero: r(DINERO, DINERO_BANDERAS),
+        otra_cosa: r(OTRA_COSA, OTRA_COSA_BANDERAS),
+        ruido: r(RUIDO, RUIDO_BANDERAS),
+        no_es: [testarudo.js.regla(NO_ES[i], NO_ES_BANDERAS[i]) for i in 0..NO_ES.len()],
+        por_favor: r(r"\s+(?:por favor|porfa|please|gracias|thanks)$", ""),
+        final_de_busqueda: r("\\s+$UN_SITIO_DE_DATOS", ""),
+        delante_del_precio: r(DELANTE_DEL_PRECIO, ""),
+        cuesta: r(r"\s+cost$", ""),
+        barato: r(r"\s+(?:mas barat[oa]s?|barat[oa]s?|mas economic[oa]s?|al mejor precio|de oferta|cheap(?:est)?)$", ""),
+        articulo: r(r"^(?:el|la|los|las|un|una|unos|unas|the|a|an|de|del|si) ", ""),
+        puntos_sueltos: r(r"(?<!\d)[.,]|[.,](?!\d)", ""),
+        cuentas: r(r"^[\d\s+*/=.,-]+$", ""),
+        cuanto_es: r(r"^cuanto (?:es|son) |^(?:what is|whats) ", ""),
+        de_este_ano: r(r"(?:\bde )?\b(?:est[ea]|this) (?:año|temporada|year|season)\b", "iu"),
+        entre_palabras: r(r"[^\p{L}\d.,-]+|[.,](?!\d)", "u"),
+        temporada: r(r"\b(?:temporada|season)\b", "i"),
+        otro: r(r"\(([^)]*)\)|\b(femenin\w*|juvenil|women|baloncesto|basketball)\b|\sB$", ""),
+        alineacion: r(r"alineaci|\bonce\b|titulares|line-?up", "i"),
+        de_un_ano: r(r"\b(?:19|20)\d\d\b", ""),
+        antes_de_nombres: r(r"^[^:|]{0,80}:\s*", ""),
+        entre_nombres: r(r"\s*[,;|]\s*|\s+[-–]\s+|\s+(?:y|and)\s+", ""),
+        sin_dorsal: r(r"\s*\([^)]*\)|\.$", ""),
+        sobra: r(r"(?:\s*\|)?\s*(?:(?:desde|from|precio|price|ahora|now|oferta|por|solo)\b)?[\s:|–-]*$", "i"),
+        por_mes: r(r"^\s*(?:\/\s*mes|al mes|por mes|\/\s*month|per month|a month|x \d+ mes|(?:de )?(?:env[ií]o|gastos|portes|shipping|descuento|dto|off))", "i"),
+        no_es_el_precio: r(r"(?:cuotas? de|\d\s*x|env[ií]o[^€$£]{0,12}|portes[^€$£]{0,8}|shipping[^€$£]{0,8}|antes|pvpr?|was|precio anterior|ahorras?|descuento|save|(?:^|\s)-)[\s:]*$", "i"),
+        medida_por: r("(\\d+)\\s*x\\s*(\\d+)\\s*$UNIDAD", "u"),
+        por_medida: r("(\\d+)\\s*$UNIDAD\\s*x\\s*(\\d+)(?!\\s*$UNIDAD)", "u"),
+        medida: r("(\\d+(?:[.,]\\d+)?)\\s*$UNIDAD", "u"),
+        medida_de_modelo: r("\\d+(?:[.,]\\d+)?\\s*(?:x\\s*\\d+\\s*)?$UNIDAD", "u"),
+        unidad: r("^$UNIDAD$$", "u"),
+        no_cuenta: r(r"^(?:precio|barat|comparador|price|cheap)", ""),
+        ram: r(r"\bram\b|ddr\d?|dimm", ""),
+        suelta: r(r"\b(?:usb|pendrive|micro ?sd)\b", ""),
+    }
+}
+
+// ───── Las letras ─────
+
+/// Sin acentos y en minúsculas, letra por letra: así una posición vale igual en el texto de antes y en este.
+fn plano(t: str) -> str {
+    if std.text.is_ascii(t) { return std.text.ascii_lower_str(t) }
+    let r = ""
+    for c: u32 in t.chars() {
+        // De una letra de las de dos, en JavaScript queda media, que no es letra de nada
+        if c > 0xffff {
+            r.push("\u{fffd}")
+            continue
+        }
+        let uno = ""
+        testarudo.js.pon_letra(mut uno, c)
+        let base = ""
+        testarudo.js.pon_letra(mut base, std.text.scalar_at(testarudo.js.descompuesta(uno), 0))
+        testarudo.js.pon_letra(mut r, std.text.scalar_at(testarudo.js.minusculas(base), 0))
+    }
+    r
+}
+
+/// Sin acentos y en minúsculas.
+fn liso(t: str) -> str { testarudo.js.minusculas(testarudo.js.sin_marcas(t)) }
+
+/// `liso(t).match(/[\p{L}\d]+/gu)`
+fn palabras(t: str) -> Vec<str> {
+    let l: Vec<str> = []
+    let s = liso(t)
+    let desde: u64 = 0
+    let dentro = false
+    for (i, c) in s.char_indices() {
+        let vale = testarudo.js.es_letra(c) || testarudo.js.es_cifra(c)
+        if vale && !dentro { desde = i }
+        if !vale && dentro { l.push(s[desde..i].clone()) }
+        dentro = vale
+    }
+    if dentro { l.push(s[desde..].clone()) }
+    l
+}
+
+fn es_vacia(w: str) -> bool { testarudo.listas.esta(VACIAS, w) }
+
+// ───── Qué se pregunta ─────
+
+/// Lo que se quiere saber, y si es un precio.
+pub struct Saber { pub que: str, pub precio: bool }
+
+/// Quita del principio de `o` lo que `re` encuentre en su versión sin acentos.
+fn sin_principio(o: str, re: testarudo.js.Regla) -> str {
+    let p = plano(o)
+    let n: u64 = match re.busca(p) {
+        .Some(h) => testarudo.js.largo(p[h.desde..h.hasta].clone()),
+        .None => 0,
+    }
+    testarudo.js.recorta(testarudo.js.corta_desde(o, n.to_i64()))
+}
+
+fn sin_final(o: str, re: testarudo.js.Regla) -> str {
+    let p = plano(o)
+    let .Some(h) = re.busca(p) else { return o.clone() }
+    testarudo.js.recorta(testarudo.js.corta(o, 0, testarudo.js.a_trozo(p, h.desde).to_i64()))
+}
+
+fn vale_en_lo_dicho(c: u32) -> bool {
+    testarudo.js.es_letra(c) || testarudo.js.es_cifra(c) || c == '+' || c == '€' || c == '$' || c == '.' || c == ',' || c == '/' || c == '*' || c == '=' || c == '-'
+}
+
+/// La letra que es `a` con la marca `marca`, si hay una: la que se parte justo en las dos cosas.
+priv fn junta(a: u32, marca: u32) -> Option<u32> {
+    if marca < 0x300 { return .None }
+    // Las sílabas coreanas van en orden y se juntan con una cuenta
+    if a >= 0x1100 && a <= 0x1112 && marca >= 0x1161 && marca <= 0x1175 { return .Some(0xac00 + (a - 0x1100) * 588 + (marca - 0x1161) * 28) }
+    if a >= 0xac00 && a <= 0xd7a3 && (a - 0xac00) % 28 == 0 && marca >= 0x11a8 && marca <= 0x11c2 { return .Some(a + marca - 0x11a7) }
+    let uno = ""
+    testarudo.js.pon_letra(mut uno, a)
+    let busco: Vec<u32> = []
+    for c: u32 in testarudo.js.descompuesta(uno).chars() { busco.push(c) }
+    busco.push(marca)
+    let t: [u32] = testarudo.js.tablas.PARTIDA
+    for i in 0..t.len() / 2 - 1 {
+        let desde = t[i * 2 + 1].to_u64()
+        if t[i * 2 + 3].to_u64() - desde != busco.len() { continue }
+        let igual = true
+        for k in 0..busco.len() { if testarudo.js.tablas.PARTIDA_PARTES[desde + k] != busco[k] { igual = false } }
+        if igual { return .Some(t[i * 2]) }
+    }
+    .None
+}
+
+/// Las letras compuestas: `s.normalize('NFC')`.
+fn compuesta(s: str) -> str {
+    if std.text.is_ascii(s) { return s.clone() }
+    let sale: Vec<u32> = []
+    let base: u64 = 0
+    let hay_base = false
+    // Si entre la letra y el acento queda otra marca que no se ha podido juntar, ese acento ya no se junta
+    let tapada: Vec<u32> = []
+    for c: u32 in testarudo.js.descompuesta(s).chars() {
+        if hay_base && (testarudo.js.es_marca(c) || sale.len() == base + 1) && !tapada.contains(c) && junta(sale[base], c) is .Some(x) {
+            sale[base] = x
+            continue
+        }
+        if testarudo.js.es_marca(c) {
+            tapada.push(c)
+        } else {
+            base = sale.len()
+            hay_base = true
+            tapada.clear()
+        }
+        sale.push(c)
+    }
+    let r = ""
+    for c in sale { testarudo.js.pon_letra(mut r, c) }
+    r
+}
+
+/// Si la persona pregunta algo, o pide buscar algo que se contesta leyendo Internet, sin nombrar una web ni pedir que
+/// se haga nada. Si no, nada.
+pub fn quiere_saber(r: Reglas, texto: str) -> Option<Saber> {
+    let dicho = testarudo.js.recorta(texto)
+    if dicho.is_empty() || testarudo.js.largo(dicho) > 300 || dicho.contains("\n") || r.sitio.prueba(dicho) { return .None }
+    let limpio = ""
+    for c: u32 in compuesta(dicho).chars() {
+        if c == '\'' || c == '’' { continue }
+        testarudo.js.pon_letra(mut limpio, if vale_en_lo_dicho(c) { c } else { ' ' })
+    }
+    let o = testarudo.js.recorta(testarudo.js.cambia_espacios(r.puntos_sueltos.cambia_todo(limpio, " "), " "))
+    o = sin_final(sin_principio(o, r.cortesia), r.por_favor)
+    o = sin_principio(sin_principio(o, r.puedes), r.cortesia)
+    let t = plano(o)
+    let precio = r.precio.prueba(t)
+    if t.is_empty() || r.accion.prueba(t) { return .None }
+    for x in r.no_es { if x.prueba(t) { return .None } }
+    let pregunta = r.pregunta.prueba(t)
+    if !pregunta && r.rutina.prueba(t) { return .None }
+    if !precio && r.programas.prueba(t) { return .None }
+    if !(dicho.contains("?") || pregunta || r.busca.prueba(t) || precio) { return .None }
+    let que = sin_principio(o, r.busca)
+    que = sin_final(que, r.final_de_busqueda)
+    if precio {
+        que = sin_principio(que, r.delante_del_precio)
+        que = sin_final(sin_final(que, r.cuesta), r.barato)
+    }
+    que = sin_principio(que, r.articulo)
+    if consulta(r, que).is_empty() { return .None }
+    let p = plano(que)
+    let sin: str = match r.cuanto_es.busca(p) {
+        .Some(h) => p[h.hasta..].clone(),
+        .None => p,
+    }
+    if r.cuentas.prueba(sin) { return .None }
+    .Some(Saber { que, precio })
+}
+
+/// Las palabras con las que se busca: sin las de relleno ni «de este año», que no dicen nada.
+pub fn consulta(r: Reglas, texto: str) -> str {
+    let l: Vec<str> = []
+    for w in r.entre_palabras.parte(r.de_este_ano.cambia_todo(texto, " ")) {
+        if !w.is_empty() && !es_vacia(liso(w)) { l.push(w.clone()) }
+    }
+    std.text.join(l, " ")
+}
+
+/// La temporada de fútbol y demás en esa fecha («2027-01-02»): empieza en julio.
+pub fn temporada(hoy: str) -> str {
+    let mes = testarudo.dicho.numero_de(testarudo.js.corta(hoy, 5, 7))
+    let a = testarudo.dicho.numero_de(testarudo.js.corta(hoy, 0, 4)) - (if mes < 7.0 { 1.0 } else { 0.0 })
+    let resto = (a + 1.0) - std.f64.floor(std.f64.abs(a + 1.0) / 100.0) * 100.0 * (if a < -1.0 { -1.0 } else { 1.0 })
+    let dos = testarudo.js.de_numero(resto)
+    "${testarudo.js.de_numero(a)}-${if dos.len() < 2 { "0$dos" } else { dos }}"
+}
+
+/// Con qué palabras se busca en Wikipedia, lo mejor primero. `hoy` es la fecha, «2027-01-02».
+pub fn variantes(r: Reglas, que: str, hoy: str, idioma: str) -> Vec<str> {
+    let once = r.once.prueba(que)
+    let base = consulta(r, if once { r.once.cambia_todo(que, " ") } else { que.clone() })
+    if base.is_empty() { base = consulta(r, que) }
+    let t = temporada(hoy)
+    if once || r.temporada.prueba(que) {
+        let con: str = if idioma == "es" { "$base temporada $t" } else { "${t.replace("-", "–")} $base season" }
+        return [con, base]
+    }
+    // Wikipedia pide que estén todas las palabras, y «ganó» o «mide» no suelen estar en el artículo
+    let sin = std.text.join([w.clone() for w in base.split(" ") if !r.verbo.prueba(liso(w))], " ")
+    let l: Vec<str> = []
+    if r.de_ahora.prueba(que) { l.push("$base ${testarudo.js.corta(hoy, 0, 4)}") }
+    for x in [base.clone(), if sin.is_empty() { base.clone() } else { sin }] {
+        if !l.contains(x) { l.push(x.clone()) }
+    }
+    l
+}
+
+/// La raíz de una palabra: sin plural y, si es larga, sus cinco primeras letras.
+fn raiz(w: str) -> str {
+    if !w.is_empty() && testarudo.js.es_cifra(std.text.scalar_at(w, 0)) { return w.clone() }
+    let x: str = w.clone()
+    if testarudo.js.largo(w) > 4 && w.ends_with("s") {
+        let n = w.len()
+        let es = n >= 3 && w.byte(n - 2) == 'e' && "lnrdz".contains(w[n - 3..n - 2].clone())
+        x = if es { w[..n - 2].clone() } else { w[..n - 1].clone() }
+    }
+    testarudo.js.corta(x, 0, 5)
+}
+
+/// Las raíces, sin repetir.
+fn raices(l: Vec<str>) -> Vec<str> {
+    let r: Vec<str> = []
+    for w in l {
+        let x = raiz(w)
+        if !r.contains(x) { r.push(x) }
+    }
+    r
+}
+
+/// De los títulos que ha dado cada búsqueda, los que más se parecen a lo que se pide.
+pub fn mejores_titulos(r: Reglas, listas: Vec<Vec<str>>, que: str, hoy: str) -> Vec<str> {
+    let v = variantes(r, que, hoy, "es")
+    let ultima: str = v[v.len() - 1].clone()
+    let q = raices(palabras(ultima))
+    let t = temporada(hoy)
+    let pide = liso(que)
+    let titulos: Vec<str> = []
+    let puntos: Vec<f64> = []
+    for l in listas {
+        for i in 0..l.len() {
+            let titulo: str = l[i].clone()
+            let s = liso(titulo).replace("–", "-")
+            let w = raices(palabras(titulo))
+            let comunes: u64 = 0
+            for x in q { if w.contains(x) { comunes += 1 } }
+            let otro = ""
+            if r.otro.busca(s) is .Some(h) { otro = testarudo.js.recorta(h.texto(s).replace("(", "").replace(")", "")) }
+            let suma = comunes.to_f64() * 3.0
+            if comunes > 0 && s.contains(t) { suma += 4.0 }
+            if !otro.is_empty() && !pide.contains(otro) { suma -= 5.0 }
+            if el_ano(s) is .Some(a) && !s.contains(t) && !pide.contains(a) { suma -= 4.0 }
+            suma += 2.0 / (i.to_f64() + 1.0)
+            match titulos.find_index({ x => x == titulo }) {
+                .Some(k) => if suma > puntos[k] { puntos[k] = suma },
+                .None => {
+                    titulos.push(titulo)
+                    puntos.push(std.f64.max(suma, -99.0))
+                },
+            }
+        }
+    }
+    // Si hay uno que se llama justo así, los que solo se parecen son otros
+    let busco = liso(ultima)
+    let justo = titulos.any({ x => liso(x) == busco })
+    [titulos[k].clone() for k in de_mas_a_menos(puntos)
+        if puntos[k] > 0.0 && (!justo || liso(titulos[k]) == busco || titulos[k].replace("–", "-").contains(t))]
+}
+
+/// `s.match(/\d{4}/)`
+priv fn el_ano(s: str) -> Option<str> {
+    let van: u64 = 0
+    for i in 0..s.len() {
+        if testarudo.js.es_cifra(s.byte(i).to_u32()) { van += 1 } else { van = 0 }
+        if van == 4 { return .Some(s[i - 3..i + 1].clone()) }
+    }
+    .None
+}
+
+/// Los sitios de la lista, del que más puntos tiene al que menos; a igualdad, como venían.
+fn de_mas_a_menos(puntos: Vec<f64>) -> Vec<u64> {
+    let orden: Vec<u64> = [i for i in 0..puntos.len()]
+    orden.sort_by({ (a: u64, b: u64) -> Ordering =>
+        if puntos[a] > puntos[b] { .Less } else if puntos[a] < puntos[b] { .Greater } else { a.cmp(b) }
+    })
+    orden
+}
+
+/// Lo que no se abre: nada que no sea http o https, ni de este ordenador ni de la red de casa.
+pub fn vedada(casa: testarudo.enganos.Casa, u: str) -> bool {
+    let .Ok(x) = try testarudo.dicho.direccion(u) else { return true }
+    let web = x.protocolo == "http:" || x.protocolo == "https:"
+    !web || casa.es_dentro(x.host) || (testarudo.direcciones.de_casa(x.toda) ?? false) || x.host == "[::]"
+}

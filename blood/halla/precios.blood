@@ -1,0 +1,261 @@
+/// De una página, los productos con su precio: `preciosDe` y `ordena` de halla.mjs.
+namespace testarudo.halla
+
+/// Un producto, lo que cuesta y dónde se ha visto.
+pub struct Precio {
+    pub nombre: str,
+    pub precio: f64,
+    pub moneda: str,
+    pub url: str = "",
+    pub sitio: str = "",
+}
+
+/// «1.299», «1,299.00», «129,99»: los grupos de tres son miles, y lo que queda detrás, céntimos.
+fn numero(t: str) -> f64 {
+    let n = t.len()
+    let entero: str = t.clone()
+    let cent = "0"
+    for k in [2u64, 3] {
+        if n >= k && (t.byte(n - k) == '.' || t.byte(n - k) == ',') && testarudo.js.son_cifras(t[n - k + 1..].clone()) {
+            entero = t[..n - k].clone()
+            cent = t[n - k + 1..].clone()
+            break
+        }
+    }
+    let limpio = solo_cifras(entero)
+    std.num.parse_f64("${if limpio.is_empty() { "0" } else { limpio }}.$cent") ?? 0.0
+}
+
+priv fn solo_cifras(t: str) -> str {
+    let r = ""
+    for c: u32 in t.chars() { if testarudo.js.es_cifra(c) { testarudo.js.pon_letra(mut r, c) } }
+    r
+}
+
+priv fn moneda_de(m: str) -> str {
+    match testarudo.js.minusculas(m) {
+        "$$" | "usd" => "$$",
+        "£" | "gbp" => "£",
+        _ => "€",
+    }
+}
+
+/// Lo que mide cada cosa en un texto: «32gb», y «2x16 GB» cuenta como 32.
+priv fn medidas(r: Reglas, t: str) -> Vec<str> {
+    let sale: Vec<str> = []
+    let s = liso(t)
+    let resto = por_veces(mut sale, s, r.medida_por, 1, 2, 3)
+    resto = por_veces(mut sale, resto, r.por_medida, 3, 1, 2)
+    for h in r.medida.todas(resto) {
+        let n = testarudo.dicho.numero_de((h.grupo(resto, 1) ?? "").replace(",", "."))
+        apunta_medida(mut sale, n, h.grupo(resto, 2) ?? "")
+    }
+    sale
+}
+
+priv fn apunta_medida(mut sale: Vec<str>, n: f64, u: str) {
+    let unidad: str = if u == "pulgadas" || u == "inch" || u == "inches" { "\"" } else if u == "litros" { "l" } else { u.clone() }
+    let x = "${testarudo.js.de_numero(n)}$unidad"
+    if !sale.contains(x) { sale.push(x) }
+}
+
+/// Apunta «2x16 GB» como 32 y lo quita del texto. Los grupos: los dos números y la unidad.
+priv fn por_veces(mut sale: Vec<str>, s: str, re: testarudo.js.Regla, a: u64, b: u64, u: u64) -> str {
+    let resto = ""
+    let puesto: u64 = 0
+    for h in re.todas(s) {
+        let n = testarudo.dicho.numero_de(h.grupo(s, a) ?? "") * testarudo.dicho.numero_de(h.grupo(s, b) ?? "")
+        apunta_medida(mut sale, n, h.grupo(s, u) ?? "")
+        resto.push(s[puesto..h.desde])
+        resto.push(" ")
+        puesto = h.hasta
+    }
+    resto.push(s[puesto..])
+    resto
+}
+
+/// Lo que se pide, ya mirado, para preguntar producto a producto si es eso.
+priv struct Pedido { pide: str, cifras: Vec<str>, modelos: Vec<str>, con: Vec<str> }
+
+priv fn pedido(r: Reglas, que: str) -> Pedido {
+    let pide = liso(que)
+    let cifras = medidas(r, pide)
+    let sin = r.medida_de_modelo.cambia_todo(pide, " ")
+    let modelos: Vec<str> = []
+    let desde: u64 = 0
+    for i in 0..sin.len() + 1 {
+        if i < sin.len() && testarudo.js.es_cifra(sin.byte(i).to_u32()) { continue }
+        if i > desde { modelos.push(sin[desde..i].clone()) }
+        desde = i + 1
+    }
+    let con = [raiz(w) for w in palabras(pide)
+        if !es_vacia(w) && !lleva_cifra(w) && !r.unidad.prueba(w) && !r.no_cuenta.prueba(w)]
+    Pedido { pide, cifras, modelos, con }
+}
+
+priv fn lleva_cifra(s: str) -> bool {
+    for i in 0..s.len() { if testarudo.js.es_cifra(s.byte(i).to_u32()) { return true } }
+    false
+}
+
+/// `new RegExp(`(?<!\\d)${m}(?!\\d)`).test(t)`
+priv fn esta_entero(t: str, m: str) -> bool {
+    if m.len() > t.len() { return false }
+    for i in 0..t.len() - m.len() + 1 {
+        if !t.is_char_boundary(i) || !t.is_char_boundary(i + m.len()) || t[i..i + m.len()] != m { continue }
+        let antes = i > 0 && testarudo.js.es_cifra(t.byte(i - 1).to_u32())
+        let luego = i + m.len() < t.len() && testarudo.js.es_cifra(t.byte(i + m.len()).to_u32())
+        if !antes && !luego { return true }
+    }
+    false
+}
+
+/// Si ese producto es lo que se pide: con sus mismas cifras y alguna de sus palabras.
+priv fn sirve(r: Reglas, q: Pedido, nombre: str) -> bool {
+    let t = liso(nombre)
+    let suyas = medidas(r, t)
+    for c in q.cifras { if !suyas.contains(c) { return false } }
+    for m in q.modelos { if !esta_entero(t, m) { return false } }
+    if r.otra_cosa.busca(t) is .Some(h) && !q.pide.contains(h.texto(t)) { return false }
+    if q.con.contains("ram") { return r.ram.prueba(t) && !r.suelta.prueba(t) }
+    if q.con.is_empty() { return true }
+    let p = [raiz(w) for w in palabras(t)]
+    q.con.any({ w => p.contains(w) })
+}
+
+/// `.replace(/…(desde|precio…)?[\s:|–-]*$/i, '').trim()`
+priv fn sin_la_entrada(r: Reglas, t: str) -> str { testarudo.js.recorta(r.sobra.cambia_todo(t, "")) }
+
+priv fn es_nombre(r: Reglas, t: str) -> bool {
+    let n = testarudo.js.largo(t)
+    n > 7 && n < 220 && !r.ruido.prueba(t) && dos_palabras(t)
+}
+
+/// `(t.match(/\p{L}{2,}/gu)?.length ?? 0) > 1`
+priv fn dos_palabras(t: str) -> bool {
+    let seguidas: u64 = 0
+    let n: u64 = 0
+    for c: u32 in t.chars() {
+        if testarudo.js.es_letra(c) {
+            seguidas += 1
+            if seguidas == 2 { n += 1 }
+        } else {
+            seguidas = 0
+        }
+    }
+    n > 1
+}
+
+/// El octeto que queda `n` trozos de 16 bits antes de `at`.
+priv fn atras(s: str, at: u64, n: u64) -> u64 {
+    let i = at
+    let van: u64 = 0
+    while i > 0 && van < n {
+        i -= 1
+        while i > 0 && !s.is_char_boundary(i) { i -= 1 }
+        van += if s.byte(i) >= 0xf0 { 2 } else { 1 }
+    }
+    i
+}
+
+/// Lo que hay desde `desde`, como mucho `n` trozos.
+priv fn delante(s: str, desde: u64, n: u64) -> str {
+    let i = desde
+    let van: u64 = 0
+    while i < s.len() && van < n {
+        van += if s.byte(i) >= 0xf0 { 2 } else { 1 }
+        i += 1
+        while i < s.len() && !s.is_char_boundary(i) { i += 1 }
+    }
+    s[desde..i].clone()
+}
+
+/// Los productos de la página con su precio. Sin cuotas al mes, envíos, precios de antes ni lo que no cumpla las
+/// cifras pedidas.
+pub fn precios_de(r: Reglas, pagina: str, que: str) -> Vec<Precio> {
+    let q = pedido(r, que)
+    let sale: Vec<Precio> = []
+    let vistos: Vec<str> = []
+    for cruda in pagina.split("\n") {
+        let x = linea_limpia(cruda.clone())
+        let todos = r.dinero.todas(x)
+        if todos.is_empty() {
+            if es_nombre(r, x) {
+                if vistos.len() > 3 { vistos = vistos.slice(vistos.len() - 3, vistos.len()) }
+                vistos.push(x)
+            }
+            continue
+        }
+        let buenos: Vec<(f64, str)> = []
+        let fin: u64 = 0
+        for m in todos {
+            let antes: str = x[std.num.min(m.desde, std.num.max(fin, atras(x, m.desde, 30)))..m.desde].clone()
+            let despues = delante(x, m.hasta, 20)
+            fin = m.hasta
+            if r.por_mes.prueba(despues) || r.no_es_el_precio.prueba(antes) { continue }
+            let cifra = m.grupo(x, 2) ?? m.grupo(x, 3) ?? ""
+            let precio = numero(cifra)
+            if precio > 0.0 { buenos.push((precio, moneda_de(m.grupo(x, 1) ?? m.grupo(x, 4) ?? ""))) }
+        }
+        if buenos.is_empty() { continue }
+        let delante_de = sin_la_entrada(r, x[..todos[0].desde].clone())
+        let nombre: Option<str> = if es_nombre(r, delante_de) {
+            if sirve(r, q, delante_de) { .Some(delante_de) } else { .None }
+        } else {
+            let hallado: Option<str> = .None
+            let i = vistos.len()
+            while i > 0 && hallado is .None {
+                i -= 1
+                if sirve(r, q, vistos[i]) { hallado = .Some(vistos[i].clone()) }
+            }
+            hallado
+        }
+        vistos = []
+        let .Some(n) = nombre else { continue }
+        let menor: u64 = 0
+        for i in 1..buenos.len() { if buenos[i].0 < buenos[menor].0 { menor = i } }
+        sale.push(Precio { nombre: n.clone(), precio: buenos[menor].0, moneda: buenos[menor].1.clone() })
+    }
+    sale
+}
+
+/// Dónde va una letra en el orden de JavaScript: las de dos trozos, antes que las de U+E000 en adelante.
+priv fn turno(c: u32) -> u64 { if c > 0xffff { c.to_u64() - 0x10000 + 0xd800 * 0x10000 } else { c.to_u64() * 0x10000 } }
+
+/// `a < b` de JavaScript.
+priv fn compara_textos(a: str, b: str) -> Ordering {
+    let l: Vec<u32> = []
+    for c: u32 in b.chars() { l.push(c) }
+    let i: u64 = 0
+    for c: u32 in a.chars() {
+        if i >= l.len() { return .Greater }
+        if c != l[i] { return turno(c).cmp(turno(l[i])) }
+        i += 1
+    }
+    if i < l.len() { .Less } else { .Equal }
+}
+
+/// De menor a mayor, y sin repetir el mismo producto al mismo precio en el mismo sitio.
+pub fn ordena(precios: Vec<Precio>) -> Vec<Precio> {
+    let orden: Vec<u64> = [i for i in 0..precios.len()]
+    orden.sort_by({ (a: u64, b: u64) -> Ordering =>
+        if precios[a].precio < precios[b].precio {
+            .Less
+        } else if precios[a].precio > precios[b].precio {
+            .Greater
+        } else {
+            match compara_textos(precios[a].nombre, precios[b].nombre) {
+                .Equal => a.cmp(b),
+                o => o,
+            }
+        }
+    })
+    let sale: Vec<Precio> = []
+    let vistos: Set<str> = Set.new()
+    for i in orden {
+        let x = precios[i]
+        if !vistos.insert("${x.sitio}|${liso(x.nombre)}|${testarudo.js.de_numero(x.precio)}") { continue }
+        sale.push(x.clone())
+    }
+    sale
+}

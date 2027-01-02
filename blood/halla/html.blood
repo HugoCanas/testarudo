@@ -343,7 +343,7 @@ priv fn como_numero(x: str) -> f64 {
 
 /// `.replace(/ +/g, ' ')`
 priv fn sin_huecos_de_mas(s: str) -> str {
-    if !s.contains("  ") { return s }
+    if !s.contains("  ") { return s.clone() }
     let r = std.bytes.Bytes.new()
     let antes = false
     let b: [u8] = s.clone()

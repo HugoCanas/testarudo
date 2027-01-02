@@ -1,0 +1,312 @@
+/// De una página, los trozos que mejor contestan: `trozos` de halla.mjs.
+namespace testarudo.halla
+
+/// Un trozo de página: frases, y las listas y las tablas enteras, con el apartado en el que está.
+priv struct Bloque { texto: str, apartado: str, entero: bool }
+
+priv struct Partiendo { sale: Vec<Bloque>, lista: Vec<str>, tabla: Vec<str>, apartado: str }
+
+priv fn pon(mut p: Partiendo, texto: str, entero: bool) { p.sale.push(Bloque { texto: texto.clone(), apartado: p.apartado.clone(), entero }) }
+
+priv fn suelta(mut p: Partiendo) {
+    if p.lista.len() > 3 {
+        let t = std.text.join(p.lista.clone(), ", ")
+        pon(mut p, t, true)
+    } else {
+        for x in p.lista.clone() { pon(mut p, x, false) }
+    }
+    if !p.tabla.is_empty() {
+        let t = std.text.join(p.tabla.clone(), "; ")
+        pon(mut p, t, true)
+    }
+    p.lista.clear()
+    p.tabla.clear()
+}
+
+/// `.replace(/\t+/g, ' | ').replace(/\s+/g, ' ').trim()`
+fn linea_limpia(cruda: str) -> str {
+    let x: str = cruda.clone()
+    if x.contains("\t") {
+        let r = ""
+        let antes = false
+        for c: u32 in cruda.chars() {
+            if c != '\t' { testarudo.js.pon_letra(mut r, c) } else if !antes { r.push(" | ") }
+            antes = c == '\t'
+        }
+        x = r
+    }
+    testarudo.js.recorta(testarudo.js.cambia_espacios(x, " "))
+}
+
+priv fn acaba_en_punto(x: str) -> bool { x.ends_with(".") || x.ends_with("!") || x.ends_with("?") || x.ends_with("…") }
+
+/// `x.split(/(?<=[.!?…])\s+(?=[\p{Lu}¿¡"«\d])/u)`, con los huecos ya de uno en uno.
+priv fn frases(x: str) -> Vec<str> {
+    let l: Vec<str> = []
+    let desde: u64 = 0
+    for i in 0..x.len() {
+        if x.byte(i) != ' ' || i + 1 >= x.len() || !acaba_en_punto(x[desde..i].clone()) { continue }
+        let c = std.text.scalar_at(x, i + 1)
+        if testarudo.js.es_mayuscula(c) || testarudo.js.es_cifra(c) || c == '¿' || c == '¡' || c == '"' || c == '«' {
+            l.push(x[desde..i].clone())
+            desde = i + 1
+        }
+    }
+    l.push(x[desde..].clone())
+    l
+}
+
+/// La página en trozos.
+priv fn en_trozos(pagina: str) -> Vec<Bloque> {
+    let p = Partiendo { sale: [], lista: [], tabla: [], apartado: "" }
+    for cruda in pagina.split("\n") {
+        let x = linea_limpia(cruda.clone())
+        if x.is_empty() { continue }
+        if x.starts_with("## ") {
+            suelta(mut p)
+            p.apartado = x[3..].clone()
+        } else if x.contains(" | ") {
+            if !p.lista.is_empty() || p.tabla.len() > 39 { suelta(mut p) }
+            // «España !» es lo que usa Wikipedia para ordenar las banderas
+            let casillas: Vec<str> = []
+            for c in x.split("|") {
+                let v = testarudo.js.recorta(c.clone())
+                if !v.is_empty() && !v.ends_with(" !") { casillas.push(v) }
+            }
+            p.tabla.push(std.text.join(casillas, " | "))
+        } else if testarudo.js.largo(x) < 45 && !acaba_en_punto(x) && x.split(" ").len() < 6 {
+            // «Porteros», «Defensas»: una fila de una sola casilla no parte la tabla
+            if !p.tabla.is_empty() && p.tabla.len() < 40 {
+                p.tabla.push(x)
+                continue
+            }
+            if !p.tabla.is_empty() || p.lista.len() > 39 { suelta(mut p) }
+            p.lista.push(x)
+        } else {
+            suelta(mut p)
+            if testarudo.js.largo(x) > 200 {
+                for f in frases(x) { pon(mut p, f, false) }
+            } else {
+                pon(mut p, x, false)
+            }
+        }
+    }
+    suelta(mut p)
+    [Bloque { texto: b.texto.clone(), apartado: b.apartado.clone(), entero: b.entero } for b in p.sale]
+}
+
+/// Cuántos nombres seguidos hay, como en una alineación.
+priv fn nombres(r: Reglas, t: str) -> u64 {
+    let s: str = match r.antes_de_nombres.busca(t) {
+        .Some(h) => t[h.hasta..].clone(),
+        .None => t.clone(),
+    }
+    let n: u64 = 0
+    for x in r.entre_nombres.parte(s) {
+        if r.nombre.prueba(testarudo.js.recorta(r.sin_dorsal.cambia_todo(x, ""))) { n += 1 }
+    }
+    n
+}
+
+/// Dos, tres o cuatro mayúsculas seguidas: «ESP».
+priv fn son_siglas(x: str) -> bool {
+    let n: u64 = 0
+    for c: u32 in x.chars() {
+        if !testarudo.js.es_mayuscula(c) { return false }
+        n += 1
+    }
+    n >= 2 && n <= 4
+}
+
+priv fn lleva_cifras(s: str) -> bool {
+    for i in 0..s.len() { if testarudo.js.es_cifra(s.byte(i).to_u32()) { return true } }
+    false
+}
+
+/// La tabla de una plantilla, solo con los nombres. Los dorsales, la edad y de dónde vienen confunden a una IA pequeña.
+priv fn en_nombres(r: Reglas, tabla: str) -> str {
+    let de: Vec<str> = []
+    let quienes: Vec<Vec<str>> = []
+    let cuantos: u64 = 0
+    for fila in tabla.split("; ") {
+        let c = fila.split(" | ")
+        if c.len() == 1 {
+            if testarudo.js.largo(c[0]) > 3 {
+                de.push(c[0].clone())
+                quienes.push([])
+            }
+            continue
+        }
+        if !lleva_cifras(fila) { continue }
+        let quien = ""
+        for x in c {
+            if r.nombre.prueba(x) && !son_siglas(x) {
+                quien = x.clone()
+                break
+            }
+        }
+        if quien.is_empty() { continue }
+        if de.is_empty() {
+            de.push("")
+            quienes.push([])
+        }
+        quienes[quienes.len() - 1].push(quien)
+        cuantos += 1
+    }
+    if cuantos <= 10 { return tabla.clone() }
+    let sale: Vec<str> = []
+    for i in 0..de.len() {
+        if quienes[i].is_empty() { continue }
+        let delante: str = if de[i].is_empty() { "" } else { "${de[i]}: " }
+        sale.push("$delante${std.text.join(quienes[i].clone(), ", ")}")
+    }
+    std.text.join(sale, "; ")
+}
+
+fn recorta_a(t: str, n: u64) -> str {
+    if testarudo.js.largo(t) > n { "${testarudo.js.recorta_fin(testarudo.js.corta(t, 0, n.to_i64()))}…" } else { t.clone() }
+}
+
+/// Un trozo que contesta, y cuánto.
+pub struct Trozo { pub texto: str, pub puntos: f64 }
+
+priv fn toca(s: Set<str>, g: Vec<str>) -> bool {
+    for w in g { if s.contains(w) { return true } }
+    false
+}
+
+priv fn conjunto(l: Vec<str>) -> Set<str> {
+    let s: Set<str> = Set.new()
+    for x in l { let _ = s.insert(x.clone()) }
+    s
+}
+
+/// Los `n` trozos de la página que mejor contestan a `que`, los mejores primero.
+pub fn trozos(r: Reglas, pagina: str, que: str, n: u64, hoy: str) -> Vec<Trozo> {
+    let grupos: Vec<Vec<str>> = []
+    let vistas: Vec<str> = []
+    // Lo que quiere decir lo mismo al preguntar, ya en raíces
+    let iguales = [[raiz(w) for w in g.split(" ")] for g in IGUALES]
+    for w in palabras(consulta(r, que)) {
+        if vistas.contains(w) { continue }
+        vistas.push(w.clone())
+        let x = raiz(w)
+        let g: Vec<str> = [x.clone()]
+        for i in iguales { if i.contains(x) { for y in i { if !g.contains(y) { g.push(y.clone()) } } } }
+        grupos.push(move g)
+    }
+    if grupos.is_empty() { return [] }
+    let once = r.once.prueba(que)
+    let l = en_trozos(pagina)
+    let w: Vec<Vec<str>> = []
+    let tiene: Vec<Set<str>> = []
+    let de: Vec<Set<str>> = []
+    for x in l {
+        let suyas = [raiz(p) for p in palabras(x.texto)]
+        tiene.push(conjunto(suyas))
+        w.push(move suyas)
+        de.push(conjunto([raiz(p) for p in palabras(x.apartado)]))
+    }
+    let peso: Vec<f64> = []
+    for g in grupos {
+        let en: u64 = 0
+        for t in tiene { if toca(t, g) { en += 1 } }
+        peso.push(logaritmo(1.0 + l.len().to_f64() / (1.0 + en.to_f64())))
+    }
+    let textos: Vec<str> = []
+    let puntos_de: Vec<f64> = []
+    let de_once: Vec<bool> = []
+    for i in 0..l.len() {
+        let propias: u64 = 0
+        let cerca: u64 = 0
+        let puntos = 0.0
+        for k in 0..grupos.len() {
+            if toca(tiene[i], grupos[k]) {
+                propias += 1
+                puntos += peso[k]
+            } else if toca(de[i], grupos[k]) || (i > 0 && toca(tiene[i - 1], grupos[k])) {
+                // Lo de justo antes y el apartado son su título
+                cerca += 1
+                puntos += peso[k] / 2.0
+            }
+        }
+        let cuantos_nombres: u64 = if once { nombres(r, l[i].texto) } else { 0 }
+        let es_de_once = once && cuantos_nombres > 8
+        let su_apartado = once && l[i].entero && r.apartado_once.prueba(l[i].apartado)
+        if !(su_apartado && cuantos_nombres > 8) && !(es_de_once && propias + cerca > 0)
+            && (propias == 0 || propias + cerca < std.num.min(2, grupos.len())) { continue }
+        let cuantas = w[i].len()
+        for k in 1..grupos.len() {
+            for j in 1..cuantas {
+                if grupos[k].contains(w[i][j]) && grupos[k - 1].contains(w[i][j - 1]) {
+                    puntos += 1.0
+                    break
+                }
+            }
+        }
+        if es_de_once { puntos += if su_apartado { if r.alineacion.prueba(l[i].apartado) { 30.0 } else { 26.0 } } else { 12.0 } }
+        puntos /= 1.0 + std.f64.max(0.0, cuantas.to_f64() - 60.0) / (if l[i].entero { 2000.0 } else { 200.0 })
+        let texto: str = if l[i].entero && !l[i].apartado.is_empty() {
+            let dentro: str = if su_apartado { en_nombres(r, l[i].texto) } else { l[i].texto.clone() }
+            "${l[i].apartado}: $dentro"
+        } else {
+            l[i].texto.clone()
+        }
+        textos.push(recorta_a(texto, if l[i].entero { 3200 } else { 900 }))
+        puntos_de.push(puntos)
+        de_once.push(es_de_once)
+    }
+    // La historia de un club está llena de onces de hace años: si está el de esta temporada, los otros confunden
+    let t: str = if once && !hoy.is_empty() && !r.de_un_ano.prueba(que) { temporada(hoy) } else { "" }
+    let de_ahora = [x.replace("–", "-").contains(t) for x in textos]
+    let hay = false
+    if !t.is_empty() { for i in 0..textos.len() { if de_once[i] && de_ahora[i] { hay = true } } }
+    let sale: Vec<Trozo> = []
+    let puestos: Set<str> = Set.new()
+    for i in de_mas_a_menos(puntos_de) {
+        if sale.len() >= n { break }
+        if hay && de_once[i] && !de_ahora[i] { continue }
+        if !puestos.insert(textos[i].clone()) { continue }
+        sale.push(Trozo { texto: textos[i].clone(), puntos: puntos_de[i] })
+    }
+    sale
+}
+
+/// `Math.log` de JavaScript, que usa la cuenta de fdlibm: la de este ordenador se diferencia a veces en la última
+/// cifra, y los puntos no saldrían iguales. Solo para números de 1 en adelante.
+fn logaritmo(x: f64) -> f64 {
+    let bits = x.to_bits()
+    let hx = (bits >> 32).to_i64()
+    let k = (hx >> 20) - 1023
+    hx = hx & 0x000fffff
+    let i = (hx + 0x95f64) & 0x100000
+    // x = 2^k * (1+f), con 1+f entre √2/2 y √2
+    let alto = (hx | (i ^ 0x3ff00000)).to_u64()
+    let f = std.f64.from_bits((alto << 32) | (bits & 0xffffffff)) - 1.0
+    k += i >> 20
+    let dk = k.to_f64()
+    let ln2_alto = std.f64.from_bits(0x3fe62e42fee00000)
+    let ln2_bajo = std.f64.from_bits(0x3dea39ef35793c76)
+    if (0x000fffff & (2 + hx)) < 3 {
+        if f == 0.0 { return dk * ln2_alto + dk * ln2_bajo }
+        let cr = f * f * (0.5 - 0.33333333333333333 * f)
+        return if k == 0 { f - cr } else { dk * ln2_alto - ((cr - dk * ln2_bajo) - f) }
+    }
+    let s = f / (2.0 + f)
+    let z = s * s
+    let v = z * z
+    let t1 = v * (std.f64.from_bits(0x3fd999999997fa04) + v * (std.f64.from_bits(0x3fcc71c51d8e78af) + v * std.f64.from_bits(0x3fc39a09d078c69f)))
+    let t2 = z * (std.f64.from_bits(0x3fe5555555555593) + v * (std.f64.from_bits(0x3fd2492494229359) + v * (std.f64.from_bits(0x3fc7466496cb03de) + v * std.f64.from_bits(0x3fc2f112df3e5244))))
+    let cr = t2 + t1
+    if ((hx - 0x6147a) | (0x6b851 - hx)) > 0 {
+        let hfsq = 0.5 * f * f
+        return if k == 0 { f - (hfsq - s * (hfsq + cr)) } else { dk * ln2_alto - ((hfsq - (s * (hfsq + cr) + dk * ln2_bajo)) - f) }
+    }
+    if k == 0 { f - s * (f - cr) } else { dk * ln2_alto - ((s * (f - cr) - dk * ln2_bajo) - f) }
+}
+
+test "el logaritmo es el de JavaScript" {
+    assert logaritmo(1.0) == 0.0
+    assert logaritmo(2.0) == 0.6931471805599453
+    assert logaritmo(11.0) == 2.3978952727983707
+}

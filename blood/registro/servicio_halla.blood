@@ -1,0 +1,84 @@
+/// Lo de halla/ que se compara con halla.mjs. La búsqueda de verdad, con servidores de mentira, en ../halla/prueba.mjs.
+namespace testarudo.registro
+
+/// Las expresiones se hacen una vez para todos los casos.
+fn reglas_de_halla() -> testarudo.halla.Reglas { testarudo.halla.Reglas.new() }
+
+fn de_halla(f: str, a: std.json.Value) -> Option<std.json.Value>
+    fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
+    match f {
+        "halla.quiereSaber" => {
+            let r = reglas_de_halla()
+            .Some(match testarudo.halla.quiere_saber(r, testarudo.js.texto_en(a, 0)?) {
+                .Some(s) => {
+                    let o = std.json.object()
+                    testarudo.js.pon(mut o, "que", testarudo.js.de_texto(s.que))
+                    testarudo.js.pon(mut o, "precio", testarudo.js.de_logico(s.precio))
+                    o.finish()
+                },
+                .None => testarudo.js.indefinido(),
+            })
+        },
+        "halla.consulta" => .Some(testarudo.js.de_texto(testarudo.halla.consulta(reglas_de_halla(), testarudo.js.texto_en(a, 0)?))),
+        "halla.temporada" => .Some(testarudo.js.de_texto(testarudo.halla.temporada(testarudo.js.texto_en(a, 0)?))),
+        "halla.variantes" => .Some(testarudo.js.de_textos(testarudo.halla.variantes(
+            reglas_de_halla(),
+            testarudo.js.texto_en(a, 0)?,
+            testarudo.js.texto_en(a, 1)?,
+            testarudo.js.texto_en(a, 2)?,
+        ))),
+        "halla.mejoresTitulos" => {
+            let listas = [testarudo.datos.textos_de(l) for l in testarudo.datos.en_lista(dato_en(a, 0))]
+            .Some(testarudo.js.de_textos(testarudo.halla.mejores_titulos(reglas_de_halla(), listas, testarudo.js.texto_en(a, 1)?, testarudo.js.texto_en(a, 2)?)))
+        },
+        "halla.deHtml" => .Some(testarudo.js.de_texto(testarudo.halla.de_html(testarudo.js.texto_en(a, 0)?)?)),
+        "halla.trozos" => {
+            let l = testarudo.halla.trozos(reglas_de_halla(), testarudo.js.texto_en(a, 0)?, testarudo.js.texto_en(a, 1)?, testarudo.js.entero_en(a, 2)?.to_u64(), testarudo.js.texto_en(a, 3)?)
+            let sale: Vec<std.json.Value> = []
+            for t in l {
+                let o = std.json.object()
+                testarudo.js.pon(mut o, "texto", testarudo.js.de_texto(t.texto))
+                testarudo.js.pon(mut o, "puntos", testarudo.js.de_decimal(t.puntos))
+                sale.push(o.finish())
+            }
+            .Some(testarudo.js.de_lista(move sale))
+        },
+        "halla.preciosDe" => {
+            let l = testarudo.halla.precios_de(reglas_de_halla(), testarudo.js.texto_en(a, 0)?, testarudo.js.texto_en(a, 1)?)
+            let sale: Vec<std.json.Value> = []
+            for p in l {
+                let o = std.json.object()
+                testarudo.js.pon(mut o, "nombre", testarudo.js.de_texto(p.nombre))
+                testarudo.js.pon(mut o, "precio", testarudo.js.de_decimal(p.precio))
+                testarudo.js.pon(mut o, "moneda", testarudo.js.de_texto(p.moneda))
+                sale.push(o.finish())
+            }
+            .Some(testarudo.js.de_lista(move sale))
+        },
+        "halla.ordena" => {
+            let l: Vec<testarudo.halla.Precio> = []
+            for x in testarudo.datos.en_lista(dato_en(a, 0)) {
+                l.push(testarudo.halla.Precio {
+                    nombre: testarudo.datos.texto_de(x, "nombre") ?? "",
+                    precio: testarudo.datos.numero_de(x, "precio") ?? 0.0,
+                    moneda: testarudo.datos.texto_de(x, "moneda") ?? "",
+                    url: testarudo.datos.texto_de(x, "url") ?? "",
+                    sitio: testarudo.datos.texto_de(x, "sitio") ?? "",
+                })
+            }
+            let sale: Vec<std.json.Value> = []
+            for p in testarudo.halla.ordena(l) {
+                let o = std.json.object()
+                testarudo.js.pon(mut o, "nombre", testarudo.js.de_texto(p.nombre))
+                testarudo.js.pon(mut o, "precio", testarudo.js.de_decimal(p.precio))
+                testarudo.js.pon(mut o, "moneda", testarudo.js.de_texto(p.moneda))
+                testarudo.js.pon(mut o, "url", testarudo.js.de_texto(p.url))
+                testarudo.js.pon(mut o, "sitio", testarudo.js.de_texto(p.sitio))
+                sale.push(o.finish())
+            }
+            .Some(testarudo.js.de_lista(move sale))
+        },
+        "halla.vedada" => .Some(testarudo.js.de_logico(testarudo.halla.vedada(testarudo.enganos.Casa.new(), testarudo.js.texto_en(a, 0)?))),
+        _ => .None,
+    }
+}

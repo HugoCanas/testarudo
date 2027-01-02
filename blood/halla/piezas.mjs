@@ -8,7 +8,7 @@ const saca = (r, que, donde = js) => { const m = r.exec(donde); if (!m) throw ne
 const declara = (n) => saca(new RegExp(`^(?:export )?(const ${n} = [\\s\\S]*?;)(?= *(?://.*)?$)`, 'm'), n);
 const plano = (t) => [...t].map((c) => c.normalize('NFD')[0].toLowerCase()[0]).join('');
 const raiz = (w) => w; // las raíces de IGUALES se sacan en Blood
-const NOMBRES = ['VACIAS', 'CORTESIA', 'PUEDES', 'HACER', 'ACCION', 'PREGUNTA', 'BUSCA', 'PRECIO', 'NO_ES', 'RUTINA', 'SITIO', 'ONCE', 'DE_AHORA', 'IGUALES', 'NOMBRE', 'APARTADO_ONCE', 'CIFRA', 'DINERO', 'UNIDAD', 'OTRA_COSA', 'RUIDO', 'ENTIDADES', 'ROBOT', 'COMPARAN', 'NO_LEER'];
+const NOMBRES = ['VACIAS', 'CORTESIA', 'PUEDES', 'HACER', 'ACCION', 'PREGUNTA', 'BUSCA', 'PRECIO', 'NO_ES', 'RUTINA', 'SITIO', 'ONCE', 'DE_AHORA', 'VERBO', 'IGUALES', 'NOMBRE', 'APARTADO_ONCE', 'CIFRA', 'DINERO', 'UNIDAD', 'OTRA_COSA', 'RUIDO', 'ENTIDADES', 'ROBOT', 'COMPARAN', 'NO_LEER'];
 const v = new Function('plano', 'raiz', `${NOMBRES.map(declara).join('\n')}\nreturn { ${NOMBRES.join(', ')} };`)(plano, raiz);
 
 /** Un texto de Blood que no interpreta nada. */
@@ -21,7 +21,7 @@ const PIDE_PERSONA = saca(/PIDE_PERSONA = '([^']*)'/, 'PIDE_PERSONA', readFileSy
 writeFileSync(new URL('piezas.blood', import.meta.url), `/// Lo que halla.blood saca de halla.mjs. Este archivo no se toca a mano: lo escribe \`node halla/piezas.mjs\`.
 namespace testarudo.halla
 
-${['CORTESIA', 'PUEDES', 'ACCION', 'PREGUNTA', 'BUSCA', 'PRECIO', 'RUTINA', 'SITIO', 'ONCE', 'DE_AHORA', 'NOMBRE', 'APARTADO_ONCE', 'DINERO', 'OTRA_COSA', 'RUIDO', 'ROBOT', 'COMPARAN', 'NO_LEER'].map((n) => regla(n, v[n])).join('\n')}
+${['CORTESIA', 'PUEDES', 'ACCION', 'PREGUNTA', 'BUSCA', 'PRECIO', 'RUTINA', 'SITIO', 'ONCE', 'DE_AHORA', 'VERBO', 'NOMBRE', 'APARTADO_ONCE', 'DINERO', 'OTRA_COSA', 'RUIDO', 'ROBOT', 'COMPARAN', 'NO_LEER'].map((n) => regla(n, v[n])).join('\n')}
 
 pub const UNIDAD: str = ${crudo(v.UNIDAD)}
 
