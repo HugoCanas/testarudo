@@ -7,6 +7,8 @@ const AYUDA: str = """
                                      (también: testarudo-blood me-fio < mensaje.txt)
                                      --sin-abrir mira solo cómo está escrito, sin Internet; --sin-ia, sin la IA
                                      con --sin-abrir, --informe=pagina.html guarda una página para enseñarla
+    testarudo-blood avisa "cuando... web"  mira esa web y se queda pendiente (--cada=minutos)
+    testarudo-blood avisa            de qué está pendiente; --mira[=n] mira ahora, --quita=n lo deja
     testarudo-blood qr TEXTO         dibuja un código cuadrado para la cámara del móvil
     --idioma=en                      lo dice en inglés
 
@@ -49,8 +51,27 @@ priv fn orden(args: Vec<str>) -> u8
     if args.get_view(0) is .Some(x) && (x == "me-fio" || x == "mefio") {
         return mirado([a.clone() for a in args.slice(1, args.len())])
     }
+    if args.get_view(0) is .Some(x) && x == "avisa" {
+        return avisado([a.clone() for a in args.slice(1, args.len())])
+    }
     std.sys.Stdio.write_out(AYUDA)?
     if args.is_empty() { 0 } else { 2 }
+}
+
+priv fn avisado(args: Vec<str>) -> u8 needs { testarudo.avisame.Fuera, std.sys.Random } {
+    try {
+        std.sys.Stdio.write_out("${testarudo.avisame.orden_avisa(args)?}\n")?
+        0
+    } catch {
+        testarudo.js.Fallo { mensaje } => {
+            std.sys.Stdio.eprintln(mensaje)
+            1
+        },
+        std.sys.IoError { path, kind } => {
+            std.sys.Stdio.eprintln("No he podido leer o guardar ($path): $kind")
+            1
+        },
+    }
 }
 
 /// Mira si un mensaje es de fiar. El 1 quiere decir «no te fíes»: si no se ha podido mirar, se acaba con un 2.

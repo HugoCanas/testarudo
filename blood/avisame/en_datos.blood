@@ -1,0 +1,54 @@
+/// La regla y la página, como se guardan y como llegan del navegador.
+namespace testarudo.avisame
+
+/// El número, o `undefined`.
+pub fn decimal_o_nada(x: Option<f64>) -> std.json.Value {
+    if x is .Some(n) { testarudo.js.de_decimal(n) } else { testarudo.js.indefinido() }
+}
+
+/// Solo salen los campos que tiene cada tipo de regla.
+pub fn escribe_regla(r: Regla) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "tipo", testarudo.js.de_texto(r.tipo))
+    if r.texto is .Some(t) { testarudo.js.pon(mut o, "texto", testarudo.js.de_texto(t)) }
+    if r.menos is .Some(n) { testarudo.js.pon(mut o, "menos", testarudo.js.de_decimal(n)) }
+    if r.mas is .Some(n) { testarudo.js.pon(mut o, "mas", testarudo.js.de_decimal(n)) }
+    if r.pista is .Some(t) { testarudo.js.pon(mut o, "pista", testarudo.js.de_texto(t)) }
+    if r.baja { testarudo.js.pon(mut o, "baja", testarudo.js.de_logico(true)) }
+    if r.sitio { testarudo.js.pon(mut o, "sitio", testarudo.js.de_logico(true)) }
+    o.finish()
+}
+
+pub fn la_regla_de(v: std.json.Value) -> Regla {
+    Regla {
+        tipo: testarudo.datos.texto_de(v, "tipo") ?? "",
+        texto: testarudo.datos.texto_de(v, "texto"),
+        menos: testarudo.datos.numero_de(v, "menos"),
+        mas: testarudo.datos.numero_de(v, "mas"),
+        pista: testarudo.datos.texto_de(v, "pista"),
+        baja: testarudo.datos.cierto(v, "baja"),
+        sitio: testarudo.datos.cierto(v, "sitio"),
+    }
+}
+
+/// `foco` es `null` si lo que se busca no sale en la página, y no está si se habla de la página entera.
+pub fn la_hoja(v: std.json.Value) -> Hoja {
+    let queda: Option<bool> = .None
+    if testarudo.datos.campo(v, "queda") is .Some(x) { queda = .Some(testarudo.datos.es_cierto(x)) }
+    let foco: Foco = .Entera
+    if testarudo.datos.copia_de(v, "foco").is_null() { foco = .NoSale }
+    if testarudo.datos.campo(v, "foco") is .Some(x) {
+        foco = .Trozo {
+            lineas: testarudo.datos.textos_de(testarudo.datos.copia_de(x, "lineas")),
+            precios: testarudo.datos.textos_de(testarudo.datos.copia_de(x, "precios")),
+            apagado: testarudo.datos.cierto(x, "apagado"),
+        }
+    }
+    Hoja {
+        lineas: testarudo.datos.textos_de(testarudo.datos.copia_de(v, "lineas")),
+        suyo: testarudo.datos.texto_de(v, "suyo"),
+        queda,
+        precios: testarudo.datos.textos_de(testarudo.datos.copia_de(v, "precios")),
+        foco,
+    }
+}
