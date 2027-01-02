@@ -1,0 +1,133 @@
+/// Hecho por guiones.mjs: no se toca a mano. Es JavaScript que se ejecuta dentro de una web, tal cual está en los .mjs.
+namespace testarudo.guiones
+
+/// `ayudas`, de dentro.mjs.
+pub const AYUDAS: [str; 26] = [
+    "(function ayudas() {",
+    "  const DE = { A: ['el enlace', 'un enlace sin texto'], BUTTON: ['el botón', 'un botón sin texto'], TABLE: ['la tabla', 'una tabla'], PRE: ['el código', 'un trozo de código'], FORM: ['el formulario', 'un formulario'], NAV: ['el menú', 'un menú'], IFRAME: ['', 'algo incrustado de otra web'], VIDEO: ['', 'un vídeo'], CANVAS: ['', 'un dibujo'], svg: ['', 'un dibujo'] }, limpio = (x) => (x ?? '').replace(/\\p{Co}/gu, '').trim().replace(/\\s+/g, ' '), corta = (x, n = 60) => (x.length > n ? `$${x.slice(0, n)}…` : x);",
+    "  // Lo que se mueve solo mientras carga, y cuándo sale lo más grande",
+    "  const saltos = []; let grande = 0;",
+    "  try {",
+    "    new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) saltos.push([e.startTime, e.value, e.sources?.map((s) => s.node).find((n) => n?.nodeType === 1)]); }).observe({ type: 'layout-shift', buffered: true });",
+    "    new PerformanceObserver((l) => { grande = l.getEntries().at(-1).startTime; }).observe({ type: 'largest-contentful-paint', buffered: true });",
+    "  } catch { /* otro navegador */ }",
+    "  // Lo que se puede pulsar aunque no sea un botón: hay que apuntarlo según se va poniendo, que luego la página no lo dice",
+    "  const pulsables = new WeakSet(); try { const pon = EventTarget.prototype.addEventListener; EventTarget.prototype.addEventListener = function (que, ...a) { if (que === 'click' && this instanceof Element) pulsables.add(this); return pon.call(this, que, ...a); }; } catch { /* la página no se deja */ }",
+    "  window.vistazo = {",
+    "    sePulsa: (e) => pulsables.has(e) || typeof e.onclick === 'function' || typeof e.__click === 'function',",
+    "    /** Cuánto ha saltado en el peor momento, como lo mide Google: seguidos, sin parar un segundo y durante cinco como mucho. */",
+    "    salta() { let peor = [0], va = [0], de = -1e9, antes = -1e9; for (const [t, v, e] of saltos) { if (t - antes > 1000 || t - de > 5000) { va = [0]; de = t; } antes = t; va[0] += v; if (e?.isConnected && !(va[2] > v)) { va[1] = e; va[2] = v; } if (va[0] > peor[0]) peor = [...va]; } return { cuanto: Math.round(peor[0] * 100) / 100, quien: peor[1] && window.vistazo.llama(peor[1]), sel: peor[1] && window.vistazo.camino(peor[1]) }; },",
+    "    grande: () => Math.round(grande),",
+    "    ve: (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }),",
+    "    camino(e) { const l = []; for (let x = e; x && x !== document.documentElement; x = x.parentElement) { if (x.id && document.querySelectorAll(`#$${CSS.escape(x.id)}`).length === 1) { l.unshift(`#$${CSS.escape(x.id)}`); break; } const t = x.tagName.toLowerCase(), h = [...(x.parentElement?.children ?? [])].filter((y) => y.tagName === x.tagName); l.unshift(h.length > 1 ? `$${t}:nth-of-type($${h.indexOf(x) + 1})` : t); } return l.join('>'); },",
+    "    llama(e) {",
+    "      const c = corta(limpio(e.innerText || e.getAttribute('aria-label') || e.title)), [con, sin] = DE[e.tagName] ?? ['', `una caja <$${e.tagName.toLowerCase()}$${e.id ? ` id=\"$${e.id}\"` : e.classList[0] ? ` class=\"$${e.classList[0]}\"` : ''}>`];",
+    "      if (e.tagName === 'IMG') return /^data:/.test(e.src) && !limpio(e.alt) ? 'una foto incrustada en la página' : `la foto «$${corta(limpio(e.alt) || decodeURI((e.currentSrc || e.src).split(/[?#]/)[0].split('/').at(-1)))}»`;",
+    "      if (/^(INPUT|TEXTAREA|SELECT)$$/.test(e.tagName)) { const n = c || limpio(e.placeholder) || e.name || e.id; return n ? `la casilla «$${corta(n)}»` : 'una casilla'; }",
+    "      return c ? `$${con} «$${c}»`.trim() : sin;",
+    "    },",
+    "    html: (e) => corta(e.outerHTML.slice(0, e.outerHTML.indexOf('>') + 1), 200),",
+    "  };",
+    "})()",
+]
+
+/// `guardia`, de mefio.mjs: lo que la página quiera hacer con el ordenador se queda apuntado, y no pasa.
+pub const GUARDIA: [str; 9] = [
+    "function guardia(azar) {",
+    "  const l = { quiere: [], copia: [] }; Object.defineProperty(window, 'testarudoFio', { value: l }); const di = (x) => { if (!l.quiere.includes(x)) l.quiere.push(x); };",
+    "  try { Notification.requestPermission = () => { di('avisos'); return Promise.resolve('default'); }; } catch { /* no hay */ }",
+    "  try { Geolocation.prototype.getCurrentPosition = Geolocation.prototype.watchPosition = () => { di('ubicacion'); return 0; }; } catch { /* no hay */ }",
+    "  try { MediaDevices.prototype.getUserMedia = () => { di('camara'); return Promise.reject(new DOMException('', 'NotAllowedError')); }; } catch { /* no hay */ }",
+    "  try { Clipboard.prototype.writeText = (t) => { l.copia.push(String(t).slice(0, 500)); return Promise.resolve(); }; Clipboard.prototype.write = () => { l.copia.push(''); return Promise.resolve(); }; } catch { /* no hay */ }",
+    "  try { const suyo = Document.prototype.execCommand; Document.prototype.execCommand = function (c, ...a) { if (/copy|cut/i.test(c)) { l.copia.push(String(getSelection() || document.activeElement?.value || '').slice(0, 500)); return true; } return suyo.call(this, c, ...a); }; } catch { /* no hay */ }",
+    "  if (azar !== null) { let n = 7; Math.random = () => azar + ((n = (n * 9301 + 49297) % 233280) / 233280) * 0.04; }",
+    "}",
+]
+
+/// `mirada`, de enganos.mjs.
+pub const MIRADA: [str; 16] = [
+    "(function mirada() {",
+    "  const limpio = (t) => (t ?? '').replace(/\\s+/g, ' ').trim(), ve = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && e.getBoundingClientRect().width > 1, camino = (e) => window.vistazo?.camino?.(e), meta = (n) => limpio(document.querySelector(`meta[property=\"$${n}\"],meta[name=\"$${n}\"]`)?.content).slice(0, 120);",
+    "  const etiqueta = (e) => { const l = e.labels?.[0]; if (!l) return ''; const x = l.cloneNode(true); for (const s of x.querySelectorAll('select,textarea,input,script,style')) s.remove(); return limpio(x.textContent); };",
+    "  const campos = [...document.querySelectorAll('input:not([type=hidden],[type=submit],[type=button],[type=image],[type=reset]),select,textarea')].filter(ve).slice(0, 80).map((e) => ({ tipo: e.type, auto: e.autocomplete ?? '', nombre: limpio([etiqueta(e), e.getAttribute('aria-label'), e.placeholder, e.name, e.id].filter(Boolean).join(' ')).slice(0, 140), rotulo: (etiqueta(e) || limpio(e.getAttribute('aria-label')) || limpio(e.placeholder)).slice(0, 160), marcada: e.type === 'checkbox' && e.defaultChecked, sel: camino(e) }));",
+    "  const formularios = [...document.forms].filter(ve).map((f) => ({ va: (() => { try { return new URL(f.getAttribute('action') || location.href, location.href).hostname; } catch { return ''; } })(), clave: !!f.querySelector('[type=password]') }));",
+    "  const arriba = [...document.querySelectorAll('img[alt],svg[aria-label],[role=img][aria-label]')].filter((e) => ve(e) && e.getBoundingClientRect().top + scrollY < 200 && e.getBoundingClientRect().width > 20).map((e) => limpio(e.getAttribute('alt') || e.getAttribute('aria-label'))).filter(Boolean).slice(0, 4);",
+    "  // Lo escrito, con su tamaño y cuánto destaca del fondo",
+    "  const luz = (c) => { const [r, g, b] = c.map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }, color = (t) => (t.match(/[\\d.]+/g) ?? []).map(Number), fondo = (e) => { for (let x = e; x; x = x.parentElement) { const s = getComputedStyle(x), c = color(s.backgroundColor); if (s.backgroundImage !== 'none') return undefined; if (c.length === 3 || c[3] > 0.95) return c.slice(0, 3); } return [255, 255, 255]; };",
+    "  const letras = []; const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); const vistos = new Set();",
+    "  while (w.nextNode() && letras.length < 4000) { const e = w.currentNode.parentElement; if (!e || vistos.has(e) || !limpio(w.currentNode.data) || e.closest('script,style,noscript,template') || !ve(e)) continue; vistos.add(e); const s = getComputedStyle(e), f = fondo(e), a = color(s.color), c = f && a.length >= 3 ? (() => { const [x, y] = [luz(a), luz(f)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); })() : undefined; const bloque = e.closest('p,li,td,label,small,div,span,section,footer') ?? e; letras.push({ dice: limpio(bloque.innerText).length < 700 ? limpio(bloque.innerText) : limpio(e.innerText), px: Number.parseFloat(s.fontSize), contraste: c && Math.round(c * 10) / 10, sel: camino(e) }); }",
+    "  // El aviso de las cookies: qué se puede contestar sin buscar más",
+    "  const aviso = [...document.querySelectorAll('div,section,aside,dialog,form')].filter((e) => /cookie/i.test(e.innerText ?? '') && ve(e) && (/^(fixed|sticky)$$/.test(getComputedStyle(e).position) || e.matches('dialog,[role=dialog],[aria-modal=true]') || /cookie|consent|cmp|onetrust|didomi/i.test(`$${e.id} $${e.className}`)) && e.querySelector('button,a[href],[role=button]')).sort((a, b) => a.innerText.length - b.innerText.length).find((e) => [...e.querySelectorAll('button,[role=button],input[type=submit],a')].some((b) => ve(b) && /acept|allow|agree|accept|entendido|de acuerdo|consent/i.test(b.innerText || b.value || '')));",
+    "  const enlaces = [...document.querySelectorAll('a[href]')].map((a) => limpio(a.innerText || a.getAttribute('aria-label'))).filter(Boolean), codigo = [...document.scripts].filter((s) => !s.src).map((s) => s.textContent).join('\\n').slice(0, 200000);",
+    "  const sueltos = [], t = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT); while (t.nextNode() && sueltos.length < 6000) if (!t.currentNode.parentElement?.closest('script,style') && t.currentNode.data.trim()) sueltos.push(t.currentNode.data); const todo = sueltos.join('\\n').slice(0, 200000); // también lo que está escondido, y cada cosa en su línea",
+    "  return { titulo: limpio(document.title).slice(0, 160), sitio: meta('og:site_name') || meta('application-name'), h1: limpio(document.querySelector('h1')?.innerText).slice(0, 160), arriba, campos, formularios, letras, cookies: aviso && [...aviso.querySelectorAll('button,[role=button],input[type=submit],a')].filter(ve).map((b) => limpio(b.innerText || b.value || b.getAttribute('aria-label'))).filter(Boolean).slice(0, 12), legal: enlaces.some((t) => /aviso legal|t[eé]rminos|condiciones|legal notice|terms|impressum|mentions l[eé]gales/i.test(t)), contacto: enlaces.some((t) => /contact|cont[aá]ct|escr[ií]benos|atenci[oó]n al cliente|help|ayuda/i.test(t)), texto: (document.body?.innerText ?? '').slice(0, 30000), codigo, todo, copia: /clipboard\\s*\\.\\s*write|execCommand\\(\\s*['\"]copy/.test(codigo) };",
+    "})()",
+]
+
+/// `relojes`, de enganos.mjs.
+pub const RELOJES: [str; 9] = [
+    "(function relojes() {",
+    "  const l = []; for (const e of document.body.querySelectorAll('*')) {",
+    "    if (!e.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue; const t = (e.innerText ?? '').trim(); if (!t || t.length > 90 || !/\\d/.test(t)) continue;",
+    "    const n = [...t.matchAll(/\\d+/g)].map((m) => Number(m[0])); if (n.length < 2 || n.length > 4 || n.slice(-2).some((x) => x > 59) || /[€$$£%]/.test(t)) continue; const dos = /\\d{1,3}\\s*:\\s*\\d{2}/.test(t), unidades = /\\b(d[ií]as?|days?|h|hrs?|horas?|hours?|m|min|mins|minutos?|minutes?|s|seg|sec|segundos?|seconds?)\\b/i.test(t.replace(/\\d+/g, ' ')); if (!dos && !unidades) continue;",
+    "    let c = e; while (c.parentElement && c.parentElement !== document.body && (c.innerText ?? '').length < 60 && (c.parentElement.innerText ?? '').length < 260) c = c.parentElement; const cerca = (c.innerText ?? t).replace(/\\s+/g, ' ').trim(); // de qué es la cuenta atrás lo dice lo que tiene al lado",
+    "    l.push({ clave: cerca.replace(/\\d+/g, '#').slice(0, 160), de: performance.now() / 1000, segundos: n.reverse().reduce((s, x, i) => s + x * [1, 60, 3600, 86400][i], 0), cuantos: n.length, dice: t.replace(/\\s+/g, ' '), largo: t.length, cerca: cerca.slice(0, 200) });",
+    "  }",
+    "  return l.sort((a, b) => b.cuantos - a.cuantos || a.largo - b.largo).slice(0, 12);",
+    "})()",
+]
+
+/// `prisas`, de enganos.mjs, ya con lo que busca.
+pub const PRISAS: [str; 1] = [
+    "(function prisas(PRISA) { const t = (document.body?.innerText ?? '').split('\\n').map((x) => x.replace(/\\s+/g, ' ').trim()).filter((x) => x && x.length < 200); return PRISA.flatMap(([id, r]) => { const f = t.find((x) => new RegExp(r, 'i').test(x)), m = f && new RegExp(r, 'i').exec(f); return m ? [{ id, n: Number(m[1]), dice: f }] : []; }); })([[\"viendo\",\"(\\\\d+)\\\\s+(?:personas?|clientes?|usuarios?|visitantes?|people|visitors?|shoppers?|others?)[^.!\\\\n]{0,40}(?:viendo|mirando|viewing|looking|watching)\"],[\"quedan\",\"(?:quedan?|only|just|[uú]ltim[oa]s)\\\\s+(?:solo |s[oó]lo )?(\\\\d+)(?![\\\\d.,]*\\\\s*(?:€|\\\\$$|d[ií]as?|horas?|minutos?|days?|hours?|minutes?))\"],[\"vendidos\",\"(\\\\d+)\\\\s+(?:vendid[oa]s?|comprad[oa]s?|personas? (?:lo )?han comprado|sold|bought|pedidos)[^.!\\\\n]{0,40}(?:hoy|[uú]ltim|today|last|hora|24)\"]])",
+]
+
+/// `LEE`, de avisame.mjs: una función que pide { moneda, de, claves }.
+pub const LEE: [str; 22] = [
+    "({ moneda, de = [], claves = [] }) => {",
+    "  const limpio = (t) => (t ?? '').replace(/\\s+/g, ' ').trim(), liso = (t) => limpio(t).normalize('NFD').replace(/\\p{M}/gu, '').toLowerCase(), ve = (e) => e.checkVisibility({ visibilityProperty: true }), venden = [], enLineas = (e) => [...new Set(e.innerText.split('\\n').map(limpio).filter(Boolean))].slice(0, 500).map((t) => t.slice(0, 300));",
+    "  const mira = (x) => { if (Array.isArray(x)) return x.forEach(mira); if (!x || typeof x !== 'object') return undefined; if (x.offers || /offer$$/i.test([x['@type']].flat()[0] ?? '')) for (const o of [x.offers ?? x].flat()) { const p = [o.priceSpecification].flat()[0]; venden.push({ precio: o.price ?? o.lowPrice ?? p?.price, queda: /(InStock|LimitedAvailability|OnlineOnly|InStoreOnly|PreOrder)$$/.test(o.availability ?? '') ? true : /(OutOfStock|SoldOut|Discontinued)$$/.test(o.availability ?? '') ? false : undefined }); } return Object.values(x).forEach(mira); };",
+    "  for (const s of document.querySelectorAll('script[type=\"application/ld+json\"]')) try { mira(JSON.parse(s.textContent)); } catch { /* mal escrito */ }",
+    "  const dato = (...l) => { for (const s of l) { const e = document.querySelector(s), t = e && (e.content || e.getAttribute('content') || e.href || e.textContent); if (t) return limpio(t); } return undefined; };",
+    "  const suyo = venden.find((x) => x.precio !== undefined)?.precio ?? dato('meta[property=\"product:price:amount\"]', 'meta[property=\"og:price:amount\"]', '[itemprop=price]'), queda = venden.find((x) => x.queda !== undefined)?.queda ?? ((t) => (t ? /InStock|PreOrder|Limited/i.test(t) : undefined))(dato('[itemprop=availability]', 'meta[property=\"product:availability\"]'));",
+    "  const es = new RegExp(`^\\\\D{0,14}\\\\d[\\\\d.,'’ ]*\\\\s?$${moneda}\\\\D{0,4}$$|^\\\\D{0,10}[€$$£]\\\\s?\\\\d[\\\\d.,'’ ]*$$`, 'i'), h1 = [...document.querySelectorAll('h1')].find(ve);",
+    "  /** Los precios que se ven, el más grande primero. Los tachados no. */",
+    "  const precios = (raiz, y1) => { const l = []; for (const e of [raiz, ...raiz.querySelectorAll('*')]) { if (e.childElementCount > 6 || /^(SCRIPT|STYLE|OPTION|INPUT|TEXTAREA)$$/.test(e.tagName) || !e.textContent || e.textContent.length > 60) continue; const t = limpio((e.innerText ?? '').replace(/\\s*\\n\\s*/g, '')); if (!es.test(t) || !ve(e) || e.closest('del,s,strike')) continue; let x = e, tachado = false; for (let i = 0; x && i < 4; i++, x = x.parentElement) if (/line-through/.test(getComputedStyle(x).textDecorationLine)) tachado = true; if (tachado) continue; const c = e.getBoundingClientRect(); l.push({ t, alto: Math.max(...[e, ...e.querySelectorAll('*')].map((y) => parseFloat(getComputedStyle(y).fontSize))), lejos: Math.abs(c.top - y1) }); } return l.sort((a, b) => b.alto - a.alto || a.lejos - b.lejos).slice(0, 12).map((x) => x.t); };",
+    "  // De qué habla la persona, si no es de la página entera: lo más pequeño que lo nombra, y de ahí hasta su ficha, su fila o su línea",
+    "  const todo = `$${liso(document.title)} $${liso(h1?.innerText)}`, raiz = (w) => (w.length > 5 ? w.replace(/(es|s)$$/, '') : w), faltan = de.map(raiz).filter((w) => !todo.includes(w)), nombres = claves.map(raiz).filter((w) => !todo.includes(w)); let foco; // null: se busca algo que en la página no sale",
+    "  if (faltan.length) {",
+    "    foco = null; const lleva = (t, w) => new RegExp(`[^\\\\p{L}\\\\d]$${w}`, 'u').test(` $${liso(t)}`), l = [...document.body.querySelectorAll('*')].filter((e) => !/^(SCRIPT|STYLE|MAIN|NOSCRIPT)$$/.test(e.tagName) && e.textContent.length < 1500 && faltan.some((w) => lleva(e.textContent, w)) && ve(e)).map((e) => { const t = e.innerText ?? e.textContent; return { e, w: faltan.filter((w) => lleva(t, w)) }; }).filter((x) => x.w.length);",
+    "    const pesa = Object.fromEntries(faltan.map((w) => { const suyos = l.filter((x) => x.w.includes(w)); return [w, 1 / Math.max(1, suyos.filter((x) => !suyos.some((y) => y !== x && x.e.contains(y.e))).length)]; })), valen = l.filter((x) => nombres.every((w) => x.w.includes(w))).map((x) => ({ ...x, n: x.w.reduce((n, w) => n + pesa[w], 0) })), mejor = Math.max(0, ...valen.map((x) => x.n)), suyos = valen.filter((x) => x.n > mejor - 0.001), cuantas = suyos[0]?.w.length ?? 0; // lo que sale en todas partes («entradas») pesa menos que lo que sale una vez («Rosalía»)",
+    "    const iguales = (x) => [...(x.parentElement?.children ?? [])].filter((y) => y.tagName === x.tagName && y.className === x.className).length > 1, ficha = (x) => x.matches('li,tr,article,p,[role=listitem],[role=row]') || (x.childElementCount > 0 && iguales(x));",
+    "    const sube = (e0) => { let e = e0; for (let k = 0; !ficha(e) && e.parentElement && !e.parentElement.matches('body,main,[role=main],ul,ol,tbody,table') && k < 6; k++) e = e.parentElement; return (e.innerText ?? '').length > 900 ? e0 : e; }, fuera = (e) => e.closest('nav,header,footer,aside,[role=navigation]'), dice = (e) => (precios(e, 0).length ? 2 : 0) + (e.querySelector('button,[role=button],input,select') ? 1 : 0) + (/\\d/.test(e.innerText) ? 1 : 0);",
+    "    const dentro = suyos.map((y) => y.e).filter((e, _, t) => !t.some((y) => y !== e && e.contains(y))), fichas = [...new Map(dentro.map((e) => [sube(e), e]))].map(([e, e0]) => ({ e, e0, n: dice(e) - (fuera(e) ? 9 : 0) })).sort((a, b) => b.n - a.n), [x, otra] = fichas;",
+    "    if (x && cuantas >= faltan.length / 2 && !(otra?.n === x.n && !nombres.length && cuantas < faltan.length)) foco = { lineas: enLineas(x.e), precios: precios(x.e, 0), apagado: !!x.e0.closest('[disabled],[aria-disabled=true]') }; // si lo que coincide está en varias, no se sabe de cuál habla",
+    "  }",
+    "  const cabe = (e) => e && limpio(e.innerText).length > 150, donde = [document.querySelector('main,[role=main]'), document.body].find(cabe) ?? document.body;",
+    "  return { titulo: limpio(document.title), h1: limpio(h1?.innerText), lineas: enLineas(donde), suyo: suyo === undefined ? undefined : String(suyo), queda, precios: precios(document.body, h1 ? h1.getBoundingClientRect().top : 0), foco };",
+    "}",
+]
+
+/// La `moneda` que se le pasa a `LEE`, como cadena de JavaScript.
+pub const DINERO: [str; 1] = [
+    "\"(?:€|eur(?:os?)?\\\\b|\\\\$$|usd\\\\b|d[oó]lar(?:es)?\\\\b|£|libras?\\\\b)\"",
+]
+
+/// El selector de las comprobaciones de «¿eres una persona?», como cadena de JavaScript.
+pub const PIDE_PERSONA: [str; 1] = [
+    "\"iframe[src*=\\\"recaptcha/api2/bframe\\\"],iframe[src*=\\\"hcaptcha.com\\\"][src*=\\\"challenge\\\"],iframe[src*=\\\"challenges.cloudflare.com\\\"],.g-recaptcha,.h-captcha,.cf-turnstile\"",
+]
+
+/// Lo que dice ser el Pixel 7 de Playwright.
+pub const MOVIL: [str; 1] = [
+    "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.7390.37 Mobile Safari/537.36",
+]
+
+/// Lo que dice ser el Desktop Chrome de Playwright.
+pub const ORDENADOR: [str; 1] = [
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.7390.37 Safari/537.36",
+]
+
+/// El tamaño del Pixel 7.
+pub const MOVIL_ANCHO: u64 = 412
+pub const MOVIL_ALTO: u64 = 839

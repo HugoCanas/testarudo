@@ -1,0 +1,4 @@
+/// Lo de guiones.blood, que va línea a línea, ya junto.
+namespace testarudo.guiones
+
+pub fn junto(l: [str]) -> str { std.text.join([x.clone() for x in l], "\n") }
