@@ -84,5 +84,5 @@ pub fn orden_avisa(args: Vec<str>) -> str needs { Fuera, std.sys.Random } fails 
         .Some(x) => (try std.num.parse_i64(x)).ok(),
         .None => .None,
     }
-    pendiente(d.cuando, d.donde, cada ?? 0, idioma)?
+    pendiente(d.cuando, d.donde, cada ?? 0, carpeta_mia(), idioma)?
 }

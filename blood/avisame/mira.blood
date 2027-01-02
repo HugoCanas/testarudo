@@ -237,7 +237,7 @@ priv fn en_dinero(x: f64, como: str, h: testarudo.idioma.Habla) -> str {
 priv fn en_powershell(s: str) -> str { "[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${std.enc.base64_str(std.bytes.of_str(s), .Standard)}'))" }
 
 /// El aviso del propio sistema, con lo que ya trae. `false`, si no ha salido.
-priv fn en_pantalla(titulo: str, texto: str, donde: str) -> bool needs { std.sys.Env, std.sys.Process } {
+pub fn en_pantalla(titulo: str, texto: str, donde: str) -> bool needs { std.sys.Env, std.sys.Process } {
     let corto = en_corto(texto, 200)
     let (programa, args): (str, Vec<str>) = match std.os.target() {
         .MacOs => ("osascript", ["-e", "on run a", "-e", "display notification (item 2 of a) with title (item 1 of a) sound name \"Glass\"", "-e", "end run", titulo.clone(), corto.clone()]),
@@ -257,7 +257,7 @@ priv fn en_pantalla(titulo: str, texto: str, donde: str) -> bool needs { std.sys
 }
 
 /// Encarga un aviso: mira ahora cómo está y contesta qué ha pasado. Si no se puede vigilar, o ya pasa, no apunta nada.
-pub fn pendiente(cuando: str, donde: str, cada: i64, idioma: str) -> str needs { Fuera } fails { testarudo.js.Fallo, std.sys.IoError } {
+pub fn pendiente(cuando: str, donde: str, cada: i64, mio: str, idioma: str) -> str needs { Fuera } fails { testarudo.js.Fallo, std.sys.IoError } {
     let h = testarudo.idioma.habla(idioma)
     let frase = testarudo.js.regla(r"^(av[ií]same\s+)?(cuando|si|en cuanto|when|if)\s+", "i").cambia_todo(testarudo.js.recorta(cuando), "")
     let .Some(u) = testarudo.direcciones.direccion_de(donde) else { fail testarudo.js.Fallo { mensaje: h.dice("Dime en qué web tengo que mirar.") } }
@@ -325,7 +325,6 @@ pub fn pendiente(cuando: str, donde: str, cada: i64, idioma: str) -> str needs {
     if pasa { return h.di("Eso ya pasa ahora mismo: {0}", [vio]) }
 
     let ahora = ahora_ms()
-    let mio = carpeta_mia()
     let id = en_base36(ahora)
     let o = std.json.object()
     testarudo.js.pon(mut o, "id", t(id))
