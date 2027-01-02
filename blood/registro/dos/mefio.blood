@@ -119,7 +119,7 @@ priv fn lo_visto(m: testarudo.mefio.Miradas, x: std.json.Value, i: testarudo.dic
 /// Lo que devuelve `entra`.
 priv fn entrada_en(x: std.json.Value, k: u64) -> Option<testarudo.mefio.Entrada> {
     let v = testarudo.js.dado(x, k) ?? return .None
-    let datos: Option<testarudo.enganos.Pagina> = if campo(v, "datos") is .Some(p) { .Some(pagina_de(p)) } else { .None }
+    let datos: Option<testarudo.enganos.Pagina> = if campo(v, "datos") is .Some(p) { .Some(testarudo.enganos.pagina_leida(p)) } else { .None }
     .Some(testarudo.mefio.Entrada {
         datos,
         acaba: texto_o_nada(v, "final"),

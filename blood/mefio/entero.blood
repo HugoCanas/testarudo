@@ -1,0 +1,263 @@
+/// ¿Me fío? entero: lo que se ve en el mensaje, lo que se ve al abrir sus enlaces en un navegador aparte, lo que dice
+/// la IA, y el informe guardado. Es `mefio` de mefio.mjs. No lee fotos ni le enseña ninguna a la IA.
+namespace testarudo.mefio
+
+/// Lo que se pide.
+pub struct Pedido {
+    /// Si se abren los enlaces
+    pub abre: bool = true,
+    /// La IA que haya, si se le pregunta
+    pub ia: Option<std.json.Value> = .None,
+    /// La carpeta de la persona en la que se deja cada informe en una suya
+    pub suyo: str,
+    /// Cuánto tiene que pasar entre las dos veces que se mira una cuenta atrás
+    pub espera_ms: u64 = 20_000,
+}
+
+/// El informe, y dónde ha quedado.
+pub struct Entero { pub r: SinAbrir, pub carpeta: str }
+
+/// Lo que se ha sacado de abrir los enlaces.
+priv struct Abiertos {
+    priv hechos: Vec<testarudo.enganos.Hecho> = [],
+    priv abiertas: Vec<Abierta> = [],
+    priv sin_abrir: str = "",
+    priv a_ciegas: bool = false,
+}
+
+/// Con qué se abre el navegador para lo de fuera: sin poder buscar nada de casa, y saliendo solo por la puerta.
+priv fn para_lo_de_fuera(puerta: str, paso: str) -> testarudo.navegador.Opciones fails { testarudo.js.Fallo } {
+    // A la puerta, que está en este ordenador, hay que llamarla por otro nombre: lo hace `para_fuera`
+    let f = para_fuera(if puerta.is_empty() { paso.clone() } else { puerta.clone() })?
+    let ordenes = f.ordenes.clone()
+    if f.servidor is .Some(_) { ordenes.push("--proxy-bypass-list=$SALTA") }
+    testarudo.navegador.Opciones { proxy: .Some(f.servidor ?? ""), ordenes }
+}
+
+/// Si el ordenador está puesto para salir a Internet a través de otro. El navegador lo sabe usar, y la puerta no.
+priv fn por_otro() -> bool needs { std.sys.Process } {
+    let (programa, args, hay): (str, Vec<str>, str) = match std.os.target() {
+        .Windows => ("reg", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"], r"ProxyEnable\s+REG_DWORD\s+0x0*1\b|AutoConfigURL\s+REG_SZ\s+\S"),
+        .MacOs => ("scutil", ["--proxy"], r"(HTTPEnable|HTTPSEnable|SOCKSEnable|ProxyAutoConfigEnable|ProxyAutoDiscoveryEnable) : 1"),
+        _ => ("gsettings", ["get", "org.gnome.system.proxy", "mode"], r"manual|auto"),
+    }
+    let orden = std.sys.command(programa)
+    orden.args = [x.clone() for x in args]
+    let s: Option<std.sys.Output> = try std.sys.Process.run(orden)
+    if s is .Some(x) { testarudo.js.regla(hay, "i").prueba(x.stdout) } else { false }
+}
+
+/// Lo que se pregunta al registro oficial de su terminación, desde el propio navegador: así quien cifra es él. Solo
+/// se le dice el nombre de la web. Algunos (.es) no lo cuentan.
+const EDAD: str = r#"(async(d)=>{try{const g=async(u)=>{const r=await fetch(u,{signal:AbortSignal.timeout(7000),headers:{accept:'application/rdap+json, application/json'}});return r.ok?r.json():undefined};const s=(await g('https://data.iana.org/rdap/dns.json')).services;const b=s.find(([t])=>t.includes(d.split('.').at(-1)))?.[1].find((x)=>x.startsWith('https:'));return b?(await g(b.replace(/\/?$/,'/')+'domain/'+d))?.events?.find((e)=>e.eventAction==='registration')?.eventDate:undefined}catch{return undefined}})"#
+
+priv fn edad_de(dominio: str, z: time.TimeZone) -> Option<i64> needs { testarudo.navegador.Navegador } {
+    let p = (try testarudo.navegador.Navegador.abre_como(testarudo.navegador.Como {})).ok()?
+    let r = try testarudo.navegador.Navegador.evalua(p, "$EDAD(${testarudo.datos.texto_escrito(dominio)})")
+    let _ = try testarudo.navegador.Navegador.cierra_pestana(p)
+    let v = r.ok()?
+    testarudo.js.lee_fecha(z, v.as_str()?)
+}
+
+/// Abre un enlace como un móvil y como un ordenador, y apunta lo que se saca.
+priv fn abre_uno(
+    u: str, k: u64, carpeta: str, espera_ms: u64, sabe: std.sync.Mutex<testarudo.aduana.Sabe>, z: time.TimeZone, h: testarudo.idioma.Habla,
+    i: testarudo.dicho.Idioma, mut a: Abiertos,
+) needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { testarudo.js.Fallo } {
+    let limpio = sin_ti(u)?
+    let url = limpio.url.clone()
+    let host = testarudo.dicho.direccion(url)?.host.clone()
+    let desde = std.sys.Clock.now()
+    std.sys.Stdio.eprintln("   ${h.di("Abro {0} en un navegador aparte, como si fuera un móvil y como si fuera un ordenador.", [testarudo.enganos.dominio_de(testarudo.dicho.direccion(u)?.host)])}")
+    let movil = "movil-$k.jpg"
+    let pc = "pc-$k.jpg"
+    let en_movil = entra(url, Vez { movil: true, foto: std.path.join(carpeta, movil), ojea: .Prisas }, sabe, h)?
+    let en_pc = entra(url, Vez { movil: false, foto: std.path.join(carpeta, pc) }, sabe, h)?
+    let creada: Option<i64> = if testarudo.enganos.Casa.new().es_dentro(host) { .None } else { edad_de(testarudo.enganos.dominio_de(host), z) }
+    let visto = Miradas.new().de_lo_visto(url, en_movil.entrada, .Some(en_pc.entrada.clone()), i)?
+    for x in visto.hechos { a.hechos.push(x.clone()) }
+    for x in de_edad(creada, testarudo.enganos.dominio_de(host), std.sys.Clock.wall().ns / 1_000_000, z, i) { a.hechos.push(x.clone()) }
+    let o = en_movil.ojeada.clone()
+    if o.cuenta is .Some(_) || !o.numeros.is_empty() {
+        std.sys.Stdio.eprintln("   ${h.dice("Mete prisa. Entro otra vez, como otra persona, para ver si es verdad.")}")
+        let (cuenta, numeros) = prueba_prisas(url, o, desde, espera_ms, sabe, h)
+        for x in testarudo.enganos.trucos(cuenta, numeros, i) { a.hechos.push(x.clone()) }
+    }
+    let vista = if en_movil.entrada.datos is .Some(_) { en_movil.entrada.clone() } else { en_pc.entrada.clone() }
+    let final: Option<str> = if vista.acaba is .Some(_) { vista.acaba.clone() } else if en_movil.entrada.saltos.is_empty() { .None } else { .Some(en_movil.entrada.saltos[en_movil.entrada.saltos.len() - 1].clone()) }
+    let titulo: Option<str> = match if en_movil.entrada.datos is .Some(_) { en_movil.entrada.datos.clone() } else { en_pc.entrada.datos.clone() } {
+        .Some(d) => .Some(d.titulo.clone()),
+        .None => .None,
+    }
+    let estado: Option<i64> = match en_movil.entrada.estado {
+        .Some(n) => .Some(n.floor().to_i64()),
+        .None => .None,
+    }
+    let nada = en_movil.entrada.datos is .None && en_pc.entrada.datos is .None
+    a.abiertas.push(Abierta {
+        para: visto.para && en_pc.entrada.para, cae: if nada { en_movil.cae.clone() } else { "" }, url, final, titulo, estado,
+        movil: if en_movil.foto { .Some(movil) } else { .None }, pc: if en_pc.foto { .Some(pc) } else { .None },
+    })
+}
+
+/// Abre los enlaces que toca, cada uno con su navegador: el de lo de casa, solo si es lo que se ha pedido mirar, y el
+/// de fuera, que no puede entrar en ella.
+priv fn abre_los(
+    van: Vec<str>, carpeta: str, espera_ms: u64, z: time.TimeZone, h: testarudo.idioma.Habla, i: testarudo.dicho.Idioma,
+    sabe: std.sync.Mutex<testarudo.aduana.Sabe>, puerta: str, paso: str, mut a: Abiertos,
+) needs { testarudo.navegador.Mundo, std.sys.Stdio } fails { testarudo.js.Fallo } {
+    let k: u64 = 0
+    for u in van {
+        k += 1
+        let casa = testarudo.enganos.Casa.new().es_dentro(testarudo.dicho.direccion(u)?.host)
+        let opciones = if casa { testarudo.navegador.Opciones {} } else { para_lo_de_fuera(puerta, paso)? }
+        let r: Result<(), testarudo.js.Fallo> = provide { testarudo.navegador.DeVerdad(opciones) } {
+            try abre_uno(u, k, carpeta, espera_ms, sabe, z, h, i, mut a)
+        }
+        // Si no hay navegador, o no se puede, se dice y se sigue con lo escrito
+        if r is .Err(x) {
+            a.sin_abrir = x.mensaje.clone()
+            break
+        }
+    }
+}
+
+priv fn gasta(move sabe: std.sync.Mutex<testarudo.aduana.Sabe>) { let _ = std.sync.Mutex.into_inner(move sabe) }
+
+/// Lo mismo, con la puerta abierta mientras tanto.
+priv fn con_la_puerta(
+    van: Vec<str>, carpeta: str, espera_ms: u64, z: time.TimeZone, h: testarudo.idioma.Habla, i: testarudo.dicho.Idioma, mut a: Abiertos,
+) needs { testarudo.navegador.Mundo, std.sys.Stdio, std.sys.Dns, std.tasks.Tasks } fails { testarudo.js.Fallo } {
+    let paso = std.sys.Env.var_non_empty("HTTPS_PROXY") ?? std.sys.Env.var_non_empty("https_proxy") ?? ""
+    let por = testarudo.aduana.lee_paso(paso)
+    let sabe = std.sync.Mutex.new(testarudo.aduana.Sabe {})
+    defer gasta(move sabe)
+    // Sin puerta, si el ordenador sale por otro que no se sabe usar, o si aquí no se encuentra nada
+    let ciega = if paso.is_empty() { por_otro() || (try std.sys.Dns.resolve("example.com")) is .Err(_) } else { por is .None }
+    let hay_de_fuera = van.any({ u => !testarudo.enganos.Casa.new().es_dentro(nombre_de_web_de(u)) })
+    if ciega || !hay_de_fuera {
+        a.a_ciegas = ciega && hay_de_fuera
+        return abre_los(van, carpeta, espera_ms, z, h, i, sabe, "", paso, mut a)?
+    }
+    let (oye, puerta) = testarudo.aduana.escucha()?
+    let fin = std.sync.Atomic.new(false)
+    let r: Result<(), testarudo.js.Fallo> = scope {
+        let atiende = fork { testarudo.aduana.atiende_puerta(oye, por, sabe, fin) }
+        let r = try abre_los(van, carpeta, espera_ms, z, h, i, sabe, puerta, paso, mut a)
+        fin.store(true, .Release)
+        std.tasks.Task.join_ok(move atiende)
+        r
+    }
+    std.sys.Net.close_quiet(move oye)
+    a.a_ciegas = sabe.with { s => s.a_ciegas }
+    r?
+}
+
+/// `YYYY-MM-DD-HH-MM`
+priv fn hoy(z: time.TimeZone, ahora: i64) -> str {
+    let p = testarudo.js.partes_de(z, ahora)
+    "${p.ano}-${testarudo.js.con_ceros(p.mes + 1, 2)}-${testarudo.js.con_ceros(p.dia, 2)}-${testarudo.js.con_ceros(p.hora, 2)}-${testarudo.js.con_ceros(p.minuto, 2)}"
+}
+
+/// Una carpeta nueva para este informe, dentro de la de la persona.
+priv fn carpeta_del_informe(suyo: str, nombre: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let todos = std.path.join(suyo, "mefio")
+    testarudo.datos.carpeta_privada(todos)?
+    // Que lo guardado no acabe en un repositorio sin querer
+    let no_subir = std.path.join(suyo, ".gitignore")
+    if !testarudo.datos.existe(no_subir) { std.sys.write_text(no_subir, "*\n")? }
+    let base = std.path.join(todos, nombre)
+    let va = base.clone()
+    let n: u64 = 1
+    while testarudo.datos.existe(va) {
+        n += 1
+        va = "$base-$n"
+    }
+    testarudo.datos.carpeta_privada(va)?
+    va
+}
+
+priv fn de_abierta(x: Abierta) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "url", testarudo.js.de_texto(x.url))
+    testarudo.js.pon(mut o, "final", testarudo.datos.o_nada(x.final))
+    testarudo.js.pon(mut o, "titulo", testarudo.datos.o_nada(x.titulo))
+    if x.estado is .Some(n) { testarudo.js.pon(mut o, "estado", testarudo.js.de_decimal(n.to_f64())) }
+    if !x.cae.is_empty() { testarudo.js.pon(mut o, "cae", testarudo.js.de_texto(x.cae)) }
+    testarudo.js.pon(mut o, "para", testarudo.js.de_logico(x.para))
+    testarudo.js.pon(mut o, "movil", testarudo.datos.o_nada(x.movil))
+    testarudo.js.pon(mut o, "pc", testarudo.datos.o_nada(x.pc))
+    o.finish()
+}
+
+/// `mefio.json`: lo mismo que la página, para quien lo quiera leer.
+priv fn en_datos(r: SinAbrir, carpeta: str, cuando: str) -> str {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "texto", testarudo.js.de_texto(r.texto))
+    testarudo.js.pon(mut o, "enlaces", testarudo.js.de_textos(r.enlaces))
+    testarudo.js.pon(mut o, "cuando", testarudo.js.de_texto(cuando))
+    testarudo.js.pon(mut o, "abiertas", testarudo.js.de_lista([de_abierta(x) for x in r.resultado.abiertas]))
+    testarudo.js.pon(mut o, "hechos", testarudo.js.de_lista([testarudo.enganos.de_hecho(x) for x in r.resultado.hechos]))
+    testarudo.js.pon(mut o, "que", testarudo.js.de_texto(match r.que {
+        .No => "no",
+        .Ojo => "ojo",
+        .Nada => "nada",
+    }))
+    testarudo.js.pon(mut o, "titulo", testarudo.js.de_texto(r.resultado.titulo))
+    testarudo.js.pon(mut o, "consejos", testarudo.js.de_textos(r.resultado.consejos))
+    testarudo.js.pon(mut o, "carpeta", testarudo.js.de_texto(carpeta))
+    testarudo.datos.en_json_bonito(o.finish())
+}
+
+/// Lo que hace falta de fuera para mirar un mensaje del todo.
+pub bundle Entera = { testarudo.navegador.Mundo, testarudo.ia.Red, std.sys.Dns, std.sys.Stdio, std.tasks.Tasks }
+
+/// Lo hace todo: `mensaje` es un mensaje entero o solo un enlace.
+pub fn me_fio(mensaje: str, pedido: Pedido, idioma: str) -> Entero needs { Entera } fails { testarudo.js.Fallo, std.sys.IoError } {
+    let i = testarudo.idioma.tabla(idioma)
+    let h = testarudo.idioma.habla(idioma)
+    let v = lo_que_se_ve(testarudo.enganos.Mensajes.new(), testarudo.enganos.Sitios.new(), mensaje, i)?
+    let ahora = std.sys.Clock.wall()
+    let momento = ahora.ns / 1_000_000
+    let z = el_reloj_de_aqui(ahora)
+    let sitios = testarudo.enganos.Sitios.new()
+    // Del mensaje se abre lo que no se sabe de quién es: a lo que ya es de una marca conocida no hace falta entrar,
+    // y lo que da de baja o borra no se toca
+    let van: Vec<str> = []
+    if pedido.abre {
+        for u in v.enlaces {
+            if !v.suelta {
+                if testarudo.enganos.mira_direccion(sitios, u, i).any({ x => x.id == "suya" }) { continue }
+                if testarudo.juzga.no_tocar().prueba(testarudo.dicho.direccion(u)?.camino) { continue }
+            }
+            van.push(u.clone())
+            if van.len() == 2 { break }
+        }
+    }
+    let primero = if v.enlaces.is_empty() { "https://mensaje" } else { v.enlaces[0].clone() }
+    let clave = testarudo.direcciones.clave_de(primero)?.split("-")[0].clone()
+    let carpeta = carpeta_del_informe(pedido.suyo, "${if clave.is_empty() { "mensaje" } else { clave }}-${hoy(z, momento)}")?
+    let a = Abiertos {}
+    if !van.is_empty() { con_la_puerta(van, carpeta, pedido.espera_ms, z, h, i, mut a)? }
+    for x in a.hechos { v.hechos.push(x.clone()) }
+    if a.a_ciegas && a.abiertas.any({ x => x.cae.is_empty() }) {
+        v.hechos.push(testarudo.enganos.Hecho {
+            id: "aciegas", peso: .Dato, dice: i.di("Aquí se sale a Internet a través de otro ordenador, y es él quien busca las direcciones"),
+            porque: i.di("Por eso no he podido comprobar que ninguna acabe en un aparato de tu red. Lo demás sí está mirado."),
+        })
+    }
+    // Cuando las reglas no ven nada claro, la IA lee el mensaje. Solo puede hacer desconfiar más
+    if pedido.ia is .Some(datos) && !v.suelta && testarudo.enganos.juicio(v.hechos) != .No {
+        std.sys.Stdio.eprintln("   ${h.dice("Le pregunto a la IA qué le parece.")}")
+        let ia = testarudo.ia.Ia.new(datos, testarudo.idioma.tabla(idioma))
+        let opinion = (try opina(mut ia, v.texto, i)).ok() ?? .None
+        if opinion is .Some(o) && lo_que_teme(o, i) is .Some(x) { v.hechos.push(x) }
+    }
+    let r = juzgado(v, i)
+    r.resultado.abiertas = a.abiertas.clone()
+    r.resultado.sin_abrir = a.sin_abrir.clone()
+    let cuando = testarudo.js.en_iso(momento)
+    testarudo.datos.guarda_entero(std.path.join(carpeta, "mefio.json"), en_datos(r, carpeta, cuando), 0o600)?
+    testarudo.datos.guarda_entero(std.path.join(carpeta, "index.html"), informe(r, h, z, cuando), 0o600)?
+    Entero { r, carpeta }
+}

@@ -1,0 +1,331 @@
+/// Abrir un enlace como alguien que entra por primera vez y apuntar lo que se ve, sin tocar nada. Es `entra` y
+/// `pruebaPrisas` de mefio.mjs. Lo que se ejecuta dentro de la página es su mismo JavaScript (`guiones`).
+namespace testarudo.mefio
+
+/// Lo que mete prisa en la primera visita: la cuenta atrás que corre y los números.
+struct Ojeada {
+    cuenta: Option<Reloj> = .None,
+    numeros: Vec<Numero> = [],
+}
+
+struct Reloj { clave: str, dice: str, base: f64 }
+
+struct Numero { id: str, n: f64, dice: str }
+
+/// Lo que ha salido de abrirlo una vez.
+struct Visita {
+    entrada: Entrada = Entrada {},
+    /// Por qué no se ha podido ver
+    cae: str = "",
+    foto: bool = false,
+    ojeada: Ojeada = Ojeada {},
+    /// Lo que marcaba la cuenta atrás que se buscaba, y los números
+    marca: Option<f64> = .None,
+    numeros: Vec<Numero> = [],
+}
+
+/// Qué se mira además de lo de siempre.
+enum Ojea { Nada, Prisas, Marca { clave: str }, Numeros }
+
+/// Quién entra.
+struct Vez {
+    movil: bool,
+    /// Con qué se hace salir lo que la página saque al azar
+    azar: Option<f64> = .None,
+    /// Cuántos segundos se adelanta el reloj
+    corre: i64 = 0,
+    /// Dónde dejar la foto; vacío, sin foto
+    foto: str = "",
+    ojea: Ojea = .Nada,
+}
+
+const PERSONA: str = r"just a moment|checking (if the site|your browser)|attention required|verif(y|ying|ica|icando) (that )?(you are|que eres) (a )?hum|are you (a )?(robot|human)|eres un robot|un momento…|access denied|acceso denegado|ddos protection|enable javascript and cookies"
+const OFERTA: str = r"oferta|descuento|termina|acaba|finaliza|caduca|expira|promo|rebaj|quedan|[uú]ltim|cierra|offer|sale|deal|discount|ends?\b|expires?|hurry|left|limited|%"
+const APARTADO: str = r"sesi[oó]n|session|reserva|carrito|asiento|entradas? (apartad|reservad)|hold|cart|reenviar|resend|c[oó]digo|code"
+
+/// El reloj adelantado: lo que hace `clock.install` de Playwright con la fecha.
+priv fn reloj_adelantado(segundos: i64) -> str {
+    "(()=>{const s=${segundos}*1000,R=Date,D=function(...a){if(!new.target)return new R(R.now()+s).toString();return a.length?new R(...a):new R(R.now()+s)};D.prototype=R.prototype;D.now=()=>R.now()+s;D.parse=R.parse;D.UTC=R.UTC;window.Date=D;})()"
+}
+
+priv fn quien_entra(v: Vez, casa: bool, idioma: str) -> testarudo.navegador.Como {
+    let azar = match v.azar {
+        .Some(a) => "${testarudo.js.de_numero(a)}",
+        .None => "null",
+    }
+    // Sin «service workers», que se quedarían dentro de la página
+    let guiones: Vec<str> = [
+        testarudo.guiones.junto(testarudo.guiones.AYUDAS),
+        "(${testarudo.guiones.junto(testarudo.guiones.GUARDIA)})($azar)",
+        "try{navigator.serviceWorker.register=()=>Promise.reject(new Error(''))}catch{}",
+    ]
+    if v.corre != 0 { guiones.push(reloj_adelantado(v.corre)) }
+    testarudo.navegador.Como {
+        ancho: if v.movil { testarudo.guiones.MOVIL_ANCHO } else { 1280 },
+        alto: if v.movil { testarudo.guiones.MOVIL_ALTO } else { 800 },
+        movil: v.movil,
+        agente: testarudo.guiones.junto(if v.movil { testarudo.guiones.MOVIL } else { testarudo.guiones.ORDENADOR }),
+        idioma: idioma.clone(), guiones, casa,
+    }
+}
+
+priv fn lleva(mensaje: str, r: str) -> bool { testarudo.js.regla(r, "i").prueba(mensaje) }
+
+priv fn fallos(mensaje: str, h: testarudo.idioma.Habla) -> (str, str) {
+    if testarudo.direcciones.Motivo.SinInternet.se_nota(mensaje) {
+        return (h.dice("Ahora mismo no hay Internet, así que no he podido abrirla."), "")
+    }
+    if lleva(mensaje, "ERR_NAME_NOT_RESOLVED|ERR_TUNNEL|ERR_PROXY") { return (ya_no_existe(h), "") }
+    if lleva(mensaje, "ERR_CERT|ERR_SSL") {
+        return (h.dice("El navegador no se fía de esa web: no puede demostrar que es quien dice ser."), "certificado")
+    }
+    if lleva(mensaje, "ERR_CONNECTION|ERR_EMPTY|ERR_ADDRESS|ERR_TIMED_OUT|Timeout") { return (no_contesta(h), "") }
+    (mensaje.split("\n")[0].clone(), "")
+}
+
+priv fn ya_no_existe(h: testarudo.idioma.Habla) -> str { h.dice("Esa dirección ya no lleva a ningún sitio. A las webs de estafas las cierran a los pocos días.") }
+priv fn no_contesta(h: testarudo.idioma.Habla) -> str { h.dice("Esa web no contesta.") }
+
+priv fn nombre_de_web_de(u: str) -> str {
+    match testarudo.datos.direccion(u) {
+        .Some(d) => d.host.clone(),
+        .None => "",
+    }
+}
+
+/// Lo que la aduana sabe de los sitios por los que se ha pasado: los de casa van a `dentro`.
+priv fn lo_de_la_puerta(mut r: testarudo.navegador.Registro, sabe: std.sync.Mutex<testarudo.aduana.Sabe>) {
+    let van = [nombre_de_web_de(x) for x in r.saltos]
+    let todos = van.clone()
+    for h in r.hosts { todos.push(h.clone()) }
+    for h in todos {
+        let que = sabe.with { s => de_ese(s, h) }
+        if que == "casa" || (que == "propia" && van.contains(h)) {
+            if !r.dentro.contains(h) { r.dentro.push(h.clone()) }
+        }
+    }
+}
+
+priv fn de_ese(s: testarudo.aduana.Sabe, h: str) -> str {
+    match s.que.lookup(h) {
+        .Some(x) => x.0.clone(),
+        .None => "",
+    }
+}
+
+/// Lo que se cuenta cuando no se ha llegado a ningún sitio.
+priv fn por_que_cae(
+    url: str, mensaje: str, r: testarudo.navegador.Registro, sabe: std.sync.Mutex<testarudo.aduana.Sabe>, h: testarudo.idioma.Habla,
+) -> (str, str) {
+    let fin = nombre_de_web_de(if r.saltos.is_empty() { url.clone() } else { r.saltos[r.saltos.len() - 1].clone() })
+    let que = sabe.with { s => de_ese(s, fin) }
+    let ip = sabe.with { s => match s.que.lookup(fin) { .Some(x) => x.1.clone(), .None => "" } }
+    if r.dentro.contains(fin) {
+        let donde = if ip.is_empty() { fin.clone() } else { "$fin → $ip" }
+        return (h.di("Ese enlace acaba en un aparato de tu casa ({0}). No lo he dejado llegar.", [donde]), "")
+    }
+    match que {
+        "noExiste" => (ya_no_existe(h), ""),
+        "noContesta" => (no_contesta(h), ""),
+        "nada" => (h.dice("Algo de tu ordenador o de tu Internet, como un filtro de anuncios, tiene cerrada esa dirección. No la he abierto."), ""),
+        _ => fallos(mensaje, h),
+    }
+}
+
+priv fn segundos_y_de(x: std.json.Value) -> f64 {
+    (testarudo.datos.numero_de(x, "segundos") ?? 0.0) + (testarudo.datos.numero_de(x, "de") ?? 0.0)
+}
+
+priv fn los_relojes(p: u64) -> Vec<std.json.Value> needs { testarudo.navegador.Navegador } {
+    match try testarudo.navegador.Navegador.evalua(p, testarudo.guiones.junto(testarudo.guiones.RELOJES)) {
+        .Ok(v) => testarudo.datos.en_lista(v),
+        .Err(_) => [],
+    }
+}
+
+priv fn de_la_clave(l: Vec<std.json.Value>, clave: str) -> Option<std.json.Value> {
+    for x in l { if testarudo.datos.texto_de(x, "clave") == .Some(clave.clone()) { return .Some(x.clone()) } }
+    .None
+}
+
+/// La cuenta atrás de una oferta que esté corriendo de verdad: se mira dos veces seguidas.
+priv fn la_cuenta(p: u64) -> Option<Reloj> needs { testarudo.navegador.Navegador, std.sys.Clock } {
+    let a = los_relojes(p)
+    if a.is_empty() { return .None }
+    std.sys.Clock.sleep(std.time.millis(2_200))
+    let b = los_relojes(p)
+    let oferta = testarudo.js.regla(OFERTA, "i")
+    let apartado = testarudo.js.regla(APARTADO, "i")
+    for x in a {
+        let clave = testarudo.datos.texto_de(x, "clave") ?? ""
+        let .Some(y) = de_la_clave(b, clave) else { continue }
+        let va = (testarudo.datos.numero_de(x, "segundos") ?? 0.0) - (testarudo.datos.numero_de(y, "segundos") ?? 0.0)
+        let cerca = testarudo.datos.texto_de(x, "cerca") ?? ""
+        if va >= 1.0 && va <= 5.0 && oferta.prueba(cerca) && !apartado.prueba(cerca) {
+            return .Some(Reloj { clave, dice: cerca, base: (segundos_y_de(x) + 0.5).floor() })
+        }
+    }
+    .None
+}
+
+priv fn los_numeros(p: u64) -> Vec<Numero> needs { testarudo.navegador.Navegador } {
+    let v = match try testarudo.navegador.Navegador.evalua(p, testarudo.guiones.junto(testarudo.guiones.PRISAS)) {
+        .Ok(v) => testarudo.datos.en_lista(v),
+        .Err(_) => [],
+    }
+    [Numero { id: testarudo.datos.texto_de(x, "id") ?? "", n: testarudo.datos.numero_de(x, "n") ?? std.f64.NAN, dice: testarudo.datos.texto_de(x, "dice") ?? "" } for x in v]
+}
+
+/// Lo que hay en la página y en sus marcos.
+priv fn la_mirada(p: u64) -> Option<testarudo.enganos.Pagina> needs { testarudo.navegador.Navegador, std.sys.Clock } {
+    let mirada = testarudo.guiones.junto(testarudo.guiones.MIRADA)
+    let datos: Option<std.json.Value> = .None
+    // Una página que lleva a otra se deja a medias
+    for _ in 0..4 {
+        match try testarudo.navegador.Navegador.evalua(p, mirada) {
+            .Ok(v) => {
+                if testarudo.datos.es_cierto(v) {
+                    datos = .Some(v)
+                    break
+                }
+            },
+            .Err(_) => std.sys.Clock.sleep(std.time.millis(1_200)),
+        }
+    }
+    let r = testarudo.enganos.pagina_leida(datos?)
+    let marcos = (try testarudo.navegador.Navegador.en_marcos(p, mirada)).ok() ?? []
+    for m in marcos {
+        let x = testarudo.enganos.pagina_leida(m)
+        for c in x.campos { r.campos.push(testarudo.enganos.CasillaVista { sel: .None, ..c.clone() }) }
+        r.copia = r.copia || x.copia
+        r.codigo.push("\n${testarudo.js.corta(x.codigo, 0, 40_000)}")
+        r.todo.push("\n${testarudo.js.corta(x.todo, 0, 20_000)}")
+    }
+    .Some(r)
+}
+
+priv fn apunta_registro(mut v: Visita, r: testarudo.navegador.Registro) {
+    v.entrada.saltos = r.saltos.clone()
+    v.entrada.hosts = r.hosts.clone()
+    v.entrada.dentro = r.dentro.clone()
+    v.entrada.descargas = r.descargas.clone()
+    v.entrada.estado = match r.estado {
+        .Some(n) => .Some(n.to_f64()),
+        .None => .None,
+    }
+}
+
+/// Lo de dentro de la pestaña, ya abierta.
+priv fn visita(p: u64, url: str, v: Vez, sabe: std.sync.Mutex<testarudo.aduana.Sabe>, h: testarudo.idioma.Habla, mut r: Visita)
+    needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Fs } fails { testarudo.js.Fallo } {
+    let fue = try testarudo.navegador.Navegador.ve_a(p, url, 20_000)
+    let mal = match fue {
+        .Ok(llego) => if llego { "" } else { "Timeout" },
+        .Err(x) => x.mensaje.clone(),
+    }
+    if !mal.is_empty() {
+        std.sys.Clock.sleep(std.time.millis(500))
+        let reg = testarudo.navegador.Navegador.registro(p)?
+        lo_de_la_puerta(mut reg, sabe)
+        apunta_registro(mut r, reg)
+        if !reg.descargas.is_empty() || mal.contains("ERR_ABORTED") { return }
+        let (cae, porque) = por_que_cae(url, mal, reg, sabe, h)
+        r.cae = cae
+        r.entrada.porque = porque
+        return
+    }
+    let _ = testarudo.navegador.Navegador.quieta(p, 500, 6_000)?
+    std.sys.Clock.sleep(std.time.millis(600))
+    let datos = la_mirada(p)
+    if datos is .None {
+        r.cae = h.dice("Esa web no se deja mirar.")
+        apunta_registro(mut r, testarudo.navegador.Navegador.registro(p)?)
+        return
+    }
+    let final = (try testarudo.navegador.Navegador.url(p)).ok() ?? url.clone()
+    r.entrada.acaba = .Some(final)
+    let suyo = (try testarudo.navegador.Navegador.evalua(p, "({ ...window.testarudoFio })")).ok() ?? testarudo.js.indefinido()
+    r.entrada.quiere = testarudo.datos.textos_de(testarudo.datos.copia_de(suyo, "quiere"))
+    r.entrada.copia = testarudo.datos.textos_de(testarudo.datos.copia_de(suyo, "copia"))
+    if datos is .Some(d) {
+        let dialogos = std.text.join(testarudo.navegador.Navegador.registro(p)?.dialogos, "\n")
+        let pagina = testarudo.enganos.Pagina { dialogos, ..d.clone() }
+        r.entrada.para = testarudo.js.regla(PERSONA, "i").prueba("${pagina.titulo}\n${testarudo.js.corta(pagina.texto, 0, 400)}") && testarudo.js.largo(pagina.texto) < 900 && pagina.campos.is_empty()
+        r.entrada.datos = .Some(pagina)
+    }
+    if !v.foto.is_empty() && (try testarudo.navegador.Navegador.foto_jpg(p)) is .Ok(f) {
+        r.foto = (try std.sys.Fs.write(v.foto, f)).is_ok()
+    }
+    let reg = testarudo.navegador.Navegador.registro(p)?
+    lo_de_la_puerta(mut reg, sabe)
+    apunta_registro(mut r, reg)
+    match v.ojea {
+        .Nada => {},
+        .Prisas => r.ojeada = Ojeada { cuenta: la_cuenta(p), numeros: los_numeros(p) },
+        .Marca { clave } => {
+            if de_la_clave(los_relojes(p), clave) is .Some(x) { r.marca = .Some((segundos_y_de(x) + 0.5).floor()) }
+        },
+        .Numeros => r.numeros = los_numeros(p),
+    }
+}
+
+/// Abre el enlace en una pestaña nueva, como quien diga `v`, y la cierra.
+priv fn entra(url: str, v: Vez, sabe: std.sync.Mutex<testarudo.aduana.Sabe>, h: testarudo.idioma.Habla) -> Visita
+    needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Fs } fails { testarudo.js.Fallo } {
+    let casa = testarudo.enganos.Casa.new().es_dentro(nombre_de_web_de(url))
+    let p = testarudo.navegador.Navegador.abre_como(quien_entra(v, casa, if h.idioma == "en" { "en-GB" } else { "es-ES" }))?
+    let r = Visita {}
+    let bien = try visita(p, url, v, sabe, h, mut r)
+    let _ = try testarudo.navegador.Navegador.cierra_pestana(p)
+    if bien is .Err(x) { fail x }
+    r
+}
+
+/// Entrar otra vez solo para mirar una cosa. Si no se puede, nada.
+priv fn otra_vez(url: str, v: Vez, sabe: std.sync.Mutex<testarudo.aduana.Sabe>, h: testarudo.idioma.Habla) -> Visita
+    needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Fs } {
+    (try entra(url, v, sabe, h)).ok() ?? Visita {}
+}
+
+priv fn sin_cifras(t: str) -> str { testarudo.js.regla(r"\d+", "").cambia_todo(t, "#") }
+
+/// Si las prisas son de verdad: se abre otra vez como otra persona, con el reloj cambiado y con un azar que se sabe
+/// cuál es. `desde`: cuándo se entró la primera vez; `espera_ms`: lo que tiene que pasar para volver.
+priv fn prueba_prisas(
+    url: str, o: Ojeada, desde: u64, espera_ms: u64, sabe: std.sync.Mutex<testarudo.aduana.Sabe>, h: testarudo.idioma.Habla,
+) -> (Option<testarudo.enganos.Cuenta>, Vec<testarudo.enganos.Apuro>)
+    needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Fs } {
+    let cuenta: Option<testarudo.enganos.Cuenta> = .None
+    if o.cuenta is .Some(c) {
+        let mueve: i64 = if c.base > 7600.0 { 7200 } else { -7200 }
+        let luego = otra_vez(url, Vez { movil: true, corre: mueve, ojea: .Marca { clave: c.clave.clone() } }, sabe, h)
+        let manana = otra_vez(url, Vez { movil: true, corre: 86400, ojea: .Marca { clave: c.clave.clone() } }, sabe, h)
+        let van = (std.sys.Clock.now() - desde) / 1_000_000
+        if van < espera_ms { std.sys.Clock.sleep(std.time.millis((espera_ms - van).to_i64())) }
+        let pasan = (std.sys.Clock.now() - desde) / 1_000_000
+        if otra_vez(url, Vez { movil: true, ojea: .Marca { clave: c.clave.clone() } }, sabe, h).marca is .Some(ahora) {
+            cuenta = .Some(testarudo.enganos.Cuenta {
+                antes: c.base, ahora, pasan: ((pasan + 500) / 1000).to_f64(), dice: c.dice.clone(),
+                manana: manana.marca, luego: luego.marca ?? std.f64.NAN, mueve: .Some(mueve.to_f64()),
+            })
+        }
+    }
+    let numeros: Vec<testarudo.enganos.Apuro> = []
+    if !o.numeros.is_empty() {
+        let a = otra_vez(url, Vez { movil: true, azar: .Some(0.06), ojea: .Numeros }, sabe, h)
+        let b = otra_vez(url, Vez { movil: true, azar: .Some(0.06), ojea: .Numeros }, sabe, h)
+        let z = otra_vez(url, Vez { movil: true, azar: .Some(0.9), ojea: .Numeros }, sabe, h)
+        for n in o.numeros {
+            let .Some(x) = el_mismo(a.numeros, n) else { continue }
+            let .Some(y) = el_mismo(b.numeros, n) else { continue }
+            let .Some(w) = el_mismo(z.numeros, n) else { continue }
+            numeros.push(testarudo.enganos.Apuro { id: n.id.clone(), dice: n.dice.clone(), bajo: x, bajo2: y, alto: .Some(w) })
+        }
+    }
+    (cuenta, numeros)
+}
+
+priv fn el_mismo(l: Vec<Numero>, n: Numero) -> Option<f64> {
+    for k in l { if k.id == n.id && sin_cifras(k.dice) == sin_cifras(n.dice) { return .Some(k.n) } }
+    .None
+}
