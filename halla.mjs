@@ -13,7 +13,7 @@ import { paraFuera } from './mefio.mjs';
 // ───── La mitad sin red ─────
 
 /** Sin acentos y en minúsculas, letra por letra: así una posición vale igual en el texto de antes y en este. */
-const plano = (t) => [...t].map((c) => c.normalize('NFD')[0].toLowerCase()[0]).join('');
+const plano = (t) => [...t].map((c) => (c.length > 1 ? c : c.normalize('NFD')[0].toLowerCase()[0])).join('');
 const liso = (t) => String(t).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const VACIAS = new Set('a al ante algo como con cual cuales cuando cuanto cuanta cuantos cuantas de del desde dime donde el ella en entre es esta este estos estas ese esa eso fue hay la las le lo los mas me mi muy o para pero por que quien quienes se ser si sin sobre son su sus tal te tiene un una unos unas y ya hoy ahora the an and are at be by did do does for from how in is it its of on or that this to was what when where which who with me my please'.split(' '));
 const palabras = (t) => liso(t).match(/[\p{L}\d]+/gu) ?? [];
@@ -90,7 +90,7 @@ export function mejoresTitulos(listas, que, hoy) {
   const q = new Set(palabras(variantes(que, hoy).at(-1)).map(raiz)), t = temporada(hoy), puntos = new Map(), pide = liso(que);
   for (const l of listas) for (const [i, titulo] of l.entries()) {
     const s = liso(titulo).replace(/–/g, '-'), w = new Set(palabras(titulo).map(raiz)), comunes = [...q].filter((x) => w.has(x)).length;
-    const otro = (/\(([^)]*)\)|\b(femenin\w*|juvenil|women|baloncesto|basketball)\b|\sB$/.exec(s)?.[0] ?? '').replace(/[()]/g, '').trim();
+    const otro = (/\(([^)]*)\)|\b(femenin\w*|juvenil|women|baloncesto|basketball)\b|\sb$/.exec(s)?.[0] ?? '').replace(/[()]/g, '').trim();
     const suma = comunes * 3 + (comunes && s.includes(t) ? 4 : 0) - (otro && !pide.includes(otro) ? 5 : 0) - (s.match(/\d{4}/) && !s.includes(t) && !pide.includes(s.match(/\d{4}/)[0]) ? 4 : 0) + 2 / (i + 1);
     puntos.set(titulo, Math.max(suma, puntos.get(titulo) ?? -99));
   }
@@ -106,7 +106,7 @@ export function deHtml(html) {
     .replace(/<(style|script)\b.*?<\/\1>|<!--.*?-->|<sup\b[^>]*class="[^"]*reference.*?<\/sup>|<ol class="references".*?<\/ol>|<span class="mw-editsection".*?\]<\/span><\/span>|<span\b[^>]*display: ?none[^>]*>[^<]*<\/span>/g, '')
     .replace(/<tr\b[^>]*>(?:(?!<tr\b|<\/tr>).)*<\/tr>/g, (f) => `\n${f.replace(/<\/?(?:p|div|br|li|ul)\b[^>]*>/g, ' ').replace(/<\/t[dh]> *(?=<t[dh])/g, ' | ')}\n`)
     .replace(/<h[1-6]\b[^>]*>/g, '\n## ').replace(/<\/?(?:p|div|br|li|ul|ol|table|caption|h[1-6]|dl|dd|dt)\b[^>]*>/g, '\n').replace(/<[^>]*>/g, '')
-    .replace(/&(#x?[\da-f]+|\w+);/gi, (f, x) => (x[0] === '#' ? String.fromCodePoint(x[1] === 'x' ? parseInt(x.slice(2), 16) : Number(x.slice(1))) : ENTIDADES[x] ?? f))
+    .replace(/&(#x?[\da-f]+|\w+);/gi, (f, x) => { if (x[0] !== '#') return Object.hasOwn(ENTIDADES, x) ? ENTIDADES[x] : f; const n = /^#(?:\d+|x[\da-f]+)$/i.test(x) ? Number(`0${x.slice(1)}`) : NaN; return n <= 0x10ffff && !(n >= 0xd800 && n < 0xe000) ? String.fromCodePoint(n) : f; }) // una mal escrita se queda como está
     .split('\n').map((x) => x.replace(/ +/g, ' ').trim()).filter((x) => x && x !== '##' && x !== '|').join('\n');
 }
 
