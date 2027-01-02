@@ -8,7 +8,7 @@
 - En Windows está a medias, y Testarudo se usa sobre todo en Windows.
 - Para compilarlo hace falta tener Clang instalado, y Testarudo quiere funcionar con lo que ya tienes.
 
-Tampoco hay en Blood un Playwright, así que lo que maneja el navegador no se puede pasar.
+Tampoco hay en Blood un Playwright. Para eso está `navegador/`, que habla él solo con Chrome o Edge; los módulos que manejan el navegador todavía no lo usan.
 
 ## Mirar un mensaje raro sin Internet
 
@@ -24,7 +24,7 @@ Dice con palabras corrientes qué tiene de raro y qué hacer. Acaba con un 1 si 
 
 ## Hacer los programas (en Linux)
 
-Hace falta Clang 16 o más nuevo, Node y [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26). Desde esta carpeta, la primera vez, `blood pkg fetch`: baja los paquetes de Blood que se usan. Son seis programas, para que el que solo hace cuentas no lleve detrás un servidor:
+Hace falta Clang 16 o más nuevo, Node y [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26). Desde esta carpeta, la primera vez, `blood pkg fetch`: baja los paquetes de Blood que se usan. Son siete programas, para que el que solo hace cuentas no lleve detrás un servidor:
 
 | Programa | Qué hace | Cómo se hace | Ocupa |
 | --- | --- | --- | --- |
@@ -34,6 +34,7 @@ Hace falta Clang 16 o más nuevo, Node y [Blood 0.0.26](https://github.com/anoma
 | `mcp-blood` | Testarudo dentro de una IA, con dos herramientas: `avisa` y `rutina` | `blood build testarudo.maletin.main -o salida/mcp-blood` | 2,1 MB |
 | `testigo` | apunta lo que una IA hace con sus herramientas y te pregunta antes de borrar, enviar o comprar. No sale del JavaScript: es nuevo ([cómo se usa](testigo/README.md)) | `blood build testarudo.testigo.main -o salida/testigo` | 2 MB |
 | `busca` | encuentra lo que dicen tus documentos, con la frase exacta y sin Internet; también se le puede dar a una IA. No sale del JavaScript: es nuevo ([cómo se usa](busca/README.md)) | `blood build testarudo.busca.main -o salida/busca` | 3,9 MB |
+| `navegador` | maneja un Chrome o Edge: una orden de JSON por línea (`--ordenes`), para probar `navegador/`. No sale del JavaScript | `blood build testarudo.navegador.main -o salida/navegador` | 0,9 MB |
 
 Una vez hechos no necesitan ni Node ni Blood. En Windows es lo mismo, acabado en `.exe`; GitHub lo intenta cada vez que se toca algo de aquí, y guarda allí los programas. Para lo que hace falta: [Blood en Windows](https://github.com/anomalyco/blood/blob/v0.0.26/docs/windows-bootstrap.md).
 
@@ -46,6 +47,7 @@ node iguales.mjs qr --casos=50000        # solo un módulo, con más casos
 node servicio.mjs                        # el servidor, preguntando lo mismo a los dos por la red
 node servicio-ia.mjs                     # hablar con una IA, que es de mentira
 node servicio-mcp.mjs                    # las herramientas para otras IA
+node --test navegador/prueba.mjs         # el navegador, con el Chrome o Edge que haya (o CHROME_PATH)
 ```
 
 `iguales.mjs` les hace las mismas preguntas al JavaScript de verdad y al programa de Blood, y compara las respuestas letra por letra. Los casos son textos raros elegidos a mano y miles inventados. Con otra `--semilla=` salen otros.
@@ -89,6 +91,12 @@ Algunos archivos los escribe un programa a partir del JavaScript: si cambian las
 | `servidor.mjs` | `servidor/` | La llave y la firma. Lo que contesta por la red está en `servicio/` | |
 | `usado.mjs` | `usado/` | Qué código no se usa | `vigila`: habla con el navegador |
 | `vistas.mjs` | `vistas/` | Lo que se manda a las pantallas del chat | |
+
+## El navegador
+
+`navegador/` da a los demás un servicio, `Navegador` (`abre`, `ve_a`, `espera`, `evalua`, `pulsa`, `escribe`, `tecla`, `foto`, `url`, `titulo`, `cierra_pestana`, `cierra`), y su capa de verdad, `DeVerdad`. En las pruebas se pone otra de mentira. El cifrado lo hace el navegador. Usa una carpeta nueva que borra al acabar, no deja que se descargue nada ni que entren imágenes, vídeo o letras, contesta que no a los diálogos y no esconde que es un programa. Con `CHROME_PATH` se le dice cuál abrir; con `TESTARUDO_SIN_CAJA=1`, que lo abra sin su caja de seguridad (como root o en un contenedor); y `HTTPS_PROXY` se le pasa.
+
+Lo que no hace: las ventanas que abra una web por su cuenta no las vigila; un intermediario con usuario y contraseña no le vale; `pulsa` no espera a que aparezca lo que se pide; y en Windows, si se mata el programa, el navegador se cierra pero su carpeta se queda en la temporal.
 
 Lo que no sale en la tabla no está pasado. Casi todo maneja el navegador (`motor.mjs`, `vistazo.mjs`, `ensena.mjs`, `dentro.mjs`…) o los programas de Windows.
 
