@@ -38,3 +38,13 @@ it('no sospecha de un botón que no hace nada solo porque aún no hay nada que h
   const d = await mkdtemp(join(tmpdir(), 'formularios-')); await writeFile(join(d, 'index.html'), pagina('La compra', '<form><label>Qué <input required></label><label>Cuántos <input type="number"></label><button>Añadir</button></form><ul id="l"></ul><button id="v">Vaciar la lista</button><button id="r">Roto</button>', `${P}(e)=>{e.preventDefault();const li=document.createElement('li');li.textContent=f[0].value;l.append(li);f.reset()};v.onclick=()=>l.replaceChildren()`));
   const s = await sirve(d), c = cuaderno(`http://127.0.0.1:${s.address().port}/`); try { assert.deepEqual((await c.barre(undefined, { directo: true })).map((x) => x.split(' →')[0]), ['button "Roto"']); } finally { s.close(); s.closeAllConnections(); }
 });
+
+it('un formulario que se abre en otra pestaña tampoco se envía de verdad', async () => {
+  const d = await mkdtemp(join(tmpdir(), 'formularios-')), llega = [];
+  const F2 = (id, mas, js = '') => pagina(id, F(`method="post" action="/recibe?de=${id}" ${mas}`), js);
+  const l = { blanco: F2('blanco', 'target="_blank"'), suelta: F2('suelta', 'target="_blank" rel="noopener"'), otra: F2('otra', 'target="otra"'), abre: F2('abre', '', `${P}(e)=>{e.preventDefault();window.open('/recibe?de=abre&c='+f.correo.value)}`) };
+  for (const [k, t] of Object.entries(l)) await writeFile(join(d, `${k}.html`), t); await writeFile(join(d, 'index.html'), pagina('Todas', Object.keys(l).map((k) => `<a href="${k}.html">${k}</a>`).join(' ')));
+  const s = await sirve(d); s.on('request', (q) => { if (q.url.startsWith('/recibe')) llega.push(`${q.method} ${q.url}`); });
+  try { await vistazo({ donde: `http://127.0.0.1:${s.address().port}/`, destino: join(d, 'sale') }); } finally { s.close(); s.closeAllConnections(); }
+  assert.deepEqual(llega.filter((x) => x.startsWith('POST') || x.includes('prueba')), []);
+});
