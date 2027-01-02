@@ -1,0 +1,197 @@
+/// Qué se puede decir después de repetir un aviso, y la respuesta para quien lo mandó.
+namespace testarudo.fallo
+
+/// Un error que ha dado la web: lo que dice, dónde y detrás de qué paso.
+pub struct Salta {
+    pub dice: str = ""
+    pub sitio: str = ""
+    pub tras: f64 = 0.0
+}
+
+/// Algo que la web ha pedido y le han contestado mal, o nada (`da` es 0).
+pub struct Pide {
+    pub que: str = ""
+    pub donde: str = ""
+    pub da: f64 = 0.0
+    pub tras: f64 = 0.0
+}
+
+/// Lo que ha pasado al dar los pasos.
+pub struct Visto {
+    pub errores: Vec<Salta> = []
+    pub fallan: Vec<Pide> = []
+    /// En qué paso se ha atascado, empezando por 0, y por qué
+    pub mal: Option<i64> = .None
+    /// Delante de qué paso se ha parado porque envía algo
+    pub parado: Option<i64> = .None
+    /// El último paso no ha hecho nada
+    pub nada: bool = false
+    /// Por qué no se abre la web
+    pub no_abre: str = ""
+}
+
+pub struct Aviso {
+    pub pasos: Vec<testarudo.frases.Paso> = []
+    pub errores: Vec<Salta> = []
+    pub fallan: Vec<Pide> = []
+    /// El navegador de quien avisó, como él se llama
+    pub agente: str = ""
+}
+
+/// Lo que salió la otra vez, si la hubo: entonces solo cuenta si sigue lo de entonces.
+pub struct Otra {
+    pub estado: str = ""
+    pub visto: Visto = Visto {}
+}
+
+pub struct Veredicto {
+    pub estado: str
+    pub titulo: str
+    pub nada: bool = false
+}
+
+/// Si dos mensajes son el mismo error, aunque cambien los números.
+priv fn casi(a: str, b: str) -> bool {
+    let delante = testarudo.js.regla(r"^(Uncaught )?(\(in promise\) )?\w*Error: ", "")
+    pelado(delante, a) == pelado(delante, b)
+}
+
+priv fn pelado(delante: testarudo.js.Regla, t: str) -> str {
+    testarudo.js.recorta(testarudo.pantalla.sin_cifras(delante.cambia_todo(t, "")))
+}
+
+priv fn entre_comillas(t: str) -> Option<str> {
+    let r = testarudo.js.regla("«.*?»", "s")
+    let m = r.busca(t)?
+    m.grupo(t, 0)
+}
+
+/// El momento de un paso, dicho para una frase: «al pulsar «Pagar»».
+priv fn cuando(h: testarudo.idioma.Habla, pasos: Vec<testarudo.frases.Paso>, tras: f64) -> str {
+    let n = testarudo.js.de_numero(tras)
+    let donde = tras - 1.0
+    if donde < 0.0 || donde >= pasos.len().to_f64() || std.f64.floor(donde) != donde { return h.dice("al abrir la web") }
+    let paso = pasos[donde.to_u64()].clone()
+    let accion = paso.accion.clone()
+    paso.texto = ""
+    let .Some(q) = entre_comillas(testarudo.frases.frasea(h, paso)) else { return h.di("en el paso {0}", [n]) }
+    match accion {
+        "pulsa" | "doble" | "menu" => h.di("al pulsar {0}", [q.clone()]),
+        "escribe" => h.di("al escribir en {0}", [q.clone()]),
+        "elige" => h.di("al elegir en {0}", [q.clone()]),
+        _ => h.di("en el paso {0}", [n]),
+    }
+}
+
+priv fn pasa(titulo: str) -> Veredicto { Veredicto { estado: "pasa", titulo: titulo.clone() } }
+
+/// Qué se puede decir después de repetirlo.
+pub fn veredicto(h: testarudo.idioma.Habla, f: Aviso, visto: Visto, otra: Otra) -> Veredicto {
+    let ya_paso = otra.estado == "pasa" || otra.estado == "arreglado"
+    let suyos = f.errores.clone()
+    for e in otra.visto.errores { suyos.push(e.clone()) }
+    let pedidos = f.fallan.clone()
+    for p in otra.visto.fallan { pedidos.push(p.clone()) }
+    let sale = visto.errores.find_index({ e => suyos.any({ x => casi(x.dice, e.dice) }) })
+    if sale is .None && !f.agente.contains("Chrome") {
+        sale = visto.errores.find_index({ e => f.errores.any({ x => std.f64.abs(x.tras - e.tras) < 2.0 }) })
+    }
+    let llama = visto.fallan.find_index({ p => pedidos.any({ x => casi(x.donde, p.donde) && (x.da >= 400.0) == (p.da >= 400.0) }) })
+    if !visto.no_abre.is_empty() { return Veredicto { estado: "atascado", titulo: visto.no_abre.clone() } }
+    if sale is .Some(i) {
+        return pasa(h.di("Es verdad: {0} la web da un error", [cuando(h, f.pasos, visto.errores[i].tras)]))
+    }
+    if llama is .Some(i) && !(ya_paso && visto.fallan[i].donde.contains("favicon")) {
+        let en = cuando(h, f.pasos, visto.fallan[i].tras)
+        return pasa(h.di("Es verdad: {0} la web pide algo y le contestan mal", [en]))
+    }
+    if !ya_paso {
+        let nuevo: Option<f64> = if !visto.errores.is_empty() {
+            .Some(visto.errores[0].tras)
+        } else {
+            match visto.fallan.find_index({ p => p.donde.starts_with("/") && !p.donde.contains("favicon") }) {
+                .Some(i) => .Some(visto.fallan[i].tras),
+                .None => .None,
+            }
+        }
+        if nuevo is .Some(tras) {
+            return pasa(h.di("Falla {0}, aunque el aviso no decía dónde", [cuando(h, f.pasos, tras)]))
+        }
+    }
+    if visto.nada {
+        let dicho: Option<str> = if f.pasos.is_empty() {
+            .None
+        } else {
+            entre_comillas(testarudo.frases.frasea(h, f.pasos[f.pasos.len() - 1].clone()))
+        }
+        let q = dicho ?? h.dice("lo último que pulsó")
+        return Veredicto { estado: "pasa", nada: true, titulo: h.di("Es verdad: {0} no hace nada", [q.clone()]) }
+    }
+    if visto.mal is .Some(i) {
+        let paso = if i >= 0 && i.to_u64() < f.pasos.len() {
+            testarudo.frases.frasea(h, f.pasos[i.to_u64()].clone())
+        } else {
+            ""
+        }
+        return Veredicto { estado: "atascado", titulo: h.di("No se puede pasar del paso {0}: {1}", ["${i + 1}", paso]) }
+    }
+    if visto.parado is .Some(i) {
+        let titulo = h.di("Hasta el paso {0} va bien, y ahí me he parado porque envía algo", ["${i + 1}"])
+        return Veredicto { estado: "parado", titulo }
+    }
+    if ya_paso {
+        Veredicto { estado: "arreglado", titulo: h.dice("Arreglado: ya no pasa") }
+    } else {
+        Veredicto { estado: "limpio", titulo: h.dice("He hecho lo mismo y aquí no ha fallado nada") }
+    }
+}
+
+priv fn lo_que_digo(h: testarudo.idioma.Habla, estado: str) -> str {
+    match estado {
+        "pasa" => h.dice("Lo he repetido en un navegador y es verdad: aquí también falla."),
+        "atascado" => h.dice("Lo he repetido en un navegador y no se puede llegar hasta el final."),
+        "parado" => h.dice("Lo he repetido hasta donde se puede sin enviar nada, y hasta ahí va bien."),
+        "limpio" => h.dice("Lo he repetido en un navegador y aquí no falla. Puede depender de su navegador, de su cuenta o de lo que tuviera guardado."),
+        "arreglado" => h.dice("Lo he repetido en un navegador y ya no falla."),
+        _ => "undefined",
+    }
+}
+
+/// Detrás de qué paso salta lo primero que falla.
+priv fn primero(visto: Visto) -> Option<f64> {
+    if !visto.errores.is_empty() { return .Some(visto.errores[0].tras) }
+    if !visto.fallan.is_empty() { return .Some(visto.fallan[0].tras) }
+    .None
+}
+
+/// Lo que se le contesta en GitHub a quien avisó. `fotos` es la dirección de la ejecución que las ha hecho, si la hay.
+pub fn respuesta(h: testarudo.idioma.Habla, pasos: Vec<testarudo.frases.Paso>, estado: str, titulo: str, visto: Visto, fotos: Option<str>) -> str {
+    let aqui: Option<f64> = match visto.mal {
+        .Some(i) => .Some((i + 1).to_f64()),
+        .None => primero(visto),
+    }
+    let lineas: Vec<str> = [titulo.clone(), ""]
+    for i in 0..pasos.len() {
+        let marca = if aqui == .Some((i + 1).to_f64()) { "   <- ${h.dice("aquí")}" } else { "" }
+        lineas.push("${i + 1}. ${testarudo.frases.frasea(h, pasos[i].clone())}$marca")
+    }
+    for e in visto.errores {
+        let sitio = if e.sitio.is_empty() { "" } else { " (${e.sitio})" }
+        lineas.push("! ${e.dice}$sitio")
+    }
+    for p in visto.fallan {
+        let da = if p.da == 0.0 { h.dice("no contesta") } else { testarudo.js.de_numero(p.da) }
+        lineas.push("! ${p.que} ${p.donde}: $da")
+    }
+    let dentro = testarudo.js.corta(std.text.join(lineas, "\n"), 0, 6000)
+    let seguidas: u64 = 0
+    let mayor: u64 = 2
+    for i in 0..dentro.len() {
+        seguidas = if dentro.byte(i) == '`' { seguidas + 1 } else { 0 }
+        mayor = std.num.max(mayor, seguidas + (if seguidas > 0 { 1 } else { 0 }))
+    }
+    let valla = std.text.join(["`" for _ in 0..std.num.max(mayor, 3)], "")
+    let r = "${lo_que_digo(h, estado)}\n\n${valla}text\n$dentro\n$valla\n\n"
+    if fotos is .Some(u) { r.push("${h.dice("Las fotos de cada paso")}: $u\n") }
+    r
+}

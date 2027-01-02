@@ -1,0 +1,46 @@
+/// Las funciones de prueba/ que se comparan con las de prueba.mjs. Reciben delante el idioma.
+namespace testarudo.prueba
+
+pub fn llama(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
+    match f {
+        "prueba.inventado" => .Some(testarudo.js.de_texto(inventado(testarudo.js.texto_en(a, 0)?))),
+        "prueba.enPlaywright" => {
+            let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
+            .Some(testarudo.js.de_texto(en_playwright(h, prueba_de(a.at_view(1) ?? .Null))))
+        },
+        _ => .None,
+    }
+}
+
+priv fn textos(o: testarudo.ficha.Ficha, clave: str) -> Vec<str> {
+    [x.as_str() ?? "" for x in testarudo.ficha.elementos(o.tal_cual(clave))]
+}
+
+priv fn prueba_de(v: std.json.Value) -> Prueba {
+    let o = testarudo.ficha.Ficha.de(v)
+    let equipo: Option<Equipo> = match o.mira("equipo") {
+        .Some(e) => {
+            let q = testarudo.ficha.Ficha.de(e.to_owned())
+            let vista = testarudo.ficha.elementos(q.tal_cual("vista"))
+            .Some(Equipo {
+                ancho: vista[0].as_i64() ?? 0,
+                alto: vista[1].as_i64() ?? 0,
+                oscuro: q.cierto("oscuro"),
+                lengua: q.texto("lengua"),
+                dedo: q.cierto("dedo"),
+            })
+        },
+        .None => .None,
+    }
+    Prueba {
+        titulo: o.texto("titulo"),
+        cuenta: o.texto("cuenta"),
+        casa: o.texto("casa"),
+        pasos: testarudo.ficha.varias(o.tal_cual("pasos")),
+        frases: textos(o, "frases"),
+        para: o.entero("para"),
+        nada: o.cierto("nada"),
+        pone: textos(o, "pone"),
+        equipo,
+    }
+}

@@ -1,0 +1,242 @@
+/// Unos pasos convertidos en una prueba de Playwright: se deja en el proyecto y avisa si vuelve a fallar. Vale para
+/// lo que se enseñó una vez y para lo que ha contado alguien con «Algo no va». Pasarla lo hace el de siempre.
+namespace testarudo.prueba
+
+const PIXEL: str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+/// Lo que se pone donde haría falta algo que solo sabe la persona, con tal de poder seguir. Lo de verdad se da en
+/// variables: `TESTARUDO_CORREO`, `TESTARUDO_CLAVE`…
+pub fn inventado(dato: str) -> str {
+    match dato {
+        "correo" => "prueba@example.com",
+        "telefono" => "600000000",
+        "cp" => "48001",
+        "direccion" => "Calle Mayor 1",
+        "nacimiento" => "1990-01-31",
+        "apellidos" => "Prueba Prueba",
+        "nombre" => "Prueba",
+        "usuario" => "prueba",
+        "dni" => "00000000T",
+        "clave" => "Prueba-1234",
+        "codigo" => "000000",
+        "tarjeta" => "4242 4242 4242 4242",
+        "iban" => "ES9121000418450200051332",
+        _ => "",
+    }
+}
+
+/// Lo que mide la pantalla en la que se vio y cómo era: para abrir la prueba igual.
+pub struct Equipo {
+    pub ancho: i64
+    pub alto: i64
+    pub oscuro: bool = false
+    pub lengua: str = ""
+    pub dedo: bool = false
+}
+
+/// Lo que se quiere en la prueba.
+pub struct Prueba {
+    pub titulo: str = ""
+    pub cuenta: str = ""
+    pub casa: str = ""
+    /// Los pasos, como están en la guía o en el aviso
+    pub pasos: Vec<testarudo.ficha.Ficha> = []
+    /// Cada paso dicho con palabras
+    pub frases: Vec<str> = []
+    /// El paso en el que hay que quedarse, sin darlo
+    pub para: Option<i64> = .None
+    /// El último paso no hacía nada y tendría que hacer algo
+    pub nada: bool = false
+    /// Lo que se tiene que leer al acabar
+    pub pone: Vec<str> = []
+    pub equipo: Option<Equipo> = .None
+}
+
+/// Un texto entre comillas simples, como se escribe en el programa.
+priv fn t(x: str) -> str {
+    let j = testarudo.datos.texto_escrito(x)
+    let dentro = j[1..j.len() - 1].clone()
+    let sin = dentro.replace("\\\"", "\"").replace("'", "\\'")
+    "'$sin'"
+}
+
+/// En una sola línea, para un comentario.
+priv fn en_una(x: str) -> str { testarudo.js.recorta(testarudo.js.cambia_espacios(x, " ")) }
+
+/// El texto que haya en esa clave o, como lo escribiría JavaScript si no está, `undefined`.
+priv fn o_indefinido(p: testarudo.ficha.Ficha, clave: str) -> str {
+    match p.mira(clave) {
+        .Some(v) => v.as_str() ?? "",
+        .None => "undefined",
+    }
+}
+
+/// Cómo se busca con Playwright lo mismo que toca ese paso.
+priv fn sitio(en: str, sel: str, marco: bool) -> str {
+    let raiz = if marco { "marco" } else { "pagina" }
+    let completo = testarudo.js.regla(r#"^([a-z]+) "(.*?)"(?: #(\d+))?$"#, "s")
+    if completo.busca(en) is .Some(m) {
+        let nombre = m.grupo(en, 2) ?? ""
+        if !nombre.is_empty() {
+            let cual = match m.grupo(en, 3) {
+                .Some(n) => ".nth(${testarudo.js.de_numero(testarudo.dicho.numero_de(n) - 1.0)})",
+                .None => "",
+            }
+            return "$raiz.getByRole(${t(m.grupo(en, 1) ?? "")}, { name: ${t(nombre)}, exact: true })$cual"
+        }
+    }
+    if testarudo.js.regla(r#"^"(.+)"$"#, "s").busca(en) is .Some(m) {
+        let letra = m.grupo(en, 1) ?? ""
+        if !letra.ends_with("…") { return "$raiz.getByText(${t(letra)}, { exact: true }).first()" }
+    }
+    "$raiz.locator(${t(if sel.is_empty() { "body" } else { sel })})"
+}
+
+/// Lo que se escribe en una casilla: lo de la persona va en una variable, con algo inventado por si no está.
+priv fn valor(p: testarudo.ficha.Ficha, texto: str) -> str {
+    let dato = p.texto("dato")
+    if dato.is_empty() { return t(texto) }
+    "process.env.TESTARUDO_${testarudo.js.mayusculas(dato)} ?? ${t(inventado(dato))}"
+}
+
+/// `await x;`, las veces que haga falta.
+priv fn repite(p: testarudo.ficha.Ficha, x: str) -> str {
+    let veces = p.mira("veces")
+    if veces is .Some(v) && (v.as_f64() ?? 0.0) > 1.0 {
+        let n = testarudo.js.de_numero(v.as_f64() ?? 0.0)
+        return "for (let i = 0; i < $n; i++) await $x;"
+    }
+    "await $x;"
+}
+
+/// Un archivo de mentira del tipo que se pidió.
+priv fn archivo(x: str) -> str {
+    if testarudo.js.regla(r"\.(png|jpe?g|webp|gif)$", "i").prueba(x) {
+        "{ name: ${t(x)}, mimeType: 'image/png', buffer: Buffer.from('$PIXEL', 'base64') }"
+    } else {
+        "{ name: ${t(x)}, mimeType: 'text/plain', buffer: Buffer.from('Prueba') }"
+    }
+}
+
+/// Lo que se elige en una lista.
+priv fn elegidas(p: testarudo.ficha.Ficha) -> str {
+    let entre = p.mira("entre")
+    let es: Option<str> = match entre {
+        .Some(v) => testarudo.ficha.Ficha.de(v.to_owned()).mira("es").map({ move x => x.as_str() ?? "" }),
+        .None => .None,
+    }
+    let puesto: Option<str> = p.mira("texto").map({ move x => x.as_str() ?? "" })
+    let cuales: Vec<str> = if es == puesto { [o_indefinido(p, "texto")] } else { p.texto("texto").split(", ") }
+    std.text.join(["{ label: ${t(x)} }" for x in cuales], ", ")
+}
+
+/// La orden de un paso, sin lo que va delante y detrás.
+priv fn orden(p: testarudo.ficha.Ficha) -> str {
+    let en = p.texto("en")
+    let s = sitio(en, p.texto("sel"), p.cierto("marco"))
+    match p.texto("accion") {
+        "ve" => "await pagina.goto(${t(o_indefinido(p, "texto"))});",
+        "atras" => "await pagina.goBack();",
+        "recarga" => "await pagina.reload();",
+        "tecla" => repite(p, "pagina.keyboard.press(${t(o_indefinido(p, "texto"))})"),
+        "pulsa" => {
+            // Una casilla dibujada a mano no se ve: se pulsa su letrero
+            let casilla = testarudo.js.regla("^(checkbox|radio|switch) ", "").prueba(en)
+            repite(p, if casilla { "$s.evaluate((e) => (e.labels?.[0] ?? e).click())" } else { "$s.click()" })
+        },
+        "doble" => "await $s.dblclick();",
+        "menu" => "await $s.click({ button: 'right' });",
+        "escribe" => {
+            let texto = p.texto("texto")
+            let con_coma = testarudo.js.regla("spinbutton", "").prueba(en) && testarudo.js.regla(r"^-?\d+,\d+$", "").prueba(texto)
+            let puesto = if con_coma { testarudo.frases.cambia_una(texto, ",", ".") } else { texto }
+            "await $s.fill(${valor(p, puesto)});"
+        },
+        "elige" => "await $s.selectOption([${elegidas(p)}]);",
+        "arrastra" => "await $s.dragTo(${sitio(p.texto("a"), p.texto("aSel"), p.cierto("marco"))});",
+        "sube" => {
+            let nombres = p.texto("archivo")
+            let todos = if nombres.is_empty() { "prueba.txt" } else { nombres }
+            "await $s.setInputFiles([${std.text.join([archivo(x) for x in todos.split(", ")], ", ")}]);"
+        },
+        _ => "",
+    }
+}
+
+/// Las líneas de un paso: el marco en el que está, la pestaña que abre y el Intro del final.
+priv fn linea(p: testarudo.ficha.Ficha) -> str {
+    let marco = if p.cierto("marco") {
+        "marco = pagina.frames().find((f) => f.url().startsWith(${t(p.texto("marco"))}));\n  "
+    } else {
+        ""
+    }
+    let de = orden(p)
+    let intro = if p.cierto("intro") { "\n  await pagina.keyboard.press('Enter');" } else { "" }
+    if !p.cierto("pestana") { return "$marco$de$intro" }
+    let seguido = testarudo.js.regla(r"\n\s*", "").cambia_todo(de, " ")
+    "$marco[pagina] = await Promise.all([pagina.waitForEvent('popup'), (async () => { $seguido })()]);$intro"
+}
+
+/// `{ viewport: … }`, escrito como lo dejaría quien lo escribe a mano.
+priv fn opciones(e: Equipo) -> str {
+    let j = "{\"viewport\":{\"width\":${e.ancho},\"height\":${e.alto}}"
+    if e.oscuro { j.push(",\"colorScheme\":\"dark\"") }
+    if !e.lengua.is_empty() { j.push(",\"locale\":${testarudo.datos.texto_escrito(e.lengua)}") }
+    if e.dedo { j.push(",\"hasTouch\":true") }
+    j.push("}")
+    let clave = testarudo.js.regla(r#""(\w+)":"#, "")
+    let sin = clave.cambia(j, { m => " ${m.grupo(j, 1) ?? ""}: " }).replace("\"", "'")
+    let con_huecos = testarudo.js.regla(r",\s*", "").cambia_todo(sin, ", ")
+    con_huecos.replace("}", " }")
+}
+
+/// `s.slice(0, n)`
+priv fn primeras(s: str, n: i64) -> str { testarudo.js.corta(s, 0, n) }
+
+/// El archivo entero de la prueba. Lo personal va en variables, con algo inventado por si no están.
+pub fn en_playwright(h: testarudo.idioma.Habla, x: Prueba) -> str {
+    let todos = x.pasos.len().to_i64()
+    let hasta = match x.para {
+        .Some(n) => std.num.min(n, todos),
+        .None => todos,
+    }
+    let van = [x.pasos[i].clone() for i in 0..hasta.to_u64()]
+    let ojo: Option<u64> = if x.nada && !van.is_empty() { .Some(van.len() - 1) } else { .None }
+    let cambia = van.any({ p => p.cierto("pestana") })
+    let usa = van.any({ p => p.cierto("marco") })
+    let cuerpo = ""
+    for i in 0..van.len() {
+        let frase = if i < x.frases.len() { x.frases[i].clone() } else { "" }
+        let mira = ojo == .Some(i)
+        cuerpo.push("  // ${i + 1}. ${en_una(frase)}\n")
+        if mira { cuerpo.push("  const antes = await pagina.locator('body').ariaSnapshot();\n") }
+        cuerpo.push("  ${linea(van[i])}\n")
+        if mira {
+            cuerpo.push("  await expect.poll(() => pagina.locator('body').ariaSnapshot(), ${t(h.dice("Al hacerlo tiene que pasar algo"))}).not.toBe(antes);\n")
+        }
+    }
+    let usar = match x.equipo {
+        .Some(e) => "\ntest.use(${opciones(e)});\n",
+        .None => "",
+    }
+    let cuenta = if x.cuenta.is_empty() { "" } else { "// ${primeras(en_una(x.cuenta), 300)}\n" }
+    let paso = if cambia { "let" } else { "const" }
+    let marco = if usa { "\n  let marco;" } else { "" }
+    let fin = ""
+    if x.para is .Some(n) && n >= 0 && n < todos {
+        let k = n.to_u64()
+        let p = x.pasos[k].clone()
+        let frase = if k < x.frases.len() { x.frases[k].clone() } else { "" }
+        fin.push("  // ${h.dice("Aquí se para: el paso siguiente enviaría algo.")} ${en_una(frase)}\n")
+        fin.push("  await expect(${sitio(p.texto("en"), p.texto("sel"), p.cierto("marco"))}).toBeEnabled();\n")
+    }
+    let lee = if x.pone.is_empty() {
+        "  await pagina.waitForTimeout(1000);\n"
+    } else {
+        "  await expect(pagina.getByText(${t(x.pone[0])}).first()).toBeVisible();\n"
+    }
+    let cabeza = "// ${h.dice("Hecho con Testarudo.")} ${h.dice("Se pasa con")}: npx playwright test\nimport { expect, test } from '@playwright/test';\n"
+    let abre = "${cuenta}test(${t(primeras(en_una(x.titulo), 120))}, async ({ page }) => {\n  $paso pagina = page;$marco\n  const errores = []; page.context().on('weberror', (e) => errores.push(e.error().message));\n  await pagina.goto(${t(x.casa)});\n"
+    let cierra = "$cuerpo$fin$lee  expect(errores, ${t(h.dice("La web no tiene que dar errores"))}).toEqual([]);\n});\n"
+    "$cabeza$usar\n$abre$cierra"
+}

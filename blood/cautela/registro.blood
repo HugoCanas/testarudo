@@ -1,0 +1,209 @@
+/// Las funciones de cautela/ que se comparan con las de cautela.mjs. Las que dicen algo a la persona reciben delante
+/// el idioma. Una cosa de la ventana se dice con su sitio en la lista, o entera si no está en ella.
+namespace testarudo.cautela
+
+pub fn llama(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
+    if !f.starts_with("cautela.") { return .None }
+    let c = Cautela.nueva()
+    if de_nombres(c, f, a)? is .Some(r) { return .Some(move r) }
+    match f {
+        "cautela.alPulsar" => {
+            let w = ventana_en(a, 1)
+            .Some(de_juicio(c.al_pulsar(cosa_dada(a, 0, w.l), w)))
+        },
+        "cautela.alTeclear" => {
+            let w = ventana_en(a, 2)
+            let foco: Option<Cosa> = if testarudo.js.dado(a, 1) is .Some(_) { .Some(cosa_dada(a, 1, w.l)) } else { .None }
+            .Some(de_juicio(c.al_teclear(testarudo.js.texto_en(a, 0)?, foco, w)))
+        },
+        "cautela.alEscribir" => {
+            let o = ficha_en(a, 2)
+            .Some(de_juicio(c.al_escribir(cosa_dada(a, 0, []), testarudo.js.texto_en(a, 1)?, o.texto("exe"))))
+        },
+        "cautela.deArchivos" => match c.de_archivos(cosas_en(a.at_view(0) ?? .Null)) {
+            .Some(x) => .Some(de_archivo(x)),
+            .None => .Some(testarudo.js.indefinido()),
+        },
+        "cautela.renglon" => {
+            let l = cosas_en(a.at_view(1) ?? .Null)
+            match renglon(cosa_dada(a, 0, l), l) {
+                .Some(i) => .Some(std.json.Value.from_u64(i)),
+                .None => .Some(testarudo.js.indefinido()),
+            }
+        },
+        "cautela.esDocumento" => .Some(.Bool(c.es_documento(cosa_dada(a, 0, []), testarudo.js.texto_en(a, 1)?))),
+        "cautela.esCaja" => .Some(.Bool(es_caja(cosa_dada(a, 0, [])))),
+        _ => .None,
+    }
+}
+
+priv fn de_nombres(c: Cautela, f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
+    match f {
+        "cautela.liso" => .Some(testarudo.js.de_texto(liso(testarudo.js.texto_en(a, 0)?))),
+        "cautela.vetado" => {
+            let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
+            let o = ficha_en(a, 1)
+            let p = Programa {
+                exe: o.texto("exe"),
+                titulo: o.texto("titulo"),
+                clase: o.texto("clase"),
+                ruta: o.texto("ruta"),
+                cerrado: o.cierto("cerrado"),
+                pid: o.entero("pid"),
+                mios: [x.as_i64() ?? 0 for x in testarudo.ficha.elementos(a.at_view(2) ?? .Null)],
+            }
+            .Some(o_nada(c.vetado(p, h)))
+        },
+        "cautela.noSeAbre" => {
+            let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
+            let o = ficha_en(a, 1)
+            .Some(o_nada(c.no_se_abre(o.texto("nombre"), o.texto("id"), h)))
+        },
+        "cautela.pesa" => {
+            let o = ficha_en(a, 1)
+            let d = Donde {
+                cuadro: o.texto("cuadro"),
+                lleva: o.cierto("lleva"),
+                lleno: o.cierto("lleno"),
+                nuestro: o.cierto("nuestro"),
+                editor: o.cierto("editor"),
+            }
+            .Some(o_nada(c.pesa(testarudo.js.texto_en(a, 0)?, d)))
+        },
+        "cautela.suenaAClave" => .Some(.Bool(suena_a_clave(testarudo.js.texto_en(a, 0)?))),
+        "cautela.tecla" => .Some(o_nada(c.tecla(testarudo.js.texto_en(a, 0)?))),
+        _ => .None,
+    }
+}
+
+priv fn o_nada(x: Option<str>) -> std.json.Value {
+    match x {
+        .Some(s) => testarudo.js.de_texto(s),
+        .None => testarudo.js.indefinido(),
+    }
+}
+
+priv fn ficha_en(a: std.json.Value, i: u64) -> testarudo.ficha.Ficha { testarudo.ficha.Ficha.de(a.at_view(i) ?? .Null) }
+
+priv fn textos(v: Option<view std.json.Value>) -> Vec<str> {
+    match v {
+        .Some(l) => [x.as_str() ?? "" for x in testarudo.ficha.elementos(l.to_owned())],
+        .None => [],
+    }
+}
+
+priv fn cosa_de(o: testarudo.ficha.Ficha, cual: u64) -> Cosa {
+    let delante: Option<bool> = match o.mira("delante") {
+        .Some(v) => v.as_bool(),
+        .None => .None,
+    }
+    let yo: Option<str> = match o.mira("yo") {
+        .Some(v) => .Some(v.as_str() ?? ""),
+        .None => .None,
+    }
+    Cosa {
+        cual,
+        rol: o.texto("rol"),
+        nombre: o.texto("nombre"),
+        valor: o.texto("valor"),
+        pista: o.texto("pista"),
+        id: o.texto("id"),
+        estado: textos(o.mira("estado")),
+        ventana: o.entero("ventana"),
+        delante,
+        lugar: o.texto("lugar"),
+        punto: o.cierto("punto"),
+        yo,
+        dentro: textos(o.mira("dentro")),
+        abre: o.cierto("abre"),
+        clave: o.cierto("clave"),
+        sololee: o.cierto("sololee"),
+    }
+}
+
+priv fn cosas_en(v: std.json.Value) -> Vec<Cosa> {
+    let l = testarudo.ficha.varias(v)
+    [cosa_de(l[i], i) for i in 0..l.len()]
+}
+
+/// El argumento `i`: el número de una de la lista, o una que no está en ella.
+priv fn cosa_dada(a: std.json.Value, i: u64, l: Vec<Cosa>) -> Cosa {
+    if a.at_view(i) is .Some(v) && v.as_i64() is .Some(n) {
+        let k = n.to_u64()
+        if k < l.len() { return cosa_de(ficha_de(l[k]), k) }
+    }
+    cosa_de(ficha_en(a, i), l.len())
+}
+
+/// Una cosa otra vez como objeto, para copiarla.
+priv fn ficha_de(x: Cosa) -> testarudo.ficha.Ficha {
+    let o = testarudo.ficha.Ficha {}
+    o.pon("rol", testarudo.js.de_texto(x.rol))
+    o.pon("nombre", testarudo.js.de_texto(x.nombre))
+    o.pon("valor", testarudo.js.de_texto(x.valor))
+    o.pon("pista", testarudo.js.de_texto(x.pista))
+    o.pon("id", testarudo.js.de_texto(x.id))
+    o.pon("estado", testarudo.js.de_textos(x.estado))
+    o.pon("lugar", testarudo.js.de_texto(x.lugar))
+    o.pon("punto", .Bool(x.punto))
+    o.pon("dentro", testarudo.js.de_textos(x.dentro))
+    o.pon("abre", .Bool(x.abre))
+    o.pon("clave", .Bool(x.clave))
+    o.pon("sololee", .Bool(x.sololee))
+    if x.ventana is .Some(v) { o.pon("ventana", std.json.Value.from_i64(v)) }
+    if x.delante is .Some(d) { o.pon("delante", .Bool(d)) }
+    if x.yo is .Some(yo) { o.pon("yo", testarudo.js.de_texto(yo)) }
+    o
+}
+
+priv fn ventana_en(a: std.json.Value, i: u64) -> Ventana {
+    let o = ficha_en(a, i)
+    let escritos: Vec<Option<i64>> = []
+    if o.mira("escritos") is .Some(v) {
+        for x in testarudo.ficha.elementos(v.to_owned()) { escritos.push(x.as_i64()) }
+    }
+    Ventana {
+        l: cosas_en(o.tal_cual("l")),
+        exe: o.texto("exe"),
+        titulo: o.texto("titulo"),
+        escritos,
+        nuestro: o.cierto("nuestro"),
+        doble: o.cierto("doble"),
+        carpeta: o.cierto("carpeta"),
+        todo: o.cierto("todo"),
+    }
+}
+
+priv fn de_archivo(x: DeArchivos) -> std.json.Value {
+    let o = testarudo.ficha.Ficha {}
+    o.pon("ventana", match x.ventana {
+        .Some(v) => std.json.Value.from_i64(v),
+        .None => testarudo.js.indefinido(),
+    })
+    o.pon("nombre", testarudo.js.de_texto(x.nombre))
+    o.pon("carpeta", testarudo.js.de_texto(x.carpeta))
+    o.pon("tipo", testarudo.js.de_texto(x.tipo))
+    o.pon("guarda", .Bool(x.guarda))
+    o.valor()
+}
+
+/// El objeto de JavaScript: solo con los campos que dice, y en su orden.
+priv fn de_juicio(j: Juicio) -> std.json.Value {
+    let o = testarudo.ficha.Ficha {}
+    for campo in j.dice {
+        let v = match campo {
+            "no" => o_nada(j.no),
+            "que" => o_nada(j.que),
+            "pega" => std.json.Value.Bool(j.pega),
+            "copia" => std.json.Value.Bool(j.copia),
+            "cuadro" => testarudo.js.de_texto(j.cuadro),
+            "boton" => o_nada(j.boton),
+            _ => match j.archivos {
+                .Some(x) => de_archivo(x),
+                .None => testarudo.js.indefinido(),
+            },
+        }
+        o.pon(campo, move v)
+    }
+    o.valor()
+}

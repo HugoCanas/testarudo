@@ -6,6 +6,8 @@ on:
     paths:
       - 'blood/**'
       - '.github/workflows/blood.yml'
+      - 'aduana.mjs'
+      - 'fallo.mjs'
       - 'package-lock.json'
       - 'actualiza.mjs' # de aquí sale qué archivos le faltan a una copia
       - 'ajustes.mjs'
@@ -14,6 +16,7 @@ on:
       - 'avisame.mjs'
       - 'casa.mjs'
       - 'casillas.mjs'
+      - 'cautela.mjs'
       - 'codigo.mjs'
       - 'direcciones.mjs'
       - 'en.mjs'
@@ -38,6 +41,7 @@ on:
       - 'paradas.mjs'
       - 'paraia.mjs'
       - 'planos.mjs'
+      - 'prueba.mjs'
       - 'qr.mjs'
       - 'reloj.mjs'
       - 'rutinas.mjs'
@@ -45,6 +49,7 @@ on:
       - 'usado.mjs'
       - 'vista.html'
       - 'vistas.mjs'
+      - 'viva.mjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -113,6 +118,7 @@ jobs:
           node blood/idioma/ingles.mjs
           node blood/hoja/piezas.mjs
           node blood/mefio/piezas.mjs
+          node blood/cautela/piezas.mjs
           git diff --exit-code -- blood
   windows:
     # Blood dice que en Windows todavía es un experimento: si esto falla, se ve, pero no tira lo demás

@@ -1,0 +1,149 @@
+/// Qué quiere decir el nombre de un botón, y las cosas de una ventana vistas por dentro.
+namespace testarudo.cautela
+
+/// Si está entre las casillas donde de verdad se escribe.
+priv fn es_de_cajas(rol: str) -> bool { testarudo.listas.esta(["textbox", "combobox", "spinbutton"], rol) }
+
+pub fn es_caja(e: Cosa) -> bool { es_de_cajas(e.rol) && !e.estado.contains("readonly") && !e.sololee }
+
+/// Cosas de una lista: pulsarlas una vez solo las elige, y se llaman como quiera la persona.
+priv fn es_de_lista(rol: str) -> bool {
+    testarudo.listas.esta(["option", "treeitem", "gridcell", "tab", "list", "tree", "grid", "table"], rol)
+}
+
+/// El «btnEliminarTodo» de quien hizo el programa, en palabras.
+priv fn palabras(id: str) -> str {
+    if testarudo.js.regla(r"^[\d{(]", "").prueba(id) { return "" }
+    let junta = testarudo.js.regla(r"(\p{Ll}|\d)(\p{Lu})", "u")
+    let separado = junta.cambia(id, { x => "${x.grupo(id, 1) ?? ""} ${x.grupo(id, 2) ?? ""}" }).replace("_", " ")
+    let sobra = testarudo.js.regla(
+        r"^(btn|button|boton|cmd|mnu|menu|item|tool|strip|lbl|img|pic|icon|link|action|control|\d+)$",
+        "",
+    )
+    let delante = testarudo.js.regla(r"^(?:btn|cmd|mnu|tsb|tsmi)(?=\p{L}{3})", "u")
+    let quedan = [delante.cambia_todo(x, "") for x in liso(separado).split(" ") if !sobra.prueba(x)]
+    std.text.join(quedan, " ")
+}
+
+/// Qué clase de cosa hace lo que se llama así, si alguna.
+fn Cautela.verbo(c: Cautela, n: str) -> Option<str> {
+    if c.cosa.prueba(n) { return .None }
+    if c.borra.prueba(n) { return .Some("borra") }
+    if c.manda.prueba(n) { return .Some("manda") }
+    if c.guarda.prueba(n) { return .Some("guarda") }
+    if c.ejecuta.prueba(n) { return .Some("abre") }
+    .None
+}
+
+/// Lo que se sabe del sitio en el que se pulsa algo que se llama así. `cuadro` es lo que pone el cuadro en el que
+/// está: «Sí» solo quiere decir algo sabiendo la pregunta. `lleva` es si ya se ha escrito algo ahí; `lleno`, si hay
+/// casillas con algo, lo haya puesto quien lo haya puesto; `nuestro`, si el programa lo ha abierto Testarudo, y
+/// `editor`, si es de escribir documentos: en ellos «Reemplazar» solo cambia el texto, y se puede deshacer.
+pub struct Donde {
+    pub cuadro: str = ""
+    pub lleva: bool = false
+    pub lleno: bool = false
+    pub nuestro: bool = false
+    pub editor: bool = false
+}
+
+/// Por qué hay que preguntar antes de pulsar algo que se llama así, o nada.
+pub fn Cautela.pesa(c: Cautela, nombre: str, d: Donde) -> Option<str> {
+    let y = testarudo.js.regla(r"(?<=\p{L})\s*&\s*(?=\p{L})", "u").cambia_todo(nombre, " y ")
+    let n = liso(y)
+    let pregunta = liso(d.cuadro)
+    // «¿Cancelar la suscripción?»: ahí «Cancelar» es que sí
+    if c.nada.prueba(n) && !(testarudo.js.regla("^cancel", "").prueba(n) && testarudo.js.regla(
+        r"(?<!\p{L})(cancel|anul)",
+        "u",
+    ).prueba(pregunta)) {
+        return .None
+    }
+    let v = c.verbo(n)
+    if v is .Some(que) {
+        let solo_texto = que == "borra" && pregunta.is_empty() && (c.inocuo.prueba(n) || (d.editor && testarudo.js.regla(
+            "^(reemplaz|sustitu|replace)",
+            "",
+        ).prueba(n)))
+        if !solo_texto { return .Some(que.clone()) }
+    }
+    if c.delicado.prueba(pregunta) { return .Some("cuadro") }
+    if c.cierra.prueba(n) || testarudo.js.regla(r"^[×✕✖⨯🗙]$", "u").prueba(testarudo.js.recorta(nombre)) {
+        // «Cerrar caja» no es cerrar la ventana
+        let ventana = testarudo.js.regla(r"^\S+( (la |el |this )?(ventana|window|pestana|tab|programa|program))?$", "")
+        if d.nuestro && !d.lleva && (n.is_empty() || ventana.prueba(n)) { return .None }
+        return .Some("cierra")
+    }
+    if n.is_empty() {
+        if d.lleva || testarudo.js.recorta(nombre).is_empty() || !c.signos.prueba(nombre) { return .Some("nose") }
+        return .None
+    }
+    if (d.lleva || d.lleno) && c.acaba.prueba(n) { .Some("manda") } else { .None }
+}
+
+/// El renglón de una lista en el que está eso: el archivo, y no la casilla con su nombre.
+pub fn renglon(e: Cosa, l: Vec<Cosa>) -> Option<u64> {
+    if e.rol == "option" { return .Some(e.cual) }
+    match l.find_index({ x => x.rol == "option" && x.yo is .Some(yo) && e.dentro.contains(yo) }) {
+        .Some(i) => .Some(l[i].cual),
+        .None => .None,
+    }
+}
+
+/// El cuadro de abrir o guardar que haya abierto, con el nombre y la carpeta que pone.
+pub struct DeArchivos {
+    pub ventana: Option<i64>
+    pub nombre: str
+    pub carpeta: str
+    pub tipo: str
+    pub guarda: bool
+}
+
+priv fn escrita(x: Cosa, l: Vec<Cosa>) -> bool {
+    es_de_cajas(x.rol) && renglon(x, l) is .None && !x.estado.contains("readonly")
+}
+
+/// Si es la casilla en la que se escribe el nombre del archivo.
+priv fn Cautela.es_el_nombre(c: Cautela, x: Cosa) -> bool {
+    c.nombre_archivo.prueba(x.id) || c.se_llama.prueba(liso(x.nombre))
+}
+
+pub fn Cautela.de_archivos(c: Cautela, l: Vec<Cosa>) -> Option<DeArchivos> {
+    let i = l.find_index({ x => x.delante is .Some(false) && escrita(x, l) && c.es_el_nombre(x) && l.any({ y => y.ventana == x.ventana && y.rol == "button" && (c.guarda.prueba(liso(y.nombre)) || c.abre.prueba(liso(y.nombre))) }) })?
+    let ventana = l[i].ventana
+    let suyas = [j for j in 0..l.len() if l[j].ventana == ventana]
+    // Y no el del primer archivo de la lista, que también es una casilla que se llama «Nombre»
+    let puesto = suyas.find_index({ j => escrita(l[j], l) && !l[j].valor.is_empty() && (l[j].id == "1001" || c.es_el_nombre(l[j])) })
+    let nombre = match puesto {
+        .Some(k) => l[suyas[k]].valor.clone(),
+        .None => l[i].valor.clone(),
+    }
+    let direccion = testarudo.js.regla(r"^(?:direcci[oó]n|address)\s*:\s*(.+)$", "iu")
+    let carpeta = ""
+    for j in suyas {
+        if carpeta.is_empty() && direccion.busca(l[j].nombre) is .Some(m) {
+            carpeta = m.grupo(l[j].nombre, 1) ?? ""
+        }
+    }
+    let de_tipo = testarudo.js.regla(r"^(tipo|type|guardar como tipo|save as type)(?!\p{L})", "u")
+    let tipo = match suyas.find_index({ j => l[j].cual != l[i].cual && es_de_cajas(l[j].rol) && de_tipo.prueba(liso(l[j].nombre)) }) {
+        .Some(k) => l[suyas[k]].valor.clone(),
+        .None => "",
+    }
+    let guarda = suyas.any({ j => l[j].rol == "button" && c.guarda.prueba(liso(l[j].nombre)) })
+    .Some(DeArchivos { ventana, nombre, carpeta, tipo, guarda })
+}
+
+/// Si ahí se escribe un documento, con sus renglones: en lo demás un salto es un Intro, y puede enviar.
+pub fn Cautela.es_documento(c: Cautela, e: Cosa, exe: str) -> bool {
+    let busca = testarudo.js.regla(r"(?<!\p{L})(bus[cq]|search|find|reempl|replace)", "u")
+    c.editores.prueba(exe) && !c.hojas.prueba(exe) && e.rol == "textbox" && !(e.delante is .Some(false)) && !busca.prueba(liso(e.nombre)) && !c.de_nombre.prueba(liso(e.nombre))
+}
+
+/// Si una casilla se llama como las de contraseña, o como las de los números que abren la cartera.
+pub fn suena_a_clave(nombre: str) -> bool {
+    testarudo.js.regla(
+        r"contrasen|password|passwd|passcode|passphrase|(?<!\p{L})(pin|clave|cvv2?|cvc2?|codigo de seguridad|security code|frase de recuperacion|recovery phrase|seed phrase)(?!\p{L})",
+        "u",
+    ).prueba(liso(nombre))
+}
