@@ -18,6 +18,7 @@ on:
       - 'casillas.mjs'
       - 'cautela.mjs'
       - 'codigo.mjs'
+      - 'dentro.mjs' # de aquí, y de otros, sale lo que se ejecuta dentro de una web
       - 'direcciones.mjs'
       - 'en.mjs'
       - 'enganos.mjs'
@@ -111,11 +112,16 @@ jobs:
         timeout-minutes: 5
         env:
           CHROME_PATH: /usr/bin/google-chrome
+      - run: node --test blood/mefio/prueba.mjs blood/avisame/prueba.mjs blood/maletin/prueba.mjs # abrir webs: lo mismo que el JavaScript
+        timeout-minutes: 8
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
       - name: Lo que se hace solo está recién hecho
         run: |
           node blood/tablas.mjs
           node blood/datos/lados.mjs
           node blood/idioma/ingles.mjs
+          node blood/guiones/guiones.mjs
           node blood/hoja/piezas.mjs
           node blood/mefio/piezas.mjs
           node blood/cautela/piezas.mjs
@@ -190,6 +196,6 @@ jobs:
       - name: Mirar un mensaje de estafa
         if: ${{ !cancelled() }}
         run: |
-          blood\salida\testarudo-blood.exe me-fio --idioma=es "Correos: su paquete está retenido. Pague 1,99 € en http://correos-pago.top/x antes de 24 horas"
+          blood\salida\testarudo-blood.exe me-fio --sin-abrir --idioma=es "Correos: su paquete está retenido. Pague 1,99 € en http://correos-pago.top/x antes de 24 horas"
           if ($LASTEXITCODE -ne 1) { throw "Tenía que decir que no hay que fiarse, y ha acabado con $LASTEXITCODE" }
           exit 0

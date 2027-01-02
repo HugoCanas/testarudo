@@ -2,12 +2,12 @@
 namespace testarudo.avisame
 
 /// Sin acentos, en minúsculas y con los espacios sencillos.
-priv fn liso(t: str) -> str {
+pub fn liso(t: str) -> str {
     testarudo.js.recorta(testarudo.js.cambia_espacios(testarudo.js.minusculas(testarudo.js.sin_marcas(t)), " "))
 }
 
 /// Las primeras `n` letras, y puntos suspensivos si había más.
-priv fn en_corto(t: str, n: i64) -> str {
+pub fn en_corto(t: str, n: i64) -> str {
     if testarudo.js.largo(t).to_i64() <= n { return t.clone() }
     "${testarudo.js.recorta_fin(testarudo.js.corta(t, 0, n))}…"
 }

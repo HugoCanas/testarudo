@@ -10,7 +10,6 @@
 namespace testarudo.navegador
 
 /// Lo que se le pide al navegador.
-@derive(Copy)
 pub struct Opciones {
     /// Con ventana, para que la persona vea lo que pasa.
     pub visible: bool = false,
@@ -18,6 +17,10 @@ pub struct Opciones {
     pub tope_ms: u64 = 30_000,
     /// Hablar por la puerta de red y no por la tubería. En Windows es así siempre; en los demás, para probarlo.
     pub con_puerto: bool = false,
+    /// Por dónde sale a Internet. Nada, por donde diga `HTTPS_PROXY`; vacío, directo.
+    pub proxy: Option<str> = .None,
+    /// Más cosas con las que abrirlo.
+    pub ordenes: Vec<str> = [],
 }
 
 /// El `sh` de en medio. `$0` es la carpeta y lo demás, el navegador con lo suyo: van como argumentos, así que nada de
@@ -85,7 +88,9 @@ priv fn sus_opciones(o: Opciones, carpeta: str) -> Vec<str> needs { std.sys.Env 
     if !o.visible { r.push("--headless=new") }
     // Su caja de seguridad no se quita salvo que se pida: como root o en un contenedor no arranca con ella
     if std.sys.Env.var_non_empty("TESTARUDO_SIN_CAJA") is .Some(_) { r.push("--no-sandbox") }
-    if std.sys.Env.var_non_empty("HTTPS_PROXY") is .Some(p) { r.push("--proxy-server=$p") }
+    let proxy = o.proxy.clone() ?? std.sys.Env.var_non_empty("HTTPS_PROXY") ?? ""
+    if !proxy.is_empty() { r.push("--proxy-server=$proxy") }
+    for x in o.ordenes { r.push(x.clone()) }
     r.push("about:blank")
     r
 }

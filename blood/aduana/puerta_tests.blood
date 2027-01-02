@@ -1,0 +1,50 @@
+namespace testarudo.aduana
+
+/// Nombres de mentira: lo que contesta cada uno.
+layer Nombres: std.sys.Dns {
+    fn resolve(host: str) -> Vec<str> fails { std.sys.DnsError } {
+        match host {
+            "tienda.top" => ["203.0.113.7"],
+            // Con una sola de casa ya no se va
+            "router.top" => ["203.0.113.8", "192.168.1.1"],
+            "anuncios.top" => ["0.0.0.0"],
+            _ => fail std.sys.DnsError.NotFound { host: host.clone() },
+        }
+    }
+}
+
+priv fn que(s: Sabe, n: str) -> str { if s.que.lookup(n) is .Some(x) { x.0.clone() } else { "" } }
+
+test "a un nombre que lleva a casa no se va, y se dice por qué" {
+    provide { Nombres } {
+        let s = Sabe {}
+        assert mira_nombre(mut s, "tienda.top", false) is .Some(ips) && ips == ["203.0.113.7"]
+        assert mira_nombre(mut s, "router.top", false) is .None && que(s, "router.top") == "casa"
+        assert mira_nombre(mut s, "anuncios.top", false) is .None && que(s, "anuncios.top") == "nada"
+        assert mira_nombre(mut s, "no.top", false) is .None && que(s, "no.top") == "noExiste"
+        // Las direcciones escritas y los nombres de casa no se buscan
+        assert mira_nombre(mut s, "[::1]", false) is .None && que(s, "[::1]") == "propia"
+        assert mira_nombre(mut s, "impresora.lan", true) is .None
+        assert !s.a_ciegas
+        // Saliendo por otro, lo que aquí no sale hay que creérselo, y se dice
+        assert mira_nombre(mut s, "no.top", true) is .Some(l) && l.is_empty() && s.a_ciegas
+    }
+}
+
+test "lo que pide el navegador: un túnel, o una página a la que se llama por su ruta" {
+    let .Some(t) = entiende_pedido("CONNECT tienda.top:443 HTTP/1.1\r\nHost: tienda.top:443", [], .None) else { assert false }
+    assert t.tunel && t.nombre == "tienda.top" && t.puerto == 443
+    let cabeza = "GET http://tienda.top:8080/a?b=1 HTTP/1.1\r\nHost: tienda.top:8080\r\nProxy-Authorization: x\r\nConnection: keep-alive"
+    let .Some(p) = entiende_pedido(cabeza, [], .None) else { assert false }
+    assert !p.tunel && p.puerto == 8080
+    assert std.text.from_utf8(p.delante.clone())? == "GET /a?b=1 HTTP/1.1\r\nHost: tienda.top:8080\r\nConnection: close\r\n\r\n"
+    // A otro paso se le pide la dirección entera, con su llave
+    let .Some(x) = lee_paso("http://ana:cl%40ve@paso.lan:3128") else { assert false }
+    assert x.sitio == "paso.lan" && x.puerto == 3128
+    assert x.llave == "Proxy-Authorization: Basic YW5hOmNsQHZl\r\n"
+    let .Some(q) = entiende_pedido("GET http://tienda.top/ HTTP/1.1", [], .Some(x)) else { assert false }
+    assert std.text.from_utf8(q.delante.clone())?.starts_with("GET http://tienda.top/ HTTP/1.1\r\n")
+    assert entiende_pedido("GET /sin-sitio HTTP/1.1", [], .None) is .None
+    assert entiende_pedido("GET http://ana:x@tienda.top/ HTTP/1.1", [], .None) is .None
+    assert lee_paso("https://paso.lan") is .None
+}

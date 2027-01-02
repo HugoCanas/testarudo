@@ -1,0 +1,525 @@
+/// «Avísame cuando…» mirando la web de verdad: encargarlo, mirar lo que toque y avisar en la pantalla. Es `lee`,
+/// `pendiente`, `pasada` y `enPantalla` de avisame.mjs, sin lo que pide una IA, ni las guías, ni las webs en las que
+/// se ha entrado con cuenta, ni el aviso al móvil: eso lo hace el de siempre, y aquí no se toca.
+namespace testarudo.avisame
+
+const MINIMO: i64 = 30
+const INTENTOS: i64 = 5
+
+/// Lo que se ha sacado de mirar una web. `no`: la web pide que no se mire. `mal`: no se ha podido.
+priv struct Leido {
+    priv hoja: Option<std.json.Value> = .None,
+    priv foto: Vec<u8> = [],
+    priv mal: str = "",
+    priv no: str = "",
+}
+
+/// Lo que hace falta de fuera para mirar una web.
+pub bundle Fuera = { testarudo.navegador.Mundo, std.sys.Dns, std.sys.Stdio, std.tasks.Tasks }
+
+/// La carpeta de la persona, que no depende de en cuál se esté.
+pub fn carpeta_mia() -> str needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("TESTARUDO_MIO") is .Some(x) { return x }
+    if std.sys.Env.var_non_empty("TESTARUDO_CARPETA") is .Some(x) { return std.path.join(x, "mio") }
+    let casa = std.sys.home_dir() ?? ""
+    let base = match std.os.target() {
+        .Windows => std.sys.Env.var_non_empty("LOCALAPPDATA") ?? std.path.join(casa, ".config"),
+        .MacOs => std.path.join(casa, "Library/Application Support"),
+        _ => std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? std.path.join(casa, ".config"),
+    }
+    std.path.join(base, "testarudo")
+}
+
+/// Lo que va dentro de la página en `marco`: primero lo que dice ella, y si no se entiende, nada.
+priv fn mira_la_pagina(p: u64, de: Vec<str>, claves: Vec<str>) -> Option<std.json.Value> needs { testarudo.navegador.Navegador } {
+    let codigo = "(${testarudo.guiones.junto(testarudo.guiones.LEE)})({moneda: ${testarudo.guiones.junto(testarudo.guiones.DINERO)}, de: ${testarudo.datos.en_json(testarudo.js.de_textos(de))}, claves: ${testarudo.datos.en_json(testarudo.js.de_textos(claves))}})"
+    (try testarudo.navegador.Navegador.evalua(p, codigo)).ok()
+}
+
+/// Si robots.txt pide que no entren programas en esa dirección. Se pide desde el navegador, con sus mismas puertas.
+priv fn lo_veta(url: str, como: testarudo.navegador.Como) -> bool needs { testarudo.navegador.Navegador } fails { testarudo.js.Fallo } {
+    let sitio = testarudo.js.regla(r"^[a-z]+://[^/?#]*", "i")
+    let ruta = sitio.cambia_todo(url.split("#")[0], "")
+    let camino = if ruta.starts_with("/") { ruta.clone() } else { "/$ruta" }
+    let p = testarudo.navegador.Navegador.abre_como(como)?
+    let llego = try testarudo.navegador.Navegador.ve_a(p, "${url[..url.len() - ruta.len() - (url.len() - url.split("#")[0].len())]}/robots.txt", 8000)
+    let v = try testarudo.navegador.Navegador.evalua(p, "[document.contentType, document.body ? document.body.innerText : '']")
+    let estado = testarudo.navegador.Navegador.registro(p)?.estado ?? 0
+    testarudo.navegador.Navegador.cierra_pestana(p)?
+    if llego is .Err(_) || estado < 200 || estado >= 300 { return false }
+    let .Ok(l) = v else { return false }
+    let t = testarudo.datos.textos_de(l)
+    t.len() == 2 && t[0].contains("text/plain") && testarudo.paraia.Robots.veta(testarudo.paraia.Robots.lee(t[1]), "*", camino)
+}
+
+/// Abre la página como una persona, espera a que se quede quieta y la lee.
+priv fn mirar(url: str, de: Vec<str>, claves: Vec<str>, con_foto: bool, casa: bool, h: testarudo.idioma.Habla) -> Leido
+    needs { testarudo.navegador.Navegador, std.sys.Clock } fails { testarudo.js.Fallo } {
+    let como = testarudo.navegador.Como { ancho: 1280, alto: 900, escala: 1, idioma: h.lengua(), casa }
+    if !casa && lo_veta(url, como.clone())? {
+        let host = testarudo.dicho.direccion(url)?.host.clone()
+        return Leido { no: h.di("{0} pide que no entren programas en esa página, así que ahí no miro", [host]) }
+    }
+    let p = testarudo.navegador.Navegador.abre_como(como)?
+    if (try testarudo.navegador.Navegador.ve_a(p, url, 30_000)) is .Err(x) {
+        return Leido { mal: h.di("no se puede abrir: {0}", [testarudo.direcciones.por_que_no_abre(h, x.mensaje)]) }
+    }
+    let estado = testarudo.navegador.Navegador.registro(p)?.estado ?? 0
+    if estado == 401 || estado == 403 || estado == 429 {
+        return Leido { mal: h.di("no deja entrar a los programas automáticos (contesta {0})", ["$estado"]) }
+    }
+    if estado >= 400 { return Leido { mal: h.di("contesta con un error {0}", ["$estado"]) } }
+    let hoja: Option<std.json.Value> = .None
+    let van = ""
+    let t = std.sys.Clock.now()
+    while std.sys.Clock.now() - t < 9_000_000_000 {
+        hoja = mira_la_pagina(p, de, claves)
+        if hoja is .Some(x) {
+            let lineas = testarudo.datos.en_json(testarudo.datos.copia_de(x, "lineas"))
+            if lineas == van && lineas != "[]" { break }
+            van = lineas
+        }
+        std.sys.Clock.sleep(std.time.millis(400))
+    }
+    let .Some(x) = hoja else { return Leido { mal: h.dice("la página no acaba de cargar") } }
+    if testarudo.datos.textos_de(testarudo.datos.copia_de(x, "lineas")).len() < 12 {
+        let pide = "[...document.querySelectorAll(${testarudo.guiones.junto(testarudo.guiones.PIDE_PERSONA)})].some((e)=>e.checkVisibility({visibilityProperty:true}))"
+        if (try testarudo.navegador.Navegador.evalua(p, pide)).ok() is .Some(v) && testarudo.datos.es_cierto(v) {
+            return Leido { mal: h.dice("quiere comprobar que eres una persona") }
+        }
+    }
+    let foto: Vec<u8> = if con_foto { (try testarudo.navegador.Navegador.foto_jpg(p)).ok() ?? [] } else { [] }
+    Leido { hoja: .Some(x.clone()), foto }
+}
+
+priv fn con_navegador(opciones: testarudo.navegador.Opciones, url: str, de: Vec<str>, claves: Vec<str>, con_foto: bool, casa: bool, h: testarudo.idioma.Habla) -> Leido
+    needs { testarudo.navegador.Mundo } {
+    let r: Result<Leido, testarudo.js.Fallo> = provide { testarudo.navegador.DeVerdad(opciones) } {
+        try mirar(url, de, claves, con_foto, casa, h)
+    }
+    match r {
+        .Ok(x) => x,
+        .Err(e) => Leido { mal: e.mensaje.clone() },
+    }
+}
+
+priv fn gasta(move sabe: std.sync.Mutex<testarudo.aduana.Sabe>) { let _ = std.sync.Mutex.into_inner(move sabe) }
+
+/// Mira una web: la de casa, directamente; la de fuera, saliendo por la aduana, que no la deja llegar a lo de casa.
+priv fn lee(url: str, de: Vec<str>, claves: Vec<str>, con_foto: bool, h: testarudo.idioma.Habla) -> Leido
+    needs { Fuera } fails { testarudo.js.Fallo } {
+    if testarudo.direcciones.de_casa(url)? { return con_navegador(testarudo.navegador.Opciones {}, url, de, claves, con_foto, true, h) }
+    let paso = std.sys.Env.var_non_empty("HTTPS_PROXY") ?? std.sys.Env.var_non_empty("https_proxy") ?? ""
+    let por = testarudo.aduana.lee_paso(paso)
+    let ciega = if paso.is_empty() { testarudo.mefio.por_otro() || (try std.sys.Dns.resolve("example.com")) is .Err(_) } else { por is .None }
+    if ciega { return con_navegador(testarudo.mefio.para_lo_de_fuera("", paso)?, url, de, claves, con_foto, false, h) }
+    let sabe = std.sync.Mutex.new(testarudo.aduana.Sabe {})
+    defer gasta(move sabe)
+    let (oye, puerta) = testarudo.aduana.escucha()?
+    let preparado: Result<testarudo.navegador.Opciones, testarudo.js.Fallo> = try testarudo.mefio.para_lo_de_fuera(puerta, paso)
+    let opciones = match preparado {
+        .Ok(x) => x,
+        .Err(e) => {
+            std.sys.Net.close_quiet(move oye)
+            fail e
+        },
+    }
+    let fin = std.sync.Atomic.new(false)
+    let r: Leido = scope {
+        let atiende = fork { testarudo.aduana.atiende_puerta(oye, por, sabe, fin) }
+        let r = con_navegador(opciones, url, de, claves, con_foto, false, h)
+        fin.store(true, .Release)
+        std.tasks.Task.join_ok(move atiende)
+        r
+    }
+    std.sys.Net.close_quiet(move oye)
+    r
+}
+
+/// `a`, sin ese campo.
+priv fn sin_campo(a: std.json.Value, clave: str) -> std.json.Value {
+    let o = std.json.object()
+    if a is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys.get(i) != clave { testarudo.js.pon(mut o, keys.get(i), values.get(i).clone()) }
+        }
+    }
+    o.finish()
+}
+
+priv fn t(s: str) -> std.json.Value { testarudo.js.de_texto(s) }
+priv fn n(x: i64) -> std.json.Value { testarudo.js.de_decimal(x.to_f64()) }
+
+priv fn ahora_ms() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
+
+priv fn guarda(mio: str, a: std.json.Value) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let carpeta = std.path.join(std.path.join(mio, "pendientes"), testarudo.datos.texto_de(a, "id") ?? "")
+    testarudo.datos.carpeta_privada(carpeta)?
+    testarudo.datos.guarda_entero(std.path.join(carpeta, "aviso.json"), testarudo.datos.en_json(a), 0o600)?
+}
+
+priv fn guarda_foto(mio: str, id: str, foto: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if foto.is_empty() { return }
+    let carpeta = std.path.join(std.path.join(mio, "pendientes"), id)
+    testarudo.datos.carpeta_privada(carpeta)?
+    testarudo.datos.guarda_datos(std.path.join(carpeta, "foto.jpg"), foto.view_of(), 0o600)?
+}
+
+/// Cuándo toca volver a mirar: más tarde cuanto más falla, y con un poco de azar para no ir a la hora en punto.
+priv fn luego(cada: i64, fallos: i64, ahora: i64) -> i64 needs { std.sys.Random } {
+    let veces: i64 = 1
+    let k: i64 = 0
+    while k < fallos && k < 5 {
+        veces *= 2
+        k += 1
+    }
+    let minutos = std.num.min(cada * veces, std.num.max(cada, 24 * 60))
+    let azar: Option<Vec<u8>> = try std.sys.Random.bytes(2)
+    let parte = match azar {
+        .Some(b) => (b[0].to_u64() * 256 + b[1].to_u64()).to_f64() / 65536.0,
+        .None => 0.5,
+    }
+    ahora + (minutos.to_f64() * 60000.0 * (0.92 + parte * 0.16)).to_i64()
+}
+
+priv fn en_base36(x: i64) -> str {
+    let cifras = "0123456789abcdefghijklmnopqrstuvwxyz"
+    let v = x
+    let s = ""
+    while v > 0 {
+        let i = (v % 36).to_u64()
+        s = "${cifras[i..i + 1]}$s"
+        v /= 36
+    }
+    s
+}
+
+/// Las palabras de `de` que no pueden faltar en la página: un número, o un nombre propio (con mayúscula y no al principio).
+priv fn claves_de(frase: str, de: Vec<str>) -> Vec<str> {
+    let propios: Vec<str> = []
+    let re = testarudo.js.regla(r"^[^\p{L}\d]*(\p{Lu}[\p{L}\d]+)", "u")
+    let primera = true
+    for w in testarudo.js.recorta(frase).split(" ") {
+        if primera {
+            primera = false
+            continue
+        }
+        for m in re.todas(w) { propios.push(liso(testarudo.js.regla(r"^[^\p{L}\d]+", "u").cambia_todo(m.texto(w), ""))) }
+    }
+    [x.clone() for x in de if testarudo.js.es_cifra(x.byte(0).to_u32()) || propios.contains(x)]
+}
+
+/// «50 €» o «$50», como lo pone la web.
+priv fn en_dinero(x: f64, como: str, h: testarudo.idioma.Habla) -> str {
+    let (coma, miles) = if h.idioma == "en" { (".", ",") } else { (",", ".") }
+    let partes = testarudo.js.de_numero(testarudo.js.redondea(x * 100.0) / 100.0).split(".")
+    let entero = partes[0].clone()
+    // En español, cuatro cifras van juntas
+    let desde: u64 = if h.idioma == "en" { 3 } else { 4 }
+    let junto = ""
+    if entero.len() > desde {
+        for i in 0..entero.len() {
+            if i > 0 && (entero.len() - i) % 3 == 0 { junto = "$junto$miles" }
+            junto = "$junto${entero[i..i + 1]}"
+        }
+    } else {
+        junto = entero.clone()
+    }
+    if partes.len() > 1 { junto = "$junto$coma${partes[1]}" }
+    let re = testarudo.js.regla(r"^\D*?[€$$£]\s*\d", "")
+    if re.prueba(como) {
+        let antes = if como.contains("€") { "€" } else if como.contains("£") { "£" } else { "$$" }
+        return "$antes$junto"
+    }
+    if como.contains("€") { "$junto €" } else if como.contains("£") { "$junto £" } else if como.contains("$$") { "$junto $$" } else { junto }
+}
+
+priv fn en_powershell(s: str) -> str { "[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${std.enc.base64_str(std.bytes.of_str(s), .Standard)}'))" }
+
+/// El aviso del propio sistema, con lo que ya trae. `false`, si no ha salido.
+pub fn en_pantalla(titulo: str, texto: str, donde: str) -> bool needs { std.sys.Env, std.sys.Process } {
+    let corto = en_corto(texto, 200)
+    let (programa, args): (str, Vec<str>) = match std.os.target() {
+        .MacOs => ("osascript", ["-e", "on run a", "-e", "display notification (item 2 of a) with title (item 1 of a) sound name \"Glass\"", "-e", "end run", titulo.clone(), corto.clone()]),
+        .Windows => {
+            // El título y el texto viajan en base64, para que nada suyo se entienda como una orden
+            ("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "$$ErrorActionPreference='Stop';[Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]>$$null;$$x=[Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent('ToastText02');$$t=$$x.GetElementsByTagName('text');$$t.Item(0).InnerText=${en_powershell(titulo)};$$t.Item(1).InnerText=${en_powershell(corto)};[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Testarudo').Show([Windows.UI.Notifications.ToastNotification]::new($$x))"])
+        },
+        _ => {
+            if std.sys.Env.var_non_empty("DISPLAY") is .None && std.sys.Env.var_non_empty("WAYLAND_DISPLAY") is .None { return false }
+            ("notify-send", ["-a", "Testarudo", titulo.clone(), if donde.is_empty() { corto.clone() } else { "$corto\n$donde" }])
+        },
+    }
+    let orden = std.sys.command(programa)
+    orden.args = [x.clone() for x in args]
+    let s: Option<std.sys.Output> = try std.sys.Process.run(orden)
+    if s is .Some(x) { x.status is std.sys.Exit.Code { code } && code == 0 } else { false }
+}
+
+/// Encarga un aviso: mira ahora cómo está y contesta qué ha pasado. Si no se puede vigilar, o ya pasa, no apunta nada.
+pub fn pendiente(cuando: str, donde: str, cada: i64, mio: str, idioma: str) -> str needs { Fuera } fails { testarudo.js.Fallo, std.sys.IoError } {
+    let h = testarudo.idioma.habla(idioma)
+    let frase = testarudo.js.regla(r"^(av[ií]same\s+)?(cuando|si|en cuanto|when|if)\s+", "i").cambia_todo(testarudo.js.recorta(cuando), "")
+    let .Some(u) = testarudo.direcciones.direccion_de(donde) else { fail testarudo.js.Fallo { mensaje: h.dice("Dime en qué web tengo que mirar.") } }
+    if frase.is_empty() { fail testarudo.js.Fallo { mensaje: h.dice("Dime de qué te aviso: cuando baje de 50 €, cuando ponga «Abierto», cuando cambie…") } }
+    let minutos = std.num.max(if testarudo.direcciones.de_casa(u)? { 1 } else { MINIMO }, if cada == 0 { 60 } else { cada })
+    std.sys.Stdio.eprintln("   ${h.dice("Miro cómo está ahora…")}")
+    let regla = regla_de(frase)
+    let de: Vec<str> = []
+    if regla is .Some(r) && (r.tipo == "precio" || r.tipo == "numero" || r.tipo == "hay") { de = de_que(frase, .Some(r.clone())) }
+    let claves = claves_de(frase, de)
+    let v = lee(u, de, claves, true, h)?
+    let .Some(json) = v.hoja else {
+        fail testarudo.js.Fallo { mensaje: "${h.dice("Ahí no puedo mirar")}: ${if v.no.is_empty() { v.mal.clone() } else { v.no.clone() }}." }
+    }
+    let hoja = la_hoja(json)
+    let lineas = testarudo.datos.textos_de(testarudo.datos.copia_de(json, "lineas"))
+    let titulo = testarudo.datos.texto_de(json, "h1") ?? ""
+    if titulo.is_empty() { titulo = testarudo.datos.texto_de(json, "titulo") ?? "" }
+    if titulo.is_empty() { titulo = testarudo.dicho.direccion(u)?.host.clone() }
+    titulo = en_corto(titulo, 90)
+
+    // Sin IA, lo que las reglas no entienden se vigila como «cuando cambie»
+    let sin_ia = false
+    let r = match regla {
+        .Some(x) => {
+            if comprueba(x.clone(), la_hoja(json), Antes { base: .Some(lineas.clone()), ruido: [], vio: "" }) is .Mal { porque } {
+                fail testarudo.js.Fallo { mensaje: "${h.dice("Eso no lo puedo vigilar ahí")}: ${h.dice(porque)}." }
+            }
+            x.clone()
+        },
+        .None => {
+            sin_ia = true
+            de = []
+            claves = []
+            Regla.new("cambia")
+        },
+    }
+    if r.baja {
+        let p = match hoja.foco {
+            .Trozo { precios, .. } => precio_de(.None, precios),
+            _ => precio_de(hoja.suyo, hoja.precios),
+        }
+        let .Some(precio) = p else { fail testarudo.js.Fallo { mensaje: h.dice("no encuentro el precio") } }
+        r = Regla.new("precio")
+        r.menos = precio.valor
+    }
+    let base: Option<Vec<str>> = .None
+    let ruido: Vec<str> = []
+    if r.tipo == "cambia" {
+        base = .Some(lineas.clone())
+        // Lo que cambia solo con volver a entrar no es una novedad
+        if lee(u, de, claves, false, h)?.hoja is .Some(otra) {
+            let las_otras = testarudo.datos.textos_de(testarudo.datos.copia_de(otra, "lineas"))
+            for x in las_otras { if !lineas.contains(x) { ruido.push(testarudo.pantalla.sin_cifras(x)) } }
+            for x in lineas { if !las_otras.contains(x) { ruido.push(testarudo.pantalla.sin_cifras(x)) } }
+        }
+    }
+    let visto = comprueba(r.clone(), la_hoja(json), Antes { base: base.clone(), ruido: ruido.clone(), vio: "" })
+    let (pasa, vio, valor): (bool, str, Option<f64>) = match visto {
+        .Mal { porque } => fail testarudo.js.Fallo { mensaje: "${h.dice("Eso no lo puedo vigilar ahí")}: ${h.dice(porque)}." },
+        .Falta { vio } => (false, vio.clone(), .None),
+        .Cuanto { pasa, vio, valor } => (pasa, vio.clone(), valor),
+        .Dice { pasa, vio } => (pasa, vio.clone(), .None),
+    }
+    if pasa { return h.di("Eso ya pasa ahora mismo: {0}", [vio]) }
+
+    let ahora = ahora_ms()
+    let id = en_base36(ahora)
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "id", t(id))
+    testarudo.js.pon(mut o, "cuando", t(frase))
+    testarudo.js.pon(mut o, "donde", t(u))
+    testarudo.js.pon(mut o, "cada", n(minutos))
+    testarudo.js.pon(mut o, "hecha", t(testarudo.js.en_iso(ahora)))
+    testarudo.js.pon(mut o, "activa", testarudo.js.de_logico(true))
+    testarudo.js.pon(mut o, "fallos", n(0))
+    let una = std.json.object()
+    testarudo.js.pon(mut una, "t", n(ahora))
+    if valor is .Some(x) { testarudo.js.pon(mut una, "v", testarudo.js.de_decimal(x)) }
+    testarudo.js.pon(mut o, "veces", testarudo.js.de_lista([una.finish()]))
+    testarudo.js.pon(mut o, "regla", escribe_regla(r.clone()))
+    if !de.is_empty() {
+        testarudo.js.pon(mut o, "de", testarudo.js.de_textos(de))
+        testarudo.js.pon(mut o, "claves", testarudo.js.de_textos(claves))
+    }
+    testarudo.js.pon(mut o, "titulo", t(titulo))
+    if sin_ia { testarudo.js.pon(mut o, "sinIa", testarudo.js.de_logico(true)) }
+    if base is .Some(b) {
+        testarudo.js.pon(mut o, "base", testarudo.js.de_textos(b))
+        testarudo.js.pon(mut o, "ruido", testarudo.js.de_textos(ruido))
+    }
+    testarudo.js.pon(mut o, "vio", t(vio))
+    testarudo.js.pon(mut o, "miro", t(testarudo.js.en_iso(ahora)))
+    testarudo.js.pon(mut o, "proxima", n(luego(minutos, 0, ahora)))
+    guarda(mio, o.finish())?
+    guarda_foto(mio, id, v.foto)?
+
+    let cada_cuanto = h.dice(cada_dicho(minutos))
+    let dice = if r.tipo == "precio" {
+        let hasta = if r.menos is .Some(m) { h.di("baje de {0}", [en_dinero(m, vio, h)]) } else { h.di("pase de {0}", [en_dinero(r.mas ?? 0.0, vio, h)]) }
+        h.di("Ahora cuesta {0}. Lo miro {1} y te aviso cuando {2}.", [vio, cada_cuanto, hasta])
+    } else {
+        h.di("Ahora: {0}. Lo miro {1} y te aviso en cuanto pase.", [vio, cada_cuanto])
+    }
+    if sin_ia { "$dice ${h.dice("Sin una IA no entiendo bien lo que me pides, así que te aviso de cualquier cosa que cambie en la página.")}" } else { dice }
+}
+
+/// Lo que se ha visto de un aviso al mirarlo. `marca`: `✔` ya está, `·` todavía no, `✘` no se ha podido.
+pub struct Mirado { pub marca: str, pub titulo: str, pub vio: str }
+
+/// Avisa de que ya ha pasado. Si el aviso no sale, no se da por hecho: se prueba en un rato y a la quinta se deja dicho.
+priv fn da_aviso(a: std.json.Value, ahora: i64, h: testarudo.idioma.Habla) -> std.json.Value needs { std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Random } {
+    let pendiente = testarudo.datos.copia_de(a, "sinAviso")
+    let texto = testarudo.datos.texto_de(pendiente, "texto") ?? ""
+    let veces = (testarudo.datos.numero_de(pendiente, "veces") ?? 0.0).to_i64()
+    let salio = en_pantalla(testarudo.datos.texto_de(pendiente, "titulo") ?? "", texto, testarudo.datos.texto_de(pendiente, "donde") ?? "")
+    let sigue = testarudo.datos.texto_de(testarudo.datos.copia_de(a, "regla"), "tipo") == .Some("cambia")
+    let x = sin_campo(a, "sinAviso")
+    if salio {
+        x = testarudo.datos.con_campo(x, "avisado", t(testarudo.js.en_iso(ahora_ms())))
+        x = testarudo.datos.con_campo(x, "activa", testarudo.js.de_logico(sigue))
+    } else if veces + 1 < INTENTOS {
+        x = testarudo.datos.con_campo(a, "sinAviso", testarudo.datos.con_campo(pendiente, "veces", n(veces + 1)))
+        return testarudo.datos.con_campo(x, "proxima", n(ahora + 5 * 60000))
+    } else {
+        x = testarudo.datos.con_campo(x, "activa", testarudo.js.de_logico(sigue))
+        x = testarudo.datos.con_campo(x, "mal", t(h.di("Ha pasado, pero no te lo he podido avisar: {0}", [testarudo.datos.texto_de(x, "vio") ?? ""])))
+    }
+    testarudo.datos.con_campo(x, "proxima", n(luego(cada_de(x), 0, ahora_ms())))
+}
+
+priv fn cada_de(a: std.json.Value) -> i64 { (testarudo.datos.numero_de(a, "cada") ?? 60.0).to_i64() }
+
+/// Por qué este aviso no lo puede mirar el de Blood, si es que no puede.
+priv fn es_del_de_siempre(a: std.json.Value, mio: str) -> bool needs { std.sys.Fs } {
+    if testarudo.datos.texto_de(a, "guia") is .Some(_) { return true }
+    if testarudo.datos.texto_de(testarudo.datos.copia_de(a, "regla"), "tipo") == .Some("ia") { return true }
+    // Con una cuenta guardada se mira con la sesión puesta: sin ella se vería otra cosa
+    let host = match testarudo.datos.direccion(testarudo.datos.texto_de(a, "donde") ?? "") {
+        .Some(d) => d.host.clone(),
+        .None => return false,
+    }
+    let nombre = testarudo.js.regla(r"[^\w.-]", "").cambia_todo(testarudo.js.regla(r"^www\.", "").cambia_todo(host, ""), "_")
+    testarudo.datos.existe(std.path.join(std.path.join(mio, "cuentas"), nombre))
+}
+
+/// Mira un aviso y lo deja como queda.
+priv fn mira_uno(a: std.json.Value, mio: str, h: testarudo.idioma.Habla) -> (std.json.Value, Mirado)
+    needs { Fuera, std.sys.Random } fails { testarudo.js.Fallo, std.sys.IoError } {
+    let titulo = testarudo.datos.texto_de(a, "titulo") ?? ""
+    let donde = testarudo.datos.texto_de(a, "donde") ?? ""
+    let regla = la_regla_de(testarudo.datos.copia_de(a, "regla"))
+    let v = lee(donde, testarudo.datos.textos_de(testarudo.datos.copia_de(a, "de")), testarudo.datos.textos_de(testarudo.datos.copia_de(a, "claves")), true, h)?
+    let x = testarudo.datos.con_campo(a, "miro", t(testarudo.js.en_iso(ahora_ms())))
+    let mal = v.mal.clone()
+    let (pasa, vio, valor): (bool, str, Option<f64>) = (false, "", .None)
+    if v.hoja is .Some(json) {
+        let base: Option<Vec<str>> = if testarudo.datos.campo(a, "base") is .Some(b) { .Some(testarudo.datos.textos_de(testarudo.datos.copia_de(a, "base"))) } else { .None }
+        let antes = Antes { base, ruido: testarudo.datos.textos_de(testarudo.datos.copia_de(a, "ruido")), vio: testarudo.datos.texto_de(a, "vio") ?? "" }
+        match comprueba(regla.clone(), la_hoja(json), antes) {
+            .Mal { porque } => { mal = h.dice(porque) },
+            .Falta { vio: y } => { vio = y.clone() },
+            .Cuanto { pasa: p, vio: y, valor: z } => {
+                pasa = p
+                vio = y.clone()
+                valor = z
+            },
+            .Dice { pasa: p, vio: y } => {
+                pasa = p
+                vio = y.clone()
+            },
+        }
+    }
+    let ahora = ahora_ms()
+    let marca = "·"
+    let dicho = vio.clone()
+    if !v.no.is_empty() {
+        x = testarudo.datos.con_campo(x, "activa", testarudo.js.de_logico(false))
+        x = testarudo.datos.con_campo(x, "mal", t(v.no))
+        marca = "✘"
+        dicho = v.no.clone()
+    } else if !mal.is_empty() {
+        let fallos = (testarudo.datos.numero_de(a, "fallos") ?? 0.0).to_i64() + 1
+        x = testarudo.datos.con_campo(testarudo.datos.con_campo(x, "fallos", n(fallos)), "mal", t(mal))
+        if fallos == 5 { let _ = en_pantalla(h.di("No consigo mirar «{0}»", [titulo.clone()]), mal, donde) }
+        marca = "✘"
+        dicho = mal.clone()
+    } else {
+        x = sin_campo(testarudo.datos.con_campo(testarudo.datos.con_campo(x, "fallos", n(0)), "vio", t(vio)), "mal")
+        let veces: Vec<std.json.Value> = []
+        if testarudo.datos.campo(a, "veces") is .Some(l) && l is .List(items) {
+            for i in 0..items.len() { veces.push(items.get(i).clone()) }
+        }
+        let una = std.json.object()
+        testarudo.js.pon(mut una, "t", n(ahora))
+        if valor is .Some(z) { testarudo.js.pon(mut una, "v", testarudo.js.de_decimal(z)) }
+        veces.push(una.finish())
+        let desde = if veces.len() > 400 { veces.len() - 400 } else { 0 }
+        x = testarudo.datos.con_campo(x, "veces", testarudo.js.de_lista([veces[i].clone() for i in desde..veces.len()]))
+        guarda_foto(mio, testarudo.datos.texto_de(a, "id") ?? "", v.foto)?
+        if pasa {
+            marca = "✔"
+            if regla.tipo == "cambia" && v.hoja is .Some(json) { x = testarudo.datos.con_campo(x, "base", testarudo.datos.copia_de(json, "lineas")) }
+            let o = std.json.object()
+            testarudo.js.pon(mut o, "titulo", t(h.di(if regla.tipo == "cambia" { "Ha cambiado «{0}»" } else { "Ya está: {0}" }, [titulo.clone()])))
+            testarudo.js.pon(mut o, "texto", t(vio))
+            testarudo.js.pon(mut o, "donde", t(donde))
+            x = testarudo.datos.con_campo(x, "sinAviso", o.finish())
+        }
+    }
+    x = if testarudo.datos.campo(x, "sinAviso") is .Some(_) { da_aviso(x, ahora, h) } else {
+        testarudo.datos.con_campo(x, "proxima", n(luego(cada_de(x), (testarudo.datos.numero_de(x, "fallos") ?? 0.0).to_i64(), ahora)))
+    }
+    (x, Mirado { marca, titulo, vio: dicho })
+}
+
+/// Para que no miren a la vez este, el de siempre y la tarea del sistema: el mismo archivo que usa él.
+priv fn cogida(puerta: str) -> bool needs { std.sys.Clock, std.sys.Fs } {
+    let s = try std.sys.Fs.stat(puerta)
+    match s {
+        .Ok(e) => std.sys.Clock.wall().ns - e.modified.ns < 20 * 60 * 1_000_000_000,
+        .Err(_) => false,
+    }
+}
+
+/// Mira lo que toque, o solo `cual`. A la persona se le avisa una vez: si era «cuando cambie», se sigue mirando.
+pub fn pasada(cual: Option<str>, idioma: str) -> Vec<Mirado> needs { Fuera, std.sys.Random } fails { testarudo.js.Fallo, std.sys.IoError } {
+    let h = testarudo.idioma.habla(idioma)
+    let mio = carpeta_mia()
+    let ahora = ahora_ms()
+    let salen: Vec<Mirado> = []
+    let l: Vec<std.json.Value> = []
+    for a in pendientes(mio) {
+        let toca = match cual {
+            .Some(id) => testarudo.datos.texto_de(a, "id") == .Some(id.clone()),
+            .None => testarudo.datos.es_cierto(testarudo.datos.copia_de(a, "activa")) && (testarudo.datos.numero_de(a, "proxima") ?? 0.0) <= ahora.to_f64(),
+        }
+        if toca { l.push(a.clone()) }
+    }
+    if l.is_empty() { return salen }
+    let puerta = std.path.join(mio, "pendientes.mirando")
+    if cogida(puerta) {
+        if cual is .Some(_) { fail testarudo.js.Fallo { mensaje: h.dice("Ya lo está mirando otra ventana de Testarudo. Prueba dentro de un momento.") } }
+        return salen
+    }
+    std.sys.write_text(puerta, "0 blood")?
+    defer { let _ = try std.sys.Fs.remove(puerta) }
+    for a in l {
+        let titulo = testarudo.datos.texto_de(a, "titulo") ?? ""
+        let id = testarudo.datos.texto_de(a, "id") ?? ""
+        let (x, visto): (std.json.Value, Mirado) = if testarudo.datos.campo(a, "sinAviso") is .Some(_) {
+            (da_aviso(a.clone(), ahora, h), Mirado { marca: "✔", titulo: titulo.clone(), vio: testarudo.datos.texto_de(a, "vio") ?? "" })
+        } else if es_del_de_siempre(a, mio) {
+            salen.push(Mirado { marca: "✘", titulo, vio: h.dice("Este lo mira el de siempre: testarudo avisa --mira") })
+            continue
+        } else {
+            std.sys.Stdio.eprintln("   ${h.di("Miro «{0}»…", [titulo.clone()])}")
+            mira_uno(a.clone(), mio, h)?
+        }
+        // Si mientras tanto lo ha quitado, no se vuelve a poner
+        if pendientes(mio).any({ y => testarudo.datos.texto_de(y, "id") == .Some(id.clone()) }) { guarda(mio, x)? }
+        salen.push(visto)
+    }
+    salen
+}

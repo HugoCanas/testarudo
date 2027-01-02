@@ -2,7 +2,18 @@
 namespace testarudo.mefio
 
 /// Lo que ha pasado al abrir un enlace: `para`, si pedía demostrar que se es una persona, y `cae`, por qué no se ha abierto.
-pub struct Abierta { pub para: bool, pub cae: str }
+pub struct Abierta {
+    pub para: bool
+    pub cae: str
+    /// La dirección que se ha abierto y en la que se ha acabado, y su título
+    pub url: str = ""
+    pub final: Option<str> = .None
+    pub titulo: Option<str> = .None
+    pub estado: Option<i64> = .None
+    /// Las fotos: con qué nombre están al lado del informe
+    pub movil: Option<str> = .None
+    pub pc: Option<str> = .None
+}
 
 /// Todo lo que se sabe del mensaje.
 pub struct Resultado {

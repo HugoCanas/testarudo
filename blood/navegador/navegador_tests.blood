@@ -49,6 +49,11 @@ layer DeMentira: Navegador {
     fn url(_p: u64) -> str fails { testarudo.js.Fallo } { "about:blank" }
     fn titulo(_p: u64) -> str fails { testarudo.js.Fallo } { "" }
     fn cierra_pestana(_p: u64) fails { testarudo.js.Fallo } {}
+    fn abre_como(_como: Como) -> u64 fails { testarudo.js.Fallo } { 8 }
+    fn registro(_p: u64) -> Registro fails { testarudo.js.Fallo } { Registro {} }
+    fn quieta(_p: u64, _calma_ms: u64, _tope_ms: u64) -> bool fails { testarudo.js.Fallo } { true }
+    fn en_marcos(_p: u64, _codigo: str) -> Vec<std.json.Value> fails { testarudo.js.Fallo } { [] }
+    fn foto_jpg(_p: u64) -> Vec<u8> fails { testarudo.js.Fallo } { [] }
     fn cierra() {}
 }
 

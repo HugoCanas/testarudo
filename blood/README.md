@@ -1,6 +1,6 @@
 # Testarudo en Blood
 
-[Blood](https://github.com/anomalyco/blood) es un lenguaje de programación nuevo, pensado para que lo escriban las IA y sus agentes. Aquí se va pasando a Blood la parte de Testarudo que son cuentas y textos.
+[Blood](https://github.com/anomalyco/blood) es un lenguaje de programación nuevo, pensado para que lo escriban las IA y sus agentes. Aquí se va pasando Testarudo a Blood.
 
 **Lo que se usa sigue siendo el JavaScript.** Esto es una copia para probar, y no cambia nada de lo que ya hacías. Hay tres motivos:
 
@@ -8,19 +8,25 @@
 - En Windows está a medias, y Testarudo se usa sobre todo en Windows.
 - Para compilarlo hace falta tener Clang instalado, y Testarudo quiere funcionar con lo que ya tienes.
 
-Tampoco hay en Blood un Playwright. Para eso está `navegador/`, que habla él solo con Chrome o Edge; los módulos que manejan el navegador todavía no lo usan.
+Tampoco hay en Blood un Playwright. Para eso está `navegador/`, que habla él solo con Chrome o Edge: lo usan «¿Me fío?» y «Avísame cuando».
 
-## Mirar un mensaje raro sin Internet
+## ¿Me fío? y Avísame cuando, sin Node
 
-Es lo que ya sirve suelto, sin Node ni navegador:
+Hace falta Chrome o Edge, nada más:
 
 ```bash
 salida/testarudo-blood me-fio "Correos: su paquete está retenido. Pague 1,99 € en http://correos-pago.top/x"
 salida/testarudo-blood me-fio < mensaje.txt
-salida/testarudo-blood me-fio --informe=pagina.html "…"    # y una página para enseñársela a alguien
+salida/testarudo-blood me-fio --sin-abrir --informe=pagina.html "…"   # sin Internet, y una página para enseñársela a alguien
+salida/testarudo-blood avisa "cuando las zapatillas de tienda.com/zapas bajen de 50 €"
+salida/testarudo-blood avisa --mira                                    # mira lo que toque; --quita=n deja uno
 ```
 
-Dice con palabras corrientes qué tiene de raro y qué hacer. Acaba con un 1 si no hay que fiarse, con un 0 si no lo ve tan claro y con un 2 si no ha podido mirar. Solo mira cómo está escrito: para abrir el enlace, saber cuánto hace que existe esa web, leer una foto o preguntar a una IA hace falta `testarudo mefio`.
+`me-fio` abre el enlace en un navegador aparte, como móvil y como ordenador, sin dejarle llegar a los aparatos de casa ni bajar nada, y deja el informe con las fotos en `mefio/`. Pregunta a la IA que haya (`--sin-ia`, no). Acaba con un 1 si no hay que fiarse, con un 0 si no lo ve tan claro y con un 2 si no ha podido mirar.
+
+`avisa` comparte los avisos con el de siempre y avisa con lo que trae cada sistema (`notify-send`, `osascript`, el aviso de Windows). `mcp-blood` tiene las dos herramientas, `mefio` y `avisa`.
+
+Lo que todavía hace solo el de siempre: leer la foto de un mensaje y reconocer un logotipo, los avisos que necesitan una IA, los de una guía, los de una web en la que se ha entrado con cuenta, avisar al móvil, mirar solo cada cierto tiempo (hay que llamar a `avisa --mira`) y salir por un intermediario que vaya cifrado (`https://`).
 
 ## Hacer los programas (en Linux)
 
@@ -28,10 +34,10 @@ Hace falta Clang 16 o más nuevo, Node y [Blood 0.0.26](https://github.com/anoma
 
 | Programa | Qué hace | Cómo se hace | Ocupa |
 | --- | --- | --- | --- |
-| `testarudo-blood` | `me-fio`, `qr` y las comparaciones | `blood build -o salida/testarudo-blood` | 3,8 MB |
+| `testarudo-blood` | `me-fio`, `avisa`, `qr` y las comparaciones | `blood build -o salida/testarudo-blood` | 5,9 MB |
 | `servicio-blood` | la puerta y una parte de la página de casa, en `127.0.0.1` | `blood build testarudo.servicio.main -o salida/servicio-blood` | 3 MB |
 | `ia-blood` | dice qué IA hay en marcha en este ordenador | `blood build testarudo.ia.main -o salida/ia-blood` | 2,6 MB |
-| `mcp-blood` | Testarudo dentro de una IA, con dos herramientas: `avisa` y `rutina` | `blood build testarudo.maletin.main -o salida/mcp-blood` | 2,1 MB |
+| `mcp-blood` | Testarudo dentro de una IA, con tres herramientas: `mefio`, `avisa` y `rutina` | `blood build testarudo.maletin.main -o salida/mcp-blood` | 4,4 MB |
 | `testigo` | apunta lo que una IA hace con sus herramientas y te pregunta antes de borrar, enviar o comprar. No sale del JavaScript: es nuevo ([cómo se usa](testigo/README.md)) | `blood build testarudo.testigo.main -o salida/testigo` | 2 MB |
 | `busca` | encuentra lo que dicen tus documentos, con la frase exacta y sin Internet; también se le puede dar a una IA. No sale del JavaScript: es nuevo ([cómo se usa](busca/README.md)) | `blood build testarudo.busca.main -o salida/busca` | 3,9 MB |
 | `navegador` | maneja un Chrome o Edge: una orden de JSON por línea (`--ordenes`), para probar `navegador/`. No sale del JavaScript | `blood build testarudo.navegador.main -o salida/navegador` | 0,9 MB |
@@ -48,11 +54,12 @@ node servicio.mjs                        # el servidor, preguntando lo mismo a l
 node servicio-ia.mjs                     # hablar con una IA, que es de mentira
 node servicio-mcp.mjs                    # las herramientas para otras IA
 node --test navegador/prueba.mjs         # el navegador, con el Chrome o Edge que haya (o CHROME_PATH)
+node --test mefio/prueba.mjs avisame/prueba.mjs maletin/prueba.mjs  # abrir webs, los dos contra las mismas páginas
 ```
 
 `iguales.mjs` les hace las mismas preguntas al JavaScript de verdad y al programa de Blood, y compara las respuestas letra por letra. Los casos son textos raros elegidos a mano y miles inventados. Con otra `--semilla=` salen otros.
 
-Algunos archivos los escribe un programa a partir del JavaScript: si cambian las frases o el aspecto de una página, se vuelven a hacer con `node idioma/ingles.mjs`, `node hoja/piezas.mjs`, `node mefio/piezas.mjs` y `node cautela/piezas.mjs`.
+Algunos archivos los escribe un programa a partir del JavaScript: si cambian las frases o el aspecto de una página, se vuelven a hacer con `node idioma/ingles.mjs`, `node guiones/guiones.mjs` (el JavaScript que se ejecuta dentro de las webs, tal cual), `node hoja/piezas.mjs`, `node mefio/piezas.mjs` y `node cautela/piezas.mjs`.
 
 ## Qué está pasado
 
@@ -61,16 +68,16 @@ Algunos archivos los escribe un programa a partir del JavaScript: si cambian las
 | JavaScript | Blood | Qué hay | Qué no, y por qué |
 | --- | --- | --- | --- |
 | `actualiza.mjs` | `entra/falta.blood` | Qué archivos le faltan a una copia | Mirar en GitHub si hay otra versión, descargarla y cambiarla: va cifrado, y esa parte de Blood no la ha revisado nadie de fuera |
-| `aduana.mjs` | `aduana/` | De quién es una dirección de números: de la casa, de este ordenador o de Internet | La puerta por la que sale el navegador |
+| `aduana.mjs` | `aduana/` | De quién es una dirección de números: de la casa, de este ordenador o de Internet. Y la puerta por la que sale el navegador | Lo que falta del `.mjs`: un intermediario que vaya cifrado (`https://`) |
 | `apuntes.mjs` | `apuntes/` | Entero | |
-| `avisame.mjs` | `avisame/` | Entender lo que se pide, los precios, decidir si hay que avisar y lo guardado | Abrir la web, preguntar a una IA y avisar en la pantalla: necesitan el navegador o programas de cada sistema |
+| `avisame.mjs` | `avisame/` | Entender lo que se pide, abrir la web, decidir si hay que avisar, avisar en la pantalla y lo guardado | Lo que pide una IA, las guías, las webs con cuenta, el móvil y mirarlo solo |
 | `casa.mjs` | `servicio/` | Quién puede entrar, el móvil, los avisos y las rutinas, también contestar a qué hora se quiere una | Los trabajos, el chat, ponerse al día y todo lo que abre un navegador: de los avisos y las rutinas dice que eso lo hace el de siempre, y lo demás contesta que no está |
 | `cautela.mjs` | `cautela/` | Entero: qué se pregunta antes de pulsar, teclear o escribir en un programa de Windows, y cuáles no se tocan | |
 | `casillas.mjs` | `casillas/`, `patron/` | Con qué se rellena cada casilla y qué botones envían | Encontrar las casillas y vaciarlas: se ejecuta dentro de la página |
 | `codigo.mjs` | `codigo/` | Entero | |
 | `direcciones.mjs` | `direcciones/` | Entero | |
 | `en.mjs`, `idioma.mjs` | `idioma/` | Todas las frases en inglés, y elegir el idioma | |
-| `enganos.mjs` | `enganos/` | Todas las reglas: direcciones, mensajes, páginas y prisas | `mirada`, `relojes` y `prisas`: se ejecutan dentro de la página |
+| `enganos.mjs` | `enganos/` | Todas las reglas: direcciones, mensajes, páginas y prisas | `mirada`, `relojes` y `prisas` van tal cual (`guiones/`): se ejecutan dentro de la página |
 | `entra.mjs`, `ordenes.mjs` | `entra/`, `ordenes/` | Qué orden se ha pedido y con qué, y si a la carpeta le faltan archivos | Mirar si están las librerías que usa |
 | `escenas.mjs` | `escenas/` | Entero | |
 | `fallo.mjs` | `fallo/` | Leer un aviso de «Algo no va», qué se puede decir al repetirlo y qué se contesta | Repetirlo y hacer la página, que son del navegador; del aviso, fechas que no sean como las de `toISOString` |
@@ -81,8 +88,8 @@ Algunos archivos los escribe un programa a partir del JavaScript: si cambian las
 | `ia.mjs` | `ia/` | Encontrar las IA de este ordenador, hablar con ellas, entender lo que contestan, llevar un encargo entero (`encarga`) distinguir las que Ollama enseña como tuyas pero contestan desde Internet, y apuntar si se les pueden mandar fotos. Mientras no se diga que sí, no les llega ninguna; preguntarlo no lo hace todavía ningún programa de Blood | Las IA de fuera: van cifradas, y esa parte de Blood no la ha revisado nadie de fuera. `examina` y elegir una para siempre: faltan |
 | `informe.mjs` | `mefio/informe.blood` | Solo lo que usa ¿Me fío? | Los informes de las pruebas largas: no se ha hecho |
 | `juzga.mjs` | `juzga/`, `paraia/`, `codigo/` | Entero | |
-| `mcp.mjs` | `maletin/` | Hablar con la IA, leer las guías, decir cuáles están estropeadas, `rutina`, y ver y quitar en `avisa` | Las demás herramientas: usan el navegador o Windows |
-| `mefio.mjs` | `mefio/` | Mirar un mensaje sin abrirlo, qué opina la IA, qué se saca de lo que ha visto el navegador, y el informe | Abrir el enlace, leer una foto y preguntar cuándo se hizo la web: navegador e Internet. El informe con fotos, por lo mismo |
+| `mcp.mjs` | `maletin/` | Hablar con la IA, leer las guías, decir cuáles están estropeadas, `rutina`, `mefio` y `avisa` | Las demás herramientas: usan el navegador o Windows |
+| `mefio.mjs` | `mefio/` | Mirar el mensaje, abrir el enlace, cuándo se hizo la web, qué opina la IA y el informe con fotos | Leer la foto de un mensaje y reconocer un logotipo |
 | `movil.mjs` | `movil/` | Encenderlo, apagarlo y preparar el mensaje | Mandarlo y escuchar: van cifrados |
 | `pantalla.mjs` | `pantalla/` | Entero | |
 | `paradas.mjs` | `paradas/` | Entero | |
@@ -99,9 +106,9 @@ Algunos archivos los escribe un programa a partir del JavaScript: si cambian las
 
 ## El navegador
 
-`navegador/` da a los demás un servicio, `Navegador` (`abre`, `ve_a`, `espera`, `evalua`, `pulsa`, `escribe`, `tecla`, `foto`, `url`, `titulo`, `cierra_pestana`, `cierra`), y su capa de verdad, `DeVerdad`. En las pruebas se pone otra de mentira. El cifrado lo hace el navegador. Usa una carpeta nueva que borra al acabar, no deja que se descargue nada ni que entren imágenes, vídeo o letras, contesta que no a los diálogos y no esconde que es un programa. Con `CHROME_PATH` se le dice cuál abrir; con `TESTARUDO_SIN_CAJA=1`, que lo abra sin su caja de seguridad (como root o en un contenedor); y `HTTPS_PROXY` se le pasa.
+`navegador/` da a los demás un servicio, `Navegador` (`abre`, `ve_a`, `espera`, `evalua`, `pulsa`, `escribe`, `tecla`, `foto`, `url`, `titulo`, `cierra_pestana`, `cierra`; y para mirar algo de lo que no se fía uno, `abre_como`, `registro`, `quieta`, `en_marcos` y `foto_jpg`), y su capa de verdad, `DeVerdad`. En las pruebas se pone otra de mentira. El cifrado lo hace el navegador. Usa una carpeta nueva que borra al acabar, no deja que se descargue nada ni que entren imágenes, vídeo o letras, contesta que no a los diálogos y no esconde que es un programa. Con `CHROME_PATH` se le dice cuál abrir; con `TESTARUDO_SIN_CAJA=1`, que lo abra sin su caja de seguridad (como root o en un contenedor); y `HTTPS_PROXY` se le pasa.
 
-Lo que no hace: las ventanas que abra una web por su cuenta no las vigila; un intermediario con usuario y contraseña no le vale; `pulsa` no espera a que aparezca lo que se pide; y en Windows, si se mata el programa, el navegador se cierra pero su carpeta se queda en la temporal.
+Una pestaña de `abre_como` es como de otra persona, y de ella se apunta por dónde pasa, qué pide, qué intenta bajar y qué dice; las ventanas que abra se cierran y a lo de casa no llega. Lo que no hace: con `abre`, las ventanas que abra una web por su cuenta no las vigila; un intermediario con usuario y contraseña no le vale; `pulsa` no espera a que aparezca lo que se pide; y en Windows, si se mata el programa, el navegador se cierra pero su carpeta se queda en la temporal.
 
 Lo que no sale en la tabla no está pasado: [PENDIENTE.md](PENDIENTE.md) dice qué se puede pasar de cada archivo y qué no. Casi todo maneja el navegador (`motor.mjs`, `vistazo.mjs`, `ensena.mjs`, `dentro.mjs`…) o los programas de Windows.
 
@@ -157,7 +164,7 @@ Medido en Linux el 30 de diciembre de 2026, en un ordenador compartido con otros
 | --- | --- | --- |
 | Mirar un mensaje sin abrir el enlace, y guardar el informe | 9 ms | 196 ms (237 con `testarudo mefio`) |
 | Un código cuadrado | 3 ms | 38 ms |
-| Que otra IA pregunte qué herramientas hay | 3 ms, con 2 herramientas | 327 ms, con todas |
+| Que otra IA pregunte qué herramientas hay | 3 ms, con 2 herramientas (antes de `mefio`) | 327 ms, con todas |
 
 Casi todo es arrancar. El de siempre carga además lo que necesita para abrir el navegador, que aquí no está: no son dos programas iguales. Cuando ya está en marcha, la cosa cambia:
 
@@ -168,7 +175,7 @@ Casi todo es arrancar. El de siempre carga además lo que necesita para abrir el
 
 Con las reglas de los mensajes, que son expresiones regulares, **Node va el doble de rápido**. Con las cuentas del código cuadrado gana Blood. En Blood se cuenta también leer los casos y escribir las respuestas; en Node, no.
 
-Nadie va a notar la diferencia al mirar un mensaje: 0,2 segundos ya es al momento, y preguntar a una IA o abrir una web tarda mucho más. Lo que sí cambia es el tamaño: 3,8 MB en un solo archivo, contra los 124 MB de Node y los 67 MB de las librerías de Testarudo.
+Nadie va a notar la diferencia al mirar un mensaje: 0,2 segundos ya es al momento, y preguntar a una IA o abrir una web tarda mucho más. Lo que sí cambia es el tamaño: 6 MB en un solo archivo, contra los 124 MB de Node y los 67 MB de las librerías de Testarudo.
 
 ## Pasar otro módulo
 

@@ -102,26 +102,9 @@ pub fn de_enganos(f: str, a: std.json.Value) -> Option<std.json.Value>
 
 /// Lo que devuelve `mirada`, del primer argumento.
 priv fn pagina_en(a: std.json.Value) -> testarudo.enganos.Pagina {
-    pagina_de(a.at_view(0) ?? return testarudo.enganos.Pagina {})
+    testarudo.enganos.pagina_leida(a.at_view(0) ?? return testarudo.enganos.Pagina {})
 }
 
-priv fn pagina_de(p: std.json.Value) -> testarudo.enganos.Pagina {
-    testarudo.enganos.Pagina {
-        titulo: texto(p, "titulo"), sitio: texto(p, "sitio"), h1: texto(p, "h1"), arriba: textos_o_nada(p, "arriba") ?? [],
-        campos: [testarudo.enganos.CasillaVista {
-            tipo: texto(c, "tipo"), auto: texto(c, "auto"), nombre: texto(c, "nombre"), rotulo: texto(c, "rotulo"),
-            marcada: es_cierto(c, "marcada"), sel: texto_o_nada(c, "sel"),
-        } for c in lista_de(p, "campos")],
-        formularios: [testarudo.enganos.FormularioVisto { va: texto(f, "va"), clave: es_cierto(f, "clave") } for f in lista_de(p, "formularios")],
-        letras: [testarudo.enganos.Letra {
-            dice: texto(x, "dice"), px: numero_o_nada(x, "px") ?? std.f64.NAN, contraste: numero_o_nada(x, "contraste"),
-            sel: texto_o_nada(x, "sel"),
-        } for x in lista_de(p, "letras")],
-        cookies: textos_o_nada(p, "cookies") ?? [], legal: es_cierto(p, "legal"), contacto: es_cierto(p, "contacto"),
-        texto: texto(p, "texto"), todo: texto(p, "todo"), codigo: texto(p, "codigo"), copia: es_cierto(p, "copia"),
-        dialogos: texto(p, "dialogos"),
-    }
-}
 
 /// Lo que se ve en una página. Si la dirección no vale, solo falla ese caso y no la tanda entera.
 priv fn de_pagina(
@@ -224,37 +207,5 @@ priv fn de_marca(m: testarudo.enganos.Marca) -> std.json.Value {
 }
 
 priv fn de_hechos(l: Vec<testarudo.enganos.Hecho>) -> std.json.Value {
-    testarudo.js.de_lista([de_hecho(h) for h in l])
-}
-
-/// Las condiciones que se firman: en JavaScript llevan las claves en otro orden, y el sitio aunque no se sepa.
-const DE_LA_FIRMA: [str; 9] = [
-    "renueva", "prueba", "permanencia", "penaliza", "nodevuelve", "siniva", "gastos", "premium", "ceden",
-]
-
-/// Un hecho, con sus claves en el mismo orden que en JavaScript.
-priv fn de_hecho(h: testarudo.enganos.Hecho) -> std.json.Value {
-    let o = std.json.object()
-    testarudo.js.pon(mut o, "id", testarudo.js.de_texto(h.id))
-    if h.marca is .Some(m) { testarudo.js.pon(mut o, "marca", testarudo.js.de_texto(m)) }
-    if h.cuento { testarudo.js.pon(mut o, "cuento", testarudo.js.de_logico(true)) }
-    testarudo.js.pon(mut o, "peso", testarudo.js.de_texto(match h.peso {
-        .No => "no",
-        .Ojo => "ojo",
-        .Bien => "bien",
-        .Dato => "dato",
-    }))
-    testarudo.js.pon(mut o, "dice", testarudo.js.de_texto(h.dice))
-    let de_la_firma = es_de_la_firma(h.id)
-    if !de_la_firma { testarudo.js.pon(mut o, "porque", testarudo.js.de_texto(h.porque)) }
-    if h.cita is .Some(c) { testarudo.js.pon(mut o, "cita", testarudo.js.de_texto(c)) }
-    if de_la_firma || h.id == "marcadas" { testarudo.js.pon(mut o, "sel", de_quiza(h.sel)) }
-    if de_la_firma { testarudo.js.pon(mut o, "porque", testarudo.js.de_texto(h.porque)) }
-    if h.donde is .Some(d) { testarudo.js.pon(mut o, "donde", testarudo.js.de_texto(d)) }
-    o.finish()
-}
-
-priv fn es_de_la_firma(id: str) -> bool {
-    for x in DE_LA_FIRMA { if x == id { return true } }
-    false
+    testarudo.js.de_lista([testarudo.enganos.de_hecho(h) for h in l])
 }
