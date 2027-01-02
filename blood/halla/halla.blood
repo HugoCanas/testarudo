@@ -91,7 +91,7 @@ pub fn Reglas.new() -> Reglas {
         de_este_ano: r(r"(?:\bde )?\b(?:est[ea]|this) (?:año|temporada|year|season)\b", "iu"),
         entre_palabras: r(r"[^\p{L}\d.,-]+|[.,](?!\d)", "u"),
         temporada: r(r"\b(?:temporada|season)\b", "i"),
-        otro: r(r"\(([^)]*)\)|\b(femenin\w*|juvenil|women|baloncesto|basketball)\b|\sB$", ""),
+        otro: r(r"\(([^)]*)\)|\b(femenin\w*|juvenil|women|baloncesto|basketball)\b|\sb$", ""),
         alineacion: r(r"alineaci|\bonce\b|titulares|line-?up", "i"),
         de_un_ano: r(r"\b(?:19|20)\d\d\b", ""),
         antes_de_nombres: r(r"^[^:|]{0,80}:\s*", ""),
@@ -118,9 +118,9 @@ fn plano(t: str) -> str {
     if std.text.is_ascii(t) { return std.text.ascii_lower_str(t) }
     let r = ""
     for c: u32 in t.chars() {
-        // De una letra de las de dos, en JavaScript queda media, que no es letra de nada
+        // Las de dos trozos se quedan como están: así las posiciones no se mueven
         if c > 0xffff {
-            r.push("\u{fffd}")
+            testarudo.js.pon_letra(mut r, c)
             continue
         }
         let uno = ""

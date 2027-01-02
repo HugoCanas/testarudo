@@ -287,7 +287,7 @@ priv fn con_letras(s: str) -> str fails { testarudo.js.Fallo } {
         while j < b.len() && (if numero { es_hexa(b[j]) } else { es_letra_corriente(b[j]) }) { j += 1 }
         if j == desde || j >= b.len() || b[j] != ';' { continue }
         let nueva: str = if numero {
-            la_letra(parte_de(s, a + 2, j))?
+            la_letra(parte_de(s, a + 2, j)) ?? parte_de(s, a, j + 1)
         } else {
             let nombre = parte_de(s, desde, j)
             let suya = parte_de(s, a, j + 1)
@@ -305,40 +305,21 @@ priv fn con_letras(s: str) -> str fails { testarudo.js.Fallo } {
     sale
 }
 
-/// `String.fromCodePoint` de lo que va detrás de `&#`. Como allí, `&#X41;` o `&#12a;` dan un error.
-priv fn la_letra(x: str) -> str fails { testarudo.js.Fallo } {
-    let n = if x.starts_with("x") { en_base(x[1..].clone(), 16.0) } else { como_numero(x) }
-    if !(n >= 0.0 && n <= 1114111.0) {
-        let dicho = if n >= 0.0 || n < 0.0 { testarudo.js.de_numero(n) } else { "NaN" }
-        fail testarudo.js.Fallo { mensaje: "Invalid code point $dicho" }
-    }
-    let c = testarudo.js.redondea(n).to_u32()
-    let r = ""
-    // Media letra de las de dos no cabe en un texto de Blood
-    testarudo.js.pon_letra(mut r, if c >= 0xd800 && c <= 0xdfff { 0xfffd } else { c })
-    r
-}
-
-/// Las cifras en esa base; si alguna no lo es, no es un número.
-priv fn en_base(x: str, base: f64) -> f64 {
-    if x.is_empty() { return 0.0 / 0.0 }
-    let n = 0.0
-    for c: u32 in x.chars() {
-        let v = (std.enc.hex_nibble(c.to_u8()) ?? 99).to_f64()
-        if v >= base { return 0.0 / 0.0 }
+/// La letra que va detrás de `&#`, por su número. Nada, si está mal escrita o no hay ninguna con ese.
+priv fn la_letra(x: str) -> Option<str> {
+    let con_x = x.starts_with("x") || x.starts_with("X")
+    let base: u64 = if con_x { 16 } else { 10 }
+    let n: u64 = 0
+    for c: u32 in (if con_x { x[1..].clone() } else { x.clone() }).chars() {
+        let v = (std.enc.hex_nibble(c.to_u8()) ?? 99).to_u64()
+        if v >= base { return .None }
         n = n * base + v
+        if n > 0x10ffff { return .None }
     }
-    n
-}
-
-/// `Number(x)` de un texto de cifras y letras de la a a la f: «12», «1e3», «0b11».
-priv fn como_numero(x: str) -> f64 {
-    if x.starts_with("0b") || x.starts_with("0B") { return en_base(x[2..].clone(), 2.0) }
-    for c: u32 in x.chars() {
-        if !(testarudo.js.es_cifra(c) || c == 'e' || c == 'E') { return 0.0 / 0.0 }
-    }
-    if !testarudo.js.es_cifra(std.text.scalar_at(x, 0)) { return 0.0 / 0.0 }
-    std.num.parse_f64(x) ?? (0.0 / 0.0)
+    if n >= 0xd800 && n < 0xe000 { return .None }
+    let r = ""
+    testarudo.js.pon_letra(mut r, n.to_u32())
+    .Some(r)
 }
 
 /// `.replace(/ +/g, ' ')`

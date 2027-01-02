@@ -3,12 +3,6 @@ import { consulta, deHtml, mejoresTitulos, ordena, preciosDe, quiereSaber, tempo
 import { TEXTOS } from '../azar.mjs';
 
 export const funciones = { quiereSaber, consulta, temporada, variantes, mejoresTitulos, deHtml, trozos, preciosDe, ordena, vedada };
-export const conocidas = [
-  { porque: 'una letra de las de dos trozos, como 𝒜: quiereSaber corta contando de uno en uno y parte la siguiente por la mitad (fallo del JavaScript)', es: (f, a) => f === 'quiereSaber' && /(?=\p{L})[\u{10000}-\u{10ffff}]/u.test(a[0]) },
-  { porque: '«&#xd800;»: media letra, que en un texto de Blood no cabe', es: (f, a) => f === 'deHtml' && /&#(x0*d[89a-f][\da-f]{2}|0*5[5-7]\d{3});/i.test(a[0]) },
-  { porque: '«&constructor;» y parecidos: JavaScript los busca entre las letras con nombre y encuentra cosas de sus objetos', es: (f, a) => f === 'deHtml' && /&(constructor|toString|valueOf|hasOwnProperty|__proto__|isPrototypeOf);/i.test(a[0]) },
-];
-
 const EMPIEZA = ['', '', '¿', 'oye ', 'Hola, ', 'por favor ', 'testarudo, ', '¿Puedes decirme ', 'quiero que me digas ', 'necesito saber ', 'dime ', 'búscame ', 'averigua ', 'me dices ', 'can you find ', 'what is ', 'i want to know ', '¿cuánto cuesta ', '¿cuánto valen ', 'el precio más barato de ', 'cheapest price of ', 'how much is ', 'precio de ', 'mejor precio para '];
 const MEDIO = ['el 11 inicial del athletic club', 'la alineación del Barça', 'cuándo nació Cervantes', 'quién ganó el mundial', 'cuánto mide el Everest', '32 gb de ram', 'una ps5', 'un iphone 17 128GB', 'monitor 27 pulgadas', '2x16 GB DDR5', 'qué es esto', 'mi factura', 'pide cita', 'compra pan', 'cuánto es 3*4', 'the squad of Arsenal', 'the starting XI', 'dónde está Soria', 'mi-web.com', 'la web de ejemplo.es', 'abre word', 'el bloc de notas', 'athletic ajaccien', 'ñandú 😀 𝒜', 'café', 'cafe\u0301', 'n\u0303u', 'o\u0323\u0302', 'A\u030a', '한글', '1.000,50 €', 'x', '', 'the Athletic Club this season', 'la plantilla del Athletic de este año', 'los titulares', 'onces'];
 const ACABA = ['', '', '?', ' por favor', ' gracias', ' de este año', ' de esta temporada', ' hoy', ' ahora', ' en un comparador de precios', ' en internet', ' on google', ' más barato', ' al mejor precio', ' cost', ' cada día', ' a las 8', ' en amazon', ' 😀', '.', ' …'];

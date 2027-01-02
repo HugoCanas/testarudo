@@ -25,6 +25,8 @@ pub struct Opciones {
 
 /// El `sh` de en medio. `$0` es la carpeta y lo demás, el navegador con lo suyo: van como argumentos, así que nada de
 /// lo que lleven se entiende como orden.
+/// Los ayudantes del navegador tardan un poco más que él en irse y pueden volver a hacer la carpeta: se borra hasta que
+/// pase un segundo sin que esté.
 const GUARDIAN: str = r#"d=$0
 exec 3<&0 4>&1 </dev/null >/dev/null 2>&1
 "$@" &
@@ -33,7 +35,7 @@ exec 3<&- 4>&-
 while kill -0 $n && kill -0 $PPID; do sleep 0.2; done
 if kill -0 $n; then sleep 1; kill $n; sleep 2; kill -9 $n; fi
 wait $n
-rm -rf -- "$d" || { sleep 1; rm -rf -- "$d"; }"#
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do rm -rf -- "$d"; sleep 1; [ -e "$d" ] || break; done"#
 
 /// Los sitios donde suele estar, del más corriente al menos.
 priv fn sitios() -> Vec<str> needs { std.sys.Env } {
