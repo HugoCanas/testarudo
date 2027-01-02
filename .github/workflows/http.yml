@@ -1,0 +1,12 @@
+name: http
+on: { push: { branches: [prueba-http] } }
+jobs:
+  http:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22.24.0, package-manager-cache: false }
+      - run: google-chrome --version; getent hosts tienda-rara.top || echo no existe
+      - run: node http.mjs
