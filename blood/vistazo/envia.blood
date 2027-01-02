@@ -1,0 +1,283 @@
+/// Los formularios: se rellena cada uno como lo haría una persona, se envía sin dejar que salga nada del navegador y
+/// se dice si lo que se escribe llega a algún sitio. Es `envia` de formularios.mjs.
+namespace testarudo.vistazo
+
+/// Lo que espera como mucho a que pase algo al pulsar.
+const ESPERA_ENVIO: u64 = 5_000
+
+/// Con la pestaña cortada, nada sale: ni un WebSocket ya abierto ni una ventana o un envío a otra pestaña, que el
+/// navegador no pasa por aquí.
+const SIN_FUGAS: str = "(()=>{window.vistazoSale=[];const apunta=(u,m)=>window.vistazoSale.push({u:String(u),metodo:m});const s=WebSocket.prototype.send;WebSocket.prototype.send=function(d){if(window.vistazoCortado)return apunta(this.url,'WS');return s.call(this,d)};const o=window.open;window.open=function(u,...a){if(window.vistazoCortado){apunta(new URL(u||'about:blank',location.href),'VENTANA');return null}return o.call(window,u,...a)}})()"
+
+/// Lo que se envía a otra pestaña escaparía: se envía en esta.
+const EN_ESTA: str = "((s)=>{const f=document.querySelector(s);for(const e of [f,...f.querySelectorAll('[formtarget]'),...document.querySelectorAll('base[target]')]){e.removeAttribute('target');e.removeAttribute('formtarget')}})"
+
+/// Algo que ha intentado salir.
+priv struct Sale {
+    priv u: str
+    priv metodo: str
+    /// Si es la página entera la que se va
+    priv va: bool = false
+}
+
+/// Lo que ha pasado: `que` es la clase, como en JavaScript, y lo demás, lo que haga falta para contarlo.
+priv struct Envio {
+    priv que: str
+    priv dice: str = ""
+    priv a: str = ""
+    priv va: bool = false
+    priv consola: bool = false
+    priv guardado: bool = false
+    priv a_la_vista: bool = false
+}
+
+/// Pone los valores en las casillas. Devuelve si el formulario vale.
+priv fn rellena(p: u64, f: testarudo.ficha.Ficha, carpeta: str) -> bool
+    needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let reglas = testarudo.casillas.Reglas.new()
+    let z = testarudo.js.zona_de_aqui()
+    let momento = std.sys.Clock.wall().ns / 1_000_000
+    let campos = campos_de(f)
+    let grupos: Vec<str> = []
+    let valores: Vec<std.json.Value> = []
+    for c in campos {
+        let sel = c.texto("sel")
+        if c.texto("tipo") == "file" {
+            if c.cierto("hace") { sube_foto(p, sel, carpeta) }
+            continue
+        }
+        let relleno = testarudo.casillas.con_que(reglas, campo_de(c), z, momento, .Normal)
+        if relleno == .Nada { continue }
+        let tiene_grupo = c.mira("grupo") is .Some(_)
+        let grupo = testarudo.datos.escrito(c.tal_cual("grupo"))
+        if tiene_grupo && (grupos.contains(grupo) || campos.any({ x => testarudo.ficha.igual_en(x, c, "grupo") && x.cierto("marcado") })) { continue }
+        let tipo = c.texto("tipo")
+        if tipo == "radio" || tipo == "checkbox" {
+            if tiene_grupo { grupos.push(grupo) }
+            if !c.cierto("marcado") { valores.push(testarudo.js.de_lista([t(sel), .Bool(true)])) }
+        } else if relleno is .Escribe(v) {
+            valores.push(testarudo.js.de_lista([t(sel), t(v)]))
+        }
+    }
+    let _ = ev(p, llamada(testarudo.vistazo.piezas.PON, testarudo.datos.en_json(testarudo.js.de_lista(move valores))))
+    ev(p, llamada(testarudo.vistazo.piezas.VALIDA, "document.querySelector(${en_cadena(f.texto("sel"))})")) is .Some(.Bool(true))
+}
+
+priv fn campo_de(c: testarudo.ficha.Ficha) -> testarudo.casillas.Campo {
+    testarudo.casillas.Campo {
+        tipo: c.texto("tipo"), nombre: c.texto("nombre"), auto: c.texto("auto"), min: c.texto("min"), max: c.texto("max"),
+        paso: c.texto("paso"), corto: testarudo.datos.numero_de(c.valor(), "corto") ?? 0.0, largo: testarudo.datos.numero_de(c.valor(), "largo") ?? std.f64.INFINITY, patron: c.texto("patron"),
+        opciones: testarudo.datos.textos_de(c.tal_cual("opciones")), hace: c.cierto("hace"),
+    }
+}
+
+/// Un punto de foto, para las casillas que piden una.
+priv fn sube_foto(p: u64, sel: str, carpeta: str) needs { testarudo.navegador.Navegador, std.sys.Fs } {
+    let f = std.path.join(carpeta, "prueba.png")
+    let .Ok(bytes) = try std.enc.base64_decode_vec("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", .Standard) else { return }
+    if (try std.sys.Fs.write(f, bytes)) is .Err(_) { return }
+    if orden_a(p, "Runtime.evaluate", obj([("expression", t("document.querySelector(${en_cadena(sel)})"))])) is .Some(r) {
+        let id = testarudo.datos.texto_de(testarudo.datos.copia_de(r, "result"), "objectId") ?? ""
+        let _ = orden_a(p, "DOM.setFileInputFiles", obj([("objectId", t(id)), ("files", testarudo.js.de_lista([t(f)]))]))
+    }
+    let _ = try std.sys.Fs.remove(f)
+}
+
+/// Rellena ese formulario de una página recién abierta, lo envía y dice qué ha pasado.
+priv fn envia(e: Estado, url: str, f: testarudo.ficha.Ficha, estatica: bool) -> Envio
+    needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let guiones = los_de_siempre()
+    guiones.push("(${junto(testarudo.vistazo.piezas.GUARDA)})()")
+    guiones.push(SIN_FUGAS.clone())
+    let .Ok(p) = try abre_pestana_de(Quien { casa: e.casera, idioma: e.h.lengua(), guiones }) else { return Envio { que: "no se ha podido" } }
+    let r = envia_en(e, p, url, f, estatica)
+    cierra(p)
+    r
+}
+
+/// Lo que se mira de la página antes y después de pulsar.
+priv struct Momento { priv t: str = "", priv n: u64 = 0, priv d: str = "", priv h: str = "" }
+
+priv fn momento_de(p: u64) -> Option<Momento> needs { testarudo.navegador.Navegador } {
+    let v = ev(p, llamada(testarudo.vistazo.piezas.MIRA_ENVIO, ""))?
+    .Some(Momento {
+        t: testarudo.datos.escrito_de(v, "t"), n: std.num.max(testarudo.datos.entero_de(v, "n"), 0).to_u64(),
+        d: testarudo.datos.escrito_de(v, "d"), h: testarudo.datos.escrito_de(v, "h"),
+    })
+}
+
+priv fn llano(s: str) -> str { testarudo.js.recorta(testarudo.js.cambia_espacios(s, " ")) }
+
+/// Lo que se lee ahora y antes no, y lo que digan los avisos.
+priv fn lo_nuevo(antes: Momento, ya: Momento, avisos: str) -> str {
+    let viejas = [llano(x) for x in antes.t.split("\n")]
+    let l = [x.clone() for x in ya.t.split("\n") if !testarudo.js.recorta(x).is_empty() && !viejas.contains(llano(x))]
+    llano("${std.text.join(l, " · ")} $avisos")
+}
+
+priv fn avisos_de(p: u64) -> str needs { testarudo.navegador.Navegador } {
+    match try testarudo.navegador.Navegador.registro(p) {
+        .Ok(r) => std.text.join(r.dialogos.clone(), " "),
+        .Err(_) => "",
+    }
+}
+
+/// Apunta de lo que cuenta el navegador lo que ha intentado salir, los errores y lo de la consola.
+priv fn recoge_envio(p: u64, avisa: Vec<testarudo.js.Regla>, mut sale: Vec<Sale>, mut errores: Vec<str>, mut consola: bool)
+    needs { testarudo.navegador.Navegador } {
+    let mirones = testarudo.js.regla(testarudo.vistazo.piezas.MIRONES, "i")
+    let l: Vec<std.json.Value> = []
+    mas_sucesos(p, mut l)
+    let marco = ""
+    for m in l {
+        let metodo = testarudo.datos.texto_de(m, "method") ?? ""
+        let x = testarudo.datos.copia_de(m, "params")
+        match metodo {
+            "Fetch.requestPaused" => {
+                let q = testarudo.datos.copia_de(x, "request")
+                let u = testarudo.datos.texto_de(q, "url") ?? ""
+                if !de_red(u) || mirones.prueba(u) || a_quien(avisa, u) is .Some(_) { continue }
+                let va = testarudo.datos.texto_de(x, "resourceType") == .Some("Document")
+                sale.push(Sale { u, metodo: testarudo.datos.texto_de(q, "method") ?? "", va })
+            },
+            "Runtime.exceptionThrown" => {
+                if sale.is_empty() { errores.push(mensaje_de(testarudo.datos.copia_de(x, "exceptionDetails")).0.clone()) }
+            },
+            "Runtime.consoleAPICalled" => {
+                let dice = std.text.join([testarudo.datos.texto_de(a, "value") ?? testarudo.datos.texto_de(a, "description") ?? ""
+                    for a in testarudo.datos.lista_de(x, "args")], " ")
+                if dice.contains("prueba@example.com") || dice.contains("Esto es una prueba") { consola = true }
+            },
+            _ => {},
+        }
+    }
+    if ev(p, "window.vistazoSale") is .Some(v) {
+        for x in testarudo.datos.en_lista(v) {
+            let u = testarudo.datos.escrito_de(x, "u")
+            let metodo = testarudo.datos.escrito_de(x, "metodo")
+            if !sale.any({ y => y.u == u && y.metodo == metodo }) { sale.push(Sale { u, metodo }) }
+        }
+    }
+    let _ = marco
+}
+
+/// Cuánto de la pantalla ha cambiado entre dos fotos en PNG.
+priv fn cuanto_cambia(a: std.json.Value, b_: std.json.Value) -> f64 {
+    let .Ok(x) = try std.enc.base64_decode_vec(a.as_str() ?? "", .Standard) else { return 1.0 }
+    let .Ok(y) = try std.enc.base64_decode_vec(b_.as_str() ?? "", .Standard) else { return 1.0 }
+    (try testarudo.pantalla.distinta(x, y)).ok() ?? 1.0
+}
+
+priv fn envia_en(e: Estado, p: u64, url: str, f: testarudo.ficha.Ficha, estatica: bool) -> Envio
+    needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let no = Envio { que: "no se ha podido" }
+    if !ve(p, url, 20_000).is_empty() { return no }
+    tranquila(p)
+    let antes_de_nada: Vec<std.json.Value> = []
+    mas_sucesos(p, mut antes_de_nada)
+    // Desde aquí no sale nada del navegador
+    if (try testarudo.navegador.Navegador.modo(p, true, true)) is .Err(_) { return no }
+    let _ = ev(p, "window.vistazoCortado=true")
+    let _ = ev(p, "$EN_ESTA(${en_cadena(f.texto("sel"))})")
+    if !rellena(p, f, e.carpeta) { return Envio { que: "no se ha podido rellenar" } }
+    let boton = testarudo.ficha.Ficha.de(f.mira("boton") ?? .Null).texto("sel")
+    let centro = ev(p, "((e)=>{if(!e||e.disabled||!e.checkVisibility({visibilityProperty:true}))return null;e.scrollIntoView({block:'center',behavior:'instant'});e.focus();const c=e.getBoundingClientRect();return c.width&&c.height?[c.x+c.width/2,c.y+c.height/2]:null})(document.querySelector(${en_cadena(boton)}))")
+    let punto = testarudo.datos.en_lista(centro ?? .Null)
+    if punto.len() != 2 { return Envio { que: "el botón sigue apagado" } }
+    let sale: Vec<Sale> = []
+    let errores: Vec<str> = []
+    let consola = false
+    let avisa = avisados()
+    let _ = orden_a(p, "Input.dispatchMouseEvent", obj([("type", t("mouseMoved")), ("x", punto[0].clone()), ("y", punto[1].clone())]))
+    std.sys.Clock.sleep(std.time.millis(400))
+    // Con el ratón ya encima, para que no cuente el cambio de color del botón
+    let sin_pulsar = foto_de_pestana(p, Foto { formato: "png" })
+    let .Some(antes) = momento_de(p) else { return no }
+    let ya = Momento { t: antes.t.clone(), n: antes.n, d: antes.d.clone(), h: antes.h.clone() }
+    let cargando = testarudo.js.regla(r"…|\.\.\.|enviando|cargando|sending|loading", "i")
+    for vez in 0..2 {
+        if (try testarudo.navegador.Navegador.pulsa(p, boton)) is .Err(_) { return no }
+        let desde = std.sys.Clock.now()
+        let quieto = desde
+        while true {
+            let ahora = std.sys.Clock.now()
+            // Si no pasa nada, tres segundos; si algo cambia, hasta que pare
+            let paciencia: u64 = if ya.t == antes.t {
+                if vez > 0 { 2_000 } else { 3_000 }
+            } else if cargando.prueba(lo_nuevo(antes, ya, avisos_de(p))) {
+                ESPERA_ENVIO
+            } else {
+                1_300
+            }
+            if (ahora - quieto) / 1_000_000 >= paciencia || (ahora - desde) / 1_000_000 >= ESPERA_ENVIO * 8 / 5 || !sale.is_empty() || !errores.is_empty() { break }
+            std.sys.Clock.sleep(std.time.millis(200))
+            if momento_de(p) is .Some(otra) {
+                if otra.t != ya.t { quieto = std.sys.Clock.now() }
+                ya = otra
+            }
+            recoge_envio(p, avisa, mut sale, mut errores, mut consola)
+        }
+        recoge_envio(p, avisa, mut sale, mut errores, mut consola)
+        // Si no se ha notado nada, se pulsa otra vez: puede que aún no estuviera lista
+        let dice = avisos_de(p)
+        if !sale.is_empty() || !errores.is_empty() || !dice.is_empty() || !lo_nuevo(antes, ya, dice).is_empty() || ya.h != antes.h || ya.d != antes.d || ya.n > antes.n { break }
+    }
+    let avisos = avisos_de(p)
+    let dice = lo_nuevo(antes, ya, avisos)
+    let guardado = ya.n > antes.n
+    let va: Option<u64> = sale.find_index({ x => x.va })
+    let aqui = match va {
+        .Some(k) => sin_preguntas(sale[k].u) == sin_preguntas(url),
+        .None => false,
+    }
+    if !errores.is_empty() { return Envio { que: "error", dice: testarudo.dicho.acorta(errores[0], 200) } }
+    let de_ejemplo = testarudo.js.regla(r"(your|tu|my|mi)[_-]?(form|id|clave|key|correo|email)|x{4,}|[{}]|%7B", "i")
+    for x in sale {
+        let .Some(d) = testarudo.datos.direccion(x.u) else { continue }
+        let busca: str = match d.query {
+            .Some(q) => if x.u.contains("formspree") { "" } else { "?$q" },
+            .None => "",
+        }
+        if de_ejemplo.prueba("${d.path}$busca") { return Envio { que: "ejemplo", a: sale[0].u.clone() } }
+    }
+    if va is .Some(k) && aqui && (sale[k].metodo == "GET" || estatica) && campos_de(f).any(pide_datos) {
+        let a_la_vista = sale[k].metodo == "GET" && (match testarudo.datos.direccion(sale[k].u) {
+            .Some(d) => match d.query { .Some(q) => !q.is_empty(), .None => false },
+            .None => false,
+        })
+        return Envio { que: "recarga", a_la_vista }
+    }
+    if !sale.is_empty() { return Envio { que: "sale", a: sale[0].u.clone(), va: va is .Some(_) } }
+    let enviado = testarudo.js.regla(testarudo.vistazo.piezas.ENVIADO, "i")
+    let hecho = testarudo.js.regla(testarudo.vistazo.piezas.HECHO, "i")
+    if enviado.prueba(dice) || (hecho.prueba(dice) && !guardado) {
+        let cual = dice.clone()
+        for x in dice.split(" · ") {
+            if enviado.prueba(x) || hecho.prueba(x) {
+                cual = x.clone()
+                break
+            }
+        }
+        return Envio { que: "mentira", dice: testarudo.dicho.acorta(cual, 90), guardado }
+    }
+    if ya.d == antes.d && llano(ya.t) == llano(antes.t) && !guardado && avisos.is_empty() {
+        if ya.h != antes.h { return Envio { que: "vacia", consola } }
+        if sin_pulsar is .Some(a) && foto_de_pestana(p, Foto { formato: "png" }) is .Some(b_) && cuanto_cambia(a, b_) < 0.004 {
+            return Envio { que: "nada", consola }
+        }
+    }
+    Envio { que: "cambia", dice: testarudo.dicho.acorta(dice, 120), guardado }
+}
+
+priv fn pide_datos(c: testarudo.ficha.Ficha) -> bool {
+    testarudo.listas.esta(["email", "tel", "textarea", "password"], c.texto("tipo"))
+        || testarudo.js.regla(r"correo|mail|mensaje|message", "i").prueba(c.texto("nombre"))
+}
+
+/// El sitio y el camino, sin lo que va detrás.
+priv fn sin_preguntas(u: str) -> str {
+    match testarudo.datos.direccion(u) {
+        .Some(d) => "${d.origin()}${d.path}",
+        .None => u.clone(),
+    }
+}

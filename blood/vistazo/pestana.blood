@@ -1,0 +1,173 @@
+/// Lo que Vistazo le pide a una pestaña, encima de lo que da `Navegador`.
+namespace testarudo.vistazo
+
+/// El nombre de las cosas del navegador.
+priv fn junto(l: [str]) -> str { std.text.join([x.clone() for x in l], "\n") }
+
+priv fn obj(move l: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let o = std.json.object()
+    for (k, v) in move l { testarudo.js.pon(mut o, k, move v) }
+    o.finish()
+}
+priv fn t(s: str) -> std.json.Value { .Str(s.clone()) }
+priv fn b(x: bool) -> std.json.Value { .Bool(x) }
+priv fn n(x: u64) -> std.json.Value { std.json.Value.from_i64(x.to_i64()) }
+priv fn dec(x: f64) -> std.json.Value { testarudo.js.de_decimal(x) }
+
+/// Una orden al navegador; si no sale, nada.
+priv fn orden_a(p: u64, metodo: str, move datos: std.json.Value) -> Option<std.json.Value> needs { testarudo.navegador.Navegador } {
+    (try testarudo.navegador.Navegador.ordena(p, metodo, datos, 30_000)).ok()
+}
+
+/// Lo que da ese JavaScript; si da un error, nada.
+priv fn ev(p: u64, codigo: str) -> Option<std.json.Value> needs { testarudo.navegador.Navegador } {
+    (try testarudo.navegador.Navegador.evalua(p, codigo)).ok()
+}
+
+/// `(funcion)(argumentos)`, con los argumentos ya escritos como JSON.
+priv fn llamada(funcion: [str], args: str) -> str { "(${junto(funcion)})($args)" }
+
+priv fn en_cadena(s: str) -> str { testarudo.datos.texto_escrito(s) }
+
+/// Con qué entra cada uno: `guiones` van antes que lo de la página.
+priv struct Quien {
+    priv movil: bool = false,
+    priv casa: bool = false,
+    priv idioma: str,
+    priv guiones: Vec<str> = [],
+}
+
+priv fn los_de_siempre() -> Vec<str> { [junto(testarudo.vistazo.piezas.AYUDAS), junto(testarudo.vistazo.piezas.OFRECIDAS)] }
+
+/// Una pestaña nueva y vigilada, que ya apunta lo que pasa.
+priv fn abre_pestana_de(q: Quien) -> u64 needs { testarudo.navegador.Navegador } fails { testarudo.js.Fallo } {
+    let p = testarudo.navegador.Navegador.abre_como(testarudo.navegador.Como {
+        ancho: if q.movil { MOVIL } else { 1280 },
+        alto: if q.movil { 844 } else { 800 },
+        escala: if q.movil { 2 } else { 1 },
+        movil: q.movil,
+        idioma: q.idioma.clone(),
+        guiones: q.guiones.clone(),
+        casa: q.casa,
+    })?
+    let _ = testarudo.navegador.Navegador.sucesos(p)?
+    let _ = orden_a(p, "Runtime.enable", obj([]))
+    let _ = orden_a(p, "Log.enable", obj([]))
+    color(p, "light")
+    p
+}
+
+priv fn cierra(p: u64) needs { testarudo.navegador.Navegador } {
+    let _ = try testarudo.navegador.Navegador.cierra_pestana(p)
+}
+
+/// Sin animaciones, y en claro o en oscuro.
+priv fn color(p: u64, cual: str) needs { testarudo.navegador.Navegador } {
+    let _ = orden_a(p, "Emulation.setEmulatedMedia", obj([("features", testarudo.js.de_lista([
+        obj([("name", t("prefers-reduced-motion")), ("value", t("reduce"))]),
+        obj([("name", t("prefers-color-scheme")), ("value", t(cual))]),
+    ]))]))
+}
+
+/// Va a `url` y espera a que acabe de cargar. Vacío si ha llegado; si no, por qué.
+priv fn ve(p: u64, url: str, tope_ms: u64) -> str needs { testarudo.navegador.Navegador, std.sys.Clock } {
+    let fin = std.sys.Clock.now() + tope_ms * 1_000_000
+    match try testarudo.navegador.Navegador.ve_a(p, url, tope_ms) {
+        .Ok(llego) => if !llego { return "Timeout" },
+        .Err(x) => return x.mensaje.clone(),
+    }
+    while true {
+        if ev(p, "document.readyState") is .Some(v) && v.as_str_view() is .Some("complete") { return "" }
+        if std.sys.Clock.now() >= fin { return "Timeout" }
+        // Mientras tanto se atiende al navegador
+        let _ = try testarudo.navegador.Navegador.quieta(p, 100, 100)
+    }
+    ""
+}
+
+/// Hay webs que nunca paran de pedir cosas.
+priv fn tranquila(p: u64) needs { testarudo.navegador.Navegador } {
+    let _ = try testarudo.navegador.Navegador.quieta(p, 500, 4_000)
+}
+
+priv fn mas_sucesos(p: u64, mut l: Vec<std.json.Value>) needs { testarudo.navegador.Navegador } {
+    if (try testarudo.navegador.Navegador.sucesos(p)) is .Ok(m) { for x in m { l.push(x.clone()) } }
+}
+
+/// Una foto: de un trozo de la página (en sus coordenadas, ya con lo que se ha bajado) o de lo que se ve.
+priv struct Foto {
+    priv formato: str = "jpeg",
+    priv calidad: u64 = 82,
+    priv trozo: Option<(f64, f64, f64, f64)> = .None,
+    priv escala: f64 = 1.0,
+    priv entera: bool = false,
+}
+
+priv fn foto_de_pestana(p: u64, f: Foto) -> Option<std.json.Value> needs { testarudo.navegador.Navegador } {
+    let datos: Vec<(str, std.json.Value)> = [("format", t(f.formato))]
+    if f.formato == "jpeg" { datos.push(("quality", n(f.calidad))) }
+    if f.trozo is .Some((x, y, ancho, alto)) {
+        datos.push(("clip", obj([("x", dec(x)), ("y", dec(y)), ("width", dec(ancho)), ("height", dec(alto)), ("scale", dec(f.escala))])))
+    }
+    if f.entera { datos.push(("captureBeyondViewport", b(true))) }
+    let _ = orden_a(p, "Page.bringToFront", obj([]))
+    let r = orden_a(p, "Page.captureScreenshot", obj(move datos))?
+    .Some(testarudo.datos.copia_de(r, "data"))
+}
+
+/// Guarda la foto en `donde`. Dice si ha podido.
+priv fn guarda_foto(p: u64, f: Foto, donde: str) -> bool needs { testarudo.navegador.Navegador, std.sys.Fs } {
+    let .Some(d) = foto_de_pestana(p, f) else { return false }
+    let .Ok(bytes) = try std.enc.base64_decode_vec(d.as_str() ?? "", .Standard) else { return false }
+    !bytes.is_empty() && (try std.sys.Fs.write(donde, bytes)).is_ok()
+}
+
+/// El cuerpo de algo que el navegador ha pedido. Si ya no lo tiene, nada.
+priv fn cuerpo_de(p: u64, id: str) -> Option<str> needs { testarudo.navegador.Navegador } {
+    let r = orden_a(p, "Network.getResponseBody", obj([("requestId", t(id))]))?
+    .Some(descodificado(testarudo.datos.texto_de(r, "body") ?? "", testarudo.datos.cierto(r, "base64Encoded")))
+}
+
+priv fn descodificado(texto: str, base64: bool) -> str {
+    if !base64 { return texto.clone() }
+    match try std.enc.base64_decode_vec(texto, .Standard) {
+        .Ok(x) => std.text.from_utf8_lossy(x),
+        .Err(_) => "",
+    }
+}
+
+/// Lo que contesta una dirección, preguntada por el navegador sin abrirla: el número, los encabezados y lo escrito.
+priv struct Contesta {
+    priv estado: i64 = 0,
+    priv error: str = "",
+    priv tipo: str = "",
+    priv cuerpo: str = "",
+}
+
+/// `p` es una pestaña cualquiera, y `marco`, su página. Con `con_cuerpo` se lee lo que dice (hasta un megaoctete).
+priv fn pide_url(p: u64, marco: str, url: str, con_cuerpo: bool, tope_ms: u64) -> Contesta needs { testarudo.navegador.Navegador } {
+    let datos = obj([("frameId", t(marco)), ("url", t(url)), ("options", obj([("disableCache", b(false)), ("includeCredentials", b(true))]))])
+    let r = match try testarudo.navegador.Navegador.ordena(p, "Network.loadNetworkResource", datos, tope_ms) {
+        .Ok(v) => testarudo.datos.copia_de(v, "resource"),
+        .Err(x) => return Contesta { error: x.mensaje.clone() },
+    }
+    let c = Contesta {
+        estado: testarudo.datos.entero_de(r, "httpStatusCode"),
+        error: testarudo.datos.texto_de(r, "netErrorName") ?? "",
+    }
+    let cabeceras = testarudo.datos.copia_de(r, "headers")
+    for k in ["content-type", "Content-Type"] {
+        if testarudo.datos.texto_de(cabeceras, k) is .Some(x) { c.tipo = x }
+    }
+    let mano = testarudo.datos.texto_de(r, "stream") ?? ""
+    if mano.is_empty() { return c }
+    if con_cuerpo {
+        for _ in 0..32 {
+            let .Some(trozo) = orden_a(p, "IO.read", obj([("handle", t(mano)), ("size", n(65_536))])) else { break }
+            c.cuerpo.push(descodificado(testarudo.datos.texto_de(trozo, "data") ?? "", testarudo.datos.cierto(trozo, "base64Encoded")))
+            if testarudo.datos.cierto(trozo, "eof") || c.cuerpo.len() > 1_000_000 { break }
+        }
+    }
+    let _ = orden_a(p, "IO.close", obj([("handle", t(mano))]))
+    c
+}

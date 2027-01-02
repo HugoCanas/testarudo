@@ -7,6 +7,8 @@ const AYUDA: str = """
                                      (también: testarudo-blood me-fio < mensaje.txt)
                                      --sin-abrir mira solo cómo está escrito, sin Internet; --sin-ia, sin la IA
                                      con --sin-abrir, --informe=pagina.html guarda una página para enseñarla
+    testarudo-blood mira URL         mira qué está roto en una web y deja una página con las fotos
+                                     --paginas=N, --json, --exige (acaba con un 1 si hay algo roto)
     testarudo-blood avisa "cuando... web"  mira esa web y se queda pendiente (--cada=minutos)
     testarudo-blood avisa            de qué está pendiente; --mira[=n] mira ahora, --quita=n lo deja
     testarudo-blood qr TEXTO         dibuja un código cuadrado para la cámara del móvil
@@ -38,7 +40,7 @@ pub fn main() -> u8 {
 
 /// Hace lo que se pide y contesta con el número con el que acaba el programa.
 priv fn orden(args: Vec<str>) -> u8
-    needs { testarudo.mefio.Entera }
+    needs { testarudo.mefio.Entera, testarudo.vistazo.Fuera }
     fails { testarudo.js.Fallo, std.sys.IoError, std.io.TooLong } {
     if args.len() == 1 && args[0] == "--iguales" {
         contesta_todo()?
@@ -50,6 +52,9 @@ priv fn orden(args: Vec<str>) -> u8
     }
     if args.get_view(0) is .Some(x) && (x == "me-fio" || x == "mefio") {
         return mirado([a.clone() for a in args.slice(1, args.len())])
+    }
+    if args.get_view(0) is .Some(x) && x == "mira" {
+        return testarudo.vistazo.orden_mira([a.clone() for a in args.slice(1, args.len())])?
     }
     if args.get_view(0) is .Some(x) && x == "avisa" {
         return avisado([a.clone() for a in args.slice(1, args.len())])

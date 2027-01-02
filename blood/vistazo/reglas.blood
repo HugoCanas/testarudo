@@ -1,0 +1,151 @@
+/// Lo que Vistazo decide sin tocar el navegador: de qué dirección se trata, a cuáles se va, qué es nuevo.
+namespace testarudo.vistazo
+
+pub const TOPE: u64 = 15
+pub const MOVIL: u64 = 390
+const FOTOS: u64 = 3
+
+/// A qué empresa avisa esa petición, si avisa a alguna. Es `aQuien`.
+pub fn a_quien(avisados: Vec<testarudo.js.Regla>, u: str) -> Option<str> {
+    for k in 0..avisados.len() { if avisados[k].prueba(u) { return .Some(testarudo.vistazo.piezas.AVISADOS[k].0.clone()) } }
+    .None
+}
+
+/// Las expresiones, ya preparadas.
+pub fn avisados() -> Vec<testarudo.js.Regla> { [testarudo.js.regla(r, "") for (_, r) in testarudo.vistazo.piezas.AVISADOS] }
+
+/// La dirección sin lo de detrás de la `#`, salvo que sea una página de una app (`#/…`).
+pub fn sin_almohadilla(u: str) -> str {
+    let .Some(d) = testarudo.datos.direccion(u) else { return u.clone() }
+    let entera = d.href()
+    if d.fragment is .Some(f) && f.starts_with("/") { return entera }
+    match try entera.find("#") {
+        .Ok(i) => entera[..i].clone(),
+        .Err(_) => entera,
+    }
+}
+
+/// Y sin el `index.html` del final, que es la misma página.
+pub fn sin_indice(u: str) -> str { testarudo.js.regla(r"\/index\.html?$", "i").cambia_todo(sin_almohadilla(u), "/") }
+
+/// Una dirección en pocas letras: si es de la misma web, solo por dónde va.
+pub fn corto(u: str, inicio: str, casa: str) -> str {
+    let entera = match try std.url.resolve(inicio, u) {
+        .Ok(d) => d.href(),
+        .Err(_) => u.clone(),
+    }
+    let .Some(x) = testarudo.datos.direccion(entera) else { return testarudo.dicho.acorta(entera, 90) }
+    if x.origin() != casa { return testarudo.dicho.acorta(entera, 90) }
+    let camino = x.path.clone()
+    if x.query is .Some(q) && !q.is_empty() { camino.push("?$q") }
+    if x.fragment is .Some(f) && f.starts_with("/") { camino.push("#$f") }
+    testarudo.datos.descifra_todo(camino) ?? x.path.clone()
+}
+
+/// Lo que ni se abre: archivos que se bajan o que no son una página.
+const NO_SON_PAGINAS: str = r"\.(pdf|zip|rar|7z|docx?|xlsx?|pptx?|odt|csv|mp[34]|jpe?g|png|gif|webp|avif|svg|exe|msi|apk|dmg|xml|txt|json)$"
+
+/// A qué páginas se va: las ya vistas y cuántas van de cada forma (`/juego/#`, `/blog/…`).
+pub struct Cola {
+    pub vistas: Vec<str> = []
+    pub formas: Vec<str> = []
+    pub van: Vec<u64> = []
+    pub esperan: Vec<str> = []
+}
+
+/// La forma de una dirección: con los números tapados y, de cada apartado, solo el primer trozo.
+pub fn forma_de(x: std.url.Url) -> str {
+    let cifras = testarudo.js.regla(r"\d+", "")
+    let hash = match x.fragment {
+        .Some(f) => if f.is_empty() { "" } else { cifras.cambia_todo("#$f", "#") },
+        .None => "",
+    }
+    "${abrevia(cifras.cambia_todo(x.path, "#"), "/")}${abrevia(hash, "#/")}"
+}
+
+/// `s.replace(/^(delante[^/]+\/).*$/, '$$1…')`
+priv fn abrevia(s: str, delante: str) -> str {
+    if !s.starts_with(delante) { return s.clone() }
+    let resto: str = s[delante.len()..].clone()
+    match try resto.find("/") {
+        .Ok(i) => if i == 0 { s.clone() } else { "$delante${resto[..i + 1]}…" },
+        .Err(_) => s.clone(),
+    }
+}
+
+/// Apunta para abrir las de `enlaces` que tocan: de las que son iguales con otro número bastan dos, y de cada
+/// apartado, cuatro. Solo las de la misma web, sin las que hacen algo, las que se bajan ni las que vete el robots.txt.
+pub fn apunta(mut c: Cola, enlaces: Vec<str>, casa: str, vetada: str -> bool, tope: u64) {
+    let no_tocar = testarudo.juzga.no_tocar()
+    let archivo = testarudo.js.regla(NO_SON_PAGINAS, "i")
+    let cifra = testarudo.js.regla(r"\d", "")
+    for u in enlaces {
+        let .Some(x) = testarudo.datos.direccion(u) else { continue }
+        let una = sin_indice(u)
+        let forma = forma_de(x)
+        let pregunta: str = match x.query {
+            .Some(q) => if q.is_empty() { "" } else { "?$q" },
+            .None => "",
+        }
+        if x.origin() != casa || c.vistas.contains(una) || no_tocar.prueba(u) || archivo.prueba(x.path) || vetada("${x.path}$pregunta") { continue }
+        let almohadilla: str = match x.fragment {
+            .Some(f) => if f.is_empty() { "" } else { "#$f" },
+            .None => "",
+        }
+        let caben: u64 = if forma.contains("#…") || cifra.prueba("${x.path}$almohadilla") { 2 } else { 4 }
+        let k = c.formas.find_index({ f => f == forma })
+        let van: u64 = match k {
+            .Some(i) => c.van[i],
+            .None => 0,
+        }
+        if van >= caben { continue }
+        if c.vistas.len() >= tope { break }
+        match k {
+            .Some(i) => c.van[i] += 1,
+            .None => {
+                c.formas.push(forma)
+                c.van.push(1)
+            },
+        }
+        c.vistas.push(una)
+        c.esperan.push(u.clone())
+    }
+}
+
+/// Si esa página no está: lo dice el servidor, o lo dice ella misma (en una app el servidor siempre contesta que
+/// bien). La portada no cuenta. Vacío quiere decir que no está y no hay nada más que contar.
+pub fn falta(es_inicio: bool, estado: i64, texto: str, dice: str, h: testarudo.idioma.Habla) -> Option<str> {
+    if es_inicio { return .None }
+    let no_esta = testarudo.js.regla(testarudo.vistazo.piezas.NO_ESTA, "i").prueba(dice)
+    let largo = testarudo.js.largo(texto)
+    if estado >= 400 && (largo < 400 || no_esta) { return .Some("") }
+    if no_esta && largo < 600 {
+        return .Some(h.di("lleva a una página que dice «{0}»", [testarudo.dicho.acorta(testarudo.js.recorta(dice), 40)]))
+    }
+    .None
+}
+
+/// Si la portada no deja entrar a los programas automáticos.
+pub fn no_entra(titulo: str, estado: i64) -> bool {
+    testarudo.js.regla(testarudo.vistazo.piezas.NO_ENTRA, "i").prueba(titulo) || estado == 401 || estado == 403 || estado == 429
+}
+
+/// Por qué no se ha podido abrir una página, por lo que dice el navegador.
+pub fn por_que_no(mensaje: str, h: testarudo.idioma.Habla) -> str {
+    if mensaje.contains("Timeout") { return h.dice("tarda más de 20 segundos") }
+    if mensaje.contains("NAME_NOT_RESOLVED") { return h.dice("esa dirección no existe") }
+    if mensaje.contains("CONNECTION_REFUSED") { return h.dice("no hay nada en marcha en esa dirección") }
+    if mensaje.contains("HTTP_RESPONSE_CODE") { return h.dice("contesta con un error, sin nada que enseñar") }
+    testarudo.dicho.acorta(mensaje.split("\n")[0].clone(), 140)
+}
+
+/// Lo que se cuenta de un enlace al preguntar por él sin abrirlo. Vacío, que no hay nada que decir.
+pub fn del_enlace(estado: i64, error: str, de_casa: bool, sin_red: bool, de_aqui: bool, h: testarudo.idioma.Habla) -> str {
+    if estado == 0 {
+        if error.contains("NAME_NOT_RESOLVED") && !de_casa && !sin_red { return h.dice("esa dirección ya no existe") }
+        return ""
+    }
+    if estado == 404 || estado == 410 { return h.di("no existe ({0})", ["$estado"]) }
+    if estado >= 500 && de_aqui { return h.di("el servidor falla ({0})", ["$estado"]) }
+    ""
+}

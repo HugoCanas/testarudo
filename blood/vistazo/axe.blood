@@ -1,0 +1,48 @@
+/// axe-core es la librería libre (MPL-2.0) con la que se mira si una web la puede usar todo el mundo. No va dentro
+/// del programa: pesa 650 KB y su licencia pide que vaya con su aviso. Se lee de donde la tenga la persona, como hace
+/// vistazo.mjs; si no está, se mira todo lo demás y el informe dice que eso no se ha mirado.
+namespace testarudo.vistazo
+
+priv struct Axe {
+    priv codigo: str = "",
+    priv espanol: str = "",
+}
+
+/// En `TESTARUDO_AXE` (su carpeta) o en `node_modules` de donde se está o de más arriba.
+priv fn busca_axe() -> Axe needs { std.sys.Env, std.sys.Fs } {
+    let sitios: Vec<str> = []
+    if std.sys.Env.var_non_empty("TESTARUDO_AXE") is .Some(d) { sitios.push(d) }
+    let aqui = std.sys.Env.var_non_empty("PWD") ?? "."
+    while true {
+        sitios.push(std.path.join(aqui, "node_modules/axe-core"))
+        let encima = testarudo.datos.carpeta_de(aqui)
+        if encima == aqui || encima.is_empty() { break }
+        aqui = encima
+    }
+    for d in sitios {
+        let .Some(codigo) = testarudo.datos.lee_texto(std.path.join(d, "axe.min.js")) else { continue }
+        return Axe { codigo, espanol: testarudo.datos.lee_texto(std.path.join(d, "locales/es.json")) ?? "" }
+    }
+    Axe {}
+}
+
+/// Lo que dice axe-core de esas reglas, ya recortado a lo que se usa.
+priv fn con_axe(reglas: str) -> str {
+    "axe.run(document,{resultTypes:['violations'],iframes:false,runOnly:$reglas}).then((r)=>r.violations.map((v)=>({id:v.id,impact:v.impact,help:v.help,nodes:v.nodes.map((n)=>({sel:n.target.flat().at(-1),html:n.html,data:n.any[0]&&n.any[0].data&&n.any[0].data.contrastRatio!==undefined?{contrastRatio:n.any[0].data.contrastRatio,expectedContrastRatio:n.any[0].data.expectedContrastRatio}:null}))})))"
+}
+
+/// Un fallo de axe-core como lo quiere `de_axe`.
+priv fn de_axe_en(v: std.json.Value, nodo: std.json.Value) -> testarudo.juzga.DeAxe {
+    let d = testarudo.datos.copia_de(nodo, "data")
+    let contraste: Option<(f64, str)> = .None
+    if testarudo.datos.texto_de(v, "id") == .Some("color-contrast") && testarudo.datos.numero_de(d, "contrastRatio") is .Some(x) {
+        contraste = .Some((x, testarudo.datos.texto_de(d, "expectedContrastRatio") ?? ""))
+    }
+    testarudo.juzga.DeAxe {
+        regla: testarudo.datos.texto_de(v, "id") ?? "",
+        impacto: testarudo.datos.texto_de(v, "impact") ?? "",
+        ayuda: testarudo.datos.texto_de(v, "help") ?? "",
+        sel: testarudo.datos.texto_de(nodo, "sel") ?? "",
+        contraste,
+    }
+}

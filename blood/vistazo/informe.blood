@@ -1,0 +1,560 @@
+/// El informe de un vistazo: de lo que hay en `vistazo.json` salen la página, la lista para la IA y el mismo
+/// `vistazo.json` con los avisos. Es `pintaVistazo` de informe.mjs, y aquí no toca ningún archivo.
+namespace testarudo.vistazo
+
+/// Lo que se ha pintado.
+pub struct Pintado {
+    pub pagina: str
+    /// Solo si hay algo que arreglar
+    pub lista: Option<str> = .None
+    /// `vistazo.json` con el título, cuántas están rotas y los avisos
+    pub datos: std.json.Value
+    pub titulo: str
+    pub rotas: u64
+    pub tipos: Vec<str>
+    pub nuevas: u64
+    pub arregladas: u64
+}
+
+/// Un fallo, o lo mismo en varias páginas contado una vez.
+priv struct Sitio {
+    priv x: std.json.Value
+    priv paginas: Vec<str> = []
+    priv selectores: Vec<str> = []
+    priv nuevo: bool = true
+    /// Lo que cambia al juntar los de axe-core
+    priv quien: Option<str> = .None
+    priv dice: Option<str> = .None
+}
+
+priv struct Aviso {
+    priv tipo: str
+    priv grave: bool
+    priv que: str
+    priv importa: str
+    priv arreglo: str
+    priv sitios: Vec<Sitio>
+    priv todos: Vec<Sitio>
+    priv nuevo: bool
+    priv fotos: Vec<std.json.Value>
+}
+
+priv fn txt(x: std.json.Value, k: str) -> str { testarudo.datos.texto_de(x, k) ?? "" }
+priv fn num(x: std.json.Value, k: str) -> u64 { std.num.max(testarudo.datos.entero_de(x, k), 0).to_u64() }
+priv fn esc(t: str) -> str { testarudo.datos.seguro(t) }
+
+/// `junta`: lo que dé la misma clave se cuenta una vez, con sus páginas.
+priv fn junta(l: Vec<std.json.Value>, de: std.json.Value -> str) -> Vec<Sitio> {
+    let claves: Vec<str> = []
+    let r: Vec<Sitio> = []
+    for x in l {
+        let k = de(x)
+        let i = match claves.find_index({ c => c == k }) {
+            .Some(i) => i,
+            .None => {
+                claves.push(k)
+                r.push(Sitio { x: x.clone(), quien: testarudo.datos.texto_de(x, "quien"), dice: testarudo.datos.texto_de(x, "dice") })
+                r.len() - 1
+            },
+        }
+        let pagina = txt(x, "pagina")
+        if !r[i].paginas.contains(pagina) { r[i].paginas.push(pagina) }
+        let sel = testarudo.datos.texto_de(x, "sel") ?? "\u{0}"
+        if !r[i].selectores.contains(sel) { r[i].selectores.push(sel) }
+        r[i].nuevo = r[i].nuevo && testarudo.datos.cierto(x, "nuevo")
+    }
+    r
+}
+
+/// Los de axe-core se juntan por lo que dicen, y detrás van las cosas en las que pasa.
+priv fn de_axe_juntos(l: Vec<std.json.Value>, h: testarudo.idioma.Habla) -> Vec<Sitio> {
+    let r = junta(l, { x => txt(x, "dice") })
+    for i in 0..r.len() {
+        let dice = r[i].dice ?? ""
+        let son: Vec<str> = []
+        for x in l {
+            let q = txt(x, "quien")
+            if txt(x, "dice") == dice && !q.is_empty() && !son.contains(q) { son.push(q) }
+        }
+        let total = dice.clone()
+        if !son.is_empty() {
+            let tres = std.text.join(son[0..std.num.min(son.len(), 3)].to_vec(), ", ")
+            total.push(": ")
+            total.push(if son.len() > 3 { h.di("{0} y {1} más", [tres, "${son.len() - 3}"]) } else { tres })
+        }
+        r[i].quien = .None
+        r[i].dice = .Some(total)
+    }
+    r
+}
+
+priv fn los_avisos(salen: Vec<std.json.Value>, h: testarudo.idioma.Habla) -> Vec<Aviso> {
+    let r: Vec<Aviso> = []
+    for c in testarudo.juzga.clases() {
+        let l = [x.clone() for x in salen if txt(x, "tipo") == c.id]
+        if l.is_empty() { continue }
+        let sitios = if c.id == "accesible" { de_axe_juntos(l, h) } else { junta(l, { x => "${txt(x, "quien")}|${txt(x, "dice")}" }) }
+        let nuevo = true
+        for x in l { nuevo = nuevo && testarudo.datos.cierto(x, "nuevo") }
+        r.push(Aviso {
+            tipo: c.id.clone(), grave: c.roto, que: h.dice(c.nombre), importa: h.dice(c.importa), arreglo: h.dice(c.arreglo), sitios,
+            todos: junta(l, { x => "${txt(x, "quien")}|${txt(x, "dice")}|${txt(x, "sel")}" }), nuevo,
+            // La de lo que ven las IA suele salir en blanco: sola parece que falta, y se enseña al lado de la buena
+            fotos: [x.clone() for x in l if testarudo.datos.cierto(x, "foto") && c.id != "sinjs"],
+        })
+    }
+    r
+}
+
+/// «Esto, esto otro y lo de más allá», como `Intl.ListFormat`.
+priv fn lista_de_varios(l: Vec<str>, h: testarudo.idioma.Habla) -> str {
+    if l.len() < 2 { return std.text.join(l, "") }
+    let y = if h.idioma == "en" { "and" } else { "y" }
+    "${std.text.join(l[0..l.len() - 1].to_vec(), ", ")} $y ${l[l.len() - 1]}"
+}
+
+priv fn yy(l: Vec<str>, h: testarudo.idioma.Habla) -> str { std.text.join([x.clone() for x in l if !x.is_empty()], " ${h.dice("y")} ") }
+
+priv fn cuantos(n: u64, uno: str, varios: str) -> str { "$n ${if n == 1 { uno } else { varios }}" }
+
+/// `n.toLocaleString(lengua, { maximumFractionDigits })`
+pub fn en_cifras(n: f64, decimales: u64, h: testarudo.idioma.Habla) -> str {
+    let t: str = testarudo.js.de_numero(n)
+    let partes = t.split(".")
+    let entero: str = partes[0].clone()
+    let resto: str = if partes.len() > 1 { partes[1].clone() } else { "" }
+    // Se redondea por la mitad hacia arriba sobre lo que se escribe, como hace el navegador
+    let cifras: Vec<u8> = []
+    for i in 0..entero.len() { cifras.push(entero.byte(i)) }
+    for i in 0..decimales { cifras.push(if i < resto.len() { resto.byte(i) } else { '0' }) }
+    if decimales < resto.len() && resto.byte(decimales) >= '5' {
+        let i = cifras.len()
+        while true {
+            if i == 0 {
+                let _ = try cifras.insert(0, '1')
+                break
+            }
+            i -= 1
+            if cifras[i] == '9' {
+                cifras[i] = '0'
+            } else {
+                cifras[i] += 1
+                break
+            }
+        }
+    }
+    let enteras = cifras.len() - decimales
+    let (miles, coma) = if h.idioma == "en" { (",", ".") } else { (".", ",") }
+    // En español no se separan los miles de cuatro cifras
+    let separa = enteras > (if h.idioma == "en" { 3 } else { 4 })
+    let r = ""
+    for i in 0..enteras {
+        if separa && i > 0 && (enteras - i) % 3 == 0 { r.push(miles) }
+        r.push_byte(cifras[i] & 127)
+    }
+    let fin = cifras.len()
+    while fin > enteras && cifras[fin - 1] == '0' { fin -= 1 }
+    if fin > enteras {
+        r.push(coma)
+        for i in enteras..fin { r.push_byte(cifras[i] & 127) }
+    }
+    r
+}
+
+/// Lo que ocupa algo, para una persona. Es `peso`.
+pub fn peso(b: f64, h: testarudo.idioma.Habla) -> str {
+    let (n, u): (f64, str) = if b >= 1.0e9 {
+        (b / 1.0e9, "GB")
+    } else if b >= 1.0e6 {
+        (b / 1.0e6, "MB")
+    } else {
+        (std.f64.max(b / 1000.0, if b != 0.0 { 1.0 } else { 0.0 }), "KB")
+    }
+    "${en_cifras(n, if n < 10.0 && u != "KB" { 1 } else { 0 }, h)} $u"
+}
+
+/// «3 de mayo», en el reloj de aquí.
+priv fn el_dia(iso: str, z: time.TimeZone, h: testarudo.idioma.Habla) -> str {
+    let largo = testarudo.hoja.dia_largo(h, z, iso)
+    let quita = if h.idioma == "en" { " " } else { " de " }
+    // Sin el año
+    let partes = largo.split(quita)
+    if partes.len() < 2 { return largo }
+    std.text.join(partes[0..partes.len() - 1].to_vec(), quita)
+}
+
+/// «las 10:30» si ha sido el mismo día que ahora; si no, «el 3 de mayo».
+priv fn desde(antes: str, ahora: str, z: time.TimeZone, h: testarudo.idioma.Habla) -> str {
+    let dia = el_dia(antes, z, h)
+    if dia != el_dia(ahora, z, h) { return h.di("el {0}", [dia]) }
+    let .Some(m) = testarudo.js.lee_fecha(z, antes) else { return h.di("el {0}", [dia]) }
+    let p = testarudo.js.partes_de(z, m)
+    let hora: str = if h.idioma == "en" { testarudo.js.con_ceros(p.hora, 2) } else { "${p.hora}" }
+    h.di("las {0}", ["$hora:${testarudo.js.con_ceros(p.minuto, 2)}"])
+}
+
+/// La página en la que está, dicha para una persona.
+priv fn sola(p: str, h: testarudo.idioma.Habla) -> str { if p == "/" { h.dice("la portada") } else { p.clone() } }
+
+priv fn en_que(l: Vec<str>, n: u64, h: testarudo.idioma.Habla) -> str {
+    let tres = std.text.join([sola(x, h) for x in l[0..std.num.min(l.len(), 3)]], ", ")
+    if n > 2 && l.len() >= n { return h.dice("En todas las páginas") }
+    if l.len() > 3 { h.di("En {0} y {1} más", [tres, "${l.len() - 3}"]) } else { h.di("En {0}", [tres]) }
+}
+
+/// Lo que se ve de un sitio.
+priv fn mide(s: Sitio, h: testarudo.idioma.Habla) -> str {
+    if testarudo.datos.cierto(s.x, "pesa") {
+        return h.di("{0}: pesa {1} y tiene {2} px de ancho, pero se ve a {3}", [
+            (s.dice.clone() ?? ""), peso(testarudo.datos.numero_de(s.x, "pesa") ?? 0.0, h),
+            testarudo.datos.escrito_de(s.x, "mide"), testarudo.datos.escrito_de(s.x, "seVe"),
+        ])
+    }
+    let t = std.text.join([x.clone() for x in [(s.quien.clone() ?? ""), (s.dice.clone() ?? "")] if !x.is_empty()], ": ")
+    for articulo in ["el ", "la ", "un ", "una ", "the ", "a ", "an "] {
+        if t.starts_with(articulo) { return "${testarudo.js.mayusculas(t[..1].clone())}${t[1..]}" }
+    }
+    t
+}
+
+priv fn un_aviso(a: Aviso, n: u64, h: testarudo.idioma.Habla) -> str {
+    let s = "<article class=\"aviso${if a.fotos.is_empty() { " sola" } else { "" }}\" id=\"${a.tipo}\"><div><h3>${esc(a.que)}"
+    if a.nuevo { s.push(" <span class=\"estado duda\">${h.dice("Nuevo")}</span>") }
+    s.push("</h3><p>${esc(a.importa)}</p><p><b>${h.dice("Cómo se arregla.")}</b> ${esc(a.arreglo)}</p>")
+    if testarudo.listas.esta(["sinjs", "cerrada", "falso"], a.tipo) { s.push("<p><a href=\"#ias\">${h.dice("Cómo la ven las IA")}</a></p>") }
+    s.push("\n<ul class=\"lineas\">")
+    for x in a.sitios[0..std.num.min(a.sitios.len(), 8)] {
+        let m = mide(x, h)
+        let que = if m.is_empty() {
+            en_que(x.paginas, n, h)
+        } else if x.selectores.len() > 1 && x.quien is .Some(q) && !q.is_empty() && (x.dice ?? "").is_empty() {
+            h.di("{0}, {1} veces", [m.clone(), "${x.selectores.len()}"])
+        } else {
+            m.clone()
+        }
+        s.push("<li><span>${esc(que)}")
+        if x.nuevo && !a.nuevo { s.push(" <b>(${h.dice("nuevo")})</b>") }
+        s.push("</span>")
+        if !m.is_empty() { s.push("<small>${esc(en_que(x.paginas, n, h))}</small>") }
+        s.push("</li>")
+    }
+    if a.sitios.len() > 8 { s.push("<li><span>${h.di("Y {0} más: están en la lista de abajo", ["${a.sitios.len() - 8}"])}</span></li>") }
+    s.push("</ul></div>\n")
+    if !a.fotos.is_empty() {
+        s.push("<div class=\"aqui\">")
+        for x in a.fotos {
+            let f = testarudo.datos.copia_de(x, "foto")
+            let donde = sola(txt(x, "pagina"), h)
+            let q = txt(x, "quien")
+            let alt = if q.is_empty() { h.di("Dónde está, rodeado en rojo, en {0}", [donde]) } else { h.di("Dónde está, rodeado en rojo: {0}, en {1}", [q, donde]) }
+            s.push("<img src=\"${txt(f, "archivo")}\" width=\"${testarudo.datos.escrito_de(f, "ancho")}\" height=\"${testarudo.datos.escrito_de(f, "alto")}\" alt=\"${esc(alt)}\" loading=\"lazy\">")
+        }
+        s.push("</div>")
+    }
+    s.push("</article>")
+    s
+}
+
+/// Un apartado de la lista para la IA.
+priv fn para_la_ia(a: Aviso, i: u64, n: u64, h: testarudo.idioma.Habla) -> str {
+    let s = "${i + 1}. ${a.que}${if a.grave { " (${h.dice("está roto")})" } else { "" }}\n"
+    let l: Vec<str> = []
+    for x in a.todos[0..std.num.min(a.todos.len(), 25)] {
+        let linea = "   - ${std.text.join([y.clone() for y in [en_que(x.paginas, n, h), mide(x, h)] if !y.is_empty()], ". ")}"
+        let sel = txt(x.x, "sel")
+        let html = txt(x.x, "html")
+        if !sel.is_empty() { linea.push(". ${h.di("Selector: {0}", [sel])}") }
+        if !html.is_empty() { linea.push(". ${h.di("Código: {0}", [html])}") }
+        l.push(linea)
+    }
+    s.push(std.text.join(l, "\n"))
+    if a.todos.len() > 25 { s.push("\n   - ${h.di("y {0} más como estos", ["${a.todos.len() - 25}"])}") }
+    s.push("\n   ${h.di("Cómo: {0}", [a.arreglo.clone()])}")
+    s
+}
+
+priv fn cuantos_hay(avisos: Vec<Aviso>, t: str) -> u64 {
+    for a in avisos { if a.tipo == t { return a.todos.len() } }
+    0
+}
+
+priv fn todas_o(l: Vec<str>, cuantas: u64, h: testarudo.idioma.Habla) -> str {
+    if l.len() == cuantas { h.dice("Todas") } else if l.is_empty() { h.dice("Ninguna") } else { lista_de_varios(l, h) }
+}
+
+/// Lo que encuentra en la web una IA.
+priv fn como_la_ven(p: std.json.Value, avisos: Vec<Aviso>, foto: str, h: testarudo.idioma.Habla) -> str {
+    let entra = testarudo.datos.lista_de(p, "entra")
+    let contestan = [txt(x, "ia") for x in entra if testarudo.datos.cierto(x, "contesta")]
+    let dejan = [txt(x, "ia") for x in entra if testarudo.datos.cierto(x, "aprende")]
+    let sin_nombre = cuantos_hay(avisos, "nombre")
+    let falsos = cuantos_hay(avisos, "falso")
+    let lee = testarudo.datos.copia_de(p, "lee")
+    let de = num(lee, "de")
+    let van = num(lee, "lee")
+    let leen = ""
+    if de == 0 {
+        leen = h.dice("La portada no tiene nada escrito.")
+    } else if van.to_f64() >= de.to_f64() * 0.95 {
+        leen = h.dice("La portada entera, igual que tú.")
+    } else {
+        leen = if testarudo.datos.cierto(lee, "casiNada") {
+            h.di("Casi nada: {0} de las {1} palabras distintas de la portada.", ["$van", "$de"])
+        } else {
+            h.di("{0} de las {1} palabras distintas de la portada.", ["$van", "$de"])
+        }
+        let faltan = testarudo.datos.textos_de(testarudo.datos.copia_de(lee, "faltan"))
+        if !faltan.is_empty() {
+            leen.push(" ${h.di("No les llega, por ejemplo: {0}.", [std.text.join([h.di("«{0}»", [esc(x)]) for x in faltan], ", ")])}")
+        }
+    }
+    let s = "<section class=\"ias\" id=\"ias\"><h2>${h.dice("Cómo la ven las IA")}</h2><p>${h.dice("Mucha gente ya no busca: le pregunta a ChatGPT, a Claude o a Gemini. Esto es lo que encuentran aquí.")}</p>\n"
+    if !foto.is_empty() {
+        s.push("<div class=\"par\"><figure><figcaption>${h.dice("Lo que ves tú")}</figcaption><img src=\"pc.jpg\" alt=\"${h.dice("La portada, como se ve en el navegador")}\" width=\"1280\" height=\"800\"></figure><figure><figcaption>${h.dice("Lo que les llega a ellas")}</figcaption><img src=\"$foto\" alt=\"${h.dice("La misma portada sin encender sus programas")}\" width=\"1280\" height=\"800\"></figure></div>")
+    }
+    s.push("\n<ul class=\"lineas\"><li><span>${h.dice("Lo que leen")}</span><span>$leen</span></li>\n")
+    s.push("<li><span>${h.dice("Quién la puede leer para contestar")}</span><span>${todas_o(contestan, entra.len(), h)}.</span></li>\n")
+    s.push("<li><span>${h.dice("Quién se la puede quedar para aprender")}</span><span>${if dejan.is_empty() { h.dice("Nadie") } else { lista_de_varios(dejan, h) }}.</span></li>\n")
+    let pulsar = if sin_nombre > 0 || falsos > 0 {
+        let a = if sin_nombre > 0 { cuantos(sin_nombre, h.dice("cosa sin nombre"), h.dice("cosas sin nombre")) } else { "" }
+        let b = if falsos > 0 { cuantos(falsos, h.dice("botón que solo va con el ratón"), h.dice("botones que solo van con el ratón")) } else { "" }
+        h.di("Hay {0}: ahí se pierden.", [yy([a, b], h)])
+    } else {
+        h.dice("Todo tiene su nombre, así que saben para qué sirve cada cosa.")
+    }
+    s.push("<li><span>${h.dice("Lo que pueden pulsar")}</span><span>$pulsar</span></li>\n")
+    let herramientas = testarudo.datos.lista_de(p, "herramientas")
+    let ofrece = if herramientas.is_empty() {
+        h.dice("Nada en especial. Tienen que apañarse con la página, como una persona.")
+    } else {
+        std.text.join([
+            "<b>${esc(txt(x, "nombre"))}</b>${if txt(x, "que").is_empty() { "" } else { ": ${esc(txt(x, "que"))}" }}" for x in herramientas
+        ], "<br>")
+    }
+    s.push("<li><span>${h.dice("Lo que les ofreces hacer")}</span><span>$ofrece</span></li></ul>\n")
+    let formularios = testarudo.datos.lista_de(p, "formularios")
+    let ya = false
+    for x in herramientas { ya = ya || testarudo.datos.cierto(x, "formulario") }
+    if !formularios.is_empty() && !ya {
+        s.push("<details><summary>${if formularios.len() == 1 { h.dice("Que una IA sepa rellenar tu formulario") } else { h.dice("Que una IA sepa rellenar tus formularios") }}</summary><p>${h.dice("Es algo de este año y se llama WebMCP: ya lo entienden ChatGPT en el ordenador y Opera, y Chrome y Edge lo están probando. Se cambia la etiqueta <code>&lt;form</code> por esta, dejando lo demás como está. La IA lo rellena y se para: quien lo envía es la persona.")}</p>")
+        for f in formularios {
+            let faltan = testarudo.datos.lista_de(f, "faltan")
+            let cuales = std.text.join([
+                "${esc(if txt(c, "nombre").is_empty() { txt(c, "sel") } else { txt(c, "nombre") })}, <code>${esc(txt(c, "codigo"))}</code>" for c in faltan
+            ], "; ")
+            s.push("<h3>${esc(txt(f, "que"))} <small>${h.di("en {0}", [esc(sola(txt(f, "pagina"), h))])}</small></h3>${copiable(txt(f, "codigo"), h)}")
+            if faltan.len() == 1 {
+                s.push("<p>${h.di("A esta casilla le falta el name, y sin él la IA no la puede rellenar: {0}.", [cuales])}</p>")
+            } else if faltan.len() > 1 {
+                s.push("<p>${h.di("A estas casillas les falta el name, y sin él la IA no las puede rellenar: {0}.", [cuales])}</p>")
+            }
+        }
+        s.push("</details>")
+    }
+    s.push("\n<details><summary>${h.dice("Un robots.txt para salir en las respuestas sin que aprendan de tu web")}</summary><p>${h.dice("Se guarda como <code>robots.txt</code> al lado de la portada. Si ya tienes uno, añádele esto. Las IA serias lo respetan, pero es una petición, no un candado. Gemini usa el mismo permiso para las dos cosas: con esto tampoco contesta.")}</p>${copiable(testarudo.paraia.robots_bueno(h), h)}</details></section>")
+    s
+}
+
+priv fn copiable(t: str, h: testarudo.idioma.Habla) -> str {
+    "<div class=\"orden\"><pre tabindex=\"0\">${esc(t)}</pre><button type=\"button\" class=\"juntos\">${h.dice("Copiar")}</button></div>"
+}
+
+priv fn pagina_entera(titulo: str, cuerpo: str, clase: str, h: testarudo.idioma.Habla) -> str {
+    let s = "<!DOCTYPE html>\n<html lang=\"${h.idioma}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><title>$titulo</title>\n<style>\n"
+    s.push(std.text.join([x.clone() for x in testarudo.mefio.piezas.ESTILO], "\n"))
+    s.push("</style></head><body${if clase.is_empty() { "" } else { " class=\"$clase\"" }}>\n")
+    let carnero = std.text.join([x.clone() for x in testarudo.mefio.piezas.CARNERO], "")
+    s.push("<header><div>$carnero")
+    s.push(cuerpo["<header><div>".len()..].clone())
+    s.push("</body></html>")
+    s
+}
+
+/// Pinta lo que hay en `j`. `z` es el reloj con el que se dicen los días.
+pub fn pinta(j: std.json.Value, h: testarudo.idioma.Habla, z: time.TimeZone) -> Pintado {
+    let nombre = txt(j, "nombre")
+    let donde = txt(j, "donde")
+    let paginas = testarudo.datos.lista_de(j, "paginas")
+    let n = paginas.len()
+    let salen = testarudo.datos.lista_de(j, "salen")
+    let acaba = txt(j, "acaba")
+    let avisos = los_avisos(salen, h)
+    let mal = [i for i in 0..avisos.len() if avisos[i].grave]
+    let mira = [i for i in 0..avisos.len() if !avisos[i].grave]
+    let titulo = if mal.is_empty() {
+        h.dice("No he encontrado nada roto")
+    } else {
+        h.di("Hay {0}", [cuantos(mal.len(), h.dice("cosa rota"), h.dice("cosas rotas"))])
+    }
+    let nuevas: u64 = 0
+    for a in avisos { for x in a.sitios { if x.nuevo { nuevas += 1 } } }
+    let antes = testarudo.datos.copia_de(j, "antes")
+    let hay_antes = testarudo.datos.cierto(j, "antes")
+    let clases = testarudo.juzga.clases()
+    let de_antes = testarudo.datos.lista_de(antes, "arreglado")
+    // En el orden en que salen por primera vez, y sin lo que ya no se sabe qué es
+    let tipos: Vec<str> = []
+    for x in de_antes {
+        let t = txt(x, "tipo")
+        if !tipos.contains(t) && clases.find_index({ c => c.id == t }) is .Some(_) { tipos.push(t) }
+    }
+    let arregladas: u64 = 0
+    for x in de_antes { if tipos.contains(txt(x, "tipo")) { arregladas += 1 } }
+    let datos = testarudo.ficha.Ficha.de(j)
+    datos.pon("titulo", testarudo.js.de_texto(titulo))
+    datos.pon("rotas", std.json.Value.from_i64(mal.len().to_i64()))
+    datos.pon("avisos", testarudo.js.de_lista([en_datos(a) for a in avisos]))
+
+    let orden: Vec<u64> = []
+    for i in mal { orden.push(i) }
+    for i in mira { orden.push(i) }
+    let mi_web: str = if donde.is_empty() { h.dice("esta web") } else { h.di("mi web, {0}", [donde.clone()]) }
+    let lista = h.di("Arregla esto en {0}. Lo ha encontrado un programa que la ha abierto en un navegador de verdad, en un PC (1280 px de ancho) y en un móvil (390 px).\nVe de uno en uno, busca la causa antes de cambiar nada, no toques lo que no esté en la lista y al acabar dime qué has cambiado y dónde.", [mi_web])
+    lista.push("\n\n${std.text.join([para_la_ia(avisos[orden[k]], k, n, h) for k in 0..orden.len()], "\n\n")}\n")
+
+    let sin_mirar: Vec<str> = []
+    if !testarudo.datos.cierto(j, "conAxe") { sin_mirar.push(h.dice("si la puede usar quien no ve o ve poco, porque falta una librería: escribe npm install en la carpeta de Testarudo")) }
+    if !testarudo.datos.cierto(j, "pulsados") { sin_mirar.push(h.dice("qué hace cada botón")) }
+    if testarudo.datos.cierto(j, "clave") { sin_mirar.push(h.dice("lo que hay detrás de un usuario y una contraseña")) }
+    if testarudo.datos.cierto(j, "sinRed") { sin_mirar.push(h.dice("los enlaces a otras webs, porque no hay Internet")) }
+    let formularios = num(j, "formularios")
+    sin_mirar.push(if formularios > 0 { h.dice("lo que hace tu servidor con lo que recibe") } else { h.dice("lo que pasa al enviar un formulario") })
+    sin_mirar.push(h.dice("si lo que cuenta es verdad"))
+
+    let suya: str = if donde.is_empty() { esc(nombre) } else { "<a href=\"${esc(donde)}\">${esc(nombre)}</a>" }
+    let que_he: Vec<str> = [if n == 1 { h.di("He abierto la portada de {0} en un PC y en un móvil", [suya]) } else { h.di("He abierto {0} páginas de {1} en un PC y en un móvil", ["$n", suya]) }]
+    if testarudo.datos.cierto(j, "pulsados") { que_he.push(h.dice("he pulsado cada botón de la portada")) }
+    if formularios > 0 { que_he.push(h.di("he rellenado {0}", [cuantos(formularios, h.dice("formulario"), h.dice("formularios"))])) }
+    let hecho = std.text.join(que_he, ", ")
+    let mejorar = ""
+    if !mira.is_empty() {
+        let cosas = cuantos(mira.len(), h.dice("cosa que se puede"), h.dice("cosas que se pueden"))
+        mejorar = if mal.is_empty() { h.di("Hay {0} mejorar.", [cosas]) } else { h.di("Además, hay {0} mejorar.", [cosas]) }
+    }
+    let hace: str = if hay_antes { desde(txt(antes, "cuando"), acaba, z, h) } else { "" }
+    let cambios = ""
+    if hay_antes {
+        if arregladas > 0 || nuevas > 0 {
+            let a = if arregladas > 0 { cuantos(arregladas, h.dice("cosa arreglada"), h.dice("cosas arregladas")) } else { "" }
+            let b = if nuevas > 0 { cuantos(nuevas, h.dice("cosa nueva"), h.dice("cosas nuevas")) } else { "" }
+            cambios = h.di("Desde {0}: {1}.", [hace.clone(), yy([a, b], h)])
+        } else {
+            let a_las: str = if hace.starts_with("las ") { "a las ${hace[4..]}" } else { hace.clone() }
+            cambios = h.di("Todo sigue igual que {0}.", [a_las])
+        }
+    }
+    let no_llegan = testarudo.datos.textos_de(testarudo.datos.copia_de(j, "noLlegan"))
+    let perdidos = ""
+    if no_llegan.len() > 1 {
+        perdidos = h.di("Ojo: no ha llegado {0} ni {1}, que la web pide a otro sitio. Puede ser la conexión, y lo que salga mal puede ser por eso.", [
+            esc(no_llegan[0]), cuantos(no_llegan.len() - 1, h.dice("archivo más"), h.dice("archivos más")),
+        ])
+    } else if no_llegan.len() == 1 {
+        perdidos = h.di("Ojo: no ha llegado {0}, que la web pide a otro sitio. Puede ser la conexión, y lo que salga mal puede ser por eso.", [esc(no_llegan[0])])
+    }
+
+    let enlaces = num(j, "enlaces")
+    let segundos = num(j, "segundos")
+    let tarda = if segundos < 90 { cuantos(segundos, h.dice("segundo"), h.dice("segundos")) } else { h.di("{0} minutos", ["${(segundos + 30) / 60}"]) }
+    let frases: Vec<str> = [
+        h.di("{0} y he comprobado {1}.", [hecho, cuantos(enlaces, h.dice("enlace"), h.dice("enlaces"))]),
+        h.di("Ha tardado {0}.", [tarda]),
+    ]
+    if !mejorar.is_empty() { frases.push(mejorar) }
+    let s = "<header><div><h1>$titulo</h1><p>${std.text.join(frases, " ")}</p>"
+    if hay_antes { s.push("<p>$cambios</p>") }
+    if !perdidos.is_empty() { s.push("<p>$perdidos</p>") }
+    s.push("\n")
+    if !avisos.is_empty() {
+        s.push("<div class=\"indices\">")
+        for (que, l) in [(h.dice("Está roto"), mal.clone()), (h.dice("Se puede mejorar"), mira.clone())] {
+            if l.is_empty() { continue }
+            s.push("<div><h2>$que</h2><ol class=\"indice\">")
+            for i in l { s.push("<li><a href=\"#${avisos[i].tipo}\"><span>${avisos[i].sitios.len()}</span><span>${esc(avisos[i].que)}</span></a></li>") }
+            s.push("</ol></div>")
+        }
+        s.push("</div>")
+    }
+    s.push("</div></header>\n<main><div class=\"vistas\"><img src=\"pc.jpg\" alt=\"${h.dice("Cómo se ve en un PC")}\" width=\"1280\" height=\"800\"><img src=\"movil.jpg\" alt=\"${h.dice("Cómo se ve en un móvil")}\" width=\"390\" height=\"844\"></div>\n")
+    if !mal.is_empty() { s.push("<section><h2>${h.dice("Está roto")}</h2>${std.text.join([un_aviso(avisos[i], n, h) for i in mal], "")}</section>") }
+    if !mira.is_empty() { s.push("<section><h2>${h.dice("Se puede mejorar")}</h2>${std.text.join([un_aviso(avisos[i], n, h) for i in mira], "")}</section>") }
+    s.push("\n")
+    if testarudo.datos.cierto(j, "paraIa") {
+        let foto = ""
+        for x in salen {
+            if foto.is_empty() && txt(x, "tipo") == "sinjs" && testarudo.datos.cierto(x, "foto") { foto = txt(testarudo.datos.copia_de(x, "foto"), "archivo") }
+        }
+        s.push(como_la_ven(testarudo.datos.copia_de(j, "paraIa"), avisos, foto, h))
+    }
+    s.push("\n")
+    if !avisos.is_empty() {
+        s.push("<section class=\"tuia\"><h2>${h.dice("Para que lo arregle tu IA")}</h2><p>${h.dice("Si la web te la ha hecho una IA, copia esto y pégaselo. Lleva cada fallo con su sitio exacto.")}</p><div class=\"orden\"><pre tabindex=\"0\">${esc(lista)}</pre><button type=\"button\" class=\"juntos\">${h.dice("Copiar la lista")}</button></div></section>")
+    }
+    s.push("\n")
+    if arregladas > 0 {
+        s.push("<section><h2>${h.di("Arreglado desde {0}", [hace])}</h2><ul class=\"lineas\">")
+        for t in tipos {
+            let l = [x.clone() for x in de_antes if txt(x, "tipo") == t]
+            let que: str = match clases.find_index({ c => c.id == t }) {
+                .Some(i) => h.dice(clases[i].nombre),
+                .None => "",
+            }
+            let lineas: Vec<str> = []
+            for x in l[0..std.num.min(l.len(), 5)] {
+                let y = Sitio { x: x.clone(), quien: testarudo.datos.texto_de(x, "quien"), dice: testarudo.datos.texto_de(x, "dice") }
+                let m = mide(y, h)
+                lineas.push(esc(if m.is_empty() { en_que([txt(x, "pagina")], n, h) } else { m }))
+            }
+            let mas: str = if l.len() > 5 { "<br>${h.di("y {0} más", ["${l.len() - 5}"])}" } else { "" }
+            s.push("<li><span>${esc(que)}</span><span>${std.text.join(lineas, "<br>")}$mas</span></li>")
+        }
+        s.push("</ul></section>")
+    }
+    s.push("\n<section><h2>${h.dice("Lo que he mirado")}</h2><ul class=\"lineas\">")
+    for p in paginas {
+        let t = txt(p, "titulo")
+        s.push("<li><span>${esc(if t.is_empty() { h.dice("Sin nombre") } else { t })}</span><span><code>${esc(txt(p, "url"))}</code></span></li>")
+    }
+    let no = if sin_mirar.len() > 1 {
+        h.di("No he mirado {0} ni {1}.", [std.text.join(sin_mirar[0..sin_mirar.len() - 1].to_vec(), "; "), sin_mirar[sin_mirar.len() - 1].clone()])
+    } else {
+        h.di("No he mirado {0}.", [sin_mirar[0].clone()])
+    }
+    let nada: str = if testarudo.datos.cierto(j, "copia") { "" } else { " ${h.dice("No he enviado ni he cambiado nada en la web.")}" }
+    s.push("</ul><p>$no$nada</p></section></main>\n")
+    s.push("<footer>${h.di("Hecho sin IA el {0}. Cada aviso se ha comprobado abriendo la web; si alguno es a propósito, no le hagas caso.", [el_dia(acaba, z, h)])}</footer>")
+    let copia = std.text.join(testarudo.vistazo.piezas.COPIA.split("{0}"), h.dice("Copiado"))
+    s.push(copia)
+    let html = pagina_entera(h.di("{0}: un vistazo", [esc(nombre)]), s, if mal.is_empty() { "bien" } else { "" }, h)
+    Pintado {
+        pagina: html,
+        lista: if avisos.is_empty() { .None } else { .Some(lista) },
+        datos: datos.valor(), titulo, rotas: mal.len(), tipos: [a.tipo.clone() for a in avisos], nuevas, arregladas,
+    }
+}
+
+/// Un aviso como va en `vistazo.json`, que es lo que leen otros programas.
+priv fn en_datos(a: Aviso) -> std.json.Value {
+    let sitios: Vec<std.json.Value> = []
+    for s in a.todos {
+        let o = testarudo.ficha.Ficha {}
+        o.pon("pagina", testarudo.datos.copia_de(s.x, "pagina"))
+        if s.quien is .Some(q) { o.pon("quien", testarudo.js.de_texto(q)) }
+        if s.dice is .Some(q) { o.pon("dice", testarudo.js.de_texto(q)) }
+        if testarudo.datos.texto_de(s.x, "sel") is .Some(q) { o.pon("selector", testarudo.js.de_texto(q)) }
+        if testarudo.datos.texto_de(s.x, "html") is .Some(q) { o.pon("html", testarudo.js.de_texto(q)) }
+        if !a.fotos.is_empty() && testarudo.datos.cierto(s.x, "foto") {
+            o.pon("foto", testarudo.js.de_texto(txt(testarudo.datos.copia_de(s.x, "foto"), "archivo")))
+        }
+        if s.nuevo { o.pon("nuevo", .Bool(true)) }
+        sitios.push(o.valor())
+    }
+    let o = testarudo.ficha.Ficha {}
+    o.pon("tipo", testarudo.js.de_texto(a.tipo))
+    o.pon("roto", .Bool(a.grave))
+    o.pon("que", testarudo.js.de_texto(a.que))
+    o.pon("porque", testarudo.js.de_texto(a.importa))
+    o.pon("arreglo", testarudo.js.de_texto(a.arreglo))
+    o.pon("sitios", testarudo.js.de_lista(move sitios))
+    o.valor()
+}

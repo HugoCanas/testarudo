@@ -1,0 +1,87 @@
+/// Qué ha cambiado desde la otra vez: lo que es nuevo y lo que ya no sale. Es `compara`. Las cosas son como las
+/// guarda `vistazo.json`.
+namespace testarudo.vistazo
+
+const AL_PULSAR: [str; 3] = ["nada", "pulsar", "tapado"]
+const DE_AXE: [str; 8] = ["contraste", "oscuro", "dedo", "alt", "nombre", "accesible", "zoom", "lengua"]
+
+/// Lo que se ha mirado esta vez: para comparar solo lo que se miró las dos.
+pub struct Miradas {
+    pub paginas: Vec<str> = []
+    pub pulsados: bool = false
+    pub con_axe: bool = false
+}
+
+/// Para saber si algo ya salía. Las cifras no cuentan: «sobran 12 px» y «sobran 14 px» son lo mismo. Lo que dice
+/// axe-core lo dice él, en su idioma: ahí vale el nombre de su regla.
+priv fn que_es(x: std.json.Value, sin_regla: bool, cifras: testarudo.js.Regla, seguidas: testarudo.js.Regla) -> str {
+    let tipo = testarudo.datos.texto_de(x, "tipo") ?? ""
+    let quien = testarudo.datos.texto_de(x, "quien") ?? ""
+    let dice = testarudo.datos.texto_de(x, "dice") ?? ""
+    let regla = testarudo.datos.texto_de(x, "regla") ?? ""
+    let cual: str = if tipo == "foco" {
+        ""
+    } else if tipo == "accesible" {
+        if sin_regla { "" } else { regla }
+    } else {
+        seguidas.cambia_todo(cifras.cambia_todo(dice, "#"), "#")
+    }
+    let de: str = if tipo == "foco" { "" } else { quien }
+    "$tipo|$de|$cual|${testarudo.datos.texto_de(x, "pagina") ?? ""}"
+}
+
+/// Si esa clase de fallo se ha mirado las dos veces.
+priv fn igual(tipo: str, antes: std.json.Value, ahora: Miradas) -> bool {
+    testarudo.datos.textos_de(testarudo.datos.copia_de(antes, "tipos")).contains(tipo)
+        && (!testarudo.listas.esta(AL_PULSAR, tipo) || (testarudo.datos.cierto(antes, "pulsados") && ahora.pulsados))
+        && (!testarudo.listas.esta(DE_AXE, tipo) || (testarudo.datos.cierto(antes, "conAxe") && ahora.con_axe))
+}
+
+/// Marca lo nuevo en `salen` y devuelve `{ cuando, arreglado }`.
+pub fn compara(antes: std.json.Value, mut salen: Vec<testarudo.ficha.Ficha>, ahora: Miradas, idioma: str) -> std.json.Value {
+    let cifras = testarudo.js.regla(r"\d+", "")
+    let seguidas = testarudo.js.regla(r"#([.,]#)+", "")
+    let de_antes = testarudo.datos.lista_de(antes, "salen")
+    // Lo guardado hace tiempo no decía la regla
+    let sin_regla = false
+    for x in de_antes {
+        if testarudo.datos.texto_de(x, "tipo") == .Some("accesible") && !testarudo.datos.cierto(x, "regla") { sin_regla = true }
+    }
+    let ya = [que_es(x, sin_regla, cifras, seguidas) for x in de_antes]
+    let son = [que_es(x.valor(), sin_regla, cifras, seguidas) for x in salen]
+    let estaban = [testarudo.datos.texto_de(x, "pagina") ?? "" for x in testarudo.datos.lista_de(antes, "paginas")]
+    for k in 0..salen.len() {
+        let tipo = salen[k].texto("tipo")
+        let pagina = salen[k].texto("pagina")
+        if igual(tipo, antes, ahora) && estaban.contains(pagina) && !ya.contains(son[k]) { salen[k].pon("nuevo", .Bool(true)) }
+    }
+    // En otro idioma se guardó cómo se dice en el de ahora
+    let su_idioma = testarudo.datos.texto_de(antes, "idioma") ?? ""
+    let claves: Vec<str> = []
+    let arreglado: Vec<std.json.Value> = []
+    for k in 0..de_antes.len() {
+        let x = de_antes[k].clone()
+        let tipo = testarudo.datos.texto_de(x, "tipo") ?? ""
+        let pagina = testarudo.datos.texto_de(x, "pagina") ?? ""
+        if !igual(tipo, antes, ahora) || !ahora.paginas.contains(pagina) || son.contains(ya[k]) { continue }
+        let de = x.clone()
+        if !su_idioma.is_empty() && su_idioma != idioma && testarudo.datos.cierto(x, "otro") { de = testarudo.datos.copia_de(x, "otro") }
+        let o = testarudo.ficha.Ficha {}
+        o.pon("tipo", testarudo.js.de_texto(tipo))
+        if testarudo.datos.texto_de(de, "quien") is .Some(q) { o.pon("quien", testarudo.js.de_texto(q)) }
+        if testarudo.datos.texto_de(de, "dice") is .Some(q) { o.pon("dice", testarudo.js.de_texto(q)) }
+        o.pon("pagina", testarudo.js.de_texto(pagina))
+        // Como un `Map`: lo repetido se queda en su primer sitio, con lo del último
+        match claves.find_index({ c => c == ya[k] }) {
+            .Some(i) => arreglado[i] = o.valor(),
+            .None => {
+                claves.push(ya[k].clone())
+                arreglado.push(o.valor())
+            },
+        }
+    }
+    let r = testarudo.ficha.Ficha {}
+    r.pon("cuando", testarudo.datos.copia_de(antes, "acaba"))
+    r.pon("arreglado", testarudo.js.de_lista(move arreglado))
+    r.valor()
+}

@@ -1,0 +1,95 @@
+/// `testarudo-blood mira URL`: la orden de vistazo.mjs, sin carpetas ni `--pulsa`.
+namespace testarudo.vistazo
+
+priv fn numero_de_paginas(a: str) -> u64 { std.num.parse_u64(a["--paginas=".len()..]) ?? 0 }
+
+/// La orden entera. Con `--exige` acaba con un 1 si hay algo roto.
+pub fn orden_mira(args: Vec<str>) -> u8 needs { Fuera } fails { testarudo.js.Fallo, std.sys.IoError } {
+    let idioma = testarudo.idioma.su_idioma(testarudo.idioma.pedido(args))
+    let h = testarudo.idioma.habla(idioma)
+    let que: str = match args.find_index({ a => !a.starts_with("--") }) {
+        .Some(k) => args[k].clone(),
+        .None => fail testarudo.js.Fallo { mensaje: h.dice("Escribe detrás la dirección de una web, o arrastra su carpeta encima de vistazo.bat.") },
+    }
+    if testarudo.datos.existe(que) {
+        fail testarudo.js.Fallo { mensaje: solo_direcciones(idioma) }
+    }
+    let .Some(donde) = testarudo.direcciones.direccion_de(que) else {
+        fail testarudo.js.Fallo { mensaje: h.di("No encuentro {0}. Pon la dirección de una web (mi-web.com) o la carpeta de un proyecto.", [que]) }
+    }
+    let json = args.contains("--json")
+    let tope = TOPE
+    for a in args {
+        if a.starts_with("--paginas=") && numero_de_paginas(a) > 0 { tope = numero_de_paginas(a) }
+    }
+    if args.contains("--pulsa") || testarudo.vistazo.de_casa_es(donde) { std.sys.Stdio.eprintln(no_pulsa(idioma)) }
+    let r = revisa(Pedido { donde, carpetas: carpeta_de_vistazos()?, idioma: idioma.clone(), tope, por_errores: json })?
+    if json {
+        std.sys.Stdio.write_out("${testarudo.datos.en_json_bonito(como_datos(r))}\n")?
+    } else {
+        let cambios = ""
+        if r.arregladas > 0 || r.nuevas > 0 {
+            let l: Vec<str> = []
+            if r.arregladas > 0 { l.push("${r.arregladas} ${if r.arregladas == 1 { h.dice("cosa arreglada") } else { h.dice("cosas arregladas") }}") }
+            if r.nuevas > 0 { l.push("${r.nuevas} ${if r.nuevas == 1 { h.dice("nueva") } else { h.dice("nuevas") }}") }
+            cambios = "\n${h.di("Desde la otra vez: {0}", [std.text.join(l, " ${h.dice("y")} ")])}"
+        }
+        std.sys.Stdio.write_out("\n${r.titulo}$cambios\n${r.pagina}\n")?
+    }
+    if std.sys.Env.var_non_empty("GITHUB_STEP_SUMMARY") is .Some(f) {
+        let ya = testarudo.datos.lee_texto(f) ?? ""
+        testarudo.datos.guarda_entero(f, "$ya${resumen(como_datos(r))}", 420)?
+    }
+    if args.contains("--exige") && r.rotas > 0 { 1 } else { 0 }
+}
+
+/// Como lo de mefio: en la carpeta que se diga en `TESTARUDO_CARPETA` o, si no, donde se está, y sin que Git la vea.
+priv fn carpeta_de_vistazos() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let suyo = std.sys.Env.var_non_empty("TESTARUDO_CARPETA") ?? "${std.sys.Env.var_non_empty("PWD") ?? "."}/testarudo"
+    if !testarudo.datos.existe(std.path.join(suyo, ".gitignore")) {
+        testarudo.datos.carpeta_privada(suyo)?
+        testarudo.datos.guarda_entero(std.path.join(suyo, ".gitignore"), "*\n", 420)?
+    }
+    std.path.join(suyo, "vistazos")
+}
+
+/// Lo mismo que enseña la página, en datos. Es `enDatos`.
+pub fn como_datos(r: Mirado) -> std.json.Value {
+    let o = testarudo.ficha.Ficha {}
+    for k in ["nombre", "donde", "titulo", "rotas", "avisos"] { o.pon(k, testarudo.datos.copia_de(r.datos, k)) }
+    if testarudo.datos.cierto(r.datos, "antes") { o.pon("arreglado", testarudo.datos.copia_de(testarudo.datos.copia_de(r.datos, "antes"), "arreglado")) }
+    for k in ["paginas", "segundos", "acaba"] { o.pon(k, testarudo.datos.copia_de(r.datos, k)) }
+    o.pon("pagina", testarudo.js.de_texto(r.pagina))
+    o.valor()
+}
+
+/// El resumen que sale en GitHub al acabar. Sin romper las arrobas, si en la web pone «@ana», GitHub avisaría a esa persona.
+fn resumen(d: std.json.Value) -> str {
+    let avisos: Vec<str> = []
+    for a in testarudo.datos.lista_de(d, "avisos") {
+        let sitios: Vec<str> = []
+        for x in testarudo.datos.lista_de(a, "sitios") {
+            if sitios.len() == 20 { break }
+            let pagina = testarudo.datos.escrito_de(x, "pagina")
+            let que = std.text.join([t.clone() for t in [testarudo.datos.escrito_de(x, "quien"), testarudo.datos.escrito_de(x, "dice")] if !t.is_empty()], ": ")
+            sitios.push("<li>${sin_avisar(if que.is_empty() { pagina.clone() } else { que })} <code>${sin_avisar(pagina)}</code></li>")
+        }
+        let roto = testarudo.datos.cierto(a, "roto")
+        avisos.push("<details${if roto { " open" } else { "" }}><summary><b>${if roto { "✘" } else { "•" }} ${sin_avisar(testarudo.datos.escrito_de(a, "que"))}</b></summary><p>${testarudo.datos.escrito_de(a, "porque")}</p><ul>${std.text.join(sitios, "")}</ul><p>${sin_avisar(testarudo.datos.escrito_de(a, "arreglo"))}</p></details>")
+    }
+    "## ${sin_avisar(testarudo.datos.escrito_de(d, "nombre"))}: ${testarudo.datos.escrito_de(d, "titulo")}\n\n${std.text.join(avisos, "\n")}\n\n"
+}
+
+priv fn sin_avisar(t: str) -> str { testarudo.datos.seguro(t).replace("@", "@&#8203;") }
+
+// Estas frases son solo de este programa: por eso no están en en.mjs
+
+priv fn solo_direcciones(idioma: str) -> str {
+    if idioma == "en" { return "Here I only look at web addresses. For a folder: node vistazo.mjs FOLDER" }
+    "Aquí solo miro direcciones de webs. Para una carpeta: node vistazo.mjs CARPETA"
+}
+
+priv fn no_pulsa(idioma: str) -> str {
+    if idioma == "en" { return "This copy doesn't press the buttons. For that: node vistazo.mjs URL --pulsa" }
+    "Esta copia no pulsa los botones. Para eso: node vistazo.mjs URL --pulsa"
+}

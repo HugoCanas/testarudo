@@ -39,6 +39,15 @@ pub service Navegador {
     fn en_marcos(p: u64, codigo: str) -> Vec<std.json.Value> fails { testarudo.js.Fallo }
     /// Lo que se ve, en JPEG.
     fn foto_jpg(p: u64) -> Vec<u8> fails { testarudo.js.Fallo }
+    /// Una orden de CDP cualquiera a esa pestaña, y lo que contesta, esperando `tope_ms` como mucho. Para lo que lo
+    /// de arriba no sabe hacer.
+    fn ordena(p: u64, metodo: str, datos: std.json.Value, tope_ms: u64) -> std.json.Value fails { testarudo.js.Fallo }
+    /// Lo que el navegador ha contado de esa pestaña desde la otra vez, tal cual llega. La primera vez solo empieza a
+    /// apuntarlo. Vistazo necesita los errores, las peticiones y las respuestas, que `Registro` no guarda.
+    fn sucesos(p: u64) -> Vec<std.json.Value> fails { testarudo.js.Fallo }
+    /// `corta`: desde ahora no sale nada de la pestaña (lo que pida se para, y se ve en `sucesos`). `acepta`: a los
+    /// diálogos se dice que sí, para que un formulario llegue a enviarse.
+    fn modo(p: u64, corta: bool, acepta: bool) fails { testarudo.js.Fallo }
     /// Cierra el navegador y borra su carpeta. Se puede volver a `abre`.
     fn cierra()
 }
@@ -82,6 +91,15 @@ pub layer DeVerdad(opciones: Opciones): Navegador
     fn en_marcos(p: u64, codigo: str) -> Vec<std.json.Value> fails { testarudo.js.Fallo } {
         std.sync.Shared.with_mutex(caja, { mut e => try mira_marcos(mut e, p, codigo) })?
     }
+    fn ordena(p: u64, metodo: str, datos: std.json.Value, tope_ms: u64) -> std.json.Value fails { testarudo.js.Fallo } {
+        std.sync.Shared.with_mutex(caja, { mut e => try ordena_en(mut e, p, metodo, datos.clone(), tope_ms) })?
+    }
+    fn sucesos(p: u64) -> Vec<std.json.Value> fails { testarudo.js.Fallo } {
+        std.sync.Shared.with_mutex(caja, { mut e => try lo_contado(mut e, p) })?
+    }
+    fn modo(p: u64, corta: bool, acepta: bool) fails { testarudo.js.Fallo } {
+        std.sync.Shared.with_mutex(caja, { mut e => try pon_modo(mut e, p, corta, acepta) })?
+    }
     fn url(p: u64) -> str fails { testarudo.js.Fallo } {
         std.sync.Shared.with_mutex(caja, { mut e => try mira_texto(mut e, p, "location.href") })?
     }
@@ -114,6 +132,11 @@ struct Pestana {
     vuelo: Vec<str> = [],
     marcos: Vec<str> = [],
     como_es: Como = Como {},
+    /// Lo de `sucesos` y `modo`.
+    graba: bool = false,
+    contado: Vec<std.json.Value> = [],
+    corta: bool = false,
+    acepta: bool = false,
 }
 
 struct Estado {
@@ -325,11 +348,14 @@ priv fn atiende(mut e: Estado, m: std.json.Value)
     if metodo == "Target.targetCreated" {
         let t = testarudo.datos.copia_de(datos, "targetInfo")
         if testarudo.datos.texto_de(t, "type") == .Some("page") && testarudo.datos.cierto(t, "openerId") {
+            let quien = testarudo.datos.texto_de(t, "openerId") ?? ""
+            for p in mut e.pestanas { if p.graba && p.objetivo == quien { p.contado.push(m.clone()) } }
             let _ = manda(mut e, "", "Target.closeTarget", objeto([("targetId", texto(testarudo.datos.texto_de(t, "targetId") ?? ""))]))?
         }
         return
     }
     let .Some(i) = cual(e, sesion) else { return }
+    if e.pestanas[i].graba { e.pestanas[i].contado.push(m.clone()) }
     if e.pestanas[i].vigilada && vigila(mut e, i, sesion, metodo, datos)? { return }
     match metodo {
         "Fetch.requestPaused" => {
@@ -338,7 +364,7 @@ priv fn atiende(mut e: Estado, m: std.json.Value)
         },
         // Se contesta que no, salvo al salir de la página: ahí «no» sería no dejar irse
         "Page.javascriptDialogOpening" => {
-            let acepta = testarudo.datos.texto_de(datos, "type") == .Some("beforeunload")
+            let acepta = e.pestanas[i].acepta || testarudo.datos.texto_de(datos, "type") == .Some("beforeunload")
             let _ = manda(mut e, sesion, "Page.handleJavaScriptDialog", objeto([("accept", si(acepta))]))?
         },
         "Page.lifecycleEvent" => {
@@ -566,6 +592,33 @@ priv fn haz_foto(mut e: Estado, p: u64, formato: str) -> Vec<u8>
     std.enc.base64_decode_vec(testarudo.datos.texto_de(r, "data") ?? "", .Standard) catch {
         std.Malformed { .. } => fail fallo("La foto ha llegado estropeada"),
     }
+}
+
+priv fn ordena_en(mut e: Estado, p: u64, metodo: str, move datos: std.json.Value, tope_ms: u64) -> std.json.Value
+    needs { Mundo } fails { testarudo.js.Fallo } {
+    let sesion = e.pestanas[la(e, p)?].sesion.clone()
+    let id = manda(mut e, sesion, metodo, move datos)?
+    let .Some(m) = respuesta(mut e, id, dentro_de(tope_ms))? else { fail fallo("El navegador no contesta a tiempo ($metodo)") }
+    if testarudo.datos.campo(m, "error") is .Some(x) {
+        fail fallo("El navegador no ha podido ($metodo): ${testarudo.datos.texto_de(x.clone(), "message") ?? ""}")
+    }
+    testarudo.datos.copia_de(m, "result")
+}
+
+priv fn lo_contado(mut e: Estado, p: u64) -> Vec<std.json.Value> needs { Mundo } fails { testarudo.js.Fallo } {
+    if !e.hijo.is_empty() { lee(mut e, ahora())? }
+    atiende_la_cola(mut e)?
+    let i = la(e, p)?
+    e.pestanas[i].graba = true
+    let r = e.pestanas[i].contado.clone()
+    e.pestanas[i].contado.clear()
+    r
+}
+
+priv fn pon_modo(mut e: Estado, p: u64, corta: bool, acepta: bool) fails { testarudo.js.Fallo } {
+    let i = la(e, p)?
+    e.pestanas[i].corta = corta
+    e.pestanas[i].acepta = acepta
 }
 
 priv fn quita_pestana(mut e: Estado, p: u64)

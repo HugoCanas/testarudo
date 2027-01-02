@@ -99,7 +99,9 @@ priv fn vigila(mut e: Estado, i: u64, sesion: str, metodo: str, datos: std.json.
         "Fetch.requestPaused" => {
             let h = nombre_en_la_red(pide_url) ?? ""
             let prohibida = !e.pestanas[i].casa && !h.is_empty() && testarudo.enganos.Casa.new().es_dentro(h)
-            if prohibida {
+            if e.pestanas[i].corta && !h.is_empty() {
+                let _ = manda(mut e, sesion, "Fetch.failRequest", objeto([("requestId", texto(id)), ("errorReason", texto("Aborted"))]))?
+            } else if prohibida {
                 una_vez(mut e.pestanas[i].apuntado.dentro, h)
                 let _ = manda(mut e, sesion, "Fetch.failRequest", objeto([("requestId", texto(id)), ("errorReason", texto("BlockedByClient"))]))?
             } else {
