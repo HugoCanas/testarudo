@@ -50,7 +50,7 @@ node servicio-mcp.mjs                    # las herramientas para otras IA
 
 `iguales.mjs` les hace las mismas preguntas al JavaScript de verdad y al programa de Blood, y compara las respuestas letra por letra. Los casos son textos raros elegidos a mano y miles inventados. Con otra `--semilla=` salen otros.
 
-Algunos archivos los escribe un programa a partir del JavaScript: si cambian las frases o el aspecto de una página, se vuelven a hacer con `node idioma/ingles.mjs`, `node hoja/piezas.mjs` y `node mefio/piezas.mjs`.
+Algunos archivos los escribe un programa a partir del JavaScript: si cambian las frases o el aspecto de una página, se vuelven a hacer con `node idioma/ingles.mjs`, `node hoja/piezas.mjs`, `node mefio/piezas.mjs` y `node cautela/piezas.mjs`.
 
 ## Qué está pasado
 
@@ -62,6 +62,7 @@ Algunos archivos los escribe un programa a partir del JavaScript: si cambian las
 | `apuntes.mjs` | `apuntes/` | Entero | |
 | `avisame.mjs` | `avisame/` | Entender lo que se pide, los precios, decidir si hay que avisar y lo guardado | Abrir la web, preguntar a una IA y avisar en la pantalla: necesitan el navegador o programas de cada sistema |
 | `casa.mjs` | `servicio/` | Quién puede entrar, el móvil, los avisos y las rutinas, también contestar a qué hora se quiere una | Los trabajos, el chat, ponerse al día y todo lo que abre un navegador: de los avisos y las rutinas dice que eso lo hace el de siempre, y lo demás contesta que no está |
+| `cautela.mjs` | `cautela/` | Entero: qué se pregunta antes de pulsar, teclear o escribir en un programa de Windows, y cuáles no se tocan | |
 | `casillas.mjs` | `casillas/`, `patron/` | Con qué se rellena cada casilla y qué botones envían | Encontrar las casillas y vaciarlas: se ejecuta dentro de la página |
 | `codigo.mjs` | `codigo/` | Entero | |
 | `direcciones.mjs` | `direcciones/` | Entero | |
@@ -90,7 +91,7 @@ Algunos archivos los escribe un programa a partir del JavaScript: si cambian las
 | `usado.mjs` | `usado/` | Qué código no se usa | `vigila`: habla con el navegador |
 | `vistas.mjs` | `vistas/` | Lo que se manda a las pantallas del chat | |
 
-Lo que no sale en la tabla no está pasado. Casi todo maneja el navegador (`motor.mjs`, `vistazo.mjs`, `ensena.mjs`, `dentro.mjs`…) o los programas de Windows.
+Lo que no sale en la tabla no está pasado: [PENDIENTE.md](PENDIENTE.md) dice qué se puede pasar de cada archivo y qué no. Casi todo maneja el navegador (`motor.mjs`, `vistazo.mjs`, `ensena.mjs`, `dentro.mjs`…) o los programas de Windows.
 
 `datos/`, `dicho/`, `ficha/` y `listas/` son ayudas que usan varios. Lo de `js/` no es de Testarudo: es lo que JavaScript trae hecho y en Blood falta o funciona distinto:
 

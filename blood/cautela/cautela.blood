@@ -1,0 +1,102 @@
+/// Lo que hay que preguntarle a la persona antes de tocar algo en un programa suyo, y lo que no se toca nunca. Se
+/// decide solo aquí, mirando lo que de verdad se va a pulsar y no cómo lo haya llamado la IA.
+/// Si hay duda, se pregunta. Pero sin pasarse: a quien le preguntan por todo dice que sí sin leer.
+namespace testarudo.cautela
+
+/// Una cosa de la ventana, como la dan las manos de Windows.
+pub struct Cosa {
+    /// Cuál es, para no confundirla con otra igual: en una lista de cosas no hay dos con el mismo
+    pub cual: u64 = 0
+    pub rol: str = ""
+    pub nombre: str = ""
+    pub valor: str = ""
+    pub pista: str = ""
+    /// El nombre que le puso quien hizo el programa
+    pub id: str = ""
+    pub estado: Vec<str> = []
+    /// En qué ventana está, y `.Some(false)` si es un cuadro o un menú que está encima de la principal
+    pub ventana: Option<i64> = .None
+    pub delante: Option<bool> = .None
+    /// `menu`, o el cuadro en el que está
+    pub lugar: str = ""
+    /// Si es un letrero leído en la foto, que solo se puede pulsar por el punto
+    pub punto: bool = false
+    /// Su sitio en el árbol, y los de lo que la lleva dentro, de fuera adentro
+    pub yo: Option<str> = .None
+    pub dentro: Vec<str> = []
+    /// Si tiene más dentro, si es una casilla de contraseña y si no deja escribir
+    pub abre: bool = false
+    pub clave: bool = false
+    pub sololee: bool = false
+}
+
+/// `normalize('NFD').replace(/[\p{M}\p{Cf}]/gu, '')…`: sin acentos, en minúsculas y solo letras y números.
+pub fn liso(s: str) -> str {
+    let sin = testarudo.js.regla(r"[\p{M}\p{Cf}]", "u").cambia_todo(testarudo.js.descompuesta(s), "")
+    let r = testarudo.js.regla(r"[^\p{L}\p{N}]+", "u").cambia_todo(testarudo.js.minusculas(sin), " ")
+    testarudo.js.recorta(r)
+}
+
+/// El programa del que se habla. `exe` es el nombre de su archivo, que no cambia con el idioma; `clase`, la de su
+/// ventana, y `ruta`, la carpeta que enseña el Explorador: son más de fiar que el título.
+pub struct Programa {
+    pub exe: str = ""
+    pub titulo: str = ""
+    pub clase: str = ""
+    pub ruta: str = ""
+    /// Windows no deja ni mirarlo
+    pub cerrado: bool = false
+    pub pid: Option<i64> = .None
+    /// Los números del propio programa desde el que se habla y del que lo abrió
+    pub mios: Vec<i64> = []
+}
+
+priv fn Cautela.es(c: Cautela, r: testarudo.js.Regla, exe: str) -> bool {
+    r.prueba(exe) || r.prueba(c.apellido.cambia_todo(exe, ""))
+}
+
+priv fn cambia_todo_el_ordenador(h: testarudo.idioma.Habla) -> str {
+    h.dice("desde ahí se puede cambiar cualquier cosa del ordenador")
+}
+
+/// Por qué ese programa no se toca, o nada si se puede.
+pub fn Cautela.vetado(c: Cautela, p: Programa, h: testarudo.idioma.Habla) -> Option<str> {
+    if p.cerrado { return .Some(h.dice("está abierto como administrador, y Windows no deja")) }
+    if p.pid is .Some(n) && p.mios.contains(n) { return .Some(h.dice("es el programa desde el que me hablas")) }
+    if p.exe.is_empty() { return .Some(h.dice("Windows no me dice qué programa es")) }
+    if c.es(c.navegadores, p.exe) {
+        return .Some(h.dice("es un navegador: para las webs está «navega», que usa uno aparte y sin tus cuentas"))
+    }
+    if c.es(c.de_claves, p.exe) { return .Some(h.dice("guarda contraseñas")) }
+    let minecraft = testarudo.js.regla(r"^javaw?$", "i").prueba(p.exe) && testarudo.js.regla(
+        r"^(minecraft|lunar client|badlion)",
+        "i",
+    ).prueba(p.titulo)
+    if c.es(c.juegos, p.exe) || minecraft { return .Some(h.dice("en los juegos en línea no se admiten programas")) }
+    if c.es(c.de_ia, p.exe) { return .Some(h.dice("desde ahí se le dan órdenes a una IA o al ordenador")) }
+    if c.es(c.de_mandar, p.exe) || c.consola.prueba(p.clase) { return .Some(cambia_todo_el_ordenador(h)) }
+    let explora = c.explorador.prueba(p.exe)
+    // Lo demás del Explorador es la barra, el escritorio, «Ejecutar»…
+    if explora && ((!p.clase.is_empty() && !c.de_carpetas.prueba(p.clase)) || c.de_control.prueba(p.ruta)) {
+        return .Some(cambia_todo_el_ordenador(h))
+    }
+    // En los demás, «Configuración del router.txt» es un documento
+    if (explora || c.prestada.prueba(p.exe)) && c.ajustes.prueba(p.titulo) {
+        return .Some(cambia_todo_el_ordenador(h))
+    }
+    .None
+}
+
+/// Lo mismo antes de abrirlo, con lo que dice de él el menú Inicio: ahí también hay desinstaladores y consolas.
+pub fn Cautela.no_se_abre(c: Cautela, nombre: str, id: str, h: testarudo.idioma.Habla) -> Option<str> {
+    if c.son_navegadores.prueba(nombre) { return c.vetado(Programa { exe: "chrome" }, h) }
+    if c.no_abre.prueba(nombre) || c.no_abre_id.prueba(id) { return .Some(cambia_todo_el_ordenador(h)) }
+    let partes = id.replace("\\", "/").split("/")
+    let archivo = testarudo.js.regla(r"\.(exe|lnk)$", "i").cambia_todo(partes[partes.len() - 1], "")
+    // El id de uno de la Tienda no dice su nombre de archivo
+    let exe = if archivo.is_empty() { nombre.clone() } else { archivo }
+    if c.vetado(Programa { exe }, h) is .Some(por) { return .Some(por) }
+    if nombre.is_empty() { return .None }
+    if c.vetado(Programa { exe: nombre.clone() }, h) is .Some(por) { return .Some(por) }
+    c.vetado(Programa { exe: testarudo.js.cambia_espacios(nombre, "") }, h)
+}

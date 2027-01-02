@@ -16,5 +16,6 @@ pub fn grupo2(f: str, a: std.json.Value) -> Option<std.json.Value>
     if f.starts_with("juzga.") { return testarudo.registro.dos.de_juzga(f, a)? }
     if f.starts_with("apuntes.") { return testarudo.registro.dos.de_apuntes(f, a)? }
     if f.starts_with("mefio.") { return testarudo.registro.dos.de_mefio(f, a)? }
+    if f.starts_with("cautela.") { return testarudo.cautela.llama(f, a)? }
     .None
 }

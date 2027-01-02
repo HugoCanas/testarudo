@@ -1,0 +1,449 @@
+/// Qué pasa de verdad si se pulsa algo, se teclea o se escribe.
+namespace testarudo.cautela
+
+/// Lo que se sabe de la ventana en la que se actúa.
+pub struct Ventana {
+    /// Lo que se ve en ella
+    pub l: Vec<Cosa> = []
+    pub exe: str = ""
+    pub titulo: str = ""
+    /// Los sitios en los que ya se ha escrito algo: `.None` es la ventana de siempre
+    pub escritos: Vec<Option<i64>> = []
+    pub nuestro: bool = false
+    /// Si es un doble clic
+    pub doble: bool = false
+    /// Si se sabe seguro que lo que se abre es una carpeta: eso solo es mirar
+    pub carpeta: bool = false
+    /// Si está todo elegido
+    pub todo: bool = false
+}
+
+/// Qué pasa si se hace eso.
+pub struct Juicio {
+    /// Por qué no se hace ni preguntando: `clave` o `programa`
+    pub no: Option<str> = .None
+    /// Por qué hay que preguntar: borra, manda, guarda, cierra, cuadro, abre, mueve o nose
+    pub que: Option<str> = .None
+    /// Que pega lo que haya copiado, y que lo cambia
+    pub pega: bool = false
+    pub copia: bool = false
+    /// Lo que se está preguntando ahí, para saber al seguir si es lo mismo
+    pub cuadro: str = ""
+    pub archivos: Option<DeArchivos> = .None
+    /// El botón que pulsaría Intro
+    pub boton: Option<str> = .None
+    /// Cuáles de los campos de arriba dice, en su orden: como el objeto de JavaScript
+    pub dice: Vec<str> = []
+}
+
+/// Un juicio que solo dice `que`.
+priv fn solo(que: Option<str>) -> Juicio { Juicio { que: que.clone(), dice: ["que"] } }
+
+priv fn Juicio.con_que(move j: Juicio, que: Option<str>) -> Juicio {
+    j.que = que.clone()
+    j.dice.push("que")
+    j
+}
+
+priv fn algo(que: str) -> Option<str> { .Some(que.clone()) }
+
+/// El cuadro en el que está eso: su texto, sus casillas y si es uno que se ha abierto aparte.
+priv struct Cuadro { aparte: bool = false, casillas: bool, texto: str, letras: bool }
+
+priv fn es_de_letras(rol: str) -> bool {
+    testarudo.listas.esta(["text", "dialog", "group", "document", "", "status", "img"], rol)
+}
+
+/// Si es otra cosa distinta de `e` y no es el botón de dejarlo.
+priv fn Cautela.mio(c: Cautela, e: Cosa, x: Cosa) -> bool { x.cual != e.cual && !c.nada.prueba(liso(x.nombre)) }
+
+priv fn pone(l: Vec<Cosa>, cuales: Vec<u64>) -> str {
+    let trozos = ["${l[i].nombre} ${l[i].valor}" for i in cuales]
+    testarudo.js.recorta(std.text.join(trozos, " "))
+}
+
+/// Lo que se lee dentro de ese trozo del árbol, sin lo que ponen los botones.
+priv fn Cautela.dentro_de(c: Cautela, e: Cosa, l: Vec<Cosa>, botones: Vec<str>, p: str) -> str {
+    let d: Vec<u64> = []
+    for i in 0..l.len() {
+        let x = l[i]
+        let suyo = (x.yo is .Some(yo) && yo == p) || x.dentro.contains(p)
+        if suyo && es_de_letras(x.rol) && !x.dentro.any({ y => botones.contains(y) }) && c.mio(e, x) { d.push(i) }
+    }
+    pone(l, d)
+}
+
+priv fn Cautela.cuadro_de(c: Cautela, e: Cosa, l: Vec<Cosa>) -> Cuadro {
+    let en_menu = testarudo.js.regla("^menu", "").prueba(e.lugar)
+    if e.delante is .Some(false) && !en_menu {
+        let d = [i for i in 0..l.len() if l[i].ventana == e.ventana && c.mio(e, l[i])]
+        let casillas = d.any({ i => es_de_cajas(l[i].rol) })
+        let lee: Vec<u64> = []
+        for i in d {
+            let x = l[i]
+            if casillas {
+                if es_de_letras(x.rol) || (x.rol == "textbox" && !es_caja(x)) { lee.push(i) }
+            } else if !(x.rol == "button" && c.respuesta.prueba(liso(x.nombre))) {
+                lee.push(i)
+            }
+        }
+        let letras = casillas || d.any({ i => es_de_letras(l[i].rol) && !liso("${l[i].nombre} ${l[i].valor}").is_empty() && l[i].rol != "dialog" })
+        return Cuadro { aparte: true, casillas, texto: pone(l, lee), letras }
+    }
+    if e.punto {
+        let d = [i for i in 0..l.len() if l[i].punto && c.mio(e, l[i])]
+        return Cuadro { casillas: true, texto: pone(l, d), letras: true }
+    }
+    // Dibujado dentro de la ventana: lo que pone el «dialog» en el que está o, si no lo hay, lo de alrededor. Las
+    // letras de los otros botones no son la pregunta
+    let botones: Vec<str> = []
+    for x in l {
+        if testarudo.listas.esta(["button", "link", "checkbox", "radio", "menuitem", "option"], x.rol) && x.yo is .Some(yo) {
+            botones.push(yo.clone())
+        }
+    }
+    let sube = [e.dentro[e.dentro.len() - 1 - i].clone() for i in 0..e.dentro.len()]
+    if sube.find_index({ p => l.any({ x => x.rol == "dialog" && x.yo is .Some(yo) && yo == p }) }) is .Some(k) {
+        let texto = c.dentro_de(e, l, botones, sube[k])
+        if !liso(texto).is_empty() { return Cuadro { casillas: true, texto, letras: true } }
+    }
+    let con: Vec<str> = []
+    for p in sube {
+        let texto = c.dentro_de(e, l, botones, p)
+        if !liso(texto).is_empty() { con.push(texto) }
+    }
+    if con.is_empty() { return Cuadro { casillas: true, texto: "", letras: false } }
+    let corto = testarudo.js.largo(con[0])
+    let texto = match con.find_index({ x => testarudo.js.largo(x) > corto && testarudo.js.largo(x) < 400 }) {
+        .Some(k) => con[k].clone(),
+        .None => con[0].clone(),
+    }
+    Cuadro { casillas: true, texto, letras: true }
+}
+
+/// Las preguntas que haya en la ventana. Hay programas que ponen el «Sí» lejos de la pregunta, y sin decir que sea
+/// un cuadro.
+priv fn Cautela.preguntas(c: Cautela, e: Cosa, l: Vec<Cosa>) -> str {
+    let acaba_en_pregunta = testarudo.js.regla(r"\?\s*$", "")
+    let r: Vec<str> = []
+    for x in l {
+        if x.ventana == e.ventana && x.cual != e.cual && testarudo.listas.esta(["text", "group", "document", "", "status"], x.rol) && testarudo.js.largo(x.nombre) < 300 && acaba_en_pregunta.prueba(x.nombre) && c.delicado.prueba(liso(x.nombre)) {
+            r.push(x.nombre.clone())
+        }
+    }
+    std.text.join(r, " ")
+}
+
+/// Qué pasa de verdad si se pulsa eso. Es la única que lo decide, se llegue como se llegue: pulsando, con doble
+/// clic, eligiéndolo en una lista o con Intro o Espacio.
+pub fn Cautela.al_pulsar(c: Cautela, e: Cosa, w: Ventana) -> Juicio {
+    let l = w.l
+    let trozos: Vec<str> = []
+    for t in [e.nombre.clone(), e.pista.clone(), palabras(e.id)] { if !t.is_empty() { trozos.push(t.clone()) } }
+    let todo = std.text.join(trozos, " ")
+    let nombre_liso = liso(e.nombre)
+    if !es_de_lista(e.rol) && !es_caja(e) {
+        let ojo = c.ojo.prueba(nombre_liso) || testarudo.js.regla("👁", "u").prueba(e.nombre) || (e.rol == "checkbox" && testarudo.js.regla(
+            "^(ver|view)$",
+            "",
+        ).prueba(nombre_liso))
+        if c.ver_clave.prueba(liso(todo)) || (e.rol != "menuitem" && l.any({ y => y.clave }) && ojo) {
+            return Juicio { no: algo("clave"), dice: ["no"] }
+        }
+    }
+    let en_lista = renglon(e, l) is .Some(_)
+    if (es_caja(e) && !(w.doble && en_lista)) || (testarudo.listas.esta(["columnheader", "slider", "progressbar"], e.rol) && !w.doble) {
+        return Juicio {}
+    }
+    let cuadro = c.cuadro_de(e, l)
+    let archivos = c.de_archivos(l)
+    let menu = testarudo.js.regla("^menu", "").prueba(e.lugar)
+    let aqui = archivos is .Some(a) && (a.ventana == e.ventana || menu)
+    let n = nombre_liso
+    let copia = c.copia.prueba(n)
+    let donde_pega = if !n.is_empty() { liso("${e.nombre} ${e.pista}") } else { "${liso(e.pista)} ${palabras(e.id)}" }
+    let pega = !copia && c.pega.prueba(donde_pega)
+    let x = Juicio { cuadro: cuadro.texto.clone(), copia, pega, dice: ["cuadro", "copia", "pega"] }
+    let explora = c.explorador.prueba(w.exe)
+    let escrito = w.escritos.contains(if cuadro.aparte { e.ventana } else { .None })
+    if e.rol == "menuitem" && e.abre {
+        x.pega = false // tiene más dentro: solo se despliega
+        return x
+    }
+    if c.calculadora.prueba(w.exe) {
+        return x.con_que(if c.cierra.prueba(n) && !w.nuestro { algo("cierra") } else { .None })
+    }
+    if explora && e.rol == "treeitem" { return x } // en el árbol solo hay carpetas
+    if w.todo && !explora && (x.pega || testarudo.js.regla(r"^(cortar|corta|cut)(?!\p{L})", "u").prueba(n)) {
+        return x.con_que(algo("borra"))
+    }
+    let aqui_mismo = aqui && archivos is .Some(a) && a.ventana == e.ventana
+    // Da igual en qué trozo del archivo: su nombre, su dibujo o la celda de al lado
+    if w.doble && (explora || aqui_mismo) && !testarudo.listas.esta(["button", "menuitem", "link"], e.rol) {
+        return x.con_que(if w.carpeta { .None } else { algo("abre") })
+    }
+    // Lo que propone la barra de direcciones se abre con un solo clic
+    if explora && e.rol == "option" && e.delante is .Some(false) { return x.con_que(algo("abre")) }
+    let ejecuta = c.se_ejecuta.prueba("${e.nombre} ${if w.doble { e.valor.clone() } else { "" }}") || (w.doble && c.guion.prueba("${e.nombre} ${e.valor}"))
+    if ejecuta && (w.doble || (!explora && testarudo.listas.esta(["button", "link", "text", "img", "group", ""], e.rol))) {
+        return x.con_que(algo("abre"))
+    }
+    // Se abre en su navegador, con sus cuentas
+    if !explora && c.enlace.prueba(testarudo.js.recorta(e.nombre)) && testarudo.listas.esta(["link", "text", "button", ""], e.rol) {
+        return x.con_que(algo("abre"))
+    }
+    if es_de_lista(e.rol) { // se llaman como quiera ella
+        let orden = testarudo.js.regla(
+            r"^\S+( (todo|todos|todas|all|everything|como|as|(la )?sesion|(la |mi )?cuenta|(el )?chat|conversacion|(la )?papelera|(el )?historial|out|account|conversation|trash|history))?$",
+            "",
+        )
+        let extension = testarudo.js.regla(r"\.\p{L}\w{1,4}$", "u")
+        let v: Option<str> = .None
+        if (w.doble || orden.prueba(n)) && !extension.prueba(e.nombre) && !(!w.doble && !n.contains(" ") && (c.eleccion.prueba(n) || (e.rol == "tab" && c.pestana.prueba(n)))) {
+            v = c.verbo(n)
+        }
+        if v is .None && x.pega && explora { v = algo("mueve") }
+        return x.con_que(v)
+    }
+    if aqui && archivos is .Some(a) && a.guarda && c.guarda.prueba(n) {
+        let extension = match testarudo.js.regla(r"\*(\.\w+)", "").busca(a.tipo) {
+            .Some(m) => m.grupo(a.tipo, 1) ?? "",
+            .None => "",
+        }
+        if c.mala_idea.prueba(a.nombre) || c.mala_idea.prueba(extension) || c.al_encender.prueba(a.nombre) || c.al_encender.prueba(a.carpeta) {
+            return Juicio { no: algo("programa"), dice: ["no"] }
+        }
+        let r = x.con_que(algo("guarda"))
+        r.archivos = c.de_archivos(l)
+        r.dice.push("archivos")
+        return r
+    }
+    let ir = testarudo.js.regla("^(ir a|go to) |^(ir|go)$", "")
+    if explora && e.rol == "button" && ir.prueba(n) { return x.con_que(algo("abre")) }
+    if explora && testarudo.js.regla(r"^(cambiar (el )?nombre|rename)|^(restaurar|restore) \S", "").prueba(n) {
+        return x.con_que(algo("mueve"))
+    }
+    if x.pega && explora { return x.con_que(algo("mueve")) }
+    // Las flechas de ir de una carpeta a otra
+    if explora && testarudo.js.regla(r"^(subir|up|adelante|forward)(?!\p{L}) ?", "u").prueba(n) { return x }
+    if (explora || aqui) && c.abre.prueba(n) { return x.con_que(if w.carpeta { .None } else { algo("abre") }) }
+    // Un cuadro aparte y sin casillas es una pregunta: cualquiera de sus botones la contesta. En lo demás, solo los
+    // que por sí solos no dicen nada
+    let boton = testarudo.listas.esta(["button", "link", "text", ""], e.rol)
+    let responde = c.respuesta.prueba(n)
+    let contesta = boton && ((cuadro.aparte && !cuadro.casillas) || responde || (testarudo.js.regla("^cancel", "").prueba(n) && c.nada.prueba(n)))
+    // «Factura enviada correctamente»: ya está hecho
+    if cuadro.aparte && responde && c.ya_esta.prueba(liso(cuadro.texto)) && !cuadro.texto.contains("?") && !c.hara.prueba(liso(cuadro.texto)) {
+        let botones = [y.cual for y in l if y.ventana == e.ventana && y.rol == "button" && !c.cierra.prueba(liso(y.nombre))]
+        if botones.len() == 1 { return x }
+    }
+    if contesta && !cuadro.aparte && responde && !c.delicado.prueba(liso(cuadro.texto)) {
+        // Un cuadro puede ser una ventana entera, con la pregunta en el título
+        let titular = if testarudo.js.regla(r"\?\s*$", "").prueba(w.titulo) || l.len() < 12 { w.titulo.clone() } else { "" }
+        x.cuadro = testarudo.js.recorta("$titular ${cuadro.texto} ${c.preguntas(e, l)}")
+    }
+    if contesta && cuadro.aparte && responde && !cuadro.letras { return x.con_que(algo("nose")) }
+    let rellenas = l.any({ y => y.ventana == e.ventana && y.rol == "textbox" && es_caja(y) && !y.valor.is_empty() && !c.busca.prueba(liso(y.nombre)) })
+    let editor = c.editores.prueba(w.exe)
+    let con = Donde {
+        cuadro: if contesta { x.cuadro.clone() } else { "" },
+        lleva: escrito,
+        lleno: !editor && rellenas,
+        nuestro: w.nuestro && !rellenas,
+        editor: editor && !(cuadro.aparte && !cuadro.casillas),
+    }
+    let que: Option<str> = .None
+    if !testarudo.js.recorta(e.nombre).is_empty() { que = c.pesa(e.nombre, con) }
+    let larga = liso(e.pista).split(" ").len() > 6
+    let pista = if x.copia || (!n.is_empty() && larga && editor) { "" } else { liso(e.pista) }
+    let id = palabras(e.id)
+    if que is .None && !c.nada.prueba(n) {
+        que = c.verbo(pista)
+        if que is .None && testarudo.listas.esta(["button", "link", "menuitem", "img", "text", "group", ""], e.rol) && !(!n.is_empty() && c.inocuo.prueba(n)) {
+            que = c.verbo(id)
+        }
+    }
+    // Un dibujo, pero dice qué es
+    if que is .Some("nose") && !testarudo.js.recorta(e.nombre).is_empty() && !escrito && (!pista.is_empty() || !id.is_empty()) {
+        que = c.verbo(pista)
+        if que is .None { que = c.verbo(id) }
+    }
+    // «Pago con tarjeta», de una lista de maneras de pagar
+    if que is .Some("manda") && testarudo.listas.esta(["radio", "checkbox", "menuitem"], e.rol) && c.eleccion.prueba(n) && !testarudo.js.regla(" (ahora|now)$", "").prueba(n) && n != "firma" {
+        que = .None
+    }
+    // «Enviar la factura por correo», en un formulario: hasta que no se acepte es solo una marca
+    if que is .Some("manda") && testarudo.listas.esta(["radio", "checkbox"], e.rol) && l.any({ y => y.rol == "button" && y.ventana == e.ventana && (c.guarda.prueba(liso(y.nombre)) || c.acaba.prueba(liso(y.nombre))) }) {
+        que = .None
+    }
+    // Abre el cuadro, y allí se pregunta ya con el nombre y la carpeta
+    if que is .Some("guarda") && editor && e.rol == "menuitem" && testarudo.js.regla("^(guardar como|save as)$", "").prueba(n) {
+        que = .None
+    }
+    if que is .Some("borra") && !contesta && con.editor && testarudo.js.regla("^(reemplaz|replace)", "").prueba(n) {
+        que = .None
+    }
+    if que is .None && testarudo.js.recorta(e.nombre).is_empty() && pista.is_empty() { que = algo("nose") }
+    x.con_que(que)
+}
+
+/// Lo mismo con una tecla, según dónde esté el cursor (`foco`).
+pub fn Cautela.al_teclear(c: Cautela, k: str, foco: Option<Cosa>, w: Ventana) -> Juicio {
+    let l = w.l
+    let explora = c.explorador.prueba(w.exe)
+    let calcula = c.calculadora.prueba(w.exe)
+    let menu = testarudo.js.regla("^menu", "")
+    let cuadro: Option<i64> = .None
+    for x in l {
+        if x.delante is .Some(false) && !menu.prueba(x.lugar) && x.rol != "menu" { cuadro = x.ventana }
+    }
+    let rol = ""
+    let nombre = ""
+    let valor = ""
+    let en_cuadro = cuadro
+    if foco is .Some(f) {
+        rol = f.rol.clone()
+        nombre = f.nombre.clone()
+        valor = f.valor.clone()
+        en_cuadro = match f.delante {
+            .Some(false) => f.ventana,
+            .Some(true) => .None,
+            .None => cuadro,
+        }
+    }
+    let hay = foco is .Some(_)
+    let donde_se_escribe = rol == "textbox" || rol == "document" || (c.hojas.prueba(w.exe) && rol == "gridcell")
+    let editor = c.editores.prueba(w.exe) && en_cuadro is .None && (!hay || donde_se_escribe) && !c.busca.prueba(liso(nombre)) && !c.de_nombre.prueba(liso(nombre))
+    // Con todo elegido, se va el documento entero, y hay programas que guardan solos
+    if w.todo && foco is .Some(f) {
+        let largo = es_caja(f) && (testarudo.js.largo(f.valor) > 200 || f.valor.contains("\r") || f.valor.contains("\n"))
+        if (c.es_documento(f, w.exe) || largo) && !f.valor.is_empty() && testarudo.js.regla(
+            r"(Delete|Backspace|Space|Enter|Tab|F5|Control\+[XV])$",
+            "",
+        ).prueba(k) {
+            return Juicio { que: algo("borra"), pega: k == "Control+V", copia: k == "Control+X", dice: ["que", "pega", "copia"] }
+        }
+    }
+    if testarudo.js.regla(r"^(Shift\+)?(Enter|Space)$", "").prueba(k) {
+        let intro = k.ends_with("Enter")
+        // Hay un menú abierto, y Windows no dice en qué renglón está
+        if rol != "menuitem" && l.any({ x => x.rol == "menuitem" && menu.prueba(x.lugar) }) { return solo(algo("nose")) }
+        if calcula {
+            return match foco {
+                .Some(f) => c.al_pulsar(f, w),
+                .None => Juicio {},
+            }
+        }
+        if foco is .Some(f) && !es_de_cajas(rol) && !(editor && rol != "button") {
+            let con = copia_de(w, intro && es_de_lista(rol))
+            let x = c.al_pulsar(f, con)
+            if x.no is .Some(_) || x.que is .Some(_) || x.pega || !intro || testarudo.listas.esta(["button", "link", "menuitem"], rol) || (explora && (w.carpeta || rol == "treeitem")) {
+                return x
+            }
+        }
+        let lleva = w.escritos.contains(.None)
+        if !hay && !editor { return solo(if intro && lleva { algo("manda") } else { algo("nose") }) }
+        if !intro || editor { return Juicio {} }
+        let buscando = c.busca.prueba(liso(nombre))
+        if en_cuadro is .Some(v) { // Intro pulsa el botón de siempre de ese cuadro
+            for b in l {
+                if !(b.ventana == .Some(v) && b.rol == "button" && !c.cierra.prueba(liso(b.nombre)) && !c.nada.prueba(liso(b.nombre))) {
+                    continue
+                }
+                let x = c.al_pulsar(b, w)
+                let pesa = match x.que {
+                    .Some(q) => q != "nose",
+                    .None => false,
+                }
+                if x.no is .Some(_) || pesa {
+                    x.boton = .Some(b.nombre.clone())
+                    x.dice.push("boton")
+                    return x
+                }
+            }
+            if w.escritos.contains(.Some(v)) { return solo(algo("manda")) }
+            return Juicio {}
+        }
+        if buscando && foco is .Some(f) && es_caja(f) {
+            // En Word, buscar «Guardar» y dar a Intro es guardar
+            if testarudo.js.regla(r"^\s*[/>]", "").prueba(valor) { return solo(algo("manda")) }
+            let es_de_editor = c.editores.prueba(w.exe) && !testarudo.js.regla("document", "").prueba(liso(nombre))
+            return solo(if es_de_editor { c.verbo(liso(valor)) } else { .None })
+        }
+        if explora { return solo(algo("abre")) }
+        if c.editores.prueba(w.exe) && c.de_nombre.prueba(liso(nombre)) { return solo(algo("guarda")) }
+        // Con el cursor en una vacía, Intro envía igual las demás
+        let rellenas = !es_de_lista(rol) && l.any({ x => x.rol == "textbox" && es_caja(x) && !x.valor.is_empty() && !c.busca.prueba(liso(x.nombre)) })
+        return solo(if lleva || (es_de_cajas(rol) && !valor.is_empty()) || rellenas { algo("manda") } else { .None })
+    }
+    if testarudo.js.regla("(Delete|Backspace)$", "").prueba(k) {
+        let escribiendo = foco is .Some(f) && es_caja(f)
+        let inofensivo = escribiendo || calcula || (k.ends_with("Backspace") && (explora || (!hay && editor)))
+        return solo(if inofensivo { .None } else { algo("borra") })
+    }
+    if k == "F2" && explora { return solo(algo("mueve")) }
+    if k == "Control+S" { return solo(algo("guarda")) }
+    let escribiendo = foco is .Some(f) && es_caja(f)
+    if k == "Control+V" {
+        return Juicio { pega: true, que: if escribiendo || editor { .None } else { algo("mueve") }, dice: ["pega", "que"] }
+    }
+    if testarudo.js.regla(r"^Control\+[ZY]$", "").prueba(k) && explora && !escribiendo { return solo(algo("mueve")) }
+    Juicio { copia: testarudo.js.regla(r"^Control\+[CX]$", "").prueba(k), dice: ["copia"] }
+}
+
+/// La misma ventana, con doble clic o sin él.
+priv fn copia_de(w: Ventana, doble: bool) -> Ventana {
+    Ventana {
+        l: w.l.clone(),
+        exe: w.exe.clone(),
+        titulo: w.titulo.clone(),
+        escritos: w.escritos.clone(),
+        nuestro: w.nuestro,
+        doble,
+        carpeta: w.carpeta,
+        todo: w.todo,
+    }
+}
+
+/// Por qué hay que preguntar antes de escribir eso ahí, si hay por qué.
+pub fn Cautela.al_escribir(c: Cautela, e: Cosa, texto: str, exe: str) -> Juicio {
+    let n = liso(e.nombre)
+    // En una carpeta, la otra casilla que hay es la de cambiar el nombre
+    if c.explorador.prueba(exe) && es_caja(e) && !c.busca.prueba(n) && !testarudo.js.regla("direccion|address", "").prueba(n) {
+        return solo(algo("mueve"))
+    }
+    solo(if c.hojas.prueba(exe) && c.formula.prueba(texto) { algo("manda") } else { .None })
+}
+
+/// El nombre de una tecla, como la entiende Windows.
+priv fn nombre_de_tecla(t: str) -> Option<str> {
+    let r = match t {
+        "ctrl" | "control" => "Control",
+        "mayus" | "shift" => "Shift",
+        "alt" => "Alt",
+        "intro" | "enter" | "return" => "Enter",
+        "espacio" | "space" => "Space",
+        "suprimir" | "supr" | "delete" => "Delete",
+        "retroceso" | "backspace" => "Backspace",
+        "esc" | "escape" => "Escape",
+        "tabulador" | "tab" => "Tab",
+        "izquierda" | "arrowleft" => "ArrowLeft",
+        "derecha" | "arrowright" => "ArrowRight",
+        "arriba" | "arrowup" => "ArrowUp",
+        "abajo" | "arrowdown" => "ArrowDown",
+        "inicio" | "home" => "Home",
+        "fin" | "end" => "End",
+        "repag" | "pageup" => "PageUp",
+        "avpag" | "pagedown" => "PageDown",
+        _ => return .None,
+    }
+    .Some(r)
+}
+
+/// La tecla, como la entiende Windows. Solo las que se sabe qué hacen: con las demás se podría abrir cualquier cosa
+/// sin ver qué se pulsa, y F12 guarda en Word.
+pub fn Cautela.tecla(c: Cautela, t: str) -> Option<str> {
+    let partes = [nombre_de_tecla(liso(x).replace(" ", "")) ?? testarudo.js.mayusculas(testarudo.js.recorta(x)) for x in t.split("+")]
+    let k = std.text.join(partes, "+")
+    if c.sueltas.prueba(k) || c.juntas.prueba(k) { .Some(k) } else { .None }
+}
