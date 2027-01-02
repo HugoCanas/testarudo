@@ -43,6 +43,7 @@ it('en Wikipedia busca con la temporada que toca y entiende sus tablas', () => {
   assert.deepEqual([temporada('2027-01-02'), temporada('2026-08-01')], ['2026-27', '2026-27']); assert.equal(consulta('el 11 inicial de este año'), '11 inicial');
   assert.deepEqual(variantes('11 inicial del athletic club de este año', '2027-01-02'), ['athletic club temporada 2026-27', 'athletic club']);
   assert.deepEqual(mejoresTitulos([['Temporada 2026-27 del Athletic Club (femenino)', 'Temporada 2025-26 del Athletic Club', 'Temporada 2026-27 del Athletic Club'], ['Athletic Club', 'Wigan Athletic']], '11 inicial del athletic club de este año', '2027-01-02').slice(0, 2), ['Temporada 2026-27 del Athletic Club', 'Athletic Club']);
+  assert.deepEqual(mejoresTitulos([['Athletic Club Ajaccien', 'Athletic Club', 'Wigan Athletic Football Club']], '11 inicial del athletic club', '2027-01-02'), ['Athletic Club'], 'si hay uno que se llama justo así, los parecidos sobran');
   const t = deHtml(`<div><p>El club.<sup class="reference">[1]</sup></p><div class="mw-heading"><h2 id="p">Plantilla</h2></div><table><tr><th>N.º</th><th>Nombre</th></tr>${ONCE.split(/[;,] | y /).map((x, i) => `<tr>\n<td>${i + 1}</td>\n<td><a href="/x">${x}</a></td></tr>`).join('')}</table><table class="navbox"><tr><td>Ruido</td></tr></table></div>`);
   assert.match(t, /## Plantilla\nN\.º \| Nombre\n1 \| Unai Simón/); assert.doesNotMatch(t, /Ruido|\[1\]/);
   assert.match(trozos(`## Athletic Club\n${t}`, '11 inicial del athletic club de este año')[0].texto, /^Plantilla: [^]*Unai Simón[^]*Guruzeta/);

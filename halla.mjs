@@ -91,7 +91,9 @@ export function mejoresTitulos(listas, que, hoy) {
     const suma = comunes * 3 + (comunes && s.includes(t) ? 4 : 0) - (otro && !pide.includes(otro) ? 5 : 0) - (s.match(/\d{4}/) && !s.includes(t) && !pide.includes(s.match(/\d{4}/)[0]) ? 4 : 0) + 2 / (i + 1);
     puntos.set(titulo, Math.max(suma, puntos.get(titulo) ?? -99));
   }
-  return [...puntos].sort((a, b) => b[1] - a[1]).filter(([, p]) => p > 0).map(([x]) => x);
+  // Si hay uno que se llama justo así, los que solo se parecen son otros: el Athletic Club no es el Athletic Club Ajaccien
+  const es = (x) => liso(x) === liso(variantes(que, hoy).at(-1)), justo = [...puntos.keys()].some(es);
+  return [...puntos].sort((a, b) => b[1] - a[1]).filter(([x, p]) => p > 0 && (!justo || es(x) || x.replace(/–/g, '-').includes(t))).map(([x]) => x);
 }
 
 const ENTIDADES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', euro: '€' };
