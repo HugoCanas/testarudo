@@ -189,8 +189,7 @@ priv fn desde(antes: str, ahora: str, z: time.TimeZone, h: testarudo.idioma.Habl
     if dia != el_dia(ahora, z, h) { return h.di("el {0}", [dia]) }
     let .Some(m) = testarudo.js.lee_fecha(z, antes) else { return h.di("el {0}", [dia]) }
     let p = testarudo.js.partes_de(z, m)
-    let hora: str = if h.idioma == "en" { testarudo.js.con_ceros(p.hora, 2) } else { "${p.hora}" }
-    h.di("las {0}", ["$hora:${testarudo.js.con_ceros(p.minuto, 2)}"])
+    h.di("las {0}", ["${p.hora}:${testarudo.js.con_ceros(p.minuto, 2)}"])
 }
 
 /// La página en la que está, dicha para una persona.
@@ -360,7 +359,7 @@ priv fn copiable(t: str, h: testarudo.idioma.Habla) -> str {
 }
 
 priv fn pagina_entera(titulo: str, cuerpo: str, clase: str, h: testarudo.idioma.Habla) -> str {
-    let s = "<!DOCTYPE html>\n<html lang=\"${h.idioma}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><title>$titulo</title>\n<style>\n"
+    let s = "<!DOCTYPE html>\n<html lang=\"${h.idioma}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><title>$titulo</title>\n<style>"
     s.push(std.text.join([x.clone() for x in testarudo.mefio.piezas.ESTILO], "\n"))
     s.push("</style></head><body${if clase.is_empty() { "" } else { " class=\"$clase\"" }}>\n")
     let carnero = std.text.join([x.clone() for x in testarudo.mefio.piezas.CARNERO], "")
