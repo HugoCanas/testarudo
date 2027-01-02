@@ -1,0 +1,242 @@
+/// Lo que cuenta la gente con el botón «Algo no va» o con la extensión del navegador. Es de fallo.mjs lo que solo
+/// piensa: leer el aviso, decir qué se puede decir después de repetirlo y contestar. Repetirlo es del navegador.
+namespace testarudo.fallo
+
+const TOPE: u64 = 80
+
+priv fn es_accion(a: str) -> bool {
+    testarudo.listas.esta(
+        ["pulsa", "doble", "menu", "escribe", "elige", "tecla", "sube", "arrastra", "ve", "atras", "recarga"],
+        a,
+    )
+}
+
+priv fn no_es_un_aviso(h: testarudo.idioma.Habla) -> testarudo.js.Fallo {
+    testarudo.js.Fallo { mensaje: h.dice("Ahí no hay ningún aviso del botón «Algo no va».") }
+}
+
+/// Lo que viene comprimido dentro de un correo: `[testarudo:…]`.
+priv fn descomprime(letras: str) -> Option<str> {
+    let hasta: str = match letras.split("=") {
+        partes => partes[0].clone(),
+    }
+    // Una letra suelta al final no llega a ser nada
+    let n = hasta.len() - (if hasta.len() % 4 == 1 { 1 } else { 0 })
+    let datos = (try std.enc.base64_decode_vec_with(hasta[..n].clone(), .UrlNoPad, .Lenient)).ok()?
+    let opciones = std.compress.deflate.Options { max_out: 2_000_000, ..std.compress.deflate.Options.default() }
+    let suelto = (try std.compress.deflate.inflate(datos, opciones)).ok()?
+    .Some(std.bytes.Bytes.from_vec(move suelto).into_str_lossy())
+}
+
+/// El objeto que hay escrito ahí, venga como venga.
+priv fn lo_que_hay(h: testarudo.idioma.Habla, texto: str) -> std.json.Value fails { testarudo.js.Fallo } {
+    // La página que se descarga desde la extensión
+    let pagina = testarudo.js.regla(r#"<script type="application/json" id="testarudo">([^<]+)<"#, "")
+    let dentro = match pagina.busca(texto) {
+        .Some(m) => m.grupo(texto, 1) ?? "",
+        .None => texto.clone(),
+    }
+    if testarudo.datos.lee_json(dentro) is .Some(x) && !x.is_null() {
+        return match x.get_view("fallo") {
+            .Some(f) => if f.is_null() { x.clone() } else { f.to_owned() },
+            .None => x.clone(),
+        }
+    }
+    let marca = testarudo.js.regla(r"\[testarudo:([\w\s=-]{20,}?)\]", "")
+    let .Some(m) = marca.busca(dentro) else { fail no_es_un_aviso(h) }
+    let letras = testarudo.js.regla(r"=\r?\n|\s", "").cambia_todo(m.grupo(dentro, 1) ?? "", "")
+    if descomprime(letras) is .Some(s) && testarudo.datos.lee_json(s) is .Some(x) { return x.clone() }
+    fail testarudo.js.Fallo {
+        mensaje: h.dice("Ese aviso ha llegado a medias: cópialo entero, hasta el corchete del final."),
+    }
+}
+
+/// `typeof v === 'string' ? v.slice(0, n) : undefined`
+priv fn texto(o: testarudo.ficha.Ficha, clave: str, n: i64) -> std.json.Value {
+    match o.mira(clave) {
+        .Some(v) => match v.as_str() {
+            .Some(s) => testarudo.js.de_texto(testarudo.js.corta(s, 0, n)),
+            .None => testarudo.js.indefinido(),
+        },
+        .None => testarudo.js.indefinido(),
+    }
+}
+
+/// Lo mismo, y si no está, `sino`.
+priv fn texto_o(o: testarudo.ficha.Ficha, clave: str, n: i64, sino: str) -> std.json.Value {
+    let v = texto(o, clave, n)
+    if testarudo.js.es_indefinido(v) { testarudo.js.de_texto(sino) } else { v }
+}
+
+/// `Number.isFinite(v) ? v : 0`
+priv fn numero(v: Option<view std.json.Value>) -> f64 {
+    if v is .Some(x) && x.as_f64() is .Some(n) && n.is_finite() { n } else { 0.0 }
+}
+
+priv fn numero_de(o: testarudo.ficha.Ficha, clave: str) -> std.json.Value { testarudo.js.de_decimal(numero(o.mira(clave))) }
+
+/// `v > 1`, que convierte antes lo que no es un número.
+priv fn mas_de_uno(v: std.json.Value) -> bool {
+    match v {
+        .Number { .. } => (v.as_f64() ?? std.f64.INFINITY) > 1.0,
+        .Str { value } => testarudo.dicho.numero_de(value) > 1.0,
+        .List { .. } => testarudo.dicho.numero_de(testarudo.datos.escrito(v)) > 1.0,
+        _ => false,
+    }
+}
+
+/// `Math.min(Math.max(Math.round(n(a) || c), menos), mas)`
+priv fn entre(a: Option<view std.json.Value>, menos: f64, mas: f64, c: f64) -> std.json.Value {
+    let n = numero(a)
+    let x = std.f64.floor((if n == 0.0 { c } else { n }) + 0.5)
+    testarudo.js.de_decimal(if x < menos { menos } else if x > mas { mas } else { x })
+}
+
+/// Las veinte primeras de una lista; si no es una lista, ninguna.
+priv fn veinte(v: Option<view std.json.Value>) -> Vec<std.json.Value> {
+    let todas = match v {
+        .Some(l) => testarudo.ficha.elementos(l.to_owned()),
+        .None => [],
+    }
+    [todas[i].clone() for i in 0..std.num.min(todas.len(), 20)]
+}
+
+/// Un paso, solo con lo que se conoce.
+priv fn paso_de(h: testarudo.idioma.Habla, v: std.json.Value) -> std.json.Value fails { testarudo.js.Fallo } {
+    let p = testarudo.ficha.Ficha.de(v.clone())
+    let accion = match p.mira("accion") {
+        .Some(x) => x.as_str() ?? "",
+        .None => "",
+    }
+    if !es_accion(accion) { fail no_es_un_aviso(h) }
+    let o = testarudo.ficha.Ficha {}
+    o.pon("accion", testarudo.js.de_texto(accion))
+    o.pon("en", texto_o(p, "en", 200, ""))
+    for clave in ["texto", "letrero", "dato", "sel", "a", "aSel", "marco", "archivo", "url"] {
+        let t = texto(p, clave, 1000)
+        if !testarudo.js.es_indefinido(t) { o.pon(clave, move t) }
+    }
+    if p.cierto("dato") && testarudo.prueba.inventado(testarudo.datos.escrito(p.tal_cual("dato"))).is_empty() {
+        o.pon("dato", testarudo.js.indefinido())
+    }
+    for clave in ["intro", "hasta", "envia", "pestana"] {
+        if p.mira(clave) is .Some(x) && x.as_bool() == .Some(true) { o.pon(clave, std.json.Value.Bool(true)) }
+    }
+    if mas_de_uno(p.tal_cual("veces")) {
+        let veces = std.f64.floor(numero(p.mira("veces")) + 0.5)
+        o.pon("veces", testarudo.js.de_decimal(if veces > 20.0 { 20.0 } else { veces }))
+    }
+    o.valor()
+}
+
+/// El aviso que hay en ese texto: el archivo que se descarga, el correo o lo que se ha escrito en GitHub. Lo manda
+/// gente de fuera, así que solo se coge lo que se conoce, y con su medida. `z` es el reloj de aquí.
+pub fn lee(h: testarudo.idioma.Habla, z: time.TimeZone, entrada: str) -> std.json.Value fails { testarudo.js.Fallo } {
+    let x = testarudo.ficha.Ficha.de(lo_que_hay(h, entrada)?)
+    let empieza = testarudo.datos.escrito(x.tal_cual("empieza"))
+    let uno = x.mira("testarudo") is .Some(v) && v.as_f64() == .Some(1.0)
+    let pasos = match x.mira("pasos") {
+        .Some(v) => v.to_owned(),
+        .None => std.json.Value.Null,
+    }
+    let es_lista = match pasos {
+        .List { .. } => true,
+        _ => false,
+    }
+    let de_web = match (try testarudo.dicho.direccion(empieza)).ok() {
+        .Some(u) => testarudo.listas.esta(["http:", "https:", "file:"], u.protocolo),
+        .None => false,
+    }
+    if !uno || !es_lista || !de_web { fail no_es_un_aviso(h) }
+    let todos = testarudo.ficha.elementos(pasos)
+    let desde = if todos.len() > TOPE { todos.len() - TOPE } else { 0 }
+    let limpios: Vec<std.json.Value> = []
+    for i in desde..todos.len() { limpios.push(paso_de(h, todos[i])?) }
+    // Solo por esa web
+    let casa = testarudo.dicho.direccion(empieza)?
+    for p in limpios {
+        let o = testarudo.ficha.Ficha.de(p.clone())
+        if o.texto("accion") == "ve" {
+            let va = testarudo.datos.escrito(o.tal_cual("texto"))
+            if !mismo_origen(va, casa)? { fail no_es_un_aviso(h) }
+        }
+    }
+    let equipo = testarudo.ficha.Ficha.de(x.tal_cual("equipo"))
+    let vista = testarudo.ficha.elementos(equipo.tal_cual("vista"))
+    let ancho: Option<view std.json.Value> = vista.get_view(0)
+    let alto: Option<view std.json.Value> = vista.get_view(1)
+    let lengua = equipo.texto("lengua")
+    let de_lengua = testarudo.js.regla(r"^[a-z]{2,3}(-[\w-]{2,12})?$$", "i").prueba(lengua)
+    let e = testarudo.ficha.Ficha {}
+    e.pon("vista", testarudo.js.de_lista([entre(ancho, 240.0, 3000.0, 1280.0), entre(alto, 200.0, 2400.0, 800.0)]))
+    e.pon("dedo", std.json.Value.Bool(equipo.mira("dedo") is .Some(v) && v.as_bool() == .Some(true)))
+    e.pon("oscuro", std.json.Value.Bool(equipo.mira("oscuro") is .Some(v) && v.as_bool() == .Some(true)))
+    e.pon("lengua", if de_lengua { testarudo.js.de_texto(lengua) } else { testarudo.js.indefinido() })
+    e.pon("agente", texto_o(equipo, "agente", 300, ""))
+    let r = testarudo.ficha.Ficha {}
+    r.pon("dice", texto_o(x, "dice", 2000, ""))
+    r.pon("empieza", testarudo.js.de_texto(casa.toda))
+    r.pon("donde", texto(x, "donde", 300))
+    r.pon("pone", testarudo.js.de_lista([texto_de_suyo(y) for y in veinte(x.mira("pone"))]))
+    r.pon("pasos", testarudo.js.de_lista(move limpios))
+    r.pon("errores", testarudo.js.de_lista([error_de(y) for y in veinte(x.mira("errores"))]))
+    r.pon("fallan", testarudo.js.de_lista([pedido_de(y) for y in veinte(x.mira("fallan"))]))
+    r.pon("equipo", e.valor())
+    let cuando = testarudo.datos.escrito(x.tal_cual("cuando"))
+    r.pon("cuando", match testarudo.js.lee_fecha(z, cuando) {
+        .Some(momento) => testarudo.js.de_texto(testarudo.js.en_iso(momento)),
+        .None => testarudo.js.indefinido(),
+    })
+    r.valor()
+}
+
+/// Si esa dirección, dicha desde `casa`, sigue en la misma web. Las de archivos y las raras no tienen sitio: son
+/// todas la misma.
+priv fn mismo_origen(va: str, casa: testarudo.dicho.Direccion) -> bool fails { testarudo.js.Fallo } {
+    let limpia = testarudo.js.regla(r"^[\u0000- ]+|[\u0000- ]+$|[\t\n\r]", "").cambia_todo(va, "")
+    let esquema = testarudo.js.regla(r"^([a-z][a-z0-9+.-]*):", "i")
+    let derecha = limpia.replace("\\", "/")
+    let entera = if derecha.starts_with("//") {
+        "${casa.protocolo}$derecha"
+    } else if esquema.busca(limpia) is .Some(m) {
+        let suyo = testarudo.js.minusculas(m.grupo(limpia, 1) ?? "")
+        // «http:pedir» desde una web http es un camino de esa web
+        if "$suyo:" == casa.protocolo && !derecha[suyo.len() + 1..].starts_with("//") { return true }
+        if suyo == "blob" { limpia[5..].clone() } else { limpia.clone() }
+    } else {
+        return true
+    }
+    let u = testarudo.dicho.direccion(entera)?
+    origen(u) == origen(casa)
+}
+
+priv fn origen(u: testarudo.dicho.Direccion) -> str {
+    if !testarudo.listas.esta(["http:", "https:", "ws:", "wss:", "ftp:"], u.protocolo) { return "null" }
+    "${u.protocolo}//${u.host}:${u.puerto}"
+}
+
+priv fn texto_de_suyo(y: std.json.Value) -> std.json.Value {
+    testarudo.js.de_texto(match y.as_str() {
+        .Some(s) => testarudo.js.corta(s, 0, 300),
+        .None => "",
+    })
+}
+
+priv fn error_de(y: std.json.Value) -> std.json.Value {
+    let o = testarudo.ficha.Ficha.de(y.clone())
+    let r = testarudo.ficha.Ficha {}
+    r.pon("dice", texto_o(o, "dice", 300, ""))
+    r.pon("sitio", texto(o, "sitio", 300))
+    r.pon("tras", numero_de(o, "tras"))
+    r.valor()
+}
+
+priv fn pedido_de(y: std.json.Value) -> std.json.Value {
+    let o = testarudo.ficha.Ficha.de(y.clone())
+    let r = testarudo.ficha.Ficha {}
+    r.pon("que", texto_o(o, "que", 10, "GET"))
+    r.pon("donde", texto_o(o, "donde", 300, ""))
+    r.pon("da", numero_de(o, "da"))
+    r.pon("tras", numero_de(o, "tras"))
+    r.valor()
+}

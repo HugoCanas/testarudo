@@ -6,6 +6,7 @@ on:
     paths:
       - 'blood/**'
       - '.github/workflows/blood.yml'
+      - 'fallo.mjs'
       - 'package-lock.json'
       - 'actualiza.mjs' # de aquí sale qué archivos le faltan a una copia
       - 'ajustes.mjs'

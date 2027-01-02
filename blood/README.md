@@ -70,6 +70,7 @@ Algunos archivos los escribe un programa a partir del JavaScript: si cambian las
 | `enganos.mjs` | `enganos/` | Todas las reglas: direcciones, mensajes, páginas y prisas | `mirada`, `relojes` y `prisas`: se ejecutan dentro de la página |
 | `entra.mjs`, `ordenes.mjs` | `entra/`, `ordenes/` | Qué orden se ha pedido y con qué, y si a la carpeta le faltan archivos | Mirar si están las librerías que usa |
 | `escenas.mjs` | `escenas/` | Entero | |
+| `fallo.mjs` | `fallo/` | Leer un aviso de «Algo no va», qué se puede decir al repetirlo y qué se contesta | Repetirlo y hacer la página, que son del navegador; del aviso, fechas que no sean como las de `toISOString` |
 | `formularios.mjs` | `formularios/` | Cuáles se prueban y qué se cuenta de ellos | Rellenarlos y enviarlos: es el navegador |
 | `frases.mjs` | `frases/` | Entero | |
 | `haz.mjs` | `maletin/parecida.blood`, `maletin/estropeadas.blood` | `cual`: saber cuál se pide con otras palabras. Y qué guías están estropeadas | Lo demás maneja el navegador |
