@@ -54,6 +54,9 @@ layer DeMentira: Navegador {
     fn quieta(_p: u64, _calma_ms: u64, _tope_ms: u64) -> bool fails { testarudo.js.Fallo } { true }
     fn en_marcos(_p: u64, _codigo: str) -> Vec<std.json.Value> fails { testarudo.js.Fallo } { [] }
     fn foto_jpg(_p: u64) -> Vec<u8> fails { testarudo.js.Fallo } { [] }
+    fn ordena(_p: u64, _metodo: str, _datos: std.json.Value, _tope_ms: u64) -> std.json.Value fails { testarudo.js.Fallo } { .Null }
+    fn sucesos(_p: u64) -> Vec<std.json.Value> fails { testarudo.js.Fallo } { [] }
+    fn modo(_p: u64, _corta: bool, _acepta: bool) fails { testarudo.js.Fallo } {}
     fn cierra() {}
 }
 

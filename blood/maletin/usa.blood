@@ -1,4 +1,4 @@
-/// Lo que hace cada herramienta cuando la IA la llama: «¿Me fío?», los avisos, y ver, quitar y apuntar rutinas.
+/// Lo que hace cada herramienta cuando la IA la llama: «¿Me fío?», los avisos, y ver, quitar y apuntar rutinas. Y «Revisión rápida».
 namespace testarudo.maletin
 
 const SOLO_EL_DE_SIEMPRE: str = "Eso todavía solo lo hace el Testarudo de siempre: testarudo mcp"
@@ -17,12 +17,40 @@ pub fn usa(d: Donde, nombre: str, crudo: std.json.Value) -> str
 }
 
 /// Lo que hace falta de fuera: un navegador, la IA del ordenador y las cosas de la persona.
-pub bundle Herramientas = { testarudo.mefio.Entera, std.sys.Random }
+pub bundle Herramientas = { testarudo.mefio.Entera, testarudo.vistazo.Fuera, std.sys.Random }
 
 priv fn una(d: Donde, nombre: str, a: std.json.Value) -> str
     needs { Herramientas } fails { testarudo.js.Fallo } {
+    if nombre == "revisa" { return revisa(d, a)? }
     if nombre == "mefio" { return me_fio(d, a)? }
     if nombre == "avisa" { avisa(d, a)? } else { rutina(d, a)? }
+}
+
+/// «Revisión rápida». Solo con la dirección de una web: las carpetas y pulsar los botones son del de siempre.
+priv fn revisa(d: Donde, a: std.json.Value) -> str
+    needs { testarudo.vistazo.Fuera } fails { testarudo.js.Fallo } {
+    let que = testarudo.datos.texto_de(a, "donde") ?? ""
+    if que.is_empty() { fail testarudo.js.Fallo { mensaje: "Falta decir qué web, en «donde»." } }
+    let .Some(donde) = testarudo.direcciones.direccion_de(que) else { fail testarudo.js.Fallo { mensaje: SOLO_EL_DE_SIEMPRE } }
+    if testarudo.datos.existe(que) { fail testarudo.js.Fallo { mensaje: SOLO_EL_DE_SIEMPRE } }
+    let suyo = if d.suyo.is_empty() { std.sys.Env.var_non_empty("PWD") ?? "." } else { d.suyo.clone() }
+    let tope = (testarudo.datos.numero_de(a, "paginas") ?? 0.0).to_i64()
+    let pedido = testarudo.vistazo.Pedido {
+        donde, carpetas: std.path.join(suyo, "vistazos"), tope: if tope > 0 { tope.to_u64() } else { testarudo.vistazo.TOPE }, por_errores: true,
+    }
+    let r = testarudo.vistazo.revisa(pedido) catch {
+        testarudo.js.Fallo { mensaje } => fail testarudo.js.Fallo { mensaje },
+        std.sys.IoError { path, kind } => fail testarudo.js.Fallo { mensaje: "no he podido guardar el informe en «$path»: $kind" },
+    }
+    let lista = testarudo.datos.lee_texto(std.path.join(r.carpeta, "para-tu-ia.txt")) ?? ""
+    if testarudo.js.largo(lista) > 20_000 {
+        lista = "${testarudo.js.corta(lista, 0, 20_000)}\n… el resto está en ${std.path.join(r.carpeta, "para-tu-ia.txt")}"
+    }
+    let antes = if lista.is_empty() { "" } else { "\n\n$lista" }
+    let p = testarudo.js.partes_de(testarudo.js.zona_de_aqui(), std.sys.Clock.wall().ns / 1_000_000)
+    let hora = "${p.hora}:${testarudo.js.con_ceros(p.minuto, 2)}:${testarudo.js.con_ceros(p.segundo, 2)}"
+    let sin_pulsar = if testarudo.datos.cierto(a, "pulsa") { "\nLos botones no se han pulsado: eso solo lo hace el Testarudo de siempre." } else { "" }
+    "${r.titulo}.$antes\nLa página con las fotos: ${r.pagina}$sin_pulsar\nMirado a las $hora."
 }
 
 /// «¿Me fío?», con la misma forma de contestar que el de siempre.

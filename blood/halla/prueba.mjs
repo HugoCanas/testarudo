@@ -57,7 +57,7 @@ const servidor = createServer(async (q, r) => {
 });
 await new Promise((ok) => { servidor.listen(0, '127.0.0.1', ok); }); puerto = servidor.address().port;
 const PASO = `http://127.0.0.1:${puerto}`, casa = mkdtempSync(join(tmpdir(), 'pregunta-'));
-const env = { ...process.env, HOME: casa, TMPDIR: casa, HTTPS_PROXY: PASO, TESTARUDO_WIKIPEDIA: 'http://wiki.prueba.example/w/api.php', TESTARUDO_BUSCADOR: 'http://busca.prueba.example/' };
+const env = { ...process.env, DISPLAY: '', WAYLAND_DISPLAY: '', HOME: casa, TMPDIR: casa, HTTPS_PROXY: PASO, TESTARUDO_WIKIPEDIA: 'http://wiki.prueba.example/w/api.php', TESTARUDO_BUSCADOR: 'http://busca.prueba.example/' };
 for (const k of ['http_proxy', 'https_proxy', 'HTTP_PROXY', 'all_proxy', 'ALL_PROXY', 'DISPLAY', 'WAYLAND_DISPLAY', 'TESTARUDO_IA', 'TESTARUDO_MODELO', 'TESTARUDO_LLAVE']) delete env[k];
 
 /** Los navegadores que quedan abiertos de los de aquí: los que tienen su carpeta dentro de la de esta prueba. */

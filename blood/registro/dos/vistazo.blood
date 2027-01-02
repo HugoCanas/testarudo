@@ -1,0 +1,57 @@
+/// Cómo se leen los datos que manda iguales.mjs para este grupo.
+namespace testarudo.registro.dos
+
+pub fn de_vistazo(f: str, a: std.json.Value) -> Option<std.json.Value> needs { std.sys.Env, std.sys.Fs } {
+    let l = testarudo.datos.en_lista(testarudo.js.dado(a, 0) ?? .Null)
+    match f {
+        "vistazo.aQuien" => {
+            let avisa = testarudo.vistazo.avisados()
+            .Some(testarudo.js.de_lista([a_quien_de(avisa, x) for x in l]))
+        },
+        "vistazo.compara" => .Some(testarudo.js.de_lista([una_comparacion(x) for x in l])),
+        "vistazo.pinta" => {
+            let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 1) ?? "es")
+            let z = testarudo.js.zona_de_aqui()
+            .Some(testarudo.js.de_lista([un_pintado(x, h, z) for x in l]))
+        },
+        _ => .None,
+    }
+}
+
+priv fn a_quien_de(avisa: Vec<testarudo.js.Regla>, x: std.json.Value) -> std.json.Value {
+    match testarudo.vistazo.a_quien(avisa, testarudo.js.texto_en(x, 0) ?? "") {
+        .Some(q) => testarudo.js.de_texto(q),
+        .None => .Null,
+    }
+}
+
+priv fn una_comparacion(x: std.json.Value) -> std.json.Value {
+    let antes = testarudo.js.dado(x, 0) ?? .Null
+    let ahora = testarudo.js.dado(x, 1) ?? .Null
+    let salen = [testarudo.ficha.Ficha.de(s) for s in testarudo.datos.lista_de(ahora, "salen")]
+    let miradas = testarudo.vistazo.Miradas {
+        paginas: [testarudo.datos.texto_de(p, "pagina") ?? "" for p in testarudo.datos.lista_de(ahora, "paginas")],
+        pulsados: testarudo.datos.cierto(ahora, "pulsados"),
+        con_axe: testarudo.datos.cierto(ahora, "conAxe"),
+    }
+    let r = testarudo.vistazo.compara(antes, mut salen, miradas, "es")
+    testarudo.js.de_lista([testarudo.js.de_lista([testarudo.js.de_logico(s.cierto("nuevo")) for s in salen]), r])
+}
+
+/// La página, la lista, `vistazo.json` como queda escrito y lo que contesta.
+priv fn un_pintado(x: std.json.Value, h: testarudo.idioma.Habla, z: time.TimeZone) -> std.json.Value {
+    let r = testarudo.vistazo.pinta(testarudo.js.dado(x, 0) ?? .Null, h, z)
+    testarudo.js.de_lista([
+        testarudo.js.de_texto(r.pagina),
+        match r.lista {
+            .Some(l) => testarudo.js.de_texto(l),
+            .None => .Null,
+        },
+        testarudo.js.de_texto(testarudo.datos.en_json_bonito(r.datos)),
+        testarudo.js.de_texto(r.titulo),
+        testarudo.js.de_decimal(r.rotas.to_f64()),
+        testarudo.js.de_textos(r.tipos),
+        testarudo.js.de_decimal(r.nuevas.to_f64()),
+        testarudo.js.de_decimal(r.arregladas.to_f64()),
+    ])
+}

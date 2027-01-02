@@ -1,0 +1,345 @@
+/// El recorrido entero: la portada, las páginas a las que lleva, los enlaces, los formularios, las fotos de lo que
+/// falla y lo que ha cambiado desde la otra vez.
+namespace testarudo.vistazo
+
+/// Cuántos enlaces se preguntan sin abrirlos, de la web y de fuera, y cuántos formularios se prueban.
+const DE_DENTRO: u64 = 80
+const DE_FUERA: u64 = 40
+const FORMULARIOS: u64 = 6
+
+priv fn dos(x: i64) -> str { testarudo.js.con_ceros(x, 2) }
+
+/// La carpeta de un vistazo se llama `web-AAAA-MM-DD-HH-MM`.
+priv fn hoy(z: time.TimeZone, ahora: i64) -> str {
+    let p = testarudo.js.partes_de(z, ahora)
+    "${p.ano}-${dos(p.mes + 1)}-${dos(p.dia)}-${dos(p.hora)}-${dos(p.minuto)}"
+}
+
+/// Lo que salió la última vez que se miró lo mismo.
+priv fn ultima(carpetas: str, clave: str) -> Option<std.json.Value> needs { std.sys.Fs } {
+    let fecha = testarudo.js.regla(r"^\d{4}(-\d\d){4}$$", "")
+    let delante = "$clave-"
+    let l = [x.clone() for x in testarudo.datos.hay_en(carpetas)
+        if x.starts_with(delante) && fecha.prueba(x[delante.len()..]) && testarudo.datos.existe(std.path.join(std.path.join(carpetas, x), "vistazo.json"))]
+    if l.is_empty() { return .None }
+    testarudo.datos.lee_datos(std.path.join(std.path.join(carpetas, l[l.len() - 1]), "vistazo.json"))
+}
+
+priv fn cuenta(por_errores: bool, que: str) needs { std.sys.Stdio } {
+    if por_errores { std.sys.Stdio.eprintln(que) } else { let _ = try std.sys.Stdio.write_out("$que\n") }
+}
+
+/// Mira la web de `pedido.donde` y deja en una carpeta nueva una página que lo cuenta.
+pub fn revisa(pedido: Pedido) -> Mirado needs { Fuera } fails { testarudo.js.Fallo, std.sys.IoError } {
+    let opciones = testarudo.navegador.Opciones { ordenes: ["--disable-lcd-text"] }
+    provide { testarudo.navegador.DeVerdad(opciones) } {
+        mira_web(pedido)?
+    }
+}
+
+priv fn mira_web(pedido: Pedido) -> Mirado
+    needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { testarudo.js.Fallo, std.sys.IoError } {
+    let t0 = std.sys.Clock.now()
+    let h = testarudo.idioma.habla(pedido.idioma)
+    let z = testarudo.js.zona_de_aqui()
+    let clave = testarudo.direcciones.clave_de(pedido.donde)?
+    let antes = ultima(pedido.carpetas, clave)
+    let carpeta = std.path.join(pedido.carpetas, "$clave-${hoy(z, std.sys.Clock.wall().ns / 1_000_000)}")
+    testarudo.datos.carpeta_privada(carpeta)?
+    let inicio: str = match testarudo.datos.direccion(pedido.donde) {
+        .Some(d) => d.href(),
+        .None => fail testarudo.js.Fallo { mensaje: h.di("No encuentro {0}. Pon la dirección de una web (mi-web.com) o la carpeta de un proyecto.", [pedido.donde.clone()]) },
+    }
+    let e = Estado {
+        h, i: testarudo.idioma.tabla(pedido.idioma), carpeta: carpeta.clone(), inicio, axe: busca_axe(),
+        pesos: std.Map.new(), fotos: std.Map.new(),
+    }
+
+    // mi-web.com suele llevar a www.mi-web.com: se pregunta antes dónde acaba
+    e.casera = de_casa_es(e.inicio)
+    let sonda = abre_pestana_de(Quien { casa: e.casera, idioma: e.h.lengua() })?
+    let _ = orden_a(sonda, "Emulation.setScriptExecutionDisabled", obj([("value", b(true))]))
+    let mal = ve(sonda, e.inicio, 15_000)
+    if mal.is_empty() && (testarudo.navegador.Navegador.registro(sonda)?.estado ?? 200) < 400 {
+        e.inicio = testarudo.navegador.Navegador.url(sonda)?
+    }
+    if testarudo.datos.direccion(e.inicio) is .Some(d) { e.casa = d.origin() }
+    e.casera = de_casa_es(e.inicio)
+    let arbol = orden_a(sonda, "Page.getFrameTree", obj([])) ?? .Null
+    let marco = testarudo.datos.texto_de(testarudo.datos.copia_de(testarudo.datos.copia_de(arbol, "frameTree"), "frame"), "id") ?? ""
+    let robots = pide_url(sonda, marco, "${e.casa}/robots.txt", true, 8_000)
+    if robots.estado >= 200 && robots.estado < 300 && robots.tipo.contains("text/plain") { e.robots = robots.cuerpo.clone() }
+
+    cuenta(pedido.por_errores, e.h.dice("Abrir la portada, en un PC y en un móvil…"))
+    let reglas = testarudo.paraia.Robots.lee(e.robots)
+    let casera = e.casera
+    // Va de enlace en enlace. De las que son iguales con otro número bastan dos, y de cada apartado, cuatro
+    let cola = Cola { vistas: [sin_indice(e.inicio)] }
+    let primera = e.inicio.clone()
+    mira_pagina(mut e, primera)?
+    apunta(mut cola, e.enlaces, e.casa, { r => !casera && testarudo.paraia.Robots.veta(reglas, "*", r) }, pedido.tope)
+    if !cola.esperan.is_empty() { cuenta(pedido.por_errores, e.h.di("Abrir las páginas a las que lleva ({0} por ahora)…", ["${cola.esperan.len()}"])) }
+    let van: u64 = 0
+    while van < cola.esperan.len() {
+        let u = cola.esperan[van].clone()
+        van += 1
+        // Una que falla no para las demás
+        let _ = try mira_pagina(mut e, u)
+        apunta(mut cola, e.enlaces, e.casa, { r => !casera && testarudo.paraia.Robots.veta(reglas, "*", r) }, pedido.tope)
+    }
+
+    // Los enlaces que no se han abierto: se pregunta si están, sin abrirlos. Solo cuenta lo que falla dos veces
+    let sin_red: Option<bool> = .None
+    preguntas(mut e, sonda, marco, mut sin_red, pedido.por_errores, reglas)
+    for k in 0..e.codigos.len() {
+        let de = corto_de(e, e.codigos[k])
+        let texto = e.sus_textos[k].clone()
+        claves(mut e, texto, de)
+    }
+
+    // Lo que dice de sí misma: el nombre de la pestaña, cómo sale al compartirla y en qué idioma está
+    de_si(mut e, sonda, marco, z, mut sin_red)
+
+    // Los formularios se rellenan y se envían, pero de aquí no sale nada: solo se mira a dónde iban
+    let probados = formularios(mut e, sonda, marco, mut sin_red, pedido.por_errores)
+
+    // Lo roto se enseña en su sitio: se vuelve a abrir la página en la que está
+    otra_vez(mut e)
+
+    let carpeta_ = e.carpeta.clone()
+    let datos = lo_mirado(mut e, pedido, clave, antes, probados, sin_red, t0)
+    testarudo.navegador.Navegador.cierra()
+    testarudo.datos.guarda_entero(std.path.join(carpeta_, "vistazo.json"), testarudo.datos.en_json_bonito(datos), 420)?
+    let r = pinta(datos, e.h, z)
+    testarudo.datos.guarda_entero(std.path.join(carpeta_, "vistazo.json"), testarudo.datos.en_json_bonito(r.datos), 420)?
+    if r.lista is .Some(l) { testarudo.datos.guarda_entero(std.path.join(carpeta_, "para-tu-ia.txt"), l, 420)? }
+    let pagina = std.path.join(carpeta_, "index.html")
+    testarudo.datos.guarda_entero(pagina, r.pagina, 420)?
+    Mirado { carpeta: carpeta_, pagina, titulo: r.titulo.clone(), rotas: r.rotas, nuevas: r.nuevas, arregladas: r.arregladas, datos: r.datos.clone() }
+}
+
+/// Pregunta por una dirección sin abrirla y dice qué le pasa.
+priv fn pregunta(e: Estado, p: u64, marco: str, u: str, mut sin_red: Option<bool>) -> str
+    needs { testarudo.navegador.Navegador, std.sys.Dns } {
+    let c = pide_url(p, marco, u, false, 8_000)
+    let de_casa = de_casa_es(u)
+    if c.estado == 0 && c.error.contains("NAME_NOT_RESOLVED") && !de_casa && sin_red is .None {
+        // Sin Internet no se puede decir que otra web ya no exista
+        sin_red = .Some((try std.sys.Dns.resolve("example.com")) is .Err(_))
+    }
+    del_enlace(c.estado, c.error, de_casa, sin_red ?? false, origen_de(u, e.casa) == e.casa, e.h)
+}
+
+priv fn preguntas(mut e: Estado, p: u64, marco: str, mut sin_red: Option<bool>, por_errores: bool, reglas: testarudo.paraia.Robots)
+    needs { testarudo.navegador.Navegador, std.sys.Dns, std.sys.Stdio } {
+    let no_tocar = testarudo.juzga.no_tocar()
+    let vistas = [sin_indice(x.texto("url")) for x in e.paginas]
+    let dentro: Vec<(str, str)> = []
+    let fuera: Vec<(str, str)> = []
+    for u in e.enlaces {
+        let .Some(d) = testarudo.datos.direccion(u) else { continue }
+        let app = match d.fragment { .Some(f) => f.starts_with("/"), .None => false }
+        if vistas.contains(sin_indice(u)) || e.fallan.any({ f => f.url == u }) || no_tocar.prueba(u) || app { continue }
+        let q: str = match d.query { .Some(q) => if q.is_empty() { "" } else { "?$q" }, .None => "" }
+        if d.origin() != e.casa {
+            if fuera.len() < DE_FUERA { fuera.push((u.clone(), "fuera")) }
+        } else if dentro.len() < DE_DENTRO && (e.casera || !testarudo.paraia.Robots.veta(reglas, "*", "${d.path}$q")) {
+            dentro.push((u.clone(), "pagina"))
+        }
+    }
+    let cuantas = dentro.len() + fuera.len() + e.fallan.len()
+    if cuantas > 0 {
+        let cosas = if cuantas == 1 { e.h.dice("enlace o archivo más") } else { e.h.dice("enlaces y archivos más") }
+        cuenta(por_errores, e.h.di("Comprobar {0}…", ["$cuantas $cosas"]))
+    }
+    let por_ver = move dentro
+    for x in fuera { por_ver.push((x.0.clone(), x.1.clone())) }
+    for f in e.fallan { por_ver.push((f.url.clone(), f.tipo.clone())) }
+    for (u, tipo) in por_ver {
+        let k = e.fallan.find_index({ f => f.url == u })
+        let que: str = match k { .Some(k) => e.fallan[k].dice.clone(), .None => "" }
+        if que.is_empty() {
+            if pregunta(e, p, marco, u, mut sin_red).is_empty() { continue }
+            que = pregunta(e, p, marco, u, mut sin_red)
+            if que.is_empty() { continue }
+        }
+        let dice = "${corto_de(e, u)} $que"
+        if tipo == "pagina" || tipo == "fuera" {
+            let de: Vec<std.json.Value> = []
+            if e.enlaces.find_index({ x => x == u }) is .Some(i) { de = e.desde[i].clone() }
+            for x in de {
+                let y = testarudo.ficha.Ficha {}
+                y.pon("quien", s(testarudo.datos.escrito_de(x, "nombre")))
+                y.pon("dice", s(dice))
+                y.pon("sel", s(testarudo.datos.escrito_de(x, "sel")))
+                let _ = sale(mut e, tipo, testarudo.datos.escrito_de(x, "pagina"), move y)
+            }
+        } else if k is .Some(k) {
+            let paginas = e.fallan[k].paginas.clone()
+            for pagina in paginas { let _ = sale(mut e, if tipo == "image" { "fondo" } else { "falta" }, pagina, dice_de(dice)) }
+        }
+    }
+}
+
+priv fn de_si(mut e: Estado, p: u64, marco: str, z: time.TimeZone, mut sin_red: Option<bool>)
+    needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Dns } {
+    let hola: str = match e.portada { .Some(k) => e.paginas[k].texto("pagina"), .None => "/" }
+    let hoy_ = testarudo.js.partes_de(z, std.sys.Clock.wall().ns / 1_000_000)
+    for k in 0..e.paginas.len() {
+        let x = e.paginas[k].clone()
+        let ficha_ = testarudo.juzga.Ficha {
+            titulo: x.texto("titulo"), lengua: x.texto("lengua"), descripcion: x.texto("descripcion"), foto: x.texto("foto"), icono: x.texto("icono"),
+            movil: x.cierto("movil"), raro: x.cierto("raro"), noindex: x.cierto("noindex"), es: testarudo.datos.numero_de(x.valor(), "es") ?? 0.0, en: testarudo.datos.numero_de(x.valor(), "en") ?? 0.0,
+            anio: testarudo.datos.numero_de(x.valor(), "anio"),
+        }
+        let donde = testarudo.juzga.Sitio { casera: e.casera, portada: e.portada == .Some(k) }
+        for m in testarudo.juzga.de_si_misma(ficha_, donde, hoy_, e.i) {
+            let _ = sale(mut e, m.tipo, x.texto("pagina"), de_mal(m))
+        }
+    }
+    let titulos = [x.texto("titulo") for x in e.paginas]
+    if titulos.len() > 2 && !titulos.any({ t => testarudo.juzga.sin_titulo(t) }) && testarudo.listas.sin_repetir(titulos.clone()).len() == 1 {
+        let _ = sale(mut e, "titulo", hola, dice_de(e.h.di("Las {0} páginas se llaman «{1}»", ["${titulos.len()}", titulos[0].clone()])))
+    }
+    if e.portada is .Some(k) && e.paginas[k].texto("icono").is_empty() && !pregunta(e, p, marco, "${e.casa}/favicon.ico", mut sin_red).is_empty() {
+        let _ = sale(mut e, "icono", hola, testarudo.ficha.Ficha {})
+    }
+    if !e.casera && e.inicio.starts_with("http:") { let _ = sale(mut e, "insegura", hola, testarudo.ficha.Ficha {}) }
+    let fuera = [x.ia.clone() for x in testarudo.paraia.quien_entra(e.robots) if !x.contesta]
+    if !fuera.is_empty() { let _ = sale(mut e, "cerrada", hola, dice_de(std.text.join(fuera, ", "))) }
+}
+
+/// Lo que se cuenta de un formulario que no va.
+priv fn de_envio(r: Envio, boton: str, i: testarudo.dicho.Idioma) -> Option<str> {
+    let pasa: testarudo.formularios.Pasa = match r.que {
+        "nada" => .Nada { consola: r.consola },
+        "vacia" => .Vacia,
+        "recarga" => .Recarga { a_la_vista: r.a_la_vista },
+        "mentira" => .Mentira { dice: r.dice.clone(), guardado: r.guardado },
+        "ejemplo" => .Ejemplo { a: r.a.clone() },
+        "noexiste" => .NoExiste { a: r.a.clone() },
+        _ => return .None,
+    }
+    (try testarudo.formularios.dicho(pasa, boton, i)).ok()
+}
+
+priv fn formularios(mut e: Estado, p: u64, marco: str, mut sin_red: Option<bool>, por_errores: bool) -> u64
+    needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let cuantos_hay = std.num.min(e.por_probar.len(), FORMULARIOS)
+    if cuantos_hay > 0 {
+        let cosas = if cuantos_hay == 1 { e.h.dice("formulario") } else { e.h.dice("formularios") }
+        cuenta(por_errores, e.h.di("Rellenar {0}, sin que salga nada de este ordenador…", ["$cuantos_hay $cosas"]))
+    }
+    let estatica = match testarudo.datos.direccion(e.casa) { .Some(d) => d.host.ends_with(".github.io"), .None => false }
+    let con_servidor = testarudo.js.regla(r"\.(php|aspx?|cgi|pl|jsp)$$", "i")
+    let probados: u64 = 0
+    for k in 0..cuantos_hay {
+        let url = e.por_probar[k].url.clone()
+        let pagina = e.por_probar[k].pagina.clone()
+        let x = e.por_probar[k].x.clone()
+        let r = envia(e, url, x, estatica)
+        if r.que == "sale" && r.va && testarudo.datos.direccion(r.a) is .Some(d) && con_servidor.prueba(d.path) && !pregunta(e, p, marco, r.a, mut sin_red).is_empty() {
+            r.que = "noexiste"
+        }
+        let boton = testarudo.ficha.Ficha.de(x.mira("boton") ?? .Null).texto("dice")
+        let titulo = x.texto("titulo")
+        let quien = if titulo.is_empty() { e.h.di("el formulario del botón «{0}»", [boton.clone()]) } else { e.h.di("el formulario «{0}»", [titulo]) }
+        if !r.que.starts_with("no se ha podido") && r.que != "el botón sigue apagado" { probados += 1 }
+        let y = testarudo.ficha.Ficha {}
+        if r.que == "error" {
+            y.pon("quien", s(e.h.di("{0}, al enviarlo relleno", [quien])))
+            y.pon("dice", s(r.dice))
+            y.pon("sel", x.tal_cual("sel"))
+            let _ = sale(mut e, "pulsar", pagina, move y)
+        } else if de_envio(r, boton, e.i) is .Some(dice) {
+            y.pon("quien", s(quien))
+            y.pon("dice", s(dice))
+            y.pon("sel", x.tal_cual("sel"))
+            let _ = sale(mut e, "formulario", pagina, move y)
+        }
+    }
+    probados
+}
+
+/// Las fotos de lo que solo se sabe al final: los enlaces rotos y los formularios.
+priv fn otra_vez(mut e: Estado) needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Fs } {
+    let paginas: Vec<str> = []
+    for x in e.salen {
+        if x.cierto("foto") || !x.cierto("sel") || !testarudo.listas.esta(["pagina", "fuera", "formulario", "pulsar"], x.texto("tipo")) { continue }
+        let cual = x.texto("pagina")
+        if !paginas.contains(cual) && paginas.len() < 4 { paginas.push(cual) }
+    }
+    for pagina in paginas {
+        let .Ok(p) = try abre_pestana_de(Quien { casa: e.casera, idioma: e.h.lengua(), guiones: los_de_siempre() }) else { return }
+        let donde: str = match try std.url.resolve(e.casa, pagina) {
+            .Ok(d) => d.href(),
+            .Err(_) => e.casa.clone(),
+        }
+        if ve(p, donde, 15_000).is_empty() {
+            tranquila(p)
+            for k in 0..e.salen.len() {
+                let x = e.salen[k].clone()
+                if x.texto("pagina") != pagina || x.cierto("foto") || !x.cierto("sel") || !testarudo.listas.esta(["pagina", "fuera", "formulario", "pulsar"], x.texto("tipo")) { continue }
+                retrata(mut e, p, k, x.texto("sel"))
+            }
+        }
+        cierra(p)
+    }
+}
+
+/// Las claves que haya en el trozo de página que se enseña, tapadas.
+priv fn sin_las_claves(html: str) -> str {
+    let r = html.clone()
+    for x in testarudo.codigo.secretos(html) { r = r.replace(x.clave, "${testarudo.js.corta(x.clave, 0, 6)}…") }
+    r
+}
+
+/// Lo que va en `vistazo.json`.
+priv fn lo_mirado(mut e: Estado, pedido: Pedido, clave: str, antes: Option<std.json.Value>, probados: u64, sin_red: Option<bool>, t0: u64) -> std.json.Value
+    needs { std.sys.Clock } {
+    let con_axe_ = !e.axe.codigo.is_empty()
+    let o = testarudo.ficha.Ficha {}
+    o.pon("nombre", s(clave))
+    o.pon("donde", s(e.inicio))
+    o.pon("idioma", s(e.h.idioma))
+    o.pon("tipos", testarudo.js.de_lista([s(c.id) for c in testarudo.juzga.clases()]))
+    if antes is .Some(a) && testarudo.datos.cierto(a, "tipos") && (testarudo.datos.texto_de(a, "idioma") ?? e.h.idioma) == e.h.idioma {
+        let ahora = Miradas { paginas: [x.texto("pagina") for x in e.paginas], con_axe: con_axe_ }
+        o.pon("antes", compara(a, mut e.salen, ahora, e.h.idioma))
+    }
+    o.pon("paginas", testarudo.js.de_lista([
+        ficha([("url", s(x.texto("url"))), ("pagina", s(x.texto("pagina"))), ("titulo", s(x.texto("titulo")))]).valor() for x in e.paginas
+    ]))
+    o.pon("enlaces", n(e.enlaces.len()))
+    o.pon("noLlegan", testarudo.js.de_textos(e.no_llegan))
+    if sin_red is .Some(x) { o.pon("sinRed", .Bool(x)) }
+    o.pon("paraIa", ficha([
+        ("herramientas", testarudo.js.de_lista([x.valor() for x in e.herramientas])),
+        ("formularios", testarudo.js.de_lista([x.valor() for x in e.para_rellenar])),
+        ("lee", e.lee.clone()),
+        ("entra", testarudo.js.de_lista([permiso(x) for x in testarudo.paraia.quien_entra(e.robots)])),
+    ]).valor())
+    o.pon("formularios", n(probados))
+    let salen: Vec<std.json.Value> = []
+    for x in e.salen {
+        let y = x.clone()
+        if y.cierto("html") { y.pon("html", s(sin_las_claves(y.texto("html")))) }
+        salen.push(y.valor())
+    }
+    o.pon("salen", testarudo.js.de_lista(move salen))
+    o.pon("conAxe", .Bool(con_axe_))
+    o.pon("clave", .Bool(e.paginas.any({ x => x.cierto("clave") })))
+    o.pon("segundos", n((std.sys.Clock.now() - t0 + 500_000_000) / 1_000_000_000))
+    o.pon("acaba", s(testarudo.js.en_iso(std.sys.Clock.wall().ns / 1_000_000)))
+    let _ = pedido
+    o.valor()
+}
+
+priv fn permiso(x: testarudo.paraia.Permiso) -> std.json.Value {
+    let o = testarudo.ficha.Ficha {}
+    o.pon("ia", s(x.ia))
+    o.pon("contesta", .Bool(x.contesta))
+    if x.aprende is .Some(a) { o.pon("aprende", .Bool(a)) }
+    o.valor()
+}

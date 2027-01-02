@@ -1,0 +1,822 @@
+/// Vistazo: mira una web entera y dice lo que está roto, con una foto de cada cosa. Es `vistazo` y `revisa` de
+/// vistazo.mjs, solo con direcciones. Lo que se ejecuta dentro de la página es su mismo JavaScript (`piezas`).
+/// No pulsa los botones (`--pulsa`) ni compila carpetas: eso lo hace el de siempre.
+namespace testarudo.vistazo
+
+/// Lo que hace falta para mirar una web.
+pub bundle Fuera = { testarudo.navegador.Mundo, std.sys.Dns, std.sys.Stdio, std.tasks.Tasks }
+
+/// Lo que se pide.
+pub struct Pedido {
+    pub donde: str
+    /// La carpeta en la que se guardan los vistazos
+    pub carpetas: str
+    pub idioma: str = "es"
+    /// Cuántas páginas se abren como mucho
+    pub tope: u64 = TOPE
+    /// Por dónde se cuenta cómo va: la salida o la de errores
+    pub por_errores: bool = false
+}
+
+/// Lo que ha salido.
+pub struct Mirado {
+    pub carpeta: str
+    pub pagina: str
+    pub titulo: str
+    pub rotas: u64
+    pub nuevas: u64
+    pub arregladas: u64
+    /// `vistazo.json` entero
+    pub datos: std.json.Value
+}
+
+/// Un enlace o archivo que falla, y en qué páginas.
+priv struct Falla { priv url: str, priv tipo: str, priv dice: str, priv paginas: Vec<str> = [] }
+
+/// Un formulario por probar.
+priv struct Porprobar { priv url: str, priv pagina: str, priv x: testarudo.ficha.Ficha }
+
+/// Todo lo que se va sabiendo.
+priv struct Estado {
+    priv h: testarudo.idioma.Habla,
+    priv i: testarudo.dicho.Idioma,
+    priv carpeta: str,
+    priv inicio: str,
+    priv casa: str = "",
+    priv casera: bool = false,
+    priv robots: str = "",
+    priv axe: Axe = Axe {},
+    priv salen: Vec<testarudo.ficha.Ficha> = [],
+    priv paginas: Vec<testarudo.ficha.Ficha> = [],
+    /// Los enlaces, en el orden en que salen, y desde dónde se va a cada uno (cuatro como mucho)
+    priv enlaces: Vec<str> = [],
+    priv desde: Vec<Vec<std.json.Value>> = [],
+    priv pesos: std.Map<str, f64>,
+    priv codigos: Vec<str> = [],
+    priv sus_textos: Vec<str> = [],
+    priv fotos: std.Map<str, u64>,
+    priv retratos: Vec<str> = [],
+    priv fallan: Vec<Falla> = [],
+    priv no_llegan: Vec<str> = [],
+    priv formularios: Vec<str> = [],
+    priv por_probar: Vec<Porprobar> = [],
+    priv herramientas: Vec<testarudo.ficha.Ficha> = [],
+    priv para_rellenar: Vec<testarudo.ficha.Ficha> = [],
+    priv lee: std.json.Value = .Null,
+    priv portada_texto: str = "",
+    priv portada: Option<u64> = .None,
+}
+
+priv fn s(x: str) -> std.json.Value { testarudo.js.de_texto(x) }
+
+priv fn ficha(move l: Vec<(str, std.json.Value)>) -> testarudo.ficha.Ficha {
+    let r = testarudo.ficha.Ficha {}
+    for (k, v) in move l { r.pon(k, move v) }
+    r
+}
+
+/// Apunta un fallo. Devuelve cuál es, para ponerle la foto.
+priv fn sale(mut e: Estado, tipo: str, pagina: str, move mas: testarudo.ficha.Ficha) -> u64 {
+    let x = testarudo.ficha.Ficha {}
+    x.pon("tipo", s(tipo))
+    x.pon("pagina", s(pagina))
+    x.junta(mas)
+    let quien = x.texto("quien")
+    if !quien.is_empty() { x.pon("quien", s(testarudo.juzga.nombra(quien, e.i))) }
+    e.salen.push(x)
+    e.salen.len() - 1
+}
+
+priv fn dice_de(dice: str) -> testarudo.ficha.Ficha { ficha([("dice", s(dice))]) }
+
+/// Lo que dice `juzga`, como lo guarda `vistazo.json`.
+priv fn de_mal(m: testarudo.juzga.Mal) -> testarudo.ficha.Ficha {
+    let r = testarudo.ficha.Ficha {}
+    if m.quien is .Some(x) { r.pon("quien", s(x)) }
+    if m.dice is .Some(x) { r.pon("dice", s(x)) }
+    if m.regla is .Some(x) { r.pon("regla", s(x)) }
+    if m.html is .Some(x) { r.pon("html", s(x)) }
+    if m.sel is .Some(x) { r.pon("sel", s(x)) }
+    if m.pesa is .Some(x) { r.pon("pesa", testarudo.js.de_decimal(x)) }
+    if m.mide is .Some(x) { r.pon("mide", testarudo.js.de_decimal(x)) }
+    if m.se_ve is .Some(x) { r.pon("seVe", testarudo.js.de_decimal(x)) }
+    r
+}
+
+priv fn claves(mut e: Estado, texto: str, pagina: str) {
+    for x in testarudo.codigo.secretos(texto) {
+        let _ = sale(mut e, "clave", pagina, dice_de(e.h.di("Una clave {0} ({1}…)", [e.h.dice(x.de), testarudo.js.corta(x.clave, 0, 6)])))
+    }
+}
+
+priv fn corto_de(e: Estado, u: str) -> str { corto(u, e.inicio, e.casa) }
+
+priv fn falla(mut e: Estado, url: str, tipo: str, pagina: str, dice: str) {
+    let k = e.fallan.find_index({ f => f.url == url }) ?? e.fallan.len()
+    if k == e.fallan.len() { e.fallan.push(Falla { url: url.clone(), tipo: tipo.clone(), dice: dice.clone() }) }
+    if !e.fallan[k].paginas.contains(pagina) { e.fallan[k].paginas.push(pagina.clone()) }
+}
+
+priv fn numero(v: std.json.Value, k: str) -> f64 { testarudo.datos.numero_de(v, k) ?? 0.0 }
+
+/// Una foto de ese sitio de la página, con lo que falla rodeado en rojo. De lo mismo en varias páginas basta una.
+priv fn retrata(mut e: Estado, p: u64, k: u64, sel: str) needs { testarudo.navegador.Navegador, std.sys.Fs } {
+    let x = e.salen[k].clone()
+    let tipo = x.texto("tipo")
+    let cual = "$tipo|${x.texto("quien")}|${x.texto("dice")}"
+    let van = e.fotos.get(tipo) ?? 0
+    if van >= FOTOS || e.retratos.contains(cual) { return }
+    let archivo = "$tipo-${van + 1}.jpg"
+    e.retratos.push(cual)
+    let codigo = "((s)=>{const e=document.querySelector(s);if(!e||!e.checkVisibility({visibilityProperty:true}))return null;e.scrollIntoViewIfNeeded();const c=(${junto(testarudo.vistazo.piezas.MARCA)})(e);return c&&{...c,sx:scrollX,sy:scrollY,vw:innerWidth,vh:innerHeight}})(${en_cadena(sel)})"
+    if ev(p, codigo) is .Some(c) && testarudo.datos.cierto(c, "width") {
+        let ancho = testarudo.js.redondea(std.f64.min(numero(c, "vw"), std.f64.max(numero(c, "width") + 120.0, 460.0)))
+        let alto = testarudo.js.redondea(std.f64.min(numero(c, "vh"), std.f64.max(numero(c, "height") + 80.0, 170.0)))
+        let a = std.f64.max(0.0, std.f64.min(numero(c, "vw") - ancho, numero(c, "x") + numero(c, "width") / 2.0 - ancho / 2.0))
+        let d = std.f64.max(0.0, std.f64.min(numero(c, "vh") - alto, numero(c, "y") + numero(c, "height") / 2.0 - alto / 2.0))
+        let f = Foto { trozo: .Some((a + numero(c, "sx"), d + numero(c, "sy"), ancho, alto)) }
+        if guarda_foto(p, f, std.path.join(e.carpeta, archivo)) {
+            e.fotos.insert(tipo.clone(), van + 1)
+            e.salen[k].pon("foto", ficha([("archivo", s(archivo)), ("ancho", testarudo.js.de_decimal(ancho)), ("alto", testarudo.js.de_decimal(alto))]).valor())
+        }
+    }
+    let _ = ev(p, "document.getElementById('vistazo-marca')?.remove()")
+}
+
+/// Cómo se ve sin encender los programas de la página, que es lo que le llega a casi todas las IA.
+priv fn sin_programas(e: Estado, url: str, archivo: str) -> Option<std.json.Value> needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Fs } {
+    let .Ok(p) = try abre_pestana_de(Quien { casa: e.casera, idioma: e.h.lengua() }) else { return .None }
+    let _ = orden_a(p, "Emulation.setScriptExecutionDisabled", obj([("value", b(true))]))
+    let bien = ve(p, url, 15_000).is_empty() && guarda_foto(p, Foto {}, std.path.join(e.carpeta, archivo))
+    cierra(p)
+    if !bien { return .None }
+    .Some(ficha([("archivo", s(archivo)), ("ancho", n(1280)), ("alto", n(800))]).valor())
+}
+
+// Lo que ha pasado al abrir una página
+
+/// Lo que se saca de lo que cuenta el navegador.
+priv struct Visto {
+    priv quejas: Vec<(str, str)> = [],
+    priv caen: Vec<(str, str)> = [],
+    priv avisados: Vec<str> = [],
+    /// De la portada: lo pedido y lo que ha pesado cada cosa
+    priv pesan: Vec<(str, f64)> = [],
+    /// El número de la petición de la página, para leer lo que contestó el servidor
+    priv documento: str = "",
+}
+
+/// `new URL(u, casa).origin`
+priv fn origen_de(u: str, casa: str) -> str {
+    match try std.url.resolve(casa, u) {
+        .Ok(d) => d.origin(),
+        .Err(_) => "",
+    }
+}
+
+priv fn de_red(u: str) -> bool { u.starts_with("http:") || u.starts_with("https:") }
+
+fn de_casa_es(u: str) -> bool { (try testarudo.direcciones.de_casa(u)).ok() ?? false }
+
+/// El mensaje de un error como lo da Playwright: sin su clase delante ni la pila detrás.
+priv fn mensaje_de(x: std.json.Value) -> (str, str) {
+    let ex = testarudo.datos.copia_de(x, "exception")
+    let desc = testarudo.datos.texto_de(ex, "description") ?? testarudo.datos.texto_de(ex, "value") ?? testarudo.datos.texto_de(x, "text") ?? ""
+    let cabeza = desc.split("\n    at ")[0].clone()
+    if testarudo.js.regla(r"^[\w$$]*(Error|Exception): ", "").busca(cabeza) is .Some(h) { return (cabeza[h.hasta..].clone(), desc) }
+    (cabeza, desc)
+}
+
+/// Repasa lo que ha contado el navegador de la página `url`.
+priv fn repasa(mut e: Estado, url: str, actual: str, sucesos: Vec<std.json.Value>) -> Visto {
+    let v = Visto {}
+    let inocentes = testarudo.js.regla(testarudo.vistazo.piezas.INOCENTES, "")
+    let donde = testarudo.js.regla(r"(https?:\/\/[^\s)]+?):(\d+):\d+", "")
+    let no_cuenta = testarudo.js.regla(r"^Failed to load resource|ERR_", "")
+    let huecos = testarudo.js.regla(r"\s+", "")
+    let avisa = avisados()
+    // Cada petición: su número, su dirección y su clase
+    let pedidas: std.Map<str, (str, str)> = std.Map.new()
+    let cabeceras: std.Map<str, f64> = std.Map.new()
+    let es_inicio = url == e.inicio
+    for m in sucesos {
+        let metodo = testarudo.datos.texto_de(m, "method") ?? ""
+        let x = testarudo.datos.copia_de(m, "params")
+        let id = testarudo.datos.texto_de(x, "requestId") ?? ""
+        let clase = testarudo.datos.texto_de(x, "type") ?? ""
+        match metodo {
+            "Runtime.exceptionThrown" => {
+                let (texto, pila) = mensaje_de(testarudo.datos.copia_de(x, "exceptionDetails"))
+                let h = donde.busca(pila)
+                let de: str = match h {
+                    .Some(h) => h.grupo(pila, 1) ?? "",
+                    .None => "",
+                }
+                if (!de.is_empty() && origen_de(de, e.casa) != e.casa) || inocentes.prueba(texto) { continue }
+                let dice = testarudo.dicho.acorta(texto, 200)
+                if !de.is_empty() && h is .Some(h) {
+                    let cual = if de == actual { e.h.dice("en la propia página") } else { corto_de(e, de) }
+                    dice.push(" ($cual, ${e.h.di("línea {0}", [h.grupo(pila, 2) ?? ""])})")
+                }
+                v.quejas.push(("abrir", dice))
+            },
+            "Runtime.consoleAPICalled" | "Log.entryAdded" => {
+                let texto = ""
+                let de = ""
+                if metodo == "Log.entryAdded" {
+                    let linea = testarudo.datos.copia_de(x, "entry")
+                    if testarudo.datos.texto_de(linea, "level") != .Some("error") { continue }
+                    texto = testarudo.datos.texto_de(linea, "text") ?? ""
+                    de = testarudo.datos.texto_de(linea, "url") ?? ""
+                } else {
+                    if clase != "error" { continue }
+                    let partes = [testarudo.datos.texto_de(a, "value") ?? testarudo.datos.texto_de(a, "description") ?? testarudo.datos.escrito_de(a, "value")
+                        for a in testarudo.datos.lista_de(x, "args")]
+                    texto = std.text.join(partes, " ")
+                    let pila = testarudo.datos.lista_de(testarudo.datos.copia_de(x, "stackTrace"), "callFrames")
+                    if pila.get_view(0) is .Some(primero) { de = testarudo.datos.texto_de(primero.to_owned(), "url") ?? "" }
+                }
+                if no_cuenta.prueba(texto) || (!de.is_empty() && origen_de(de, e.casa) != e.casa) { continue }
+                v.quejas.push(("consola", testarudo.dicho.acorta(huecos.cambia_todo(texto, " "), 200)))
+            },
+            "Network.requestWillBeSent" => {
+                let u = testarudo.datos.texto_de(testarudo.datos.copia_de(x, "request"), "url") ?? ""
+                pedidas.insert(id.clone(), (u.clone(), clase.clone()))
+                if a_quien(avisa, u) is .Some(a) && !v.avisados.contains(a) { v.avisados.push(a) }
+                if !e.casera && de_casa_es(u) && !u.starts_with(e.casa) { v.quejas.push(("local", testarudo.dicho.acorta(u, 90))) }
+            },
+            "Network.loadingFailed" => {
+                let (u, suya) = pedidas.get(id) ?? continue
+                let mal = testarudo.datos.texto_de(x, "errorText") ?? ""
+                if !de_red(u) || suya == "Document" || (!e.casera && de_casa_es(u) && !u.starts_with(e.casa)) { continue }
+                if mal.contains("NAME_NOT_RESOLVED") {
+                    v.caen.push((u.clone(), testarudo.js.minusculas(suya)))
+                } else if origen_de(u, e.casa) != e.casa && (suya == "Script" || suya == "Stylesheet") && !mal.contains("ABORTED") && !mal.contains("BLOCKED_BY") {
+                    if !e.no_llegan.contains(u) { e.no_llegan.push(u.clone()) }
+                } else if mal.contains("CONNECTION_REFUSED") && (suya == "XHR" || suya == "Fetch") {
+                    v.quejas.push(("servidor", e.h.di("{0}: no contesta nadie", [corto_de(e, u)])))
+                }
+            },
+            "Network.responseReceived" => {
+                let r = testarudo.datos.copia_de(x, "response")
+                let u = testarudo.datos.texto_de(r, "url") ?? ""
+                let estado = testarudo.datos.entero_de(r, "status")
+                cabeceras.insert(id.clone(), testarudo.datos.numero_de(r, "encodedDataLength") ?? 0.0)
+                if clase == "Document" {
+                    if v.documento.is_empty() { v.documento = id.clone() }
+                    continue
+                }
+                if !de_red(u) { continue }
+                let nuestra = origen_de(u, e.casa) == e.casa
+                if estado >= 500 && nuestra {
+                    v.quejas.push(("servidor", e.h.di("{0}: contesta con un error ({1})", [corto_de(e, u), "$estado"])))
+                } else if estado >= 400 && testarudo.listas.esta(["Script", "Stylesheet", "Font", "Media", "Image"], clase) {
+                    v.caen.push((u.clone(), testarudo.js.minusculas(clase)))
+                }
+            },
+            _ => {},
+        }
+    }
+    // Los pesos, cuando ha llegado todo
+    let tipos: std.Map<str, (str, bool)> = std.Map.new()
+    for m in sucesos {
+        let metodo = testarudo.datos.texto_de(m, "method") ?? ""
+        let x = testarudo.datos.copia_de(m, "params")
+        let id = testarudo.datos.texto_de(x, "requestId") ?? ""
+        if metodo == "Network.responseReceived" {
+            let estado = testarudo.datos.entero_de(testarudo.datos.copia_de(x, "response"), "status")
+            tipos.insert(id.clone(), (testarudo.datos.texto_de(x, "type") ?? "", estado >= 200 && estado < 300))
+        }
+        if metodo != "Network.loadingFinished" { continue }
+        let (u, _) = pedidas.get(id) ?? continue
+        let pesa = std.f64.max(0.0, (testarudo.datos.numero_de(x, "encodedDataLength") ?? 0.0) - (cabeceras.get(id) ?? 0.0))
+        if es_inicio && de_red(u) { v.pesan.push((u.clone(), pesa)) }
+        let (clase, bien) = tipos.get(id) ?? continue
+        if bien && clase == "Image" { e.pesos.insert(u.clone(), pesa) }
+    }
+    v
+}
+
+/// El código de los programas de la web, para buscar claves: se pide mientras la pestaña sigue abierta.
+priv fn sus_programas(mut e: Estado, p: u64, sucesos: Vec<std.json.Value>) needs { testarudo.navegador.Navegador } {
+    for m in sucesos {
+        if testarudo.datos.texto_de(m, "method") != .Some("Network.responseReceived") { continue }
+        let x = testarudo.datos.copia_de(m, "params")
+        if testarudo.datos.texto_de(x, "type") != .Some("Script") { continue }
+        let r = testarudo.datos.copia_de(x, "response")
+        let u = testarudo.datos.texto_de(r, "url") ?? ""
+        let estado = testarudo.datos.entero_de(r, "status")
+        if estado < 200 || estado >= 300 || origen_de(u, e.casa) != e.casa || e.codigos.contains(u) { continue }
+        if cuerpo_de(p, testarudo.datos.texto_de(x, "requestId") ?? "") is .Some(t) {
+            e.codigos.push(u.clone())
+            e.sus_textos.push(t)
+        }
+    }
+}
+
+/// Lo que pesa, en megas.
+priv fn megas(x: f64, h: testarudo.idioma.Habla) -> str { "${en_cifras(x / 1.0e6, 1, h)} MB" }
+
+/// Lo que basta con mirar en una: a quién avisa, cuánto pesa, si salta, cómo queda en oscuro y si con el teclado se
+/// sabe dónde se está.
+priv fn de_la_portada(mut e: Estado, p: u64, pagina: str, v: Visto, claros: Vec<str>)
+    needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Fs } {
+    if !v.avisados.is_empty() { let _ = sale(mut e, "rastrea", pagina, dice_de(std.text.join(v.avisados.clone(), ", "))) }
+    let total = 0.0
+    for (_, x) in v.pesan { total += x }
+    if total > 6.0e6 {
+        let orden = [i for i in 0..v.pesan.len()]
+        orden.sort_by { a, b => if v.pesan[a].1 > v.pesan[b].1 { std.Ordering.Less } else if v.pesan[a].1 < v.pesan[b].1 { std.Ordering.Greater } else { a.cmp(b) } }
+        orden.truncate(3)
+        let lo: Vec<str> = []
+        for k in orden { if v.pesan[k].1 > 5.0e5 { lo.push("${corto_de(e, v.pesan[k].0)} (${megas(v.pesan[k].1, e.h)})") } }
+        let _ = sale(mut e, "kilos", pagina, dice_de(e.h.di("Son {0}. Lo que más: {1}", [megas(total, e.h), std.text.join(lo, ", ")])))
+    }
+    if ev(p, llamada(testarudo.vistazo.piezas.SALTA, "")) is .Some(m) {
+        let salta = testarudo.datos.copia_de(m, "salta")
+        let cuanto = testarudo.datos.numero_de(salta, "cuanto") ?? 0.0
+        if cuanto > 0.25 {
+            let x = testarudo.ficha.Ficha {}
+            let quien = testarudo.datos.texto_de(salta, "quien") ?? ""
+            let sel = testarudo.datos.texto_de(salta, "sel") ?? ""
+            if !quien.is_empty() { x.pon("quien", s(quien)) }
+            let coma = testarudo.js.de_numero(cuanto).replace(".", e.h.dice(","))
+            x.pon("dice", s(if cuanto > 0.6 {
+                e.h.di("se mueve muchísimo ({0}; lo normal es menos de 0,1)", [coma])
+            } else {
+                e.h.di("se mueve bastante ({0}; lo normal es menos de 0,1)", [coma])
+            }))
+            if !sel.is_empty() { x.pon("sel", s(sel)) }
+            let k = sale(mut e, "salta", pagina, move x)
+            retrata(mut e, p, k, if sel.is_empty() { "body" } else { sel })
+        }
+        let grande = testarudo.datos.numero_de(m, "grande") ?? 0.0
+        if !e.casera && grande > 5000.0 {
+            let _ = sale(mut e, "lenta", pagina, dice_de(e.h.di("Lo más grande de la portada ha tardado {0} segundos en salir", [en_cifras(grande / 1000.0, 1, e.h)])))
+        }
+    }
+    if !e.axe.codigo.is_empty() { en_oscuro(mut e, p, pagina, claros) }
+    con_el_teclado(mut e, p, pagina)
+}
+
+/// En oscuro, solo lo que en claro se leía bien.
+priv fn en_oscuro(mut e: Estado, p: u64, pagina: str, claros: Vec<str>) needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Fs } {
+    color(p, "dark")
+    std.sys.Clock.sleep(std.time.millis(350))
+    if ev(p, con_axe("{type:'rule',values:['color-contrast']}")) is .Some(v) {
+        let primero = testarudo.datos.en_lista(v)
+        let nodos: Vec<std.json.Value> = []
+        if primero.get_view(0) is .Some(x) { nodos = testarudo.datos.lista_de(x.to_owned(), "nodes") }
+        let van: u64 = 0
+        for nodo in nodos {
+            let sel = testarudo.datos.texto_de(nodo, "sel") ?? ""
+            let r = testarudo.datos.numero_de(testarudo.datos.copia_de(nodo, "data"), "contrastRatio") ?? 99.0
+            if claros.contains(sel) || r >= 3.0 { continue }
+            if van == 6 { break }
+            van += 1
+            let quien: str = match ev(p, "window.vistazo.llama(document.querySelector(${en_cadena(sel)}))") {
+                .Some(q) => q.as_str() ?? "",
+                .None => "",
+            }
+            let x = testarudo.ficha.Ficha {}
+            if !quien.is_empty() { x.pon("quien", s(quien)) }
+            x.pon("dice", s(e.h.di("se lee a {0}", [testarudo.js.de_numero(r).replace(".", e.h.dice(","))])))
+            x.pon("sel", s(sel))
+            let k = sale(mut e, "oscuro", pagina, move x)
+            retrata(mut e, p, k, sel)
+        }
+    }
+    color(p, "light")
+}
+
+/// Con el tabulador, de uno en uno: si al llegar a cada cosa no cambia ni un punto de la pantalla, no se sabe
+/// dónde se está.
+priv fn con_el_teclado(mut e: Estado, p: u64, pagina: str) needs { testarudo.navegador.Navegador } {
+    let _ = ev(p, llamada(testarudo.vistazo.piezas.FOCO_EMPIEZA, ""))
+    let mirados: u64 = 0
+    let ciegos: Vec<std.json.Value> = []
+    for _ in 0..8 {
+        if (try testarudo.navegador.Navegador.tecla(p, "Tab")) is .Err(_) { return }
+        let .Some(c) = ev(p, llamada(testarudo.vistazo.piezas.FOCO_DONDE, "")) else { return }
+        let caja = [x.as_f64() ?? 0.0 for x in testarudo.datos.lista_de(c, "c")]
+        if caja.len() != 4 { break }
+        let a = std.f64.max(0.0, caja[0])
+        let d = std.f64.max(0.0, caja[1])
+        let x = std.f64.min(1280.0, caja[2])
+        let y = std.f64.min(800.0, caja[3])
+        if x - a < 4.0 || y - d < 4.0 { continue }
+        let bajado = testarudo.datos.en_lista(ev(p, "[scrollX,scrollY]") ?? .Null)
+        let sx: f64 = match bajado.get_view(0) { .Some(q) => q.as_f64() ?? 0.0, .None => 0.0 }
+        let sy: f64 = match bajado.get_view(1) { .Some(q) => q.as_f64() ?? 0.0, .None => 0.0 }
+        let trozo = Foto { formato: "png", trozo: .Some((a + sx, d + sy, x - a, y - d)) }
+        let .Some(con) = foto_de_pestana(p, trozo) else { return }
+        let _ = ev(p, llamada(testarudo.vistazo.piezas.FOCO_QUITA, ""))
+        let .Some(sin) = foto_de_pestana(p, Foto { formato: "png", trozo: trozo.trozo }) else { return }
+        let _ = ev(p, llamada(testarudo.vistazo.piezas.FOCO_PON, ""))
+        mirados += 1
+        if con.as_str() == sin.as_str() { ciegos.push(c.clone()) }
+    }
+    if mirados > 2 && ciegos.len() * 2 > mirados {
+        let x = testarudo.ficha.Ficha {}
+        x.pon("quien", s(testarudo.datos.texto_de(ciegos[0], "quien") ?? ""))
+        x.pon("dice", s(e.h.di("y otros {0} de los {1} primeros", ["${ciegos.len() - 1}", "$mirados"])))
+        x.pon("sel", s(testarudo.datos.texto_de(ciegos[0], "sel") ?? ""))
+        let _ = sale(mut e, "foco", pagina, move x)
+    }
+}
+
+/// Lo que dice axe-core de la página, ya filtrado por lo que de verdad se nota.
+priv fn de_accesible(mut e: Estado, p: u64, pagina: str) needs { testarudo.navegador.Navegador, std.sys.Fs } {
+    let .Some(v) = ev(p, con_axe("['wcag2a','wcag2aa','wcag21a','wcag21aa']")) else { return }
+    for regla in testarudo.datos.en_lista(v) {
+        let van: u64 = 0
+        for nodo in testarudo.datos.lista_de(regla, "nodes") {
+            let x = de_axe_en(regla, nodo)
+            if testarudo.juzga.de_axe(x, "", .None, e.i) is .None { continue }
+            if van == 8 { break }
+            van += 1
+            let sel = x.sel.clone()
+            let quien = ""
+            let html = testarudo.dicho.acorta(testarudo.datos.texto_de(nodo, "html") ?? "", 200)
+            if ev(p, "((e)=>[window.vistazo.llama(e),window.vistazo.html(e)])(document.querySelector(${en_cadena(sel)}))") is .Some(q) {
+                let l = testarudo.datos.textos_de(q)
+                if l.len() == 2 {
+                    quien = l[0].clone()
+                    html = l[1].clone()
+                }
+            }
+            let .Some(m) = testarudo.juzga.de_axe(x, quien, .Some(html), e.i) else { continue }
+            let k = sale(mut e, m.tipo, pagina, de_mal(m))
+            retrata(mut e, p, k, sel)
+        }
+    }
+}
+
+priv fn pon_axe(e: Estado, p: u64) -> bool needs { testarudo.navegador.Navegador } {
+    if e.axe.codigo.is_empty() || ev(p, "${e.axe.codigo}\n;true") is .None { return false }
+    if e.h.idioma == "es" && !e.axe.espanol.is_empty() { let _ = ev(p, "axe.configure({locale:${e.axe.espanol}});true") }
+    true
+}
+
+/// Los formularios de la página: los que se van a probar y los que una IA podría rellenar.
+priv fn sus_formularios(mut e: Estado, p: u64, url: str, pagina: str) needs { testarudo.navegador.Navegador } {
+    let hay = [testarudo.ficha.Ficha.de(x) for x in testarudo.datos.en_lista(ev(p, junto(testarudo.vistazo.piezas.LOS_QUE_HAY)) ?? .Null)]
+    for k in testarudo.paraia.para_ofrecer(hay) {
+        let x = testarudo.paraia.con_herramienta(hay[k])
+        let codigo = x.texto("codigo")
+        if e.para_rellenar.len() < 6 && !e.para_rellenar.any({ y => y.texto("codigo") == codigo }) {
+            x.pon("pagina", s(pagina))
+            e.para_rellenar.push(x)
+        }
+    }
+    let tarjeta = testarudo.formularios.regla_tarjeta()
+    let no_tocar = testarudo.juzga.no_tocar()
+    for x in hay {
+        if !testarudo.formularios.es_probable(formulario_de(x), e.casera, tarjeta) { continue }
+        let boton = testarudo.ficha.Ficha.de(x.mira("boton") ?? .Null).texto("dice")
+        let nombres = std.text.join([c.texto("nombre") for c in campos_de(x)], "\u{1}")
+        let cual = "${x.texto("va")}\u{2}$boton\u{2}$nombres"
+        if no_tocar.prueba(boton) || e.formularios.contains(cual) { continue }
+        e.formularios.push(cual)
+        e.por_probar.push(Porprobar { url: url.clone(), pagina: pagina.clone(), x: x.clone() })
+    }
+}
+
+priv fn campos_de(x: testarudo.ficha.Ficha) -> Vec<testarudo.ficha.Ficha> {
+    [testarudo.ficha.Ficha.de(c) for c in testarudo.ficha.elementos(x.mira("campos") ?? .Null)]
+}
+
+priv fn formulario_de(x: testarudo.ficha.Ficha) -> testarudo.formularios.Formulario {
+    testarudo.formularios.Formulario {
+        boton: x.cierto("boton"),
+        captcha: x.cierto("captcha"),
+        busca: x.cierto("busca"),
+        otro: x.cierto("otro"),
+        va: x.texto("va"),
+        campos: [testarudo.formularios.Casilla { tipo: c.texto("tipo"), auto: c.texto("auto"), nombre: c.texto("nombre") } for c in campos_de(x)],
+    }
+}
+
+/// Enlaces a un sitio de la misma página que no existe. Se pulsan, por si los lleva un programa, y mientras tanto no
+/// sale nada de aquí: si uno pide algo, es que hace algo.
+priv fn anclas(mut e: Estado, p: u64, pagina: str, suyos: Vec<std.json.Value>) needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Fs } {
+    let no_tocar = testarudo.juzga.no_tocar()
+    let de_aqui = testarudo.js.regla(r"^#(?!!?\/)", "")
+    let vacio = testarudo.js.regla(r"^#!?$$", "")
+    let dudosos = [x.clone() for x in suyos if testarudo.datos.cierto(x, "ve") && !testarudo.datos.cierto(x, "suyo")
+        && de_aqui.prueba(testarudo.datos.escrito_de(x, "crudo")) && !no_tocar.prueba(testarudo.datos.escrito_de(x, "nombre"))]
+    if dudosos.is_empty() { return }
+    let _ = try testarudo.navegador.Navegador.modo(p, true, false)
+    let pedidas: Vec<std.json.Value> = []
+    let mirados: u64 = 0
+    for x in dudosos {
+        if mirados == 12 { break }
+        mirados += 1
+        let crudo = testarudo.datos.escrito_de(x, "crudo")
+        let esta = ev(p, llamada(testarudo.vistazo.piezas.ANCLA_ESTA, en_cadena(crudo)))
+        if esta is .None || esta is .Some(.Bool(true)) { continue }
+        let .Some(antes) = ev(p, llamada(testarudo.vistazo.piezas.ANCLA_ANTES, "")) else { continue }
+        mas_sucesos(p, mut pedidas)
+        let van = cuantas_pide(pedidas)
+        let dialogos = cuantos_dialogos(p)
+        let sel = testarudo.datos.escrito_de(x, "sel")
+        if (try testarudo.navegador.Navegador.pulsa(p, sel)) is .Err(_) { continue }
+        std.sys.Clock.sleep(std.time.millis(350))
+        let ya = ev(p, llamada(testarudo.vistazo.piezas.ANCLA_DESPUES, ""))
+        mas_sucesos(p, mut pedidas)
+        let .Some(ahora) = ya else { continue }
+        let a = testarudo.datos.en_lista(antes)
+        let d = testarudo.datos.en_lista(ahora)
+        if a.len() != 2 || d.len() != 3 { continue }
+        if cuantas_pide(pedidas) != van || cuantos_dialogos(p) != dialogos || a[1].as_str() != d[1].as_str() || (d[2].as_f64() ?? 0.0) != 0.0 { continue }
+        let movido = (d[0].as_f64() ?? 0.0) - (a[0].as_f64() ?? 0.0)
+        if !(movido.abs() < 40.0 || vacio.prueba(crudo)) { continue }
+        let y = testarudo.ficha.Ficha {}
+        y.pon("quien", s(testarudo.datos.escrito_de(x, "nombre")))
+        if !vacio.prueba(crudo) { y.pon("dice", s(e.h.di("lleva a {0}, que no está en la página", [crudo]))) }
+        y.pon("sel", s(sel))
+        let k = sale(mut e, "ancla", pagina, move y)
+        retrata(mut e, p, k, sel)
+    }
+}
+
+/// Las peticiones y ventanas que ha intentado abrir.
+priv fn cuantas_pide(l: Vec<std.json.Value>) -> u64 {
+    let n: u64 = 0
+    for m in l {
+        let cual = testarudo.datos.texto_de(m, "method") ?? ""
+        if cual == "Fetch.requestPaused" || cual == "Target.targetCreated" { n += 1 }
+    }
+    n
+}
+
+priv fn cuantos_dialogos(p: u64) -> u64 needs { testarudo.navegador.Navegador } {
+    match try testarudo.navegador.Navegador.registro(p) {
+        .Ok(r) => r.dialogos.len(),
+        .Err(_) => 0,
+    }
+}
+
+/// Abre una página en un PC y apunta lo que tiene. Dice si está, para mirarla también en un móvil.
+priv fn en_el_pc(mut e: Estado, p: u64, url: str, pagina: str) -> bool
+    needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Fs } fails { testarudo.js.Fallo } {
+    let es_inicio = url == e.inicio
+    let mal = ve(p, url, 20_000)
+    let reg = testarudo.navegador.Navegador.registro(p)?
+    if !mal.is_empty() {
+        // Era una descarga
+        if !reg.descargas.is_empty() { return false }
+        // Según la versión del navegador, un 404 vacío no se abre: se cuenta como los demás, por su enlace
+        if mal.contains("HTTP_RESPONSE_CODE") && !es_inicio {
+            falla(mut e, url, "pagina", pagina, "")
+            return false
+        }
+        let que = por_que_no(mal, e.h)
+        if es_inicio { fail testarudo.js.Fallo { mensaje: e.h.di("No se puede abrir {0}: {1}.", [url.clone(), que]) } }
+        let _ = sale(mut e, "pagina", pagina, dice_de(que))
+        return false
+    }
+    tranquila(p)
+    let estado = testarudo.navegador.Navegador.registro(p)?.estado ?? 200
+    let actual = (try testarudo.navegador.Navegador.url(p)).ok() ?? url.clone()
+    if es_inicio && estado >= 400 && no_entra((try testarudo.navegador.Navegador.titulo(p)).ok() ?? "", estado) {
+        let sitio: str = match testarudo.datos.direccion(url) {
+            .Some(d) => testarudo.datos.sitio_con_puerto(d),
+            .None => "",
+        }
+        fail testarudo.js.Fallo { mensaje: e.h.di("{0} no deja entrar a los programas automáticos (contesta {1}). Si es tuya, ábrela desde su carpeta o en localhost.", [sitio, "$estado"]) }
+    }
+    if origen_de(actual, e.casa) != e.casa {
+        if es_inicio { fail testarudo.js.Fallo { mensaje: e.h.di("{0} lleva a {1}. Míralo con esa dirección.", [url.clone(), origen_de(actual, e.casa)]) } }
+        return false
+    }
+    // Baja hasta el final, para que salga lo que solo se carga al llegar
+    let _ = ev(p, llamada(testarudo.vistazo.piezas.RECORRE, ""))
+    tranquila(p)
+    let sucesos = testarudo.navegador.Navegador.sucesos(p)?
+    let v = repasa(mut e, url, actual, sucesos)
+    let .Some(d) = ev(p, junto(testarudo.vistazo.piezas.RECOGE)) else { return false }
+    let texto = testarudo.datos.escrito_de(d, "texto")
+    let dice = testarudo.datos.escrito_de(d, "dice")
+    if falta(es_inicio, estado, texto, dice, e.h) is .Some(que) {
+        falla(mut e, url, "pagina", pagina, que)
+        return false
+    }
+    sus_programas(mut e, p, sucesos)
+    for (u, tipo) in v.caen { falla(mut e, u, tipo, pagina, "") }
+    if es_inicio { let _ = guarda_foto(p, Foto {}, std.path.join(e.carpeta, "pc.jpg")) }
+    for (tipo, que) in v.quejas {
+        if !e.salen.any({ y => y.texto("tipo") == tipo && y.texto("dice") == que && y.texto("pagina") == pagina }) {
+            let _ = sale(mut e, tipo, pagina, dice_de(que))
+        }
+    }
+    let f = testarudo.ficha.Ficha {}
+    f.pon("url", s(url))
+    f.pon("pagina", s(pagina))
+    for k in ["titulo", "descripcion", "lengua", "foto", "noindex", "icono", "movil", "raro", "es", "en", "anio", "texto", "vacia", "clave", "dice"] {
+        f.pon(k, testarudo.datos.copia_de(d, k))
+    }
+    e.paginas.push(f)
+    if es_inicio {
+        e.portada = .Some(e.paginas.len() - 1)
+        e.portada_texto = texto.clone()
+    }
+    let vacia = testarudo.datos.cierto(d, "vacia")
+    if vacia {
+        let k = sale(mut e, "vacia", pagina, testarudo.ficha.Ficha {})
+        retrata(mut e, p, k, "body")
+    } else {
+        lee_una_ia(mut e, p, url, pagina, v.documento)
+    }
+    for x in testarudo.datos.en_lista(ev(p, junto(testarudo.vistazo.piezas.FALSOS)) ?? .Null) {
+        let k = sale(mut e, "falso", pagina, testarudo.ficha.Ficha.de(x))
+        retrata(mut e, p, k, testarudo.datos.escrito_de(x, "sel"))
+    }
+    for x in testarudo.datos.en_lista(ev(p, junto(testarudo.vistazo.piezas.QUE_OFRECE)) ?? .Null) {
+        let y = testarudo.ficha.Ficha.de(x)
+        let nombre = y.texto("nombre")
+        if !e.herramientas.any({ z => z.texto("nombre") == nombre }) {
+            y.pon("pagina", s(pagina))
+            e.herramientas.push(y)
+        }
+    }
+    lo_leido(mut e, p, pagina, d)
+    if ev(p, "document.documentElement.outerHTML") is .Some(h) { claves(mut e, h.as_str() ?? "", pagina) }
+    if pon_axe(e, p) { de_accesible(mut e, p, pagina) }
+    sus_formularios(mut e, p, url, pagina)
+    if es_inicio {
+        let claros = [x.texto("sel") for x in e.salen if x.texto("tipo") == "contraste"]
+        de_la_portada(mut e, p, pagina, v, claros)
+    }
+    let suyos = testarudo.datos.lista_de(d, "enlaces")
+    for x in suyos {
+        let href = testarudo.datos.escrito_de(x, "href")
+        if !de_red(href) { continue }
+        if !e.casera && de_casa_es(href) && !href.starts_with(e.casa) {
+            let y = testarudo.ficha.Ficha {}
+            y.pon("quien", s(testarudo.datos.escrito_de(x, "nombre")))
+            y.pon("dice", s(testarudo.dicho.acorta(href, 90)))
+            y.pon("sel", s(testarudo.datos.escrito_de(x, "sel")))
+            let _ = sale(mut e, "local", pagina, move y)
+            continue
+        }
+        let cual = sin_almohadilla(href)
+        let k = e.enlaces.find_index({ u => u == cual }) ?? e.enlaces.len()
+        if k == e.enlaces.len() {
+            e.enlaces.push(cual)
+            e.desde.push([])
+        }
+        if e.desde[k].len() < 4 {
+            e.desde[k].push(ficha([("pagina", s(pagina)), ("nombre", s(testarudo.datos.escrito_de(x, "nombre"))), ("sel", s(testarudo.datos.escrito_de(x, "sel")))]).valor())
+        }
+    }
+    anclas(mut e, p, pagina, suyos)
+    true
+}
+
+/// Lo que lee de ella una IA.
+priv fn lee_una_ia(mut e: Estado, p: u64, url: str, pagina: str, documento: str) needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Fs } {
+    let html = cuerpo_de(p, documento) ?? ""
+    let visto: str = match ev(p, "document.body.innerText") {
+        .Some(x) => x.as_str() ?? "",
+        .None => "",
+    }
+    let lee = testarudo.paraia.no_lee(html, visto)
+    if url == e.inicio {
+        e.lee = ficha([
+            ("de", n(lee.de)), ("lee", n(lee.lee)), ("casiNada", .Bool(lee.casi_nada)),
+            ("faltan", testarudo.js.de_textos(lee.faltan)),
+        ]).valor()
+    }
+    if !lee.casi_nada { return }
+    let dice = if lee.lee > 0 {
+        e.h.di("De {0} palabras distintas lee {1}", ["${lee.de}", "${lee.lee}"])
+    } else {
+        e.h.di("De {0} palabras distintas no lee ninguna", ["${lee.de}"])
+    }
+    let k = sale(mut e, "sinjs", pagina, dice_de(dice))
+    if (e.fotos.get("sinjs") ?? 0) == 0 {
+        e.fotos.insert("sinjs", 1)
+        if sin_programas(e, url, "sinjs-1.jpg") is .Some(f) { e.salen[k].pon("foto", move f) }
+    }
+}
+
+/// Lo que se lee y no tendría que estar, las faltas y las fotos.
+priv fn lo_leido(mut e: Estado, p: u64, pagina: str, d: std.json.Value) needs { testarudo.navegador.Navegador, std.sys.Fs } {
+    let sueltos = [testarudo.juzga.Suelto { texto: testarudo.datos.escrito_de(x, "texto"), sel: testarudo.datos.texto_de(x, "sel") }
+        for x in testarudo.datos.lista_de(d, "sueltos")]
+    let faltas = [testarudo.juzga.Falta { mal: testarudo.datos.escrito_de(x, "mal"), bien: testarudo.datos.escrito_de(x, "bien"), sel: testarudo.datos.texto_de(x, "sel") }
+        for x in testarudo.datos.lista_de(d, "faltas")]
+    let imagenes = [testarudo.juzga.Foto {
+        src: testarudo.datos.escrito_de(x, "src"), rota: testarudo.datos.cierto(x, "rota"),
+        se_ve: testarudo.datos.numero_de(x, "seVe") ?? 0.0, mide: testarudo.datos.numero_de(x, "mide") ?? 0.0, sel: testarudo.datos.texto_de(x, "sel"),
+    } for x in testarudo.datos.lista_de(d, "imagenes")]
+    let inicio = e.inicio.clone()
+    let casa = e.casa.clone()
+    let pesos: Vec<(str, f64)> = []
+    for x in imagenes {
+        let n = e.pesos.get(x.src) ?? -1.0
+        if n >= 0.0 { pesos.push((x.src.clone(), n)) }
+    }
+    let mal = testarudo.juzga.de_lo_leido(sueltos, faltas, imagenes, { u => corto(u, inicio, casa) }, { u => de_lista_de_pesos(pesos, u) }, e.i)
+    for m in mal {
+        if m.src is .Some(src) {
+            if e.fallan.find_index({ f => f.url == src }) is .Some(k) { let _ = e.fallan.try_remove(k) }
+        }
+        let k = sale(mut e, m.tipo, pagina, de_mal(m))
+        if m.tipo != "pesada" && m.sel is .Some(sel) { retrata(mut e, p, k, sel) }
+    }
+}
+
+priv fn de_lista_de_pesos(l: Vec<(str, f64)>, u: str) -> Option<f64> {
+    for (x, n) in l { if x == u { return .Some(n) } }
+    .None
+}
+
+/// Lo mismo en un móvil, solo para ver si cabe.
+priv fn en_el_movil(mut e: Estado, url: str, pagina: str, prepara: bool) needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Fs } {
+    let .Ok(m) = try abre_pestana_de(Quien { movil: true, casa: e.casera, idioma: e.h.lengua(), guiones: los_de_siempre() }) else { return }
+    mira_en_movil(mut e, m, url, pagina)
+    cierra(m)
+    let _ = prepara
+}
+
+priv fn mira_en_movil(mut e: Estado, m: u64, url: str, pagina: str) needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Fs } {
+    // Si en el móvil tarda demasiado, vale lo que se ha visto en el PC
+    if !ve(m, url, 20_000).is_empty() { return }
+    tranquila(m)
+    let es_inicio = url == e.inicio
+    if es_inicio {
+        let sy: f64 = match ev(m, "scrollY") { .Some(q) => q.as_f64() ?? 0.0, .None => 0.0 }
+        let _ = guarda_foto(m, Foto { calidad: 80, trozo: .Some((0.0, sy, 390.0, 844.0)), escala: 0.5 }, std.path.join(e.carpeta, "movil.jpg"))
+    }
+    if es_inicio && pon_axe(e, m) { dedos(mut e, m, pagina) }
+    let cabe = !e.paginas.any({ x => x.texto("url") == url && x.cierto("movil") })
+    if cabe { return }
+    let .Some(x) = ev(m, llamada(testarudo.vistazo.piezas.SOBRA, "$MOVIL")) else { return }
+    if !testarudo.datos.cierto(x, "px") { return }
+    let quienes = testarudo.datos.textos_de(testarudo.datos.copia_de(x, "quien"))
+    let y = testarudo.ficha.Ficha {}
+    let quien = std.text.join([testarudo.juzga.nombra(q, e.i) for q in quienes], ", ")
+    if !quien.is_empty() { y.pon("quien", s(quien)) }
+    let px = testarudo.datos.escrito_de(x, "px")
+    y.pon("dice", s(if quienes.is_empty() { e.h.di("Sobran {0} px", [px]) } else { e.h.di("sobran {0} px", [px]) }))
+    for k in ["html", "sel"] { if testarudo.datos.texto_de(x, k) is .Some(t) { y.pon(k, s(t)) } }
+    // Lo que ya viene dicho no se vuelve a traducir
+    let x_ = testarudo.ficha.Ficha {}
+    x_.pon("tipo", s("ancho"))
+    x_.pon("pagina", s(pagina))
+    x_.junta(y)
+    e.salen.push(x_)
+    let k = e.salen.len() - 1
+    let cual = std.text.join(quienes, ",")
+    let van = e.fotos.get("ancho") ?? 0
+    if e.retratos.contains(cual) || van >= FOTOS { return }
+    e.retratos.push(cual)
+    let archivo = "ancho-${van + 1}.jpg"
+    let ancho = std.f64.min(testarudo.datos.numero_de(x, "total") ?? 390.0, 900.0)
+    let alto_de_todo = testarudo.datos.numero_de(x, "alto") ?? 844.0
+    let arriba = std.f64.max(0.0, std.f64.min((testarudo.datos.numero_de(x, "y") ?? 0.0) - 90.0, alto_de_todo - 340.0))
+    let alto = testarudo.js.redondea(std.f64.min(340.0, alto_de_todo - arriba))
+    if guarda_foto(m, Foto { trozo: .Some((0.0, arriba, ancho, alto)), entera: true }, std.path.join(e.carpeta, archivo)) {
+        e.fotos.insert("ancho", van + 1)
+        e.salen[k].pon("foto", ficha([("archivo", s(archivo)), ("ancho", testarudo.js.de_decimal(ancho)), ("alto", testarudo.js.de_decimal(alto))]).valor())
+    }
+}
+
+/// Botones que cuesta acertar con el dedo.
+priv fn dedos(mut e: Estado, m: u64, pagina: str) needs { testarudo.navegador.Navegador, std.sys.Fs } {
+    let .Some(v) = ev(m, con_axe("{type:'rule',values:['target-size']}")) else { return }
+    let l = testarudo.datos.en_lista(v)
+    let .Some(primero) = l.get_view(0) else { return }
+    let van: u64 = 0
+    for nodo in testarudo.datos.lista_de(primero.to_owned(), "nodes") {
+        if van == 8 { break }
+        van += 1
+        let sel = testarudo.datos.texto_de(nodo, "sel") ?? ""
+        let .Some(c) = ev(m, "((e)=>{const c=e.getBoundingClientRect();return [window.vistazo.llama(e),Math.round(c.width),Math.round(c.height)]})(document.querySelector(${en_cadena(sel)}))") else { continue }
+        let q = testarudo.datos.en_lista(c)
+        if q.len() != 3 { continue }
+        let ancho = q[1].as_f64() ?? 99.0
+        let alto = q[2].as_f64() ?? 99.0
+        if std.f64.min(ancho, alto) >= 20.0 { continue }
+        let x = testarudo.ficha.Ficha {}
+        x.pon("quien", s(q[0].as_str() ?? ""))
+        x.pon("dice", s(e.h.di("mide {0}x{1} px y está pegado a otro", [testarudo.js.de_numero(ancho), testarudo.js.de_numero(alto)])))
+        x.pon("sel", s(sel))
+        let k = sale(mut e, "dedo", pagina, move x)
+        retrata(mut e, m, k, sel)
+    }
+}
+
+/// Abre una página en los dos aparatos y apunta lo suyo. `ya`, una pestaña en la que ya se está cargando.
+priv fn mira_pagina(mut e: Estado, url: str) needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Fs } fails { testarudo.js.Fallo } {
+    let pagina = corto_de(e, url)
+    let p = abre_pestana_de(Quien { casa: e.casera, idioma: e.h.lengua(), guiones: los_de_siempre() })?
+    let esta = try en_el_pc(mut e, p, url, pagina)
+    cierra(p)
+    match esta {
+        .Ok(si) => if si { en_el_movil(mut e, url, pagina, false) },
+        .Err(x) => fail x,
+    }
+}
