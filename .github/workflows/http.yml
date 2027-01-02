@@ -9,4 +9,6 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 22.24.0, package-manager-cache: false }
       - run: google-chrome --version; getent hosts tienda-rara.top || echo no existe
-      - run: node http.mjs
+      - run: npm ci --ignore-scripts
+      - run: node ver.mjs $PWD
+      - run: cp antes.txt ajustes.mjs && node ver.mjs $PWD

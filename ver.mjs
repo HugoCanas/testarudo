@@ -1,0 +1,4 @@
+import { createServer } from 'node:http'; import { execSync } from 'node:child_process';
+const s = createServer((q, r) => r.end('<h1>hola</h1>')).on('connect', (q, c) => { c.on('error', () => {}); c.end('HTTP/1.1 502 Bad Gateway\r\n\r\n'); }); await new Promise((o) => s.listen(0, '127.0.0.1', o)); process.env.HTTPS_PROXY = `http://127.0.0.1:${s.address().port}`;
+const { lanza } = await import(process.argv[2] + '/ajustes.mjs'), n = await lanza(), p = await n.newPage(); console.log('versión', n.version(), '→', await p.goto('http://example.com/').then(() => 'se abre', (e) => e.message.split('\n')[0]));
+console.log(execSync("ps -eo args | grep -o -- '--disable-features=[^ ]*' | sort -u").toString().trim().split('\n').map((x) => x.slice(0, 60) + ' … ' + x.slice(-130)).join('\n')); await n.close(); s.close(); s.closeAllConnections();

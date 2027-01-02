@@ -33,12 +33,17 @@ export const PASO = process.env.HTTPS_PROXY || process.env.https_proxy; // en al
 const AQUI_MISMO = '<-loopback>,localhost,localhost.,*.localhost,*.localhost.,0.0.0.0,127.0.0.1,127.0.0.0/8,[::1],[::]'; // lo mismo que deCasa, en juzga.mjs. Lo que Playwright pide sin navegador no entiende el /8, y por eso va también el 127.0.0.1
 const NAVEGADORES = [undefined, 'chrome', 'msedge']; // el de Playwright y, si no está, el Chrome o el Edge que ya tenga el ordenador
 const POR_AHI = PASO && { proxy: { server: PASO, bypass: AQUI_MISMO } };
+/** El Chrome y el Edge de siempre ya no abren lo que va por http: ponen su aviso, y a un programa le dicen ERR_BLOCKED_BY_CLIENT. Aquí hay que verlo para poder contarlo, y solo cambia en el navegador aparte. De dos `--disable-features` Chrome hace caso al último: por eso se repiten los de Playwright. */
+function conHttp(o) {
+  let suyos = ['HttpsUpgrades']; try { const P = createRequire(pide.resolve('playwright')); suyos = P(join(dirname(P.resolve('playwright-core/package.json')), 'lib/server/chromium/chromiumSwitches.js')).chromiumSwitches().find((x) => x.startsWith('--disable-features=')).slice(19).split(','); } catch { /* otro Playwright, que los guarda en otro sitio */ }
+  return { ...o, args: [...(o.args ?? []), `--disable-features=${[...suyos, 'HttpsFirstBalancedMode', 'HttpsFirstBalancedModeAutoEnable', 'HttpsFirstModeIncognito'].join()}`] };
+}
 let vale;
 /** Abre un navegador sin ventana. Así se puede usar en un ordenador en el que no se ha bajado nada más. */
 export async function lanza(opciones = {}) {
   const { chromium } = pide('playwright');
   for (const channel of vale ?? NAVEGADORES) {
-    try { const n = await chromium.launch({ ...POR_AHI, ...opciones, channel }); vale = [channel]; return n; }
+    try { const n = await chromium.launch({ ...POR_AHI, ...conHttp(opciones), channel }); vale = [channel]; return n; }
     catch (e) { if (!/Executable doesn't exist|is not found at|not supported on/.test(e.message)) throw e; }
   }
   throw new Error(sinNinguno());
@@ -46,7 +51,7 @@ export async function lanza(opciones = {}) {
 /** Para abrir algo de lo que uno no se fía: con la caja de seguridad del navegador puesta, que Playwright quita si no se le dice, y antes con el Chrome o el Edge del ordenador, que se ponen al día solos. Si no se puede encerrar, no se abre: `sinCaja` es para los ordenadores de usar y tirar, como los de GitHub. */
 export async function lanzaEncerrado(opciones = {}, sinCaja = !!process.env.TESTARUDO_SIN_CAJA) {
   if (sinCaja) return lanza(opciones); const { chromium } = pide('playwright'); let porque;
-  for (const channel of [...NAVEGADORES.slice(1), undefined]) try { return await chromium.launch({ ...POR_AHI, ...opciones, channel, chromiumSandbox: true }); } catch (e) { if (!/Executable doesn't exist|is not found at|not supported on|sandbox/i.test(e.message)) throw e; if (/sandbox/i.test(e.message)) porque = e; }
+  for (const channel of [...NAVEGADORES.slice(1), undefined]) try { return await chromium.launch({ ...POR_AHI, ...conHttp(opciones), channel, chromiumSandbox: true }); } catch (e) { if (!/Executable doesn't exist|is not found at|not supported on|sandbox/i.test(e.message)) throw e; if (/sandbox/i.test(e.message)) porque = e; }
   throw Object.assign(new Error(porque ? di`El navegador de este ordenador no se puede encerrar, y así no abro algo de lo que no te fías.` : sinNinguno()), { sinNavegador: true });
 }
 /** Para las webs de fuera: encerrado y con el navegador al día. Donde no se puede encerrar, como en un contenedor, se abre como siempre: son webs que ha dicho la persona. */
