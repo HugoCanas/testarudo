@@ -8,6 +8,7 @@ import { request } from 'node:http';
 import { homedir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
+import { setTimeout as duerme } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { lanza, MIO } from './ajustes.mjs';
 import { deCasa, esDireccion } from './direcciones.mjs';
@@ -21,7 +22,8 @@ const llaveDe = (url, e = process.env) => e.TESTARUDO_LLAVE ?? e[LLAVES.find(([r
 const NO_HABLA = /embed|\bbge\b|nomic|rerank|whisper|\btts\b|speech|diffusion|flux|ocr|guard/i; // los que no son para conversar
 
 /** Pide algo a la IA. En un ordenador sin tarjeta gráfica una respuesta puede tardar muchos minutos, y fetch se rinde a los cinco: por eso, con las de casa, no se usa. */
-function pide(url, cuerpo, { llave, tope = 20 * 60000, senal } = {}) {
+function pide(url, cuerpo, { llave, tope = 20 * 60000, senal, ...mas } = {}) {
+  if (cuerpo?.messages) return charla(url, cuerpo, { llave, senal, ...mas }); // una conversación se recibe según se escribe
   const cabeceras = { 'content-type': 'application/json', ...(llave && { authorization: `Bearer ${llave}` }) }, texto = cuerpo && JSON.stringify(cuerpo);
   if (!url.startsWith('http:')) return fetch(url, { method: cuerpo ? 'POST' : 'GET', redirect: cuerpo ? 'manual' : 'follow', headers: cabeceras, body: texto, signal: AbortSignal.any([AbortSignal.timeout(Math.min(tope, 280000)), ...(senal ? [senal] : [])]) }).then(async (r) => ({ estado: r.status, texto: r.status >= 300 && r.status < 400 ? di`esa dirección lleva a otra, ${r.headers.get('location') ?? '?'}, y ahí no mando nada. Si es la buena, pon esa.` : await r.text() })); // lo que se le ha dejado mandar a una dirección no se va a otra
   return new Promise((ok, mal) => {
@@ -29,6 +31,78 @@ function pide(url, cuerpo, { llave, tope = 20 * 60000, senal } = {}) {
     const fin = setTimeout(() => q.destroy(new Error(di`La IA lleva ${Math.round(tope / 60000)} minutos sin contestar`)), tope);
     q.on('error', (e) => { clearTimeout(fin); mal(e); }); q.end(texto);
   });
+}
+/** Lo que se espera a una IA que está contestando, en milisegundos. No hay tope total: mientras llegue algo, se sigue. */
+const ESPERAS = { conecta: 10000, primera: 5 * 60000, entre: 90000, carga: 3 * 60000, reintenta: 2000 };
+/** Junta lo que llega a trozos en el mismo JSON que se habría recibido de una vez. SSE (`data: …`) o, en Ollama, un JSON por línea. */
+function monta(alPaso) {
+  const m = { role: 'assistant', content: '' }, llama = [], j = {}; let resto = '', motivo, fin = false, pensado = false, fallo, empezada = false;
+  const cuenta = (parte, piensa) => { const t = m.content.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').replace(/<(t(h(i(nk?)?)?)?)?$/, '').trim(); alPaso?.({ fase: parte !== undefined ? 'lee' : piensa || /<think>(?![\s\S]*<\/think>)/.test(m.content) ? 'piensa' : 'escribe', parte, texto: t }); };
+  const linea = (l, sse) => {
+    if (sse) { const d = /^(data|error):\s*(.*)$/.exec(l); if (!d) return; if (d[2] === '[DONE]') { fin = true; return; } l = d[1] === 'error' ? `{"error":${d[2]}}` : d[2]; }
+    if (!l.trim()) return;
+    const x = JSON.parse(l); if (x.error) { fallo = x; return; }
+    const o = x.choices?.[0], d = (sse ? o?.delta : x.message) ?? {}, piensa = d.reasoning_content || d.reasoning || d.thinking;
+    if (d.content) m.content += d.content;
+    for (const y of d.tool_calls ?? []) {
+      if (!sse) { llama.push(y); continue; }
+      const i = y.index ?? (y.id && llama.length && y.id !== llama.at(-1).id ? llama.length : Math.max(0, llama.length - 1)), z = (llama[i] ??= { id: y.id, type: 'function', function: { name: '', arguments: '' } }), a = y.function?.arguments;
+      z.id ||= y.id; z.function.name ||= y.function?.name ?? ''; if (a) z.function.arguments = typeof a === 'string' ? z.function.arguments + a : a;
+    }
+    motivo = o?.finish_reason ?? motivo; for (const k of ['usage', 'timings']) if (x[k]) j[k] = x[k];
+    if (!sse && x.done) { Object.assign(j, x); fin = true; }
+    if (d.content || piensa || d.tool_calls?.length) { empezada = true; pensado ||= !!piensa; cuenta(undefined, !!piensa && !d.content); } else if (x.prompt_progress?.total) cuenta(Math.min(1, x.prompt_progress.processed / x.prompt_progress.total));
+  };
+  return {
+    mete(t, sse) { const l = (resto + t).split(/\r?\n/); resto = l.pop(); for (const x of l) linea(x, sse); return fin || !!fallo; },
+    get empezada() { return empezada; },
+    saca(sse) {
+      if (resto && !fin) try { linea(resto, sse); } catch { /* se quedó a medias: se dice abajo */ }
+      if (fallo) return { estado: fallo.error.code >= 300 ? fallo.error.code : 500, texto: JSON.stringify(fallo) };
+      if (!fin && !motivo) throw new Error(CORTADA());
+      const message = { ...m, ...(llama.length && { tool_calls: llama.filter(Boolean) }) };
+      return { estado: 200, texto: JSON.stringify(sse ? { ...j, choices: [{ message, finish_reason: motivo }] } : { ...j, message }) };
+    },
+  };
+}
+const CORTADA = () => di`La IA se ha cortado a medias. Comprueba que su programa sigue abierto y vuelve a pedirlo; si se repite, elige un modelo más pequeño.`;
+/** Manda la conversación pidiendo que conteste según escribe. Si contesta de una vez, también vale. `stream` se pone aquí, y no en el cuerpo que ve quien sustituya a `pide`. */
+async function charla(url, cuerpo, { llave, senal, alPaso, progreso, quita = [], esperas }) {
+  const ollama = url.endsWith('/api/chat'), http = url.startsWith('http:'), t = { ...ESPERAS, ...esperas };
+  const texto = JSON.stringify({ ...cuerpo, ...(!quita.includes('stream') && { stream: true, ...(!ollama && !quita.includes('stream_options') && { stream_options: { include_usage: true } }), ...(!ollama && http && progreso && !quita.includes('return_progress') && { return_progress: true }) }) });
+  const cabeceras = { 'content-type': 'application/json', ...(llave && { authorization: `Bearer ${llave}` }) };
+  // Ollama, y otros, no mandan nada mientras leen: a 10 trozos por segundo (un ordenador lento) una conversación larga pasa de 5 minutos, así que a la larga se le da más, hasta 20. Fetch se rinde solo a los 5.
+  const primera = Math.min(t.primera * Math.min(4, Math.max(1, texto.length / 9000)), http ? Infinity : 290000);
+  const entre = ollama && cuerpo.tools ? primera : t.entre; // Ollama no enseña lo que quiere hacer hasta que lo ha escrito entero: ahí el silencio no es que se haya parado
+  const corta = new AbortController(), signal = senal ? AbortSignal.any([corta.signal, senal]) : corta.signal, junta = monta(alPaso), sinConectar = () => new Error(di`No he podido conectar con la IA en ${new URL(url).host}. Comprueba que su programa sigue abierto.`);
+  let reloj, llegando = false; const vigila = (ms, error) => { clearTimeout(reloj); reloj = setTimeout(() => corta.abort(error()), ms); };
+  const callada = () => new Error(di`La IA lleva ${Math.round(primera / 60000)} minutos sin dar señales. Puede que el modelo sea demasiado grande para este ordenador: elige uno más pequeño.`);
+  const sigue = () => (junta.empezada ? vigila(entre, () => new Error(di`La IA se ha quedado parada a media respuesta: ${Math.round(entre / 1000)} segundos sin escribir nada. Vuelve a pedirlo; si se repite, elige un modelo más pequeño.`)) : vigila(primera, callada));
+  const recibe = async (estado, tipo, trozos) => {
+    llegando = true; sigue(); let todo = '', sse, lineas;
+    for await (const x of trozos) {
+      todo += x; sse ??= /event-stream/.test(tipo) || /^\s*(data:|:)/.test(todo) || undefined; lineas = estado < 300 && (sse || /ndjson|jsonl/.test(tipo));
+      const ya = lineas && junta.mete(todo, sse); if (lineas) todo = '';
+      sigue(); if (ya) break;
+    }
+    return lineas ? junta.saca(sse) : { estado, texto: todo };
+  };
+  try {
+    if (!http) {
+      vigila(primera, callada);
+      const r = await fetch(url, { method: 'POST', redirect: 'manual', headers: cabeceras, body: texto, signal });
+      if (r.status >= 300 && r.status < 400) return { estado: r.status, texto: di`esa dirección lleva a otra, ${r.headers.get('location') ?? '?'}, y ahí no mando nada. Si es la buena, pon esa.` }; // lo que se le ha dejado mandar a una dirección no se va a otra
+      return await recibe(r.status, r.headers.get('content-type') ?? '', r.body?.pipeThrough(new TextDecoderStream()) ?? []);
+    }
+    return await new Promise((ok, mal) => {
+      const q = request(url, { method: 'POST', headers: { ...cabeceras, 'content-length': Buffer.byteLength(texto) }, agent: false, signal }, (r) => { r.setEncoding('utf8'); recibe(r.statusCode, r.headers['content-type'] ?? '', r).then(ok, mal); });
+      vigila(t.conecta, sinConectar); q.on('socket', (s) => s.once('connect', sigue)); q.on('error', mal); q.end(texto);
+    });
+  } catch (e) {
+    if (signal.aborted) throw signal.reason;
+    if (e.cause?.code === 'UND_ERR_CONNECT_TIMEOUT') throw sinConectar();
+    throw llegando ? new Error(CORTADA(), { cause: e }) : e;
+  } finally { clearTimeout(reloj); }
 }
 const enJSON = (r) => { try { return r.estado < 300 ? JSON.parse(r.texto) : undefined; } catch { return undefined; } };
 
@@ -159,20 +233,26 @@ const tipoDe = (b64) => (b64.startsWith('/9j/') ? 'jpeg' : 'png');
 /** Para las que no saben pedir herramientas, se les explica por escrito. */
 const aMano = (herramientas) => `\n\n${di`Para usar una herramienta, contesta solo con esto, y espera al resultado:`}\n<tool_call>\n{"name": "NOMBRE", "arguments": {…}}\n</tool_call>\n\n${di`Las que hay:`}\n${herramientas.map((h) => `- ${h.name}: ${h.description}\n  ${JSON.stringify(h.inputSchema)}`).join('\n')}`;
 /** Un turno: se le manda la conversación y devuelve lo que dice, lo que quiere hacer y lo que ha tardado. Con `forma`, la respuesta es un JSON con ese esquema. `inventada` es que la foto la ha dibujado Testarudo y no enseña nada de la persona. */
-export async function turno(ia, mensajes, { herramientas = [], forma, tope = 3000, trae = ia.trae ?? pide, suelta = 0.2, senal, inventada = false } = {}) {
+export async function turno(ia, mensajes, { herramientas = [], forma, tope = 3000, trae = ia.trae ?? pide, suelta = 0.2, senal, inventada = false, alPaso } = {}) {
   const tapa = !!fueraDe(ia) && !inventada && mensajes.some((m) => m.fotos?.length) && fotosFuera(ia) !== true; // por aquí pasa todo lo que se manda: si a quien la pide se le ha olvidado preguntar, la foto no sale
   const conManos = herramientas.length && !ia.sinManos, van = mensajes.map((m, i) => ({ ...m, ...((ia.sinOjos || tapa) && { fotos: undefined }), ...(i === 0 && herramientas.length && ia.sinManos && { content: m.content + aMano(herramientas) }) })).map((m) => (ia.sinManos ? (m.role === 'tool' ? { ...m, role: 'user', content: `${di`Resultado de ${m.name}:`}\n${m.content}`, name: undefined } : { ...m, tool_calls: undefined }) : m));
   const tools = conManos ? herramientas.map((h) => ({ type: 'function', function: { name: h.name, description: h.description, parameters: h.inputSchema } })) : undefined;
   const [ruta, cuerpo] = ia.ollama
     ? [`${new URL(ia.url).origin}/api/chat`, { model: ia.modelo, stream: false, think: !!ia.piensa, keep_alive: '30m', ...(forma && { format: forma }), tools, options: { num_ctx: ia.memoria, num_predict: tope, temperature: suelta }, messages: van.map(({ role, content, fotos, tool_calls: pide, name }) => ({ role, content, ...(fotos?.length && { images: fotos }), ...(pide && { tool_calls: pide.map((x) => ({ function: { name: x.name, arguments: x.arguments } })) }), ...(role === 'tool' && { tool_name: name }) })) }]
     : [`${ia.url}/chat/completions`, { model: ia.modelo, stream: false, temperature: suelta, max_tokens: tope, ...(tools && { tools, tool_choice: 'auto' }), ...(forma && { response_format: { type: 'json_schema', json_schema: { name: 'respuesta', strict: true, schema: forma } } }), ...(ia.casa && { chat_template_kwargs: { enable_thinking: !!ia.piensa } }), messages: van.map(({ role, content, fotos, tool_calls: pide, name, id }) => ({ role, content: fotos?.length ? [...fotos.map((f) => ({ type: 'image_url', image_url: { url: `data:image/${tipoDe(f)};base64,${f}` } })), { type: 'text', text: content }] : content, ...(pide && { tool_calls: pide.map((x) => ({ id: x.id, type: 'function', function: { name: x.name, arguments: JSON.stringify(x.arguments) } })) }), ...(role === 'tool' && { tool_call_id: id, name }) })) }];
-  for (const k of ia.quita ?? []) delete cuerpo[k];
-  const r = await trae(ruta, cuerpo, { llave: ia.llave, senal });
+  for (const k of ia.quita ?? []) if (k !== 'stream') delete cuerpo[k]; // «stream: false» se queda: Ollama, si no se le dice, manda a trozos
+  const manda = () => trae(ruta, cuerpo, { llave: ia.llave, senal, alPaso, progreso: ia.casa && !ia.ollama, quita: ia.quita, esperas: ia.esperas }), espera = { ...ESPERAS, ...ia.esperas };
+  let r = await manda();
+  for (const desde = Date.now(); r.estado === 503 && /load/i.test(r.texto); r = await manda()) { // aún está cargando el modelo
+    if (Date.now() - desde >= espera.carga) throw new Error(di`La IA lleva ${Math.round(espera.carga / 60000)} minutos encendiéndose y aún no está. Espera un poco y vuelve a pedirlo, o elige un modelo más pequeño.`);
+    alPaso?.({ fase: 'lee', texto: '' }); await duerme(espera.reintenta, undefined, { signal: senal });
+  }
   if (r.estado >= 300) { // cada servidor se queja de una cosa: se le quita lo que no entiende y se repite
-    const t = r.texto, otra = () => turno(ia, mensajes, { herramientas, forma, tope, trae, suelta, senal, inventada });
+    const t = r.texto, otra = () => turno(ia, mensajes, { herramientas, forma, tope, trae, suelta, senal, inventada, alPaso });
+    if (!ia.quita?.includes('stream') && /\bstream\b/i.test(t)) { (ia.quita ??= []).push('stream'); return otra(); } // antes que lo de las herramientas: «cannot use tools with stream»
     if (!ia.sinManos && tools && /tool|function/i.test(t) && /support|unknown|enable|require|jinja/i.test(t)) { ia.sinManos = true; return otra(); }
     if (!ia.sinOjos && van.some((m) => m.fotos?.length) && /image|vision|multimodal|mmproj/i.test(t)) { ia.sinOjos = true; return otra(); }
-    const k = ['chat_template_kwargs', 'temperature', 'max_tokens', 'tool_choice', 'think', 'response_format'].find((x) => cuerpo[x] !== undefined && t.includes(x.split('_kwargs')[0])); if (k) { (ia.quita ??= []).push(k); return otra(); }
+    const k = ['chat_template_kwargs', 'temperature', 'max_tokens', 'tool_choice', 'think', 'response_format'].find((x) => cuerpo[x] !== undefined && t.includes(x.split('_kwargs')[0])) ?? ['return_progress', 'stream_options'].find((x) => !ia.quita?.includes(x) && t.includes(x)); if (k) { (ia.quita ??= []).push(k); return otra(); }
     let dice = t; try { const j = JSON.parse(t); dice = j.error?.message ?? j.error ?? j.message ?? t; } catch { /* no era JSON */ }
     throw new Error(r.estado === 401 ? di`${ia.nombre} pide una llave. Déjala en la variable TESTARUDO_LLAVE, no la escribas aquí.` : `${ia.nombre}: ${String(dice).replace(/\s+/g, ' ').slice(0, 300)}`);
   }
