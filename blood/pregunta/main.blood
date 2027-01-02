@@ -118,7 +118,7 @@ fn o_si_no(a: Option<str>, b: Option<str>) -> Option<str> {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         arranca()
     }
 }

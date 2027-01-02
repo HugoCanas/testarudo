@@ -85,6 +85,9 @@ priv fn sus_opciones(o: Opciones, carpeta: str) -> Vec<str> needs { std.sys.Env 
         "--disable-component-update",
         "--disable-sync",
         "--disable-crash-reporter",
+        // Chrome y Edge ponen su aviso en lugar de lo que va por http, y a un programa le dicen ERR_BLOCKED_BY_CLIENT. Aquí
+        // hay que verlo para poder contarlo, y solo cambia en este navegador aparte
+        "--disable-features=HttpsUpgrades,HttpsFirstBalancedMode,HttpsFirstBalancedModeAutoEnable,HttpsFirstModeIncognito",
     ]
     r.push(if o.con_puerto { "--remote-debugging-port=0" } else { "--remote-debugging-pipe" })
     if !o.visible { r.push("--headless=new") }

@@ -7,7 +7,7 @@
 namespace testarudo.navegador
 
 /// Todo lo de fuera que hace falta para llevarlo.
-pub bundle Mundo = { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random }
+pub bundle Mundo = { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random }
 
 pub service Navegador {
     /// Abre una pestaña nueva, y el navegador si no lo estaba. Devuelve su número.
@@ -201,7 +201,7 @@ priv fn apaga(mut e: Estado)
     if !e.carpeta.is_empty() {
         // El navegador puede tardar un momento en soltarla
         for _ in 0..20 {
-            if (try std.os.remove_all(e.carpeta)) is .Ok(_) || !testarudo.datos.existe(e.carpeta) { break }
+            if (try std.sys.Fs.remove_tree(e.carpeta)) is .Ok(_) || !testarudo.datos.existe(e.carpeta) { break }
             std.sys.Clock.sleep(std.time.millis(100))
         }
     }

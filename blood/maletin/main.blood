@@ -6,7 +6,7 @@ const CONSEJO: str = "Esta es la versión de prueba de Testarudo, escrita en Blo
 
 pub fn main() -> u8 {
     let de_casa = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
-    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, http.DnsLookup, http.ClientFetch(de_casa), testarudo.ia.RedDeCasa(testarudo.ia.Esperas {}, testarudo.dicho.Idioma.tal_cual()), testarudo.ia.Nadie } {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.ClientFetch(de_casa), testarudo.ia.RedDeCasa(testarudo.ia.Esperas {}, testarudo.dicho.Idioma.tal_cual()), testarudo.ia.Nadie } {
         try {
             atiende()?
             0
