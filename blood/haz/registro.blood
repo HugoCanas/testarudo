@@ -1,0 +1,37 @@
+/// Las funciones de haz/ que se comparan con las de haz.mjs. Las que dicen algo a la persona reciben delante el
+/// idioma.
+namespace testarudo.haz
+
+pub fn llama(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
+    match f {
+        "haz.queHaria" => {
+            let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
+            let x = testarudo.ficha.Ficha.de(a.at_view(1) ?? .Null)
+            .Some(testarudo.js.de_texto(que_haria(h, x.texto("dicho"), testarudo.escenas.paso_de(x))))
+        },
+        "haz.apodo" => {
+            let n = if testarudo.js.dado(a, 1) is .Some(_) { testarudo.js.entero_en(a, 1)? } else { 40 }
+            .Some(testarudo.js.de_texto(apodo(testarudo.js.texto_en(a, 0)?, n)))
+        },
+        "haz.parametros" => {
+            let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
+            .Some(parametros(h, testarudo.ficha.Ficha.de(a.at_view(1) ?? .Null)))
+        },
+        "haz.aFecha" => {
+            let ano = testarudo.js.entero_en(a, 1)?
+            let mes = testarudo.js.entero_en(a, 2)?
+            let dia = testarudo.js.entero_en(a, 3)?
+            let fecha = std.time.Date { year: ano.to_i32(), month: std.time.Month(mes.to_u8()), day: std.time.Day(dia.to_u8()) }
+            let partes = testarudo.js.partes_de(time.TimeZone.fixed(0, ""), std.time.days_from_civil(fecha) * 86_400_000)
+            let hoy = testarudo.apuntes.Dia.de(partes)
+            .Some(testarudo.js.de_texto(a_fecha(testarudo.js.texto_en(a, 0)?, hoy, false)))
+        },
+        "haz.tapa" => {
+            let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)
+            let suyos = [Suyo { valor: x.texto("0"), dato: x.texto("1") } for x in testarudo.ficha.varias(a.at_view(1) ?? .Null)]
+            let t = if testarudo.js.dado(a, 2) is .Some(_) { testarudo.js.texto_en(a, 2)? } else { "" }
+            .Some(testarudo.js.de_texto(tapa(h, suyos, t)))
+        },
+        _ => .None,
+    }
+}
