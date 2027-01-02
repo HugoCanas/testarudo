@@ -99,7 +99,7 @@ const conGuias = async (nombres, mas = {}) => {
   const suyo = await mkdtemp(join(tmpdir(), 'casa-')), falso = join(suyo, 'falso.mjs'), paso = (accion, en, x) => ({ dicho: en, paso: { accion, en, sel: '', ...x }, caja: null });
   for (const [i, titulo] of nombres.entries()) { const d = join(suyo, 'guias', `g-${i}`); await mkdir(d, { recursive: true }); await writeFile(join(d, 'guia.json'), JSON.stringify({ titulo, hecha: new Date(Date.UTC(2026, 0, 28 - i)).toISOString(), donde: 'http://127.0.0.1:9/', escenas: [{ url: 'http://127.0.0.1:9/', pasos: [paso('escribe', 'textbox "Qué pan"', { texto: 'Hogaza' }), paso('pulsa', 'button "Mirar"')] }], final: {} })); }
   await writeFile(falso, `for (let i = 0; i < 60; i++) { console.log('Mirando la página ' + i); await new Promise((ok) => setTimeout(ok, 500)); }`);
-  return { suyo, c: await casa({ puerto: 0, suyo, ias: async () => [], buscaIa: async () => undefined, trabajos: { mira: () => [falso], repite: () => [falso] }, ...mas }) };
+  return { suyo, c: await casa({ puerto: 0, suyo, ias: async () => [], buscaIa: async () => undefined, quiereSaber: () => undefined, trabajos: { mira: () => [falso], repite: () => [falso] }, ...mas }) };
 };
 const manda = (c, ruta, x) => fetch(c.url + ruta, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(x) }).then(async (r) => ({ estado: r.status, ...(await r.json().catch(() => ({}))) })), espera = async (que, veces = 100) => { for (let i = 0; i < veces; i++) { const x = await que(); if (x) return x; await new Promise((ok) => setTimeout(ok, 50)); } return assert.fail(`no llega: ${que}`); };
 

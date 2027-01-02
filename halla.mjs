@@ -5,7 +5,7 @@ import { lanzaDeFuera, PASO } from './ajustes.mjs';
 import { aduana as abreAduana } from './aduana.mjs';
 import { urlDe } from './direcciones.mjs';
 import { esDentro } from './enganos.mjs';
-import { PIDE_PERSONA } from './haz.mjs';
+import { HAY_PANTALLA, PIDE_PERSONA } from './haz.mjs';
 import { di, LENGUA_WEB, SU_IDIOMA } from './idioma.mjs';
 import { deCasa } from './juzga.mjs';
 import { paraFuera } from './mefio.mjs';
@@ -67,7 +67,8 @@ export function consulta(texto) {
   return String(texto ?? '').replace(/(?:\bde )?\b(?:est[ea]|this) (?:año|temporada|year|season)\b/giu, ' ').split(/[^\p{L}\d.,-]+|[.,](?!\d)/u).filter((w) => w && !VACIAS.has(liso(w))).join(' ');
 }
 
-const ONCE = /(?<![\p{L}\d])(?:11(?: inicial)?|once(?: inicial)?|onces?|alineaci[oó]n(?:es)?|titulares|plantilla|equipo inicial|line-?up|starting (?:11|xi|eleven)|squad)(?![\p{L}\d])/giu;
+/** Con qué palabras se pide el equipo que sale a jugar. */
+export const ONCE = /(?<![\p{L}\d])(?:11(?: inicial)?|once(?: inicial)?|onces?|alineaci[oó]n(?:es)?|titulares|plantilla|equipo inicial|line-?up|starting (?:11|xi|eleven)|squad)(?![\p{L}\d])/giu;
 const DE_AHORA = /\b(?:est[ea]|this) (?:año|temporada|year|season)\b|\b(?:actual|ahora|hoy|current|today)\b/iu;
 /** La temporada de fútbol y demás en esa fecha («2027-01-02»): empieza en julio. */
 export function temporada(hoy) { const a = Number(hoy.slice(0, 4)) - (Number(hoy.slice(5, 7)) < 7 ? 1 : 0); return `${a}-${String((a + 1) % 100).padStart(2, '0')}`; }
@@ -96,8 +97,8 @@ export function mejoresTitulos(listas, que, hoy) {
 const ENTIDADES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', euro: '€' };
 /** El HTML de un artículo de Wikipedia como texto: los apartados con «## » delante, y cada fila de una tabla en una línea. */
 export function deHtml(html) {
-  return String(html).split(/<(?:table|div)[^>]*class="[^"]*\bnavbox/)[0].replace(/\s+/g, ' ')
-    .replace(/<(style|script)\b.*?<\/\1>|<!--.*?-->|<sup\b[^>]*class="[^"]*reference.*?<\/sup>|<ol class="references".*?<\/ol>|<span class="mw-editsection".*?\]<\/span><\/span>/g, '')
+  return String(html).replace(/ data-mw=(?:'[^']*'|"[^"]*")/g, '').split(/<(?:table|div)[^>]*class="[^"]*\bnavbox/)[0].replace(/\s+/g, ' ') // data-mw lleva dentro la receta de la plantilla, con sus propios «>»
+    .replace(/<(style|script)\b.*?<\/\1>|<!--.*?-->|<sup\b[^>]*class="[^"]*reference.*?<\/sup>|<ol class="references".*?<\/ol>|<span class="mw-editsection".*?\]<\/span><\/span>|<span\b[^>]*display: ?none[^>]*>[^<]*<\/span>/g, '')
     .replace(/<tr\b[^>]*>(?:(?!<tr\b|<\/tr>).)*<\/tr>/g, (f) => `\n${f.replace(/<\/?(?:p|div|br|li|ul)\b[^>]*>/g, ' ').replace(/<\/t[dh]> *(?=<t[dh])/g, ' | ')}\n`)
     .replace(/<h[1-6]\b[^>]*>/g, '\n## ').replace(/<\/?(?:p|div|br|li|ul|ol|table|caption|h[1-6]|dl|dd|dt)\b[^>]*>/g, '\n').replace(/<[^>]*>/g, '')
     .replace(/&(#x?[\da-f]+|\w+);/gi, (f, x) => (x[0] === '#' ? String.fromCodePoint(x[1] === 'x' ? parseInt(x.slice(2), 16) : Number(x.slice(1))) : ENTIDADES[x] ?? f))
@@ -118,17 +119,28 @@ function enTrozos(pagina) {
   for (const cruda of String(pagina).split('\n')) {
     const x = cruda.replace(/\t+/g, ' | ').replace(/\s+/g, ' ').trim(); if (!x) continue;
     if (x.startsWith('## ')) { suelta(); apartado = x.slice(3); }
-    else if (x.includes(' | ')) { if (lista.length || tabla.length > 39) suelta(); tabla.push(x); }
-    else if (x.length < 45 && !/[.!?…]$/.test(x) && x.split(' ').length < 6) { if (tabla.length || lista.length > 39) suelta(); lista.push(x); }
+    else if (x.includes(' | ')) { if (lista.length || tabla.length > 39) suelta(); tabla.push(x.split('|').map((c) => c.trim()).filter((c) => c && !c.endsWith(' !')).join(' | ')); } // «España !» es lo que usa Wikipedia para ordenar las banderas
+    else if (x.length < 45 && !/[.!?…]$/.test(x) && x.split(' ').length < 6) { if (tabla.length && tabla.length < 40) { tabla.push(x); continue; } if (tabla.length || lista.length > 39) suelta(); lista.push(x); } // «Porteros», «Defensas»: una fila de una sola casilla no parte la tabla
     else { suelta(); for (const f of x.length > 200 ? x.split(/(?<=[.!?…])\s+(?=[\p{Lu}¿¡"«\d])/u) : [x]) pon(f); }
   }
   suelta(); return sale;
 }
 
+/** La tabla de una plantilla, solo con los nombres: «Porteros: Unai Simón, Álex Padilla; Defensas: …». Los dorsales, la edad y de dónde vienen confunden a una IA pequeña. Si no es una de esas, tal cual. */
+function enNombres(tabla) {
+  const sale = []; let cuantos = 0;
+  for (const fila of tabla.split('; ')) {
+    const c = fila.split(' | '); if (c.length === 1) { if (c[0].length > 3) sale.push([c[0], []]); continue; } if (!/\d/.test(fila)) continue;
+    const quien = c.find((x) => NOMBRE.test(x) && !/^\p{Lu}{2,4}$/u.test(x)); if (!quien) continue;
+    if (!sale.length) sale.push(['', []]); sale.at(-1)[1].push(quien); cuantos++;
+  }
+  return cuantos > 10 ? sale.filter(([, l]) => l.length).map(([de, l]) => `${de ? `${de}: ` : ''}${l.join(', ')}`).join('; ') : tabla;
+}
+
 const APARTADO_ONCE = /alineaci|\bonce\b|titulares|plantilla|squad|line-?up/i;
 const recorta = (t, n) => (t.length > n ? `${t.slice(0, n).trimEnd()}…` : t);
 /** Los `n` trozos de la página que mejor contestan a `que`, los mejores primero: { texto, puntos }. */
-export function trozos(pagina, que, n = 3) {
+export function trozos(pagina, que, n = 3, hoy = '') {
   const grupos = [...new Set(palabras(consulta(que)).map(raiz))].map((w) => new Set([w, ...IGUALES.filter((g) => g.includes(w)).flat()]));
   if (!grupos.length) return [];
   const once = new RegExp(ONCE.source, 'iu').test(que), l = enTrozos(pagina).map((x) => { const w = palabras(x.texto).map(raiz); return { ...x, w, tiene: new Set(w), de: new Set(palabras(x.apartado).map(raiz)) }; });
@@ -141,12 +153,13 @@ export function trozos(pagina, que, n = 3) {
     const deOnce = once && nombres(x.texto) > 8, suApartado = once && x.entero && APARTADO_ONCE.test(x.apartado);
     if (!(suApartado && nombres(x.texto) > 8) && !(deOnce && propias + cerca) && (!propias || propias + cerca < Math.min(2, grupos.length))) continue;
     for (let k = 1; k < grupos.length; k++) if (x.w.some((w, j) => j && grupos[k].has(w) && grupos[k - 1].has(x.w[j - 1]))) puntos += 1;
-    if (deOnce) puntos += suApartado ? (/alineaci|\bonce\b|titulares|line-?up/i.test(x.apartado) ? 20 : 16) : 12;
+    if (deOnce) puntos += suApartado ? (/alineaci|\bonce\b|titulares|line-?up/i.test(x.apartado) ? 30 : 26) : 12;
     puntos /= 1 + Math.max(0, x.w.length - 60) / (x.entero ? 2000 : 200);
-    valen.push({ texto: recorta(x.entero && x.apartado ? `${x.apartado}: ${x.texto}` : x.texto, x.entero ? 1500 : 900), puntos });
+    valen.push({ texto: recorta(x.entero && x.apartado ? `${x.apartado}: ${suApartado ? enNombres(x.texto) : x.texto}` : x.texto, x.entero ? 3200 : 900), puntos, deOnce });
   }
-  const vistos = new Set();
-  return valen.sort((a, b) => b.puntos - a.puntos).filter((x) => !vistos.has(x.texto) && vistos.add(x.texto)).slice(0, n);
+  // La historia de un club está llena de onces de hace años: si está el de esta temporada, los otros confunden
+  const t = once && hoy && !/\b(?:19|20)\d\d\b/.test(que) ? temporada(hoy) : '', deAhora = (x) => x.texto.replace(/–/g, '-').includes(t), hay = t && valen.some((x) => x.deOnce && deAhora(x)), vistos = new Set();
+  return valen.filter((x) => !hay || !x.deOnce || deAhora(x)).sort((a, b) => b.puntos - a.puntos).filter((x) => !vistos.has(x.texto) && vistos.add(x.texto)).slice(0, n).map(({ texto, puntos }) => ({ texto, puntos }));
 }
 
 const CIFRA = String.raw`\d{1,3}(?:[.,  ]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?`;
@@ -209,7 +222,7 @@ export function ordena(precios) {
 
 const ROBOT = /just a moment|checking (if the site|your browser)|attention required|verif(y|ying|ica|icando) (that )?(you are|que eres) (a )?hum|verificaci[oó]n de seguridad|security verification|are you (a )?(robot|human)|eres un robot|access denied|acceso denegado|captcha|bots use duckduckgo|unusual traffic|enable javascript and cookies/i;
 const COMPARAN = /(^|\.)(idealo|pccomponentes|coolmod|neobyte|wipoid|pcbox|alternate|geizhals|chollometro|amazon|mediamarkt|ebay|elcorteingles|fnac|newegg|pcpartpicker|pricespy|kelkoo|ldlc)\./;
-const NO_LEER = /(^|\.)(duckduckgo\.com|wikipedia\.org|youtube\.com|facebook\.com|instagram\.com|tiktok\.com|twitter\.com|x\.com)$/;
+const NO_LEER = /(^|\.)(duckduckgo\.com|duck\.ai|play\.google\.com|apps\.apple\.com|wikipedia\.org|youtube\.com|facebook\.com|instagram\.com|tiktok\.com|twitter\.com|x\.com)$/;
 const sitioDe = (u) => new URL(u).hostname.replace(/^www\./, '');
 /** Lo que no se abre: nada que no sea http o https, ni de este ordenador ni de la red de casa. */
 export const vedada = (u) => { const x = urlDe(u); return !x || !/^https?:$/.test(x.protocol) || esDentro(x.hostname) || deCasa(x.href) || x.hostname === '[::]'; };
@@ -229,20 +242,21 @@ const RESULTADOS = () => {
 
 /**
  * Busca `que` en Wikipedia y en DuckDuckGo a la vez, abre como mucho 5 páginas y da lo que contesta, con sus fuentes. Acaba en `tope` milisegundos con lo que tenga.
+ * El navegador se abre a la vista, como cuando navega por la persona: el buscador no quiere programas escondidos, y así se ve lo que hace.
  * `buscar` es la dirección de la búsqueda, para que la persona la abra si no se ha encontrado bastante. `lanza` abre el navegador. Lo demás es para las pruebas: las direcciones, `prohibida`, la fecha y `puerta` (la aduana, que mira que ningún nombre de fuera lleve a casa).
  */
-export async function halla({ que, precio = false }, { avisa = () => {}, senal, lanza = lanzaDeFuera, trae = fetch, wikipedia = `https://${SU_IDIOMA}.wikipedia.org/w/api.php`, buscador = 'https://duckduckgo.com/', prohibida = vedada, puerta = abreAduana, tope = 25000, hoy = new Date().toISOString().slice(0, 10) } = {}) {
+export async function halla({ que, precio = false }, { avisa = () => {}, senal, lanza = lanzaDeFuera, trae = fetch, wikipedia = `https://${SU_IDIOMA}.wikipedia.org/w/api.php`, buscador = 'https://duckduckgo.com/', prohibida = vedada, puerta = abreAduana, escondido = !HAY_PANTALLA, tope = 25000, hoy = new Date().toISOString().slice(0, 10) } = {}) {
   const fallos = [], leidas = [], corta = new AbortController(), para = () => corta.abort(), reloj = setTimeout(para, tope), hasta = Date.now() + tope;
   if (senal?.aborted) para(); else senal?.addEventListener('abort', para, { once: true });
   const seAcabo = new Promise((ok) => { if (corta.signal.aborted) ok(); else corta.signal.addEventListener('abort', ok, { once: true }); });
   const es = SU_IDIOMA === 'es', palabrasDe = `${consulta(que) || que}${DE_AHORA.test(que) ? ` ${hoy.slice(0, 4)}` : ''}${precio ? (es ? ' precio comparador' : ' price comparison') : ''}`;
   const buscar = `${buscador}?${new URLSearchParams({ q: palabrasDe, kl: es ? 'es-es' : 'uk-en' })}`;
   let nav, ad;
-  /** Una petición a la API de Wikipedia. Si dice que se espere y cabe en el tiempo, se espera una vez; si no, se deja. */
-  const api = async (pide) => {
+  /** Una petición a Wikipedia. Si dice que se espere y cabe en el tiempo, se espera una vez; si no, se deja. Nada, si no existe. */
+  const pide = async (url) => {
     for (let vez = 0; ; vez++) {
-      const r = await trae(`${wikipedia}?${new URLSearchParams({ format: 'json', formatversion: '2', ...pide })}`, { signal: corta.signal, headers: { 'user-agent': 'Testarudo', accept: 'application/json' } }), t = await r.text();
-      if (r.ok && t) return JSON.parse(t);
+      const r = await trae(url, { signal: corta.signal, headers: { 'user-agent': 'Testarudo' } }), t = await r.text();
+      if (r.ok && t) return t; if (r.status === 404) return undefined;
       const espera = (Number(r.headers.get('retry-after')) || 1.5) * 1000;
       if (r.status !== 429 && !r.ok) throw new Error(di`contesta con un error ${r.status}`);
       if (vez || Date.now() + espera > hasta - 3000) throw new Error(di`ahora mismo no deja pedirle más`);
@@ -251,17 +265,20 @@ export async function halla({ que, precio = false }, { avisa = () => {}, senal, 
   };
   // Los precios no están en una enciclopedia
   const deWikipedia = async () => {
-    if (precio) return; const listas = [];
-    for (const q of variantes(que, hoy, SU_IDIOMA)) try { listas.push((await api({ action: 'query', list: 'search', srsearch: q, srlimit: '8' })).query?.search?.map((x) => x.title) ?? []); } catch (e) { if (!listas.length) throw e; break; } // de una en una, como pide Wikipedia, y si ya hay con qué seguir, se sigue
-    for (const titulo of mejoresTitulos(listas, que, hoy).slice(0, 3)) {
-      const p = (await api({ action: 'parse', page: titulo, prop: 'text', redirects: '1' })).parse; if (!p) continue;
-      const url = new URL(`/wiki/${encodeURIComponent(p.title.replaceAll(' ', '_'))}`, wikipedia).href;
-      leidas.push({ texto: `## ${p.title}\n${deHtml(p.text)}`.slice(0, 300000), titulo: p.title, url, sitio: sitioDe(url), mas: p.title.replace(/–/g, '-').includes(temporada(hoy)) ? 3 : 0 });
+    if (precio) return; const listas = [], q = variantes(que, hoy, SU_IDIOMA); let no;
+    for (const srsearch of q) try { listas.push(JSON.parse((await pide(`${wikipedia}?${new URLSearchParams({ format: 'json', formatversion: '2', action: 'query', list: 'search', srsearch, srlimit: '8' })}`)) ?? '{}').query?.search?.map((x) => x.title) ?? []); } catch (e) { no = e; break; } // de una en una, como pide Wikipedia, y si ya hay con qué seguir, se sigue
+    // Si su buscador no deja, el artículo que se llame igual sí se puede leer
+    const titulos = listas.length ? mejoresTitulos(listas, que, hoy) : [...new Set([q.at(-1).replace(/(?<![\p{L}\d])\p{L}/gu, (c) => c.toUpperCase()), q.at(-1)])]; let leidos = 0;
+    for (const titulo of titulos.slice(0, 3)) {
+      const url = new URL(`/wiki/${encodeURIComponent(titulo.replaceAll(' ', '_'))}`, wikipedia).href; let html; try { html = await pide(url); } catch (e) { no ??= e; break; } if (!html) continue; leidos++;
+      const dentro = html.slice(Math.max(0, html.search(/<[^<>]*id="mw-content-text"/))).split('class="printfooter"')[0];
+      leidas.push({ texto: `## ${titulo}\n${deHtml(dentro)}`.slice(0, 300000), titulo, url, sitio: sitioDe(url), mas: titulo.replace(/–/g, '-').includes(temporada(hoy)) ? 3 : 0 });
     }
+    if (no && !leidos) throw no;
   };
   const deLaWeb = async () => {
     ad = puerta ? await puerta() : undefined; if (corta.signal.aborted) return;
-    const n = await lanza(ad ? paraFuera(ad.url ?? PASO) : {}); if (corta.signal.aborted) return void n.close().catch(() => {}); nav = n;
+    const n = await lanza({ ...(ad && paraFuera(ad.url ?? PASO)), headless: escondido }); if (corta.signal.aborted) return void n.close().catch(() => {}); nav = n;
     const ctx = await nav.newContext({ locale: LENGUA_WEB, acceptDownloads: false, serviceWorkers: 'block' });
     await ctx.route('**/*', async (r) => { const q = r.request(), u = q.url(); if (['image', 'media', 'font'].includes(q.resourceType()) || prohibida(u) || (ad && !ad.url && !(await ad.mira(new URL(u).hostname)))) return r.abort(); return r.fallback(); });
     await ctx.routeWebSocket(() => true, (w) => w.close());
@@ -298,7 +315,7 @@ export async function halla({ que, precio = false }, { avisa = () => {}, senal, 
   }
   // Se juntan los trozos y los precios de todas, y se numeran solo las páginas que dicen algo
   const fuentes = [], numeroDe = ({ titulo, url, sitio }) => { let f = fuentes.find((y) => y.url === url); if (!f) fuentes.push((f = { n: fuentes.length + 1, titulo, url, sitio })); return f.n; };
-  const citas = leidas.flatMap((p) => trozos(p.texto, que, 2).map((t) => ({ ...t, puntos: t.puntos + (p.mas ?? 0), p }))).sort((a, b) => b.puntos - a.puntos).slice(0, precio ? 4 : 8).map(({ texto, p }) => ({ n: numeroDe(p), texto, titulo: p.titulo, url: p.url, sitio: p.sitio }));
+  const citas = leidas.flatMap((p) => trozos(p.texto, que, 2, hoy).map((t) => ({ ...t, puntos: t.puntos + (p.mas ?? 0), p }))).sort((a, b) => b.puntos - a.puntos).slice(0, precio ? 4 : 8).map(({ texto, p }) => ({ n: numeroDe(p), texto, titulo: p.titulo, url: p.url, sitio: p.sitio }));
   const precios = precio ? ordena(leidas.flatMap((p) => preciosDe(p.texto, que).map((x) => ({ ...x, url: p.url, sitio: p.sitio })))).slice(0, 15) : [];
   for (const x of precios) numeroDe(leidas.find((p) => p.url === x.url));
   return { citas, precios, fuentes, fallos, buscar };

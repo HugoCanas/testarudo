@@ -556,6 +556,7 @@ export const EN = {
   "Al copiarla se puede pegar en un documento o en un correo, con sus fotos.": "Once copied, you can paste it into a document or an email, with its photos.",
   "La foto en grande": "The photo, larger",
   "Anterior": "Previous",
+  "El once o «11 inicial» son los once jugadores que empiezan un partido, no el dorsal 11. Si en las citas solo está la plantilla, di que el once cambia en cada partido y que ahí no viene, y nombra la plantilla por puestos.": "The starting eleven (line-up) is the eleven players who start a match, not shirt number 11. If the quotes only have the squad, say that the line-up changes every match and is not there, and name the squad by position.",
   "La IA lleva {0} minutos sin contestar": "The AI has gone {0} minutes without answering",
   "La IA se ha cortado a medias. Comprueba que su programa sigue abierto y vuelve a pedirlo; si se repite, elige un modelo más pequeño.": "The AI was cut off halfway. Check that its program is still open and ask again; if it keeps happening, choose a smaller model.",
   "No he podido conectar con la IA en {0}. Comprueba que su programa sigue abierto.": "I couldn't connect to the AI at {0}. Check that its program is still open.",

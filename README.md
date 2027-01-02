@@ -47,6 +47,7 @@ Se abre su página en tu navegador.
 | Quieres… | Escríbele, por ejemplo |
 |---|---|
 | Saber si un mensaje o una tienda son un engaño | ¿Me fío de este mensaje? Su paquete está retenido… |
+| Saber algo, o el precio más barato | ¿Cuánto cuestan 32 GB de RAM? |
 | Que te avise cuando pase algo en una web | Avísame cuando tienda.com/zapatillas baje de 50 € |
 | Que haga algo cada cierto tiempo * | Cada mañana a las 8 mira mi-periodico.com y hazme un resumen |
 | Que haga algo en un programa de Windows * | Abre el Bloc de notas y escribe la lista de la compra |
@@ -129,6 +130,7 @@ En las que se configuran con un archivo, suele ser así:
 Lo que haces se queda en tu ordenador. Algo sale solo en estos casos:
 
 - **Las webs que le pides abrir** reciben la visita, como si las abrieras tú. Abrir el enlace de un mensaje puede decirle a quien lo mandó que alguien lo ha abierto.
+- **Si preguntas algo que hay que buscar**, las palabras de la búsqueda van a DuckDuckGo y a Wikipedia, sin nada sobre ti, y se abren las páginas que salgan. Si una no deja entrar a los programas, no se insiste: te lo dice y te da el enlace.
 - **En «¿Me fío?»** se pregunta al registro oficial de direcciones desde cuándo existe esa web. Solo se envía su nombre.
 - **Si conectas el móvil**, los avisos pasan por [ntfy](https://ntfy.sh). El nombre de tu canal es la llave: no se lo des a nadie. También puedes usar tu propio servidor.
 - **Si lo usas desde otra IA**, esa IA ve lo que Testarudo le cuenta.

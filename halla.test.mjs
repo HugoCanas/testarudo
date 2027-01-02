@@ -65,8 +65,9 @@ before(async () => {
     const html = (c, estado = 200) => r.writeHead(estado, { 'content-type': 'text/html; charset=utf-8' }).end(pag(c));
     if (u.pathname === '/w/api.php') {
       if (frena-- > 0) return r.writeHead(429, { 'retry-after': '1' }).end();
-      return r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(u.searchParams.get('action') === 'query' ? { query: { search: [{ title: 'Athletic Club' }] } } : { parse: { title: 'Athletic Club', text: `<h2>Plantilla</h2><table>${ONCE.split(/[;,] | y /).map((x) => `<tr><td>Jugador</td><td>${x}</td></tr>`).join('')}</table>` } }));
+      return r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ query: { search: [{ title: 'Athletic Club' }] } }));
     }
+    if (u.pathname === '/wiki/Athletic_Club') return html(`<nav>Menú</nav><div id="mw-content-text"><p>En 2012 el once del Athletic Club era Iraizoz, Iraola, Javi Martínez, Amorebieta, Aurtenetxe, Iturraspe, De Marcos, Herrera, Susaeta, Muniain y Llorente.</p><h2 data-mw='{"wt":"<b>receta</b>"}'>Plantilla 2026-27</h2><table><tr><td colspan=2>Todos</td></tr>${ONCE.split(/[;,] | y /).map((x) => `<tr><td><span style="display:none">3</span>Jugador</td><td>${x}</td></tr>`).join('')}</table></div>`);
     if (u.pathname === '/no') return html('', 418);
     if (u.pathname === '/buscar') return html(`<script>setTimeout(() => { document.body.innerHTML = ${JSON.stringify(['cronica', 'comparador', 'cerrada', 'persona', 'lenta', 'sexta'].map((s) => `<article data-testid="result"><a data-testid="result-title-a" href="http://${s}.localhost:PUERTO/">La página ${s}</a></article>`).join(''))}.replaceAll('PUERTO', location.port); }, 200)</script>`);
     if (sitio === 'cronica.localhost') return html(`<nav>Aviso de menú del Athletic Club</nav><main>${enHtml(CRONICA)}<img src="/foto.jpg"></main>`);
@@ -79,7 +80,7 @@ before(async () => {
   await new Promise((ok) => { web.listen(0, '127.0.0.1', ok); }); puerto = web.address().port;
 });
 after(() => { web.close(); web.closeAllConnections(); });
-const mentira = (mas) => ({ wikipedia: `http://127.0.0.1:${puerto}/w/api.php`, buscador: `http://127.0.0.1:${puerto}/buscar`, prohibida: () => false, puerta: null, hoy: '2027-01-02', ...mas });
+const mentira = (mas) => ({ wikipedia: `http://127.0.0.1:${puerto}/w/api.php`, buscador: `http://127.0.0.1:${puerto}/buscar`, prohibida: () => false, puerta: null, escondido: true, hoy: '2027-01-02', ...mas });
 
 it('busca, abre como mucho cinco páginas, deja las que no le dejan y las lentas, y dice de dónde sale cada cosa', async () => {
   const dice = [], t = Date.now(), r = await halla({ que: '32 gb de ram', precio: true }, mentira({ avisa: (x) => dice.push(x), tope: 12000 }));
@@ -92,6 +93,8 @@ it('busca, abre como mucho cinco páginas, deja las que no le dejan y las lentas
 it('si el buscador no deja, Wikipedia contesta sola, aunque antes pida esperar', async () => {
   frena = 1; const r = await halla({ que: '11 inicial del athletic club de este año' }, mentira({ buscador: `http://127.0.0.1:${puerto}/no` }));
   assert.match(r.citas[0].texto, /Unai Simón[^]*Guruzeta/); assert.deepEqual([r.citas[0].n, r.fuentes[0].n, r.fuentes[0].titulo], [1, 1, 'Athletic Club']); assert.match(r.fallos.join(), /El buscador no me deja/); assert.ok(r.buscar);
+  assert.ok(!r.citas.some((c) => /Llorente|receta/.test(c.texto)), 'el once de 2012 no, que está el de ahora');
+  frena = 9; const sin = await halla({ que: '11 inicial del athletic club de este año' }, mentira({ buscador: `http://127.0.0.1:${puerto}/no` })); frena = 0; assert.match(sin.citas[0].texto, /Unai Simón/, 'si su buscador no deja, se prueba con el artículo que se llama igual');
 });
 
 it('no abre nada de este ordenador ni de la red de casa, y si lo paran no se queda esperando', async () => {

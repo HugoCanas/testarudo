@@ -88,7 +88,7 @@ export async function casa({ puerto = PUERTO, suyo = SUYO, trabajos = TRABAJOS, 
   const sale = ({ dice, hace, escribe, hallado, mal: no, vista: v, falta, duda, texto, fotos: sinFotos, respuesta }) => {
     const t = turnos.at(-1); if (!t) return; if (hace) { t.hace = hace; return; } if (escribe !== undefined) { t.escribe = escribe; return; } const u = t.partes.at(-1); t.escribe = '';
     // de cada cita basta un trozo para la página, que esto se le manda cada poco; el móvil lo quiere en letra
-    if (hallado) { t.partes.push({ k: ++cuantas, v: 1, hallado: { ...hallado, citas: hallado.citas.map((x) => ({ ...x, texto: x.texto.length > 280 ? `${x.texto.slice(0, 280)}…` : x.texto })), precios: hallado.precios.slice(0, 8) }, ...(t.movil && { dice: enTexto(hallado) }) }); return; }
+    if (hallado) { t.partes.push({ k: ++cuantas, v: 1, hallado: { ...hallado, citas: hallado.citas.map((x, i) => { const n = i ? 280 : 900; return { ...x, texto: x.texto.length > n ? `${x.texto.slice(0, n)}…` : x.texto }; }), precios: hallado.precios.slice(0, 8) }, ...(t.movil && { dice: enTexto(hallado) }) }); return; }
     if (v && u?.vista?.estado === 'va' && v.vista === 'encargo') Object.assign(u, { vista: v, v: u.v + 1 }); // los pasos en una misma web se ven en el mismo sitio, según van pasando
     else t.partes.push({ k: ++cuantas, v: 1, ...(v ? { vista: v, ...(t.movil && { texto }) } : dice ? { dice, ...(respuesta && { respuesta }) } : no ? { mal: no, ...(sinFotos && { fotos: true }) } : falta ? { dice: sinIa(duda, habla.m.tools), falta: true, guia: lista.find((x) => x.carpeta === duda?.carpeta && x.haz)?.id, valores: duda?.args } : {}) });
   };
