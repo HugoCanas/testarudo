@@ -26,7 +26,7 @@ priv struct Abiertos {
 }
 
 /// Con qué se abre el navegador para lo de fuera: sin poder buscar nada de casa, y saliendo solo por la puerta.
-priv fn para_lo_de_fuera(puerta: str, paso: str) -> testarudo.navegador.Opciones fails { testarudo.js.Fallo } {
+pub fn para_lo_de_fuera(puerta: str, paso: str) -> testarudo.navegador.Opciones fails { testarudo.js.Fallo } {
     // A la puerta, que está en este ordenador, hay que llamarla por otro nombre: lo hace `para_fuera`
     let f = para_fuera(if puerta.is_empty() { paso.clone() } else { puerta.clone() })?
     let ordenes = f.ordenes.clone()
@@ -35,7 +35,7 @@ priv fn para_lo_de_fuera(puerta: str, paso: str) -> testarudo.navegador.Opciones
 }
 
 /// Si el ordenador está puesto para salir a Internet a través de otro. El navegador lo sabe usar, y la puerta no.
-priv fn por_otro() -> bool needs { std.sys.Process } {
+pub fn por_otro() -> bool needs { std.sys.Process } {
     let (programa, args, hay): (str, Vec<str>, str) = match std.os.target() {
         .Windows => ("reg", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"], r"ProxyEnable\s+REG_DWORD\s+0x0*1\b|AutoConfigURL\s+REG_SZ\s+\S"),
         .MacOs => ("scutil", ["--proxy"], r"(HTTPEnable|HTTPSEnable|SOCKSEnable|ProxyAutoConfigEnable|ProxyAutoDiscoveryEnable) : 1"),
