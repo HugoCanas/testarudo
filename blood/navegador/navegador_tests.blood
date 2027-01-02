@@ -1,0 +1,64 @@
+namespace testarudo.navegador
+
+test "los mensajes se cortan por el cero, lleguen como lleguen" {
+    let resto = std.bytes.Bytes.new()
+    let .Some(a) = trocea(mut resto, "{\"a\"", 0) else { assert false }
+    assert a.is_empty()
+    let .Some(b) = trocea(mut resto, ":1}\x00{}\x00a medi", 0) else { assert false }
+    assert b == ["{\"a\":1}", "{}"] && resto.len() == 6
+    let .Some(c) = trocea(mut resto, "as\x00", 0) else { assert false }
+    assert c == ["a medias"] && resto.is_empty()
+}
+
+test "un mensaje que no acaba nunca se corta" {
+    let resto = std.bytes.Bytes.new()
+    let trozo: Vec<u8> = [65u8 for _ in 0..1_000_000]
+    for _ in 0..64 { assert trocea(mut resto, trozo, 0) is .Some(_) }
+    assert trocea(mut resto, trozo, 0) is .None
+}
+
+test "una petición, con pestaña y sin ella" {
+    assert peticion(1, "", "Browser.close", objeto([])) == "{\"id\":1,\"method\":\"Browser.close\",\"params\":{}}"
+    let p = peticion(2, "ab", "Page.navigate", objeto([("url", texto("a\x00b"))]))
+    assert p.ends_with(",\"sessionId\":\"ab\"}") && !p.contains("\x00")
+}
+
+test "las teclas y los selectores" {
+    let .Some(t) = la_tecla("Enter") else { assert false }
+    assert t.codigo == 13 && t.escribe == "\r"
+    let .Some(n) = la_tecla("ñ") else { assert false }
+    assert n.escribe == "ñ"
+    assert la_tecla("Supr") is .None && la_tecla("") is .None
+    // No se sale de las comillas
+    assert js_enfoca("a\"); alert(1); (\"").contains("querySelector(\"a\\\"); alert(1); (\\\"\")")
+}
+
+/// Un navegador de mentira: apunta lo que le piden y contesta siempre lo mismo.
+layer DeMentira: Navegador {
+    fn abre() -> u64 fails { testarudo.js.Fallo } { 7 }
+    fn ve_a(_p: u64, url: str, tope_ms: u64) -> bool fails { testarudo.js.Fallo } {
+        if url.is_empty() { fail testarudo.js.Fallo { mensaje: "sin web" } }
+        tope_ms > 0
+    }
+    fn espera(_p: u64, _tope_ms: u64) -> bool fails { testarudo.js.Fallo } { true }
+    fn evalua(p: u64, codigo: str) -> std.json.Value fails { testarudo.js.Fallo } { .Str("$p $codigo") }
+    fn pulsa(_p: u64, _selector: str) fails { testarudo.js.Fallo } {}
+    fn escribe(_p: u64, _selector: str, _texto: str) fails { testarudo.js.Fallo } {}
+    fn tecla(_p: u64, _nombre: str) fails { testarudo.js.Fallo } {}
+    fn foto(_p: u64) -> Vec<u8> fails { testarudo.js.Fallo } { [1u8, 2, 3] }
+    fn url(_p: u64) -> str fails { testarudo.js.Fallo } { "about:blank" }
+    fn titulo(_p: u64) -> str fails { testarudo.js.Fallo } { "" }
+    fn cierra_pestana(_p: u64) fails { testarudo.js.Fallo } {}
+    fn cierra() {}
+}
+
+test "las órdenes, con un navegador de mentira" {
+    provide { DeMentira, std.sys.MemFs } {
+        assert orden("{\"orden\":\"abre\"}") == "{\"ok\":true,\"valor\":7}"
+        assert orden("{\"orden\":\"evalua\",\"p\":7,\"codigo\":\"x\"}") == "{\"ok\":true,\"valor\":\"7 x\"}"
+        assert orden("{\"orden\":\"ve_a\",\"p\":7}") == "{\"ok\":false,\"error\":\"sin web\"}"
+        assert orden("{\"orden\":\"foto\",\"p\":7}") == "{\"ok\":true,\"valor\":3}"
+        assert orden("{\"orden\":\"baila\"}").contains("No conozco la orden")
+        assert orden("nada") == "{\"ok\":false,\"error\":\"Eso no es JSON\"}"
+    }
+}

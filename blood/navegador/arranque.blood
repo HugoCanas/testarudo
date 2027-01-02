@@ -1,0 +1,132 @@
+/// Encontrar el Chrome o el Edge de la persona y abrirlo con una carpeta solo suya.
+///
+/// Cómo se habla con él: por una tubería (`--remote-debugging-pipe`: él lee del descriptor 3 y escribe en el 4, y cada
+/// mensaje acaba en un cero). Así nadie más del ordenador puede colarse, y si este programa muere el navegador lo nota
+/// y se cierra. Blood solo sabe dar a un programa la entrada, la salida y la de errores, así que en Linux y Mac lo abre
+/// un `sh` que las pasa al 3 y al 4; ese `sh` se queda mirando y, cuando el navegador o este programa se acaban, borra la
+/// carpeta, aunque a este lo maten sin avisar. En Windows no hay `sh` y Blood no puede heredar esos descriptores: ahí
+/// se usa `--remote-debugging-port=0`, que solo escucha en 127.0.0.1, y un WebSocket sin cifrar (el de `http`). El
+/// nombre de la puerta es largo y al azar y está en la carpeta privada.
+namespace testarudo.navegador
+
+/// Lo que se le pide al navegador.
+@derive(Copy)
+pub struct Opciones {
+    /// Con ventana, para que la persona vea lo que pasa.
+    pub visible: bool = false,
+    /// Lo que se espera como mucho a que conteste cualquier cosa.
+    pub tope_ms: u64 = 30_000,
+    /// Hablar por la puerta de red y no por la tubería. En Windows es así siempre; en los demás, para probarlo.
+    pub con_puerto: bool = false,
+}
+
+/// El `sh` de en medio. `$0` es la carpeta y lo demás, el navegador con lo suyo: van como argumentos, así que nada de
+/// lo que lleven se entiende como orden.
+const GUARDIAN: str = r#"d=$0
+exec 3<&0 4>&1 </dev/null >/dev/null 2>&1
+"$@" &
+n=$!
+exec 3<&- 4>&-
+while kill -0 $n && kill -0 $PPID; do sleep 0.2; done
+if kill -0 $n; then sleep 1; kill $n; sleep 2; kill -9 $n; fi
+wait $n
+rm -rf -- "$d" || { sleep 1; rm -rf -- "$d"; }"#
+
+/// Los sitios donde suele estar, del más corriente al menos.
+priv fn sitios() -> Vec<str> needs { std.sys.Env } {
+    let r: Vec<str> = []
+    match std.os.target() {
+        .Windows => {
+            for v in ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"] {
+                let .Some(d) = std.sys.Env.var_non_empty(v) else { continue }
+                r.push("$d\\Google\\Chrome\\Application\\chrome.exe")
+                r.push("$d\\Microsoft\\Edge\\Application\\msedge.exe")
+            }
+        },
+        .MacOs => {
+            let casa = std.sys.home_dir() ?? ""
+            for base in ["", casa] {
+                for app in ["Google Chrome", "Microsoft Edge", "Chromium"] { r.push("$base/Applications/$app.app/Contents/MacOS/$app") }
+            }
+        },
+        _ => {
+            let camino = std.sys.Env.var_non_empty("PATH") ?? ""
+            for nombre in ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge"] {
+                for d in camino.split(":") { if !d.is_empty() { r.push("$d/$nombre") } }
+            }
+            r.push("/opt/google/chrome/chrome")
+        },
+    }
+    r
+}
+
+/// El de `CHROME_PATH`, o el primero que haya.
+priv fn el_navegador() -> str needs { std.sys.Env, std.sys.Fs } fails { testarudo.js.Fallo } {
+    if std.sys.Env.var_non_empty("CHROME_PATH") is .Some(p) {
+        if testarudo.datos.existe(p) { return p }
+        fail testarudo.js.Fallo { mensaje: "No hay ningún navegador en CHROME_PATH ($p)" }
+    }
+    for p in sitios() { if testarudo.datos.existe(p) { return p.clone() } }
+    fail testarudo.js.Fallo { mensaje: "No encuentro Chrome ni Edge. Di dónde está con CHROME_PATH" }
+}
+
+/// Con lo que se abre. Nada de esto sirve para esconder que lo maneja un programa.
+priv fn sus_opciones(o: Opciones, carpeta: str) -> Vec<str> needs { std.sys.Env } {
+    let r: Vec<str> = [
+        "--user-data-dir=$carpeta",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-background-networking",
+        "--disable-component-update",
+        "--disable-sync",
+        "--disable-crash-reporter",
+    ]
+    r.push(if o.con_puerto { "--remote-debugging-port=0" } else { "--remote-debugging-pipe" })
+    if !o.visible { r.push("--headless=new") }
+    // Su caja de seguridad no se quita salvo que se pida: como root o en un contenedor no arranca con ella
+    if std.sys.Env.var_non_empty("TESTARUDO_SIN_CAJA") is .Some(_) { r.push("--no-sandbox") }
+    if std.sys.Env.var_non_empty("HTTPS_PROXY") is .Some(p) { r.push("--proxy-server=$p") }
+    r.push("about:blank")
+    r
+}
+
+priv fn azar(n: u64) -> Vec<u8> needs { std.sys.Random } fails { testarudo.js.Fallo } {
+    std.sys.Random.bytes(n) catch { std.os.Errno { .. } => fail testarudo.js.Fallo { mensaje: "El ordenador no da números al azar" } }
+}
+
+/// Una carpeta nueva, con un nombre que no se puede adivinar, que solo puede abrir la persona.
+priv fn carpeta_nueva() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { testarudo.js.Fallo } {
+    let d = std.path.join(std.sys.temp_dir(), "testarudo-navegador-${std.enc.hex_str(azar(12)?)}")
+    // `create_dir_mode` falla si ya existe: nadie puede haberla puesto antes
+    try { std.sys.Fs.create_dir_mode(d, 0o700)? } catch {
+        std.sys.IoError { .. } => fail testarudo.js.Fallo { mensaje: "No puedo hacer la carpeta del navegador en $d" },
+    }
+    d
+}
+
+/// Abre el navegador. El programa que devuelve es el `sh` de en medio, o en Windows el navegador mismo.
+priv fn lanza(o: Opciones, programa: str, carpeta: str) -> std.sys.IoChild
+    needs { std.sys.Env, std.sys.Process } fails { testarudo.js.Fallo } {
+    let opciones = sus_opciones(o, carpeta)
+    let orden = if std.os.target() is .Windows {
+        let c = std.sys.command(programa)
+        c.args = move opciones
+        c
+    } else {
+        let c = std.sys.command("/bin/sh")
+        c.args = ["-c", GUARDIAN.clone(), carpeta.clone(), programa.clone()]
+        for a in opciones { c.args.push(a.clone()) }
+        c
+    }
+    // En Windows, al morir este programa se cierra también lo que ha abierto
+    let como = std.sys.SpawnOptions {
+        stdin: .Pipe,
+        stdout: if std.os.target() is .Windows { std.sys.Stream.Null } else { std.sys.Stream.Capture },
+        stderr: .Null,
+        own_group: true,
+        reset_sigpipe: true,
+    }
+    std.sys.spawn_io(orden, como) catch {
+        std.sys.IoError { kind, .. } => fail testarudo.js.Fallo { mensaje: "No puedo abrir el navegador ($programa): ${kind.message()}" },
+    }
+}

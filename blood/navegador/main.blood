@@ -1,0 +1,88 @@
+/// El navegador suelto, para probarlo: `--ordenes` lee una orden de JSON por línea y contesta otra.
+///
+///     {"orden":"abre"}                                          {"ok":true,"valor":1}
+///     {"orden":"ve_a","p":1,"url":"http://…","tope":5000}       {"ok":true,"valor":true}
+///     {"orden":"evalua","p":1,"codigo":"1+1"}                   {"ok":true,"valor":2}
+///
+/// Las demás: `espera`, `pulsa` y `escribe` (`selector`, `texto`), `tecla` (`tecla`), `foto` (`archivo`), `url`,
+/// `titulo`, `cierra_pestana` y `cierra`.
+namespace testarudo.navegador
+
+/// Hace una orden y dice cómo ha ido.
+priv fn orden(linea: str) -> str needs { Navegador, std.sys.Fs } {
+    let l: Vec<(str, std.json.Value)> = match try hecha(linea) {
+        .Ok(v) => [("ok", si(true)), ("valor", v.clone())],
+        .Err(x) => [("ok", si(false)), ("error", texto(x.mensaje))],
+    }
+    testarudo.datos.en_json(objeto(move l))
+}
+
+priv fn hecha(linea: str) -> std.json.Value needs { Navegador, std.sys.Fs } fails { testarudo.js.Fallo } {
+    let .Some(m) = testarudo.datos.lee_json(linea) else { fail fallo("Eso no es JSON") }
+    let p = testarudo.datos.entero_de(m, "p").to_u64()
+    let tope = testarudo.datos.entero_de(m, "tope").to_u64()
+    let selector = testarudo.datos.texto_de(m, "selector") ?? ""
+    match testarudo.datos.texto_de(m, "orden") ?? "" {
+        "abre" => entero(Navegador.abre()?),
+        "ve_a" => si(Navegador.ve_a(p, testarudo.datos.texto_de(m, "url") ?? "", tope)?),
+        "espera" => si(Navegador.espera(p, tope)?),
+        "evalua" => Navegador.evalua(p, testarudo.datos.texto_de(m, "codigo") ?? "")?,
+        "pulsa" => {
+            Navegador.pulsa(p, selector)?
+            .Null
+        },
+        "escribe" => {
+            Navegador.escribe(p, selector, testarudo.datos.texto_de(m, "texto") ?? "")?
+            .Null
+        },
+        "tecla" => {
+            Navegador.tecla(p, testarudo.datos.texto_de(m, "tecla") ?? "")?
+            .Null
+        },
+        "foto" => {
+            let f = Navegador.foto(p)?
+            let donde = testarudo.datos.texto_de(m, "archivo") ?? ""
+            if !donde.is_empty() {
+                try { std.sys.Fs.write(donde, f)? } catch { std.sys.IoError { .. } => fail fallo("No puedo guardar la foto en $donde") }
+            }
+            entero(f.len())
+        },
+        "url" => texto(Navegador.url(p)?),
+        "titulo" => texto(Navegador.titulo(p)?),
+        "cierra_pestana" => {
+            Navegador.cierra_pestana(p)?
+            .Null
+        },
+        "cierra" => {
+            Navegador.cierra()
+            .Null
+        },
+        otra => fail fallo("No conozco la orden «$otra»"),
+    }
+}
+
+priv fn ordenes() needs { Navegador, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let resto = std.bytes.Bytes.new()
+    loop {
+        let nuevo = std.bytes.Bytes.new()
+        if std.sys.Stdio.read_in(mut nuevo)? == 0 { break }
+        let .Some(lineas) = trocea(mut resto, nuevo.view_of(), 10) else { break }
+        for l in lineas {
+            if l.trim().is_empty() { continue }
+            std.sys.Stdio.write_out("${orden(l)}\n")?
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc } {
+        let args = std.os.args()
+        if !args.contains("--ordenes") {
+            std.sys.Stdio.eprintln("navegador --ordenes [--ver]: una orden de JSON por línea")
+            return 2
+        }
+        let opciones = Opciones { visible: args.contains("--ver"), con_puerto: std.sys.Env.var_non_empty("TESTARUDO_CON_PUERTO") is .Some(_) }
+        let bien = provide { DeVerdad(opciones) } { (try ordenes()).is_ok() }
+        if bien { 0 } else { 1 }
+    }
+}

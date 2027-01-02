@@ -1,0 +1,530 @@
+/// El navegador que Testarudo maneja: abrir pestañas, ir a una web, mirar dentro, pulsar, escribir y hacer fotos.
+/// El cifrado lo hace el navegador, no Blood.
+///
+/// Todo va en un solo hilo: mientras se espera la respuesta a algo se atiende lo que el navegador cuente por su cuenta
+/// (que ha cargado, que sale un diálogo, que quiere bajar una imagen). Por eso varias pestañas pueden cargar a la vez
+/// (`ve_a` con tope 0 y luego `espera`).
+namespace testarudo.navegador
+
+/// Todo lo de fuera que hace falta para llevarlo.
+pub bundle Mundo = { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random }
+
+pub service Navegador {
+    /// Abre una pestaña nueva, y el navegador si no lo estaba. Devuelve su número.
+    fn abre() -> u64 fails { testarudo.js.Fallo }
+    /// Va a `url` y espera a `DOMContentLoaded` o a que pasen `tope_ms`. Dice si ha llegado. Si al tope la web ni ha
+    /// contestado, se queda donde estaba. Con 0 no espera: se sigue con `espera`.
+    fn ve_a(p: u64, url: str, tope_ms: u64) -> bool fails { testarudo.js.Fallo }
+    fn espera(p: u64, tope_ms: u64) -> bool fails { testarudo.js.Fallo }
+    /// Lo que da ese JavaScript en la página, ya sin promesas, como JSON.
+    fn evalua(p: u64, codigo: str) -> std.json.Value fails { testarudo.js.Fallo }
+    /// Pulsa con el ratón en el centro de lo primero que cumpla el selector CSS.
+    fn pulsa(p: u64, selector: str) fails { testarudo.js.Fallo }
+    /// Cambia lo que haya en una casilla.
+    fn escribe(p: u64, selector: str, texto: str) fails { testarudo.js.Fallo }
+    /// `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `ArrowUp`…, `Home`, `End`, `PageUp`, `PageDown` o una letra.
+    fn tecla(p: u64, nombre: str) fails { testarudo.js.Fallo }
+    /// Lo que se ve, en PNG.
+    fn foto(p: u64) -> Vec<u8> fails { testarudo.js.Fallo }
+    fn url(p: u64) -> str fails { testarudo.js.Fallo }
+    fn titulo(p: u64) -> str fails { testarudo.js.Fallo }
+    fn cierra_pestana(p: u64) fails { testarudo.js.Fallo }
+    /// Cierra el navegador y borra su carpeta. Se puede volver a `abre`.
+    fn cierra()
+}
+
+/// El de verdad. Al salir del `provide` cierra lo que quede abierto.
+pub layer DeVerdad(opciones: Opciones): Navegador
+    needs { Mundo } {
+    let caja: std.sync.Shared<std.sync.Mutex<Estado>> = caja_nueva(opciones)
+    defer suelta(move caja)
+
+    fn abre() -> u64 fails { testarudo.js.Fallo } { std.sync.Shared.with_mutex(caja, { mut e => try abre_pestana(mut e) })? }
+    fn ve_a(p: u64, url: str, tope_ms: u64) -> bool fails { testarudo.js.Fallo } {
+        std.sync.Shared.with_mutex(caja, { mut e => try navega(mut e, p, url, tope_ms) })?
+    }
+    fn espera(p: u64, tope_ms: u64) -> bool fails { testarudo.js.Fallo } {
+        std.sync.Shared.with_mutex(caja, { mut e => try espera_carga(mut e, p, tope_ms) })?
+    }
+    fn evalua(p: u64, codigo: str) -> std.json.Value fails { testarudo.js.Fallo } {
+        std.sync.Shared.with_mutex(caja, { mut e => try mira(mut e, p, codigo) })?
+    }
+    fn pulsa(p: u64, selector: str) fails { testarudo.js.Fallo } {
+        std.sync.Shared.with_mutex(caja, { mut e => try pulsa_en(mut e, p, selector) })?
+    }
+    fn escribe(p: u64, selector: str, texto: str) fails { testarudo.js.Fallo } {
+        std.sync.Shared.with_mutex(caja, { mut e => try escribe_en(mut e, p, selector, texto) })?
+    }
+    fn tecla(p: u64, nombre: str) fails { testarudo.js.Fallo } {
+        std.sync.Shared.with_mutex(caja, { mut e => try aprieta(mut e, p, nombre) })?
+    }
+    fn foto(p: u64) -> Vec<u8> fails { testarudo.js.Fallo } { std.sync.Shared.with_mutex(caja, { mut e => try haz_foto(mut e, p) })? }
+    fn url(p: u64) -> str fails { testarudo.js.Fallo } {
+        std.sync.Shared.with_mutex(caja, { mut e => try mira_texto(mut e, p, "location.href") })?
+    }
+    fn titulo(p: u64) -> str fails { testarudo.js.Fallo } {
+        std.sync.Shared.with_mutex(caja, { mut e => try mira_texto(mut e, p, "document.title") })?
+    }
+    fn cierra_pestana(p: u64) fails { testarudo.js.Fallo } {
+        std.sync.Shared.with_mutex(caja, { mut e => try quita_pestana(mut e, p) })?
+    }
+    fn cierra() { std.sync.Shared.with_mutex(caja, { mut e => apaga(mut e) }) }
+}
+
+struct Pestana {
+    n: u64,
+    objetivo: str,
+    sesion: str,
+    /// La petición de ir a una web que aún no se ha contestado; 0, ninguna.
+    navega: u64,
+    /// La carga que se está esperando, y las que ya han llegado a `DOMContentLoaded`.
+    carga: str = "",
+    cargadas: Vec<str> = [],
+    /// Por qué no se ha podido ir, o por qué ya no está.
+    error: str = "",
+    fuera: str = "",
+}
+
+struct Estado {
+    opciones: Opciones,
+    /// Ninguno o uno: así se puede sacar para cerrarlo.
+    hijo: Vec<std.sys.IoChild>,
+    /// Solo con la puerta: la conexión y lo que habla por ella.
+    puerta: Vec<std.os.Fd>,
+    ws: Vec<http.WsClient> = [],
+    carpeta: str = "",
+    /// Por qué no hay navegador, si se ha muerto.
+    muerto: str = "",
+    id: u64 = 0,
+    resto: std.bytes.Bytes,
+    cola: Vec<str> = [],
+    pestanas: Vec<Pestana> = [],
+    van: u64 = 0,
+}
+
+priv fn estado_nuevo(o: Opciones) -> Estado {
+    let opciones = Opciones { con_puerto: o.con_puerto || std.os.target() is .Windows, ..o }
+    Estado { opciones, hijo: Vec.new_linear<std.sys.IoChild>(), puerta: Vec.new_linear<std.os.Fd>(), resto: std.bytes.Bytes.new() }
+}
+
+priv fn caja_nueva(o: Opciones) -> std.sync.Shared<std.sync.Mutex<Estado>> { std.sync.Shared.new_mutex<Estado>(estado_nuevo(o)) }
+
+priv fn suelta(move caja: std.sync.Shared<std.sync.Mutex<Estado>>)
+    needs { Mundo } {
+    std.sync.Shared.with_mutex(caja, { mut e => apaga(mut e) })
+    std.sync.Shared.release_mutex_with(move caja) { move e => tira(move e) }
+}
+
+priv fn tira(move e: Estado) needs { Mundo } {
+    let Estado { hijo, puerta, .. } = move e
+    Vec.drain_with(move hijo) { move h => h.abort() }
+    Vec.drain_with(move puerta) { move f => std.sys.Net.close_quiet(move f) }
+}
+
+priv fn fallo(mensaje: str) -> testarudo.js.Fallo { testarudo.js.Fallo { mensaje: mensaje.clone() } }
+
+priv fn ahora() -> u64 needs { Mundo } { std.sys.Clock.now() }
+priv fn dentro_de(ms: u64) -> u64 needs { Mundo } { ahora() + std.num.min(ms, 3_600_000) * 1_000_000 }
+
+/// Cierra el navegador, por las buenas si se puede, y no deja ni programas ni carpeta.
+priv fn apaga(mut e: Estado)
+    needs { Mundo } {
+    if e.muerto.is_empty() && !e.hijo.is_empty() {
+        let _ = try manda(mut e, "", "Browser.close", objeto([]))
+        let _ = try e.hijo[0].wait_within(3_000_000_000)
+    }
+    while !e.puerta.is_empty() {
+        let f = e.puerta.pop_linear() catch { std.NotFound { .. } => break }
+        std.sys.Net.close_quiet(move f)
+    }
+    e.ws.clear()
+    while !e.hijo.is_empty() {
+        let h = e.hijo.pop_linear() catch { std.NotFound { .. } => break }
+        // Mata al grupo entero: el `sh`, el navegador y lo que haya abierto
+        h.abort()
+    }
+    if !e.carpeta.is_empty() {
+        // El navegador puede tardar un momento en soltarla
+        for _ in 0..20 {
+            if (try std.os.remove_all(e.carpeta)) is .Ok(_) || !testarudo.datos.existe(e.carpeta) { break }
+            std.sys.Clock.sleep(std.time.millis(100))
+        }
+    }
+    e.carpeta = ""
+    e.muerto = ""
+    e.resto.clear()
+    e.cola.clear()
+    e.pestanas.clear()
+}
+
+/// El navegador se ha ido: se recoge todo y lo que se pida después dice lo mismo.
+priv fn se_acabo(mut e: Estado, mensaje: str) -> testarudo.js.Fallo
+    needs { Mundo } {
+    e.muerto = mensaje.clone()
+    apaga(mut e)
+    e.muerto = mensaje.clone()
+    fallo(mensaje)
+}
+
+const CERRADO: str = "El navegador se ha cerrado"
+
+/// Manda octetos sin quedarse colgado: si no caben, lee mientras espera.
+priv fn escribe_todo(mut e: Estado, octetos: Vec<u8>) needs { Mundo } fails { testarudo.js.Fallo } {
+    let van: u64 = 0
+    let fin = dentro_de(e.opciones.tope_ms)
+    while van < octetos.len() {
+        let puesto: Result<u64, std.sys.IoError> = if e.opciones.con_puerto {
+            try std.sys.Net.send_from(e.puerta[0], std.bytes.Bytes.from_vec(octetos[van..octetos.len()].to_vec()), 0)
+        } else {
+            try e.hijo[0].write_some(octetos[van..octetos.len()])
+        }
+        match puesto {
+            .Ok(n) => van += n,
+            .Err(x) => {
+                if !(x.kind is .WouldBlock) { fail se_acabo(mut e, CERRADO) }
+                if ahora() >= fin { fail se_acabo(mut e, "El navegador no contesta") }
+                lee(mut e, dentro_de(10))?
+            },
+        }
+    }
+}
+
+/// Lo que el WebSocket tenga por mandar, incluidas las respuestas a sus `ping`.
+priv fn vacia_ws(mut e: Estado) needs { Mundo } fails { testarudo.js.Fallo } {
+    let sale: Vec<u8> = []
+    if !e.ws.is_empty() {
+        while e.ws[0].has_pending_reply() {
+            let m = azar(4)?
+            let _ = e.ws[0].encode_next_reply([m[0], m[1], m[2], m[3]])
+        }
+        sale = e.ws[0].tx_view().to_vec()
+        e.ws[0].consume_tx(sale.len())
+    }
+    escribe_todo(mut e, sale)?
+}
+
+/// Manda algo sin esperar la respuesta. Devuelve su número.
+priv fn manda(mut e: Estado, sesion: str, metodo: str, move datos: std.json.Value) -> u64 needs { Mundo } fails { testarudo.js.Fallo } {
+    if !e.muerto.is_empty() { fail fallo(e.muerto) }
+    if e.hijo.is_empty() { fail fallo("El navegador no está abierto") }
+    e.id += 1
+    let mensaje = peticion(e.id, sesion, metodo, move datos)
+    if !e.opciones.con_puerto {
+        let octetos = std.bytes.of_str(mensaje)
+        octetos.push(0)
+        escribe_todo(mut e, octetos)?
+    } else {
+        let m = azar(4)?
+        let bien = !e.ws.is_empty() && (try e.ws[0].send_text(mensaje, [m[0], m[1], m[2], m[3]])).is_ok()
+        if !bien { fail se_acabo(mut e, CERRADO) }
+        vacia_ws(mut e)?
+    }
+    e.id
+}
+
+/// Lee una vez, hasta `fin` como mucho, y deja en la cola los mensajes enteros.
+priv fn lee(mut e: Estado, fin: u64) needs { Mundo } fails { testarudo.js.Fallo } {
+    if e.hijo.is_empty() { fail fallo(if e.muerto.is_empty() { CERRADO } else { e.muerto }) }
+    let nuevo = std.bytes.Bytes.new()
+    if e.opciones.con_puerto { return lee_puerta(mut e, mut nuevo, fin)? }
+    match try e.hijo[0].read_stdout_within(mut nuevo, fin - std.num.min(fin, ahora())) {
+        .Ok(n) => {
+            if n == 0 { fail se_acabo(mut e, CERRADO) }
+            let .Some(l) = trocea(mut e.resto, nuevo.view_of(), 0) else { fail se_acabo(mut e, "El navegador manda algo sin fin") }
+            for m in l { e.cola.push(m.clone()) }
+        },
+        .Err(x) => { if !(x.kind is .TimedOut) { fail se_acabo(mut e, CERRADO) } },
+    }
+}
+
+priv fn lee_puerta(mut e: Estado, mut nuevo: std.bytes.Bytes, fin: u64) needs { Mundo } fails { testarudo.js.Fallo } {
+    match try std.sys.Net.recv_upto(e.puerta[0], mut nuevo, 65536) {
+        .Ok(n) => {
+            if n == 0 { fail se_acabo(mut e, CERRADO) }
+            let sucesos: Vec<http.WsEvent> = []
+            let bien = !e.ws.is_empty() && (try e.ws[0].receive(nuevo.view_of(), mut sucesos)).is_ok()
+            if !bien { fail se_acabo(mut e, "El navegador manda algo que no se entiende") }
+            for s in sucesos {
+                if s is .Message(.Text(t)) { e.cola.push(t.clone()) }
+                if s is .Closed(_) { fail se_acabo(mut e, CERRADO) }
+            }
+            // Después de leer hay que contestar a los `ping`
+            if !e.ws.is_empty() && e.ws[0].has_pending_reply() { vacia_ws(mut e)? }
+        },
+        .Err(x) => {
+            if !(x.kind is .WouldBlock) { fail se_acabo(mut e, CERRADO) }
+            if ahora() < fin { std.sys.Clock.sleep(std.time.millis(2)) }
+        },
+    }
+}
+
+priv fn cual(e: Estado, sesion: str) -> Option<u64> {
+    for i in 0..e.pestanas.len() { if e.pestanas[i].sesion == sesion { return .Some(i) } }
+    .None
+}
+
+/// Lo que el navegador cuenta por su cuenta, y la respuesta a haber ido a una web.
+priv fn atiende(mut e: Estado, m: std.json.Value)
+    needs { Mundo } fails { testarudo.js.Fallo } {
+    let sesion = testarudo.datos.texto_de(m, "sessionId") ?? ""
+    let datos = testarudo.datos.copia_de(m, "params")
+    let metodo = testarudo.datos.texto_de(m, "method") ?? ""
+    if metodo == "Target.detachedFromTarget" {
+        if cual(e, testarudo.datos.texto_de(datos, "sessionId") ?? "") is .Some(i) { e.pestanas[i].fuera = "La pestaña se ha cerrado" }
+        return
+    }
+    if metodo.is_empty() {
+        let id = testarudo.datos.entero_de(m, "id").to_u64()
+        for p in mut e.pestanas {
+            if p.navega != id { continue }
+            p.navega = 0
+            let r = testarudo.datos.copia_de(m, "result")
+            p.error = testarudo.datos.texto_de(r, "errorText") ?? testarudo.datos.texto_de(testarudo.datos.copia_de(m, "error"), "message") ?? ""
+            // Si solo cambia lo de detrás de la #, no hay carga nueva
+            p.carga = testarudo.datos.texto_de(r, "loaderId") ?? ""
+        }
+        return
+    }
+    let .Some(i) = cual(e, sesion) else { return }
+    match metodo {
+        "Fetch.requestPaused" => {
+            let id = testarudo.datos.texto_de(datos, "requestId") ?? ""
+            let _ = manda(mut e, sesion, "Fetch.failRequest", objeto([("requestId", texto(id)), ("errorReason", texto("BlockedByClient"))]))?
+        },
+        // Se contesta que no, salvo al salir de la página: ahí «no» sería no dejar irse
+        "Page.javascriptDialogOpening" => {
+            let acepta = testarudo.datos.texto_de(datos, "type") == .Some("beforeunload")
+            let _ = manda(mut e, sesion, "Page.handleJavaScriptDialog", objeto([("accept", si(acepta))]))?
+        },
+        "Page.lifecycleEvent" => {
+            if testarudo.datos.texto_de(datos, "name") == .Some("DOMContentLoaded") {
+                e.pestanas[i].cargadas.push(testarudo.datos.texto_de(datos, "loaderId") ?? "")
+            }
+        },
+        "Inspector.targetCrashed" => e.pestanas[i].fuera = "La pestaña se ha roto",
+        _ => {},
+    }
+}
+
+/// Atiende lo que haya hasta que llegue la respuesta a `id` (y la da), o `.None` si pasa `fin`.
+priv fn respuesta(mut e: Estado, id: u64, fin: u64) -> Option<std.json.Value>
+    needs { Mundo } fails { testarudo.js.Fallo } {
+    loop {
+        while !e.cola.is_empty() {
+            let primero = e.cola[0].clone()
+            e.cola = e.cola.slice(1, e.cola.len())
+            let .Some(m) = testarudo.datos.lee_json(primero) else { continue }
+            if testarudo.datos.texto_de(m, "method") is .None && testarudo.datos.entero_de(m, "id").to_u64() == id { return .Some(m) }
+            atiende(mut e, m)?
+        }
+        if ahora() >= fin { return .None }
+        lee(mut e, fin)?
+    }
+}
+
+/// Manda algo y espera su respuesta, con tope.
+priv fn pide(mut e: Estado, sesion: str, metodo: str, move datos: std.json.Value) -> std.json.Value
+    needs { Mundo } fails { testarudo.js.Fallo } {
+    let id = manda(mut e, sesion, metodo, move datos)?
+    let .Some(m) = respuesta(mut e, id, dentro_de(e.opciones.tope_ms))? else { fail fallo("El navegador no contesta a tiempo ($metodo)") }
+    if testarudo.datos.campo(m, "error") is .Some(x) {
+        fail fallo("El navegador no ha podido ($metodo): ${testarudo.datos.texto_de(x.clone(), "message") ?? ""}")
+    }
+    testarudo.datos.copia_de(m, "result")
+}
+
+priv fn arranca(mut e: Estado)
+    needs { Mundo }
+    fails { testarudo.js.Fallo } {
+    apaga(mut e)
+    let programa = el_navegador()?
+    let opciones = e.opciones
+    e.carpeta = carpeta_nueva()?
+    match try lanza(opciones, programa, e.carpeta) {
+        .Ok(h) => e.hijo.push_linear(move h),
+        .Err(x) => {
+            apaga(mut e)
+            fail x
+        },
+    }
+    let listo: Result<(), testarudo.js.Fallo> = try {
+        if e.opciones.con_puerto { conecta(mut e)? }
+        // Nada se descarga, y de paso se ve que contesta
+        let _ = pide(mut e, "", "Browser.setDownloadBehavior", objeto([("behavior", texto("deny"))]))?
+    }
+    if listo is .Err(x) {
+        apaga(mut e)
+        fail fallo("El navegador no ha arrancado. Como root o en un contenedor hace falta TESTARUDO_SIN_CAJA=1 (${x.mensaje})")
+    }
+}
+
+/// Espera a que el navegador apunte en qué puerta escucha y entra por ella.
+priv fn conecta(mut e: Estado) needs { Mundo } fails { testarudo.js.Fallo } {
+    let archivo = std.path.join(e.carpeta, "DevToolsActivePort")
+    let fin = dentro_de(e.opciones.tope_ms)
+    let (puerto, sitio) = loop {
+        let l = (testarudo.datos.lee_texto(archivo) ?? "").split("\n")
+        if l.len() >= 2 && !l[1].is_empty() { break (std.num.parse_u64(l[0].trim()) ?? 0, l[1].trim().clone()) }
+        if ahora() >= fin || !((try e.hijo[0].try_wait()) is .Ok(.None)) { fail fallo(CERRADO) }
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+    let no = fallo("No puedo entrar en el navegador")
+    let donde = std.sys.SocketAddr.localhost(puerto.to_u16())
+    let fd = std.sys.Net.connect(donde, .Some(std.os.Timespec { sec: 5, nsec: 0 })) catch { std.sys.IoError { .. } => fail no }
+    let mal = (try std.sys.Net.set_nonblocking(fd, true)) is .Err(_)
+    e.puerta.push_linear(move fd)
+    let n = azar(16)?
+    let numero: [u8; 16] = [n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10], n[11], n[12], n[13], n[14], n[15]]
+    let como = http.WsClientConfig { max_frame_bytes: TOPE_MENSAJE, max_message_bytes: TOPE_MENSAJE }
+    let w = match try http.WsClient.connect("127.0.0.1:$puerto", sitio, numero, [], .None, como) {
+        .Ok(w) => w,
+        .Err(_) => fail no,
+    }
+    e.ws.push(move w)
+    if mal { fail no }
+    // La petición de entrar; la respuesta se mira al leer, antes de cualquier mensaje
+    vacia_ws(mut e)?
+    while !e.ws.is_empty() && e.ws[0].phase() is .Handshaking {
+        if ahora() >= fin { fail no }
+        let nuevo = std.bytes.Bytes.new()
+        lee_puerta(mut e, mut nuevo, fin)?
+    }
+}
+
+priv fn abre_pestana(mut e: Estado) -> u64
+    needs { Mundo }
+    fails { testarudo.js.Fallo } {
+    if e.hijo.is_empty() { arranca(mut e)? }
+    let t = pide(mut e, "", "Target.createTarget", objeto([("url", texto("about:blank"))]))?
+    let objetivo = testarudo.datos.texto_de(t, "targetId") ?? ""
+    let s = pide(mut e, "", "Target.attachToTarget", objeto([("targetId", texto(objetivo)), ("flatten", si(true))]))?
+    let sesion = testarudo.datos.texto_de(s, "sessionId") ?? ""
+    e.van += 1
+    e.pestanas.push(Pestana { n: e.van, objetivo, sesion: sesion.clone(), navega: 0 })
+    let _ = pide(mut e, sesion, "Page.enable", objeto([]))?
+    let _ = pide(mut e, sesion, "Page.setLifecycleEventsEnabled", objeto([("enabled", si(true))]))?
+    let _ = pide(mut e, sesion, "Inspector.enable", objeto([]))?
+    // Ni imágenes, ni vídeo, ni letras: se paran antes de pedirlas y se contestan como bloqueadas
+    let cortes = [objeto([("resourceType", texto(t))]) for t in ["Image", "Media", "Font"]]
+    let _ = pide(mut e, sesion, "Fetch.enable", objeto([("patterns", testarudo.js.de_lista(move cortes))]))?
+    e.van
+}
+
+/// Dónde está la pestaña `n`, si sigue ahí.
+priv fn la(e: Estado, n: u64) -> u64 fails { testarudo.js.Fallo } {
+    if !e.muerto.is_empty() { fail fallo(e.muerto) }
+    for i in 0..e.pestanas.len() {
+        if e.pestanas[i].n != n { continue }
+        if !e.pestanas[i].fuera.is_empty() { fail fallo(e.pestanas[i].fuera) }
+        return i
+    }
+    fail fallo("No hay ninguna pestaña $n")
+}
+
+priv fn navega(mut e: Estado, p: u64, url: str, tope_ms: u64) -> bool
+    needs { Mundo } fails { testarudo.js.Fallo } {
+    let i = la(e, p)?
+    let sesion = e.pestanas[i].sesion.clone()
+    e.pestanas[i].cargadas.clear()
+    e.pestanas[i].error = ""
+    e.pestanas[i].carga = ""
+    // No se espera aquí la respuesta: con una web que no contesta no llega nunca
+    let id = manda(mut e, sesion, "Page.navigate", objeto([("url", texto(url))]))?
+    e.pestanas[i].navega = id
+    if tope_ms == 0 { return false }
+    let llego = espera_carga(mut e, p, tope_ms)?
+    // Con una navegación sin contestar el navegador no deja mirar la página: se deja de esperar esa web
+    let j = la(e, p)?
+    if !llego && e.pestanas[j].navega != 0 {
+        e.pestanas[j].navega = 0
+        let _ = pide(mut e, sesion, "Page.stopLoading", objeto([]))?
+    }
+    llego
+}
+
+priv fn espera_carga(mut e: Estado, p: u64, tope_ms: u64) -> bool
+    needs { Mundo } fails { testarudo.js.Fallo } {
+    let fin = dentro_de(tope_ms)
+    loop {
+        let i = la(e, p)?
+        if !e.pestanas[i].error.is_empty() { fail fallo("No se puede abrir la web: ${e.pestanas[i].error}") }
+        if e.pestanas[i].navega == 0 && (e.pestanas[i].carga.is_empty() || e.pestanas[i].cargadas.contains(e.pestanas[i].carga)) {
+            return true
+        }
+        if !e.cola.is_empty() {
+            let primero = e.cola[0].clone()
+            e.cola = e.cola.slice(1, e.cola.len())
+            if testarudo.datos.lee_json(primero) is .Some(m) { atiende(mut e, m)? }
+            continue
+        }
+        if ahora() >= fin { return false }
+        lee(mut e, fin)?
+    }
+}
+
+priv fn mira(mut e: Estado, p: u64, codigo: str) -> std.json.Value
+    needs { Mundo } fails { testarudo.js.Fallo } {
+    let i = la(e, p)?
+    let sesion = e.pestanas[i].sesion.clone()
+    let datos = objeto([("expression", texto(codigo)), ("returnByValue", si(true)), ("awaitPromise", si(true)), ("userGesture", si(true))])
+    let r = pide(mut e, sesion, "Runtime.evaluate", move datos)?
+    if testarudo.datos.campo(r, "exceptionDetails") is .Some(x) {
+        let que = testarudo.datos.copia_de(x.clone(), "exception")
+        fail fallo("La página da un error: ${testarudo.datos.texto_de(que, "description") ?? testarudo.datos.texto_de(x.clone(), "text") ?? ""}")
+    }
+    testarudo.datos.copia_de(testarudo.datos.copia_de(r, "result"), "value")
+}
+
+priv fn mira_texto(mut e: Estado, p: u64, codigo: str) -> str
+    needs { Mundo } fails { testarudo.js.Fallo } {
+    if mira(mut e, p, codigo)? is .Str(s) { s.clone() } else { "" }
+}
+
+priv fn pulsa_en(mut e: Estado, p: u64, selector: str)
+    needs { Mundo } fails { testarudo.js.Fallo } {
+    let c = testarudo.datos.en_lista(mira(mut e, p, js_centro(selector))?)
+    if c.len() != 2 { fail fallo("No hay nada que pulsar en «$selector»") }
+    let sesion = e.pestanas[la(e, p)?].sesion.clone()
+    for tipo in ["mouseMoved", "mousePressed", "mouseReleased"] {
+        let datos = objeto([("type", texto(tipo)), ("x", c[0].clone()), ("y", c[1].clone()), ("button", texto("left")), ("clickCount", entero(1))])
+        let _ = pide(mut e, sesion, "Input.dispatchMouseEvent", move datos)?
+    }
+}
+
+priv fn escribe_en(mut e: Estado, p: u64, selector: str, que: str)
+    needs { Mundo } fails { testarudo.js.Fallo } {
+    if !testarudo.datos.es_cierto(mira(mut e, p, js_enfoca(selector))?) { fail fallo("No hay ninguna casilla «$selector»") }
+    if que.is_empty() { return aprieta(mut e, p, "Delete")? }
+    let sesion = e.pestanas[la(e, p)?].sesion.clone()
+    let _ = pide(mut e, sesion, "Input.insertText", objeto([("text", texto(que))]))?
+}
+
+priv fn aprieta(mut e: Estado, p: u64, nombre: str)
+    needs { Mundo } fails { testarudo.js.Fallo } {
+    let sesion = e.pestanas[la(e, p)?].sesion.clone()
+    let .Some(t) = la_tecla(nombre) else { fail fallo("No conozco la tecla «$nombre»") }
+    for tipo in ["keyDown", "keyUp"] {
+        let datos: Vec<(str, std.json.Value)> = [("type", texto(tipo)), ("key", texto(t.nombre)), ("windowsVirtualKeyCode", entero(t.codigo))]
+        if tipo == "keyDown" && !t.escribe.is_empty() { datos.push(("text", texto(t.escribe))) }
+        let _ = pide(mut e, sesion, "Input.dispatchKeyEvent", objeto(move datos))?
+    }
+}
+
+priv fn haz_foto(mut e: Estado, p: u64) -> Vec<u8>
+    needs { Mundo } fails { testarudo.js.Fallo } {
+    let sesion = e.pestanas[la(e, p)?].sesion.clone()
+    // Una pestaña que está detrás no se pinta
+    let _ = pide(mut e, sesion, "Page.bringToFront", objeto([]))?
+    let r = pide(mut e, sesion, "Page.captureScreenshot", objeto([("format", texto("png"))]))?
+    std.enc.base64_decode_vec(testarudo.datos.texto_de(r, "data") ?? "", .Standard) catch {
+        std.Malformed { .. } => fail fallo("La foto ha llegado estropeada"),
+    }
+}
+
+priv fn quita_pestana(mut e: Estado, p: u64)
+    needs { Mundo } fails { testarudo.js.Fallo } {
+    let i = la(e, p)?
+    let objetivo = e.pestanas[i].objetivo.clone()
+    e.pestanas.retain { x => x.n != p }
+    let _ = pide(mut e, "", "Target.closeTarget", objeto([("targetId", texto(objetivo))]))?
+}

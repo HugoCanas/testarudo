@@ -1,0 +1,72 @@
+/// Lo que va y viene del navegador (protocolo de sus herramientas de desarrollador, CDP), sin tocar nada de fuera.
+namespace testarudo.navegador
+
+/// Un mensaje no ocupa más de esto: una foto de una pantalla entera cabe de sobra.
+const TOPE_MENSAJE: u64 = 64_000_000
+
+/// Añade lo recién leído a lo que quedaba a medias y saca los mensajes enteros, que acaban en `corte` (un cero en el
+/// navegador, un salto de línea en las órdenes). `.None` si uno no acaba nunca.
+priv fn trocea(mut resto: std.bytes.Bytes, nuevo: [u8], corte: u8) -> Option<Vec<str>> {
+    let enteros: Vec<str> = []
+    let desde: u64 = 0
+    for i in 0..nuevo.len() {
+        if nuevo[i] != corte { continue }
+        resto.push_bytes(nuevo[desde..i])
+        if resto.len() > TOPE_MENSAJE { return .None }
+        enteros.push(std.text.from_utf8_lossy(resto.view_of().to_vec()))
+        resto.clear()
+        desde = i + 1
+    }
+    resto.push_bytes(nuevo[desde..nuevo.len()])
+    if resto.len() > TOPE_MENSAJE { .None } else { .Some(enteros) }
+}
+
+/// Un objeto de JSON a partir de parejas.
+priv fn objeto(move l: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let o = std.json.object()
+    for (k, v) in move l { testarudo.js.pon(mut o, k, move v) }
+    o.finish()
+}
+
+priv fn texto(s: str) -> std.json.Value { .Str(s.clone()) }
+priv fn si(x: bool) -> std.json.Value { .Bool(x) }
+priv fn entero(n: u64) -> std.json.Value { std.json.Value.from_i64(n.to_i64()) }
+
+/// Una petición. Sin `sesion` es para el navegador entero; con ella, para una pestaña.
+priv fn peticion(id: u64, sesion: str, metodo: str, move datos: std.json.Value) -> str {
+    let l: Vec<(str, std.json.Value)> = [("id", entero(id)), ("method", texto(metodo)), ("params", move datos)]
+    if !sesion.is_empty() { l.push(("sessionId", texto(sesion))) }
+    testarudo.datos.en_json(objeto(move l))
+}
+
+/// Una tecla como la quiere `Input.dispatchKeyEvent`: su nombre, su código de Windows y lo que escribe.
+priv struct Tecla { nombre: str, codigo: u64, escribe: str }
+
+const TECLAS: [(str, u64, str); 14] = [
+    ("Enter", 13, "\r"), ("Tab", 9, ""), ("Escape", 27, ""), ("Backspace", 8, ""), ("Delete", 46, ""),
+    ("ArrowLeft", 37, ""), ("ArrowUp", 38, ""), ("ArrowRight", 39, ""), ("ArrowDown", 40, ""),
+    ("Home", 36, ""), ("End", 35, ""), ("PageUp", 33, ""), ("PageDown", 34, ""), (" ", 32, " "),
+]
+
+/// Las que tienen nombre, o una sola letra. `.None` si no es ninguna.
+priv fn la_tecla(nombre: str) -> Option<Tecla> {
+    for (n, codigo, escribe) in TECLAS {
+        if n == nombre { return .Some(Tecla { nombre: nombre.clone(), codigo, escribe: escribe.clone() }) }
+    }
+    let letras: u64 = 0
+    for _ in nombre.chars() { letras += 1 }
+    if letras == 1 { .Some(Tecla { nombre: nombre.clone(), codigo: 0, escribe: nombre.clone() }) } else { .None }
+}
+
+/// El programa que se mira dentro de la página para pulsar: la pone a la vista y da el centro de lo que se pide. El
+/// selector va escrito como un texto de JSON, así que no se puede salir de sus comillas.
+priv fn js_centro(selector: str) -> str {
+    let s = testarudo.datos.texto_escrito(selector)
+    "(()=>{const e=document.querySelector($s);if(!e)return null;e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});const r=e.getBoundingClientRect();return r.width&&r.height?[r.x+r.width/2,r.y+r.height/2]:null})()"
+}
+
+/// Pone el cursor en una casilla con lo que tenga elegido, para que lo nuevo lo cambie entero.
+priv fn js_enfoca(selector: str) -> str {
+    let s = testarudo.datos.texto_escrito(selector)
+    "(()=>{const e=document.querySelector($s);if(!e)return false;e.focus();if(e.select)e.select();else getSelection().selectAllChildren(e);return true})()"
+}
