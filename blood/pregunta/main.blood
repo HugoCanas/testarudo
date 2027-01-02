@@ -118,12 +118,12 @@ fn o_si_no(a: Option<str>, b: Option<str>) -> Option<str> {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         arranca()
     }
 }
 
-priv fn arranca() -> u8 needs { testarudo.navegador.Mundo, std.sys.Stdio } {
+priv fn arranca() -> u8 needs { testarudo.navegador.Mundo, std.sys.Dns, std.sys.Stdio, std.tasks.Tasks } {
     let args = std.os.args()
     let dicho = std.text.join([a.clone() for a in args if !a.starts_with("--")], " ")
     let habla = testarudo.idioma.habla(testarudo.idioma.su_idioma(testarudo.idioma.pedido(args)))
@@ -139,9 +139,48 @@ priv fn arranca() -> u8 needs { testarudo.navegador.Mundo, std.sys.Stdio } {
     }
     let linux = std.os.target() is .Linux
     let pantalla = !linux || std.sys.Env.var_non_empty("DISPLAY") is .Some(_) || std.sys.Env.var_non_empty("WAYLAND_DISPLAY") is .Some(_)
-    let opciones = testarudo.navegador.Opciones { visible: pantalla, de_fuera: true, ingles }
+    match try con_la_puerta(habla, dicho, saber, pantalla, ingles) {
+        .Ok(c) => c,
+        .Err(x) => {
+            std.sys.Stdio.eprintln(x.mensaje)
+            1
+        },
+    }
+}
+
+/// El navegador sale solo por la puerta de ../aduana, que mira a dónde lleva cada nombre y deja fija esa dirección: así
+/// nada de fuera llega a lo de casa. Como en ../mefio, sin ella si aquí no se encuentra nada o si se sale por otro que
+/// no sabe usar.
+priv fn con_la_puerta(habla: testarudo.idioma.Habla, dicho: str, saber: testarudo.halla.Saber, visible: bool, ingles: bool) -> u8
+    needs { testarudo.navegador.Mundo, std.sys.Dns, std.sys.Stdio, std.tasks.Tasks } fails { testarudo.js.Fallo } {
+    let paso = std.sys.Env.var_non_empty("HTTPS_PROXY") ?? std.sys.Env.var_non_empty("https_proxy") ?? ""
+    let por = testarudo.aduana.lee_paso(paso)
+    let sabe = std.sync.Mutex.new(testarudo.aduana.Sabe {})
+    defer gasta(move sabe)
+    let ciega = if paso.is_empty() { testarudo.mefio.por_otro() || (try std.sys.Dns.resolve("example.com")) is .Err(_) } else { por is .None }
+    if ciega { return con_navegador(habla, dicho, saber, "", paso, visible, ingles)? }
+    let (oye, puerta) = testarudo.aduana.escucha()?
+    let fin = std.sync.Atomic.new(false)
+    let r: Result<u8, testarudo.js.Fallo> = scope {
+        let atiende = fork { testarudo.aduana.atiende_puerta(oye, por, sabe, fin) }
+        let r = try con_navegador(habla, dicho, saber, puerta, paso, visible, ingles)
+        fin.store(true, .Release)
+        std.tasks.Task.join_ok(move atiende)
+        r
+    }
+    std.sys.Net.close_quiet(move oye)
+    r?
+}
+
+priv fn gasta(move sabe: std.sync.Mutex<testarudo.aduana.Sabe>) { let _ = std.sync.Mutex.into_inner(move sabe) }
+
+priv fn con_navegador(habla: testarudo.idioma.Habla, dicho: str, saber: testarudo.halla.Saber, puerta: str, paso: str, visible: bool, ingles: bool) -> u8
+    needs { testarudo.navegador.Mundo, std.sys.Dns, std.sys.Stdio } fails { testarudo.js.Fallo } {
+    let opciones = testarudo.mefio.para_lo_de_fuera(puerta, paso)?
+    opciones.visible = visible
+    opciones.ordenes.push(if ingles { "--accept-lang=en-GB" } else { "--accept-lang=es-ES" })
     provide { testarudo.navegador.DeVerdad(opciones) } {
-        contesta(move habla, dicho, saber)
+        contesta(habla.clone(), dicho, saber)
     }
 }
 

@@ -1,25 +1,40 @@
-/// Lo que hace cada herramienta cuando la IA la llama. Aquí solo están las que no necesitan navegador: ver y
-/// quitar avisos, y ver, quitar y apuntar rutinas.
+/// Lo que hace cada herramienta cuando la IA la llama: «¿Me fío?», los avisos, y ver, quitar y apuntar rutinas.
 namespace testarudo.maletin
 
 const SOLO_EL_DE_SIEMPRE: str = "Eso todavía solo lo hace el Testarudo de siempre: testarudo mcp"
 
 /// Llama a una. Si algo va mal, el `Fallo` es lo que se le dice a la IA.
 pub fn usa(d: Donde, nombre: str, crudo: std.json.Value) -> str
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { testarudo.js.Fallo } {
+    needs { Herramientas } fails { testarudo.js.Fallo } {
     for h in las_herramientas() {
         if testarudo.datos.escrito_de(h, "name") != nombre { continue }
         let a = entiende(h, crudo)?
-        return una_de_las_dos(d, nombre, a) catch {
+        return una(d, nombre, a) catch {
             testarudo.js.Fallo { mensaje } => fail testarudo.js.Fallo { mensaje: "No se ha podido: $mensaje" },
         }
     }
     fail testarudo.js.Fallo { mensaje: "No existe $nombre" }
 }
 
-priv fn una_de_las_dos(d: Donde, nombre: str, a: std.json.Value) -> str
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { testarudo.js.Fallo } {
+/// Lo que hace falta de fuera: un navegador, la IA del ordenador y las cosas de la persona.
+pub bundle Herramientas = { testarudo.mefio.Entera, std.sys.Random }
+
+priv fn una(d: Donde, nombre: str, a: std.json.Value) -> str
+    needs { Herramientas } fails { testarudo.js.Fallo } {
+    if nombre == "mefio" { return me_fio(d, a)? }
     if nombre == "avisa" { avisa(d, a)? } else { rutina(d, a)? }
+}
+
+/// «¿Me fío?», con la misma forma de contestar que el de siempre.
+priv fn me_fio(d: Donde, a: std.json.Value) -> str
+    needs { testarudo.mefio.Entera } fails { testarudo.js.Fallo } {
+    let suyo = if d.suyo.is_empty() { std.sys.Env.var_non_empty("PWD") ?? "." } else { d.suyo.clone() }
+    let pedido = testarudo.mefio.Pedido { abre: !testarudo.datos.cierto(a, "sin_abrir"), ia: testarudo.mefio.la_que_haya(), suyo }
+    let e = testarudo.mefio.me_fio(testarudo.datos.escrito_de(a, "texto"), pedido, "es") catch {
+        testarudo.js.Fallo { mensaje } => fail testarudo.js.Fallo { mensaje },
+        std.sys.IoError { path, kind } => fail testarudo.js.Fallo { mensaje: "no he podido guardar el informe en «$path»: $kind" },
+    }
+    "${testarudo.mefio.en_texto(e.r.resultado, testarudo.idioma.tabla("es"))}\n\nLa página con la foto: ${std.path.join(e.carpeta, "index.html")}"
 }
 
 pub fn las_herramientas() -> Vec<std.json.Value> {
@@ -34,8 +49,12 @@ priv fn la_que_dice(l: Vec<std.json.Value>, titulos: Vec<str>, quita: str) -> Op
     .Some(l[parecida(titulos, quita, false)?].clone())
 }
 
-priv fn avisa(d: Donde, a: std.json.Value) -> str needs { std.sys.Env, std.sys.Fs } fails { testarudo.js.Fallo } {
-    if testarudo.datos.cierto(a, "dile") { fail testarudo.js.Fallo { mensaje: SOLO_EL_DE_SIEMPRE } }
+priv fn avisa(d: Donde, a: std.json.Value) -> str
+    needs { testarudo.avisame.Fuera, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random } fails { testarudo.js.Fallo } {
+    if testarudo.datos.cierto(a, "dile") {
+        if testarudo.avisame.en_pantalla("Tu IA te dice", testarudo.datos.escrito_de(a, "dile"), "") { return "Avisado en el ordenador." }
+        fail testarudo.js.Fallo { mensaje: "No he podido ponerle el aviso en la pantalla." }
+    }
     let l = testarudo.avisame.pendientes(d.mio)
     if testarudo.datos.cierto(a, "quita") {
         let titulos = [titulo_o_nada(x) for x in l]
@@ -45,8 +64,17 @@ priv fn avisa(d: Donde, a: std.json.Value) -> str needs { std.sys.Env, std.sys.F
         let _ = testarudo.avisame.olvidalo(d.mio, testarudo.datos.escrito_de(x, "id"))
         return "Ya no lo miro: ${testarudo.datos.escrito_de(x, "titulo")}"
     }
-    for k in ["cuando", "guia", "donde"] {
-        if testarudo.datos.cierto(a, k) { fail testarudo.js.Fallo { mensaje: SOLO_EL_DE_SIEMPRE } }
+    // Con una guía lo hace el de siempre
+    if testarudo.datos.cierto(a, "guia") { fail testarudo.js.Fallo { mensaje: SOLO_EL_DE_SIEMPRE } }
+    if testarudo.datos.cierto(a, "cuando") || testarudo.datos.cierto(a, "donde") {
+        if !testarudo.datos.cierto(a, "donde") { fail testarudo.js.Fallo { mensaje: "Falta decir en qué página lo miro, en «donde»." } }
+        let cada = (testarudo.datos.numero_de(a, "cada") ?? 0.0).to_i64()
+        let dice = testarudo.avisame.pendiente(testarudo.datos.escrito_de(a, "cuando"), testarudo.datos.escrito_de(a, "donde"), cada, d.mio, "es") catch {
+            testarudo.js.Fallo { mensaje } => fail testarudo.js.Fallo { mensaje },
+            std.sys.IoError { path, kind } => fail testarudo.js.Fallo { mensaje: "no he podido guardarlo en «$path»: $kind" },
+        }
+        if dice.starts_with("Eso ya pasa") || se_mira_siempre() { return dice }
+        return "$dice\n$SOLO_ABIERTO"
     }
     if l.is_empty() { return "No estoy pendiente de nada." }
     std.text.join([como_va(x) for x in l], "\n")

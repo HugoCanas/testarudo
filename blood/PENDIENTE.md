@@ -6,9 +6,8 @@ Inventario de los `.mjs` de la raíz que no estaban pasados. Lo ya pasado está 
 | --- | --- | --- |
 | `prueba.mjs` | Nada más | `pasa`: lanza Playwright |
 | `fallo.mjs` | Nada más | Repetir los pasos (navegador), pedir el aviso a GitHub (Internet) |
-| `aduana.mjs` | Nada más | El intermediario: abre un servidor y habla con Internet |
 | `viva.mjs` | Nada más | `viva`: maneja el navegador |
-| `haz.mjs` | Nada más | Hacer la guía: navegador |
+| `haz.mjs` | Nada más | Hacer la guía: con `navegador/` ya se podría |
 | `usa.mjs` | `pasoDe`, `pasosDe` | La orden: usa las herramientas de `mcp` |
 | `promesas.mjs` | `calcula`, `cuadra`, `señala`, `fichas` | `guiada`: conduce el navegador con una IA |
 | `entrega.mjs` | `reune`, `repasa` | El ZIP (comprimir igual que zlib), instalar, compilar y abrir: programas de fuera y navegador |

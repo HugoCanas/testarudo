@@ -1,0 +1,88 @@
+/// `testarudo-blood avisa`: encargar un aviso, ver de qué está pendiente, mirarlo ahora o dejar de mirarlo.
+namespace testarudo.avisame
+
+/// La web que se nombra en la frase, y la frase sin ella.
+pub struct Dicho { pub donde: str, pub cuando: str }
+
+pub fn sitio_dicho(frase: str) -> Dicho {
+    let donde = ""
+    let resto: Vec<str> = []
+    for x in frase.split(" ") {
+        let sin = testarudo.js.regla(r"[.,;:!?)]+$$", "").cambia_todo(x, "")
+        if donde.is_empty() && testarudo.direcciones.direccion_de(sin) is .Some(u) {
+            donde = u
+        } else if !x.is_empty() {
+            resto.push(x.clone())
+        }
+    }
+    let cuando = testarudo.js.regla(r"\s+(de|en|on|in|at|from)\s*(?=\s|$$)(?=\s*(baj|cuest|pon|cambi|valg|haya|est|$$))", "i").cambia_todo(std.text.join(resto, " "), " ")
+    Dicho { donde, cuando: testarudo.js.recorta(cuando) }
+}
+
+/// Lo que se cuenta de un aviso en la lista.
+priv fn cuenta(a: std.json.Value, i: u64, h: testarudo.idioma.Habla) -> str {
+    let titulo = testarudo.datos.texto_de(a, "titulo") ?? ""
+    let cuando = testarudo.datos.texto_de(a, "cuando") ?? ""
+    let vio = testarudo.datos.texto_de(a, "vio") ?? ""
+    let mal = testarudo.datos.texto_de(a, "mal") ?? ""
+    let estado = if testarudo.datos.es_cierto(testarudo.datos.copia_de(a, "activa")) {
+        if mal.is_empty() { h.di("Lo último que vi: {0}", [vio]) } else { h.di("No he podido mirarlo: {0}", [mal]) }
+    } else if testarudo.datos.texto_de(a, "avisado") is .Some(_) {
+        h.di("Ya te avisé: {0}", [vio])
+    } else {
+        h.di("Parado: {0}", [mal])
+    }
+    "  ${i + 1}. $titulo: ${if cuando.is_empty() { h.dice("cuando se pueda") } else { cuando }}\n     $estado\n     ${testarudo.datos.texto_de(a, "donde") ?? ""}"
+}
+
+/// De qué está pendiente, dicho para una persona.
+pub fn lista(idioma: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    let h = testarudo.idioma.habla(idioma)
+    let l = pendientes(carpeta_mia())
+    if l.is_empty() {
+        return "${h.dice("No estoy pendiente de nada. Por ejemplo:")}\n  testarudo-blood avisa \"${h.dice("cuando estas zapatillas bajen de 50 €")}\" tienda.com/zapatillas"
+    }
+    let salen: Vec<str> = []
+    for i in 0..l.len() { salen.push(cuenta(l[i].clone(), i, h)) }
+    std.text.join(salen, "\n")
+}
+
+/// El número `n` de la lista, como se ve en ella.
+priv fn el_numero_n(n: str) -> std.json.Value needs { std.sys.Env, std.sys.Fs } fails { testarudo.js.Fallo } {
+    let l = pendientes(carpeta_mia())
+    let k: Option<u64> = (try std.num.parse_u64(n)).ok()
+    if k is .Some(i) && i >= 1 && i <= l.len() { return l[i - 1].clone() }
+    fail testarudo.js.Fallo { mensaje: "No hay ninguno con ese número. Con «testarudo-blood avisa» salen todos." }
+}
+
+priv fn valor_de(args: Vec<str>, nombre: str) -> Option<str> {
+    for a in args {
+        if a == "--$nombre" { return .Some("") }
+        if a.starts_with("--$nombre=") { return .Some(a[nombre.len() + 3..].clone()) }
+    }
+    .None
+}
+
+/// La orden entera. Lo que devuelve es lo que se escribe.
+pub fn orden_avisa(args: Vec<str>) -> str needs { Fuera, std.sys.Random } fails { testarudo.js.Fallo, std.sys.IoError } {
+    let idioma = testarudo.idioma.su_idioma(testarudo.idioma.pedido(args))
+    let h = testarudo.idioma.habla(idioma)
+    let dicho = std.text.join([a.clone() for a in args if !a.starts_with("--")], " ")
+    if valor_de(args, "quita") is .Some(n) {
+        let a = el_numero_n(n)?
+        olvidalo(carpeta_mia(), testarudo.datos.texto_de(a, "id") ?? "")
+        return h.di("Ya no lo miro: {0}", [testarudo.datos.texto_de(a, "titulo") ?? ""])
+    }
+    if valor_de(args, "mira") is .Some(n) {
+        let cual: Option<str> = if n.is_empty() { .None } else { testarudo.datos.texto_de(el_numero_n(n)?, "id") }
+        let l = pasada(cual, idioma)?
+        return std.text.join(["${x.marca} ${x.titulo}: ${x.vio}" for x in l], "\n")
+    }
+    if testarudo.js.recorta(dicho).is_empty() { return lista(idioma) }
+    let d = sitio_dicho(dicho)
+    let cada: Option<i64> = match valor_de(args, "cada") {
+        .Some(x) => (try std.num.parse_i64(x)).ok(),
+        .None => .None,
+    }
+    pendiente(d.cuando, d.donde, cada ?? 0, carpeta_mia(), idioma)?
+}

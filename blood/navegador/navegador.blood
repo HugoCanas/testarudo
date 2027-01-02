@@ -7,7 +7,7 @@
 namespace testarudo.navegador
 
 /// Todo lo de fuera que hace falta para llevarlo.
-pub bundle Mundo = { std.os.Libc, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random }
+pub bundle Mundo = { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random }
 
 pub service Navegador {
     /// Abre una pestaña nueva, y el navegador si no lo estaba. Devuelve su número.
@@ -29,6 +29,16 @@ pub service Navegador {
     fn url(p: u64) -> str fails { testarudo.js.Fallo }
     fn titulo(p: u64) -> str fails { testarudo.js.Fallo }
     fn cierra_pestana(p: u64) fails { testarudo.js.Fallo }
+    /// Una pestaña como de alguien que entra por primera vez (sin nada de las demás), vigilada: ver `Como`.
+    fn abre_como(como: Como) -> u64 fails { testarudo.js.Fallo }
+    /// Lo que se ha ido apuntando de una pestaña abierta con `abre_como`.
+    fn registro(p: u64) -> Registro fails { testarudo.js.Fallo }
+    /// Espera a que lleve `calma_ms` sin pedir nada, o a que pasen `tope_ms`. Dice si se ha quedado quieta.
+    fn quieta(p: u64, calma_ms: u64, tope_ms: u64) -> bool fails { testarudo.js.Fallo }
+    /// Lo que da ese JavaScript en cada marco de dentro de la página (hasta 11). El que no contesta no sale.
+    fn en_marcos(p: u64, codigo: str) -> Vec<std.json.Value> fails { testarudo.js.Fallo }
+    /// Lo que se ve, en JPEG.
+    fn foto_jpg(p: u64) -> Vec<u8> fails { testarudo.js.Fallo }
     /// Cierra el navegador y borra su carpeta. Se puede volver a `abre`.
     fn cierra()
 }
@@ -58,7 +68,20 @@ pub layer DeVerdad(opciones: Opciones): Navegador
     fn tecla(p: u64, nombre: str) fails { testarudo.js.Fallo } {
         std.sync.Shared.with_mutex(caja, { mut e => try aprieta(mut e, p, nombre) })?
     }
-    fn foto(p: u64) -> Vec<u8> fails { testarudo.js.Fallo } { std.sync.Shared.with_mutex(caja, { mut e => try haz_foto(mut e, p) })? }
+    fn foto(p: u64) -> Vec<u8> fails { testarudo.js.Fallo } { std.sync.Shared.with_mutex(caja, { mut e => try haz_foto(mut e, p, "png") })? }
+    fn foto_jpg(p: u64) -> Vec<u8> fails { testarudo.js.Fallo } { std.sync.Shared.with_mutex(caja, { mut e => try haz_foto(mut e, p, "jpeg") })? }
+    fn abre_como(como: Como) -> u64 fails { testarudo.js.Fallo } {
+        std.sync.Shared.with_mutex(caja, { mut e => try abre_vigilada(mut e, como) })?
+    }
+    fn registro(p: u64) -> Registro fails { testarudo.js.Fallo } {
+        std.sync.Shared.with_mutex(caja, { mut e => try lo_apuntado(mut e, p) })?
+    }
+    fn quieta(p: u64, calma_ms: u64, tope_ms: u64) -> bool fails { testarudo.js.Fallo } {
+        std.sync.Shared.with_mutex(caja, { mut e => try espera_calma(mut e, p, calma_ms, tope_ms) })?
+    }
+    fn en_marcos(p: u64, codigo: str) -> Vec<std.json.Value> fails { testarudo.js.Fallo } {
+        std.sync.Shared.with_mutex(caja, { mut e => try mira_marcos(mut e, p, codigo) })?
+    }
     fn url(p: u64) -> str fails { testarudo.js.Fallo } {
         std.sync.Shared.with_mutex(caja, { mut e => try mira_texto(mut e, p, "location.href") })?
     }
@@ -83,6 +106,14 @@ struct Pestana {
     /// Por qué no se ha podido ir, o por qué ya no está.
     error: str = "",
     fuera: str = "",
+    /// Lo de las vigiladas: su contexto, lo apuntado, lo que está pidiendo y sus marcos de otra web.
+    vigilada: bool = false,
+    casa: bool = false,
+    contexto: str = "",
+    apuntado: Registro = Registro {},
+    vuelo: Vec<str> = [],
+    marcos: Vec<str> = [],
+    como_es: Como = Como {},
 }
 
 struct Estado {
@@ -100,13 +131,12 @@ struct Estado {
     cola: Vec<str> = [],
     pestanas: Vec<Pestana> = [],
     van: u64 = 0,
-    /// Con `de_fuera`: lo que ya se ha mirado de cada nombre.
-    mirados: Mirados,
 }
 
 priv fn estado_nuevo(o: Opciones) -> Estado {
-    let opciones = Opciones { con_puerto: o.con_puerto || std.os.target() is .Windows, ..o }
-    Estado { opciones, hijo: Vec.new_linear<std.sys.IoChild>(), puerta: Vec.new_linear<std.os.Fd>(), resto: std.bytes.Bytes.new(), mirados: Mirados.new() }
+    let opciones = o.clone()
+    opciones.con_puerto = opciones.con_puerto || std.os.target() is .Windows
+    Estado { opciones, hijo: Vec.new_linear<std.sys.IoChild>(), puerta: Vec.new_linear<std.os.Fd>(), resto: std.bytes.Bytes.new() }
 }
 
 priv fn caja_nueva(o: Opciones) -> std.sync.Shared<std.sync.Mutex<Estado>> { std.sync.Shared.new_mutex<Estado>(estado_nuevo(o)) }
@@ -261,7 +291,7 @@ priv fn lee_puerta(mut e: Estado, mut nuevo: std.bytes.Bytes, fin: u64) needs { 
 }
 
 priv fn cual(e: Estado, sesion: str) -> Option<u64> {
-    for i in 0..e.pestanas.len() { if e.pestanas[i].sesion == sesion { return .Some(i) } }
+    for i in 0..e.pestanas.len() { if e.pestanas[i].sesion == sesion || e.pestanas[i].marcos.contains(sesion) { return .Some(i) } }
     .None
 }
 
@@ -287,15 +317,24 @@ priv fn atiende(mut e: Estado, m: std.json.Value)
         }
         return
     }
+    if metodo == "Browser.downloadWillBegin" {
+        apunta_descarga(mut e, datos)
+        return
+    }
+    // Una ventana que abre la web por su cuenta se cierra
+    if metodo == "Target.targetCreated" {
+        let t = testarudo.datos.copia_de(datos, "targetInfo")
+        if testarudo.datos.texto_de(t, "type") == .Some("page") && testarudo.datos.cierto(t, "openerId") {
+            let _ = manda(mut e, "", "Target.closeTarget", objeto([("targetId", texto(testarudo.datos.texto_de(t, "targetId") ?? ""))]))?
+        }
+        return
+    }
     let .Some(i) = cual(e, sesion) else { return }
+    if e.pestanas[i].vigilada && vigila(mut e, i, sesion, metodo, datos)? { return }
     match metodo {
         "Fetch.requestPaused" => {
             let id = testarudo.datos.texto_de(datos, "requestId") ?? ""
-            if e.opciones.de_fuera && puede_pedir(mut e.mirados, datos) {
-                let _ = manda(mut e, sesion, "Fetch.continueRequest", objeto([("requestId", texto(id))]))?
-            } else {
-                let _ = manda(mut e, sesion, "Fetch.failRequest", objeto([("requestId", texto(id)), ("errorReason", texto("BlockedByClient"))]))?
-            }
+            let _ = manda(mut e, sesion, "Fetch.failRequest", objeto([("requestId", texto(id)), ("errorReason", texto("BlockedByClient"))]))?
         },
         // Se contesta que no, salvo al salir de la página: ahí «no» sería no dejar irse
         "Page.javascriptDialogOpening" => {
@@ -344,7 +383,7 @@ priv fn arranca(mut e: Estado)
     fails { testarudo.js.Fallo } {
     apaga(mut e)
     let programa = el_navegador()?
-    let opciones = e.opciones
+    let opciones = e.opciones.clone()
     e.carpeta = carpeta_nueva()?
     match try lanza(opciones, programa, e.carpeta) {
         .Ok(h) => e.hijo.push_linear(move h),
@@ -412,11 +451,6 @@ priv fn abre_pestana(mut e: Estado) -> u64
     let _ = pide(mut e, sesion, "Inspector.enable", objeto([]))?
     // Ni imágenes, ni vídeo, ni letras: se paran antes de pedirlas y se contestan como bloqueadas
     let cortes = [objeto([("resourceType", texto(t))]) for t in ["Image", "Media", "Font"]]
-    // De fuera se mira todo lo que se pide, y se le quita a la página lo que no pasa por ahí
-    if e.opciones.de_fuera {
-        cortes = [objeto([("urlPattern", texto("*"))])]
-        let _ = pide(mut e, sesion, "Page.addScriptToEvaluateOnNewDocument", objeto([("source", texto(SIN_ATAJOS))]))?
-    }
     let _ = pide(mut e, sesion, "Fetch.enable", objeto([("patterns", testarudo.js.de_lista(move cortes))]))?
     e.van
 }
@@ -521,12 +555,14 @@ priv fn aprieta(mut e: Estado, p: u64, nombre: str)
     }
 }
 
-priv fn haz_foto(mut e: Estado, p: u64) -> Vec<u8>
+priv fn haz_foto(mut e: Estado, p: u64, formato: str) -> Vec<u8>
     needs { Mundo } fails { testarudo.js.Fallo } {
     let sesion = e.pestanas[la(e, p)?].sesion.clone()
     // Una pestaña que está detrás no se pinta
     let _ = pide(mut e, sesion, "Page.bringToFront", objeto([]))?
-    let r = pide(mut e, sesion, "Page.captureScreenshot", objeto([("format", texto("png"))]))?
+    let como: Vec<(str, std.json.Value)> = [("format", texto(formato))]
+    if formato == "jpeg" { como.push(("quality", entero(80))) }
+    let r = pide(mut e, sesion, "Page.captureScreenshot", objeto(move como))?
     std.enc.base64_decode_vec(testarudo.datos.texto_de(r, "data") ?? "", .Standard) catch {
         std.Malformed { .. } => fail fallo("La foto ha llegado estropeada"),
     }
@@ -536,6 +572,8 @@ priv fn quita_pestana(mut e: Estado, p: u64)
     needs { Mundo } fails { testarudo.js.Fallo } {
     let i = la(e, p)?
     let objetivo = e.pestanas[i].objetivo.clone()
+    let contexto = e.pestanas[i].contexto.clone()
     e.pestanas.retain { x => x.n != p }
     let _ = pide(mut e, "", "Target.closeTarget", objeto([("targetId", texto(objetivo))]))?
+    if !contexto.is_empty() { let _ = pide(mut e, "", "Target.disposeBrowserContext", objeto([("browserContextId", texto(contexto))]))? }
 }

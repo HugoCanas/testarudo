@@ -1,21 +1,45 @@
-/// `testarudo-blood me-fio "texto"`: dice en la terminal qué tiene de raro un mensaje o un enlace. No sale a
-/// Internet: mira cómo está escrito, y no abre nada ni pregunta a ninguna IA.
+/// `testarudo-blood me-fio "texto"`: dice en la terminal qué tiene de raro un mensaje o un enlace. Abre el enlace en un
+/// navegador aparte y pregunta a la IA que haya; con `--sin-abrir` solo mira cómo está escrito, sin salir a Internet.
 namespace testarudo.mefio
 
 /// Un mensaje no ocupa más que esto; lo que pase no se lee.
 const LO_QUE_CABE: u64 = 1048576
 
-/// Con `--informe=pagina.html` se guarda además una página para enseñársela a alguien.
+/// Con `--informe=pagina.html` (y `--sin-abrir`) se guarda además una página para enseñársela a alguien.
 const PAGINA: str = "--informe="
 
-/// Contesta con el número con el que acaba el programa: 1 si no hay que fiarse, 0 si no se ve tan claro.
-pub fn orden(args: Vec<str>) -> u8
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+/// La orden entera. Contesta con el número con el que acaba el programa: 1 si no hay que fiarse, 0 si no se ve tan claro.
+pub fn orden_entera(args: Vec<str>) -> u8
+    needs { Entera }
     fails { testarudo.js.Fallo, std.sys.IoError } {
     let idioma = testarudo.idioma.su_idioma(testarudo.idioma.pedido(args))
     let i = testarudo.idioma.tabla(idioma)
     let dicho = std.text.join([a.clone() for a in args if !a.starts_with("--")], " ")
     let mensaje = el_mensaje(testarudo.js.recorta(dicho), idioma)?
+    if args.contains("--sin-abrir") { return orden(args)? }
+    let suyo = std.sys.Env.var_non_empty("TESTARUDO_CARPETA") ?? std.sys.Env.var_non_empty("PWD") ?? "."
+    let ia: Option<std.json.Value> = if args.contains("--sin-ia") { .None } else { la_que_haya() }
+    let e = me_fio(mensaje, Pedido { ia, suyo }, idioma)?
+    std.sys.Stdio.write_out("\n${en_texto(e.r.resultado, i)}\n\n${i.di("Con la foto")}: ${std.path.join(e.carpeta, "index.html")}\n")?
+    if e.r.que == .No { 1 } else { 0 }
+}
+
+/// La IA de este ordenador, si hay alguna en marcha.
+pub fn la_que_haya() -> Option<std.json.Value> needs { testarudo.ia.Red, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let casa = std.sys.home_dir() ?? ""
+    let suya = testarudo.datos.lee_datos(std.path.join(casa, ".testarudo.json")) ?? testarudo.js.indefinido()
+    let b = testarudo.ia.Busca { pedida: .None, modelo: .None, suya, sitios: testarudo.ia.conocidas(), tiene: testarudo.ia.memoria() }
+    (try testarudo.ia.busca_ia(b)).ok() ?? .None
+}
+
+/// `--sin-abrir`: solo mira cómo está escrito, sin navegador, sin IA y sin Internet.
+pub fn orden(args: Vec<str>) -> u8
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { testarudo.js.Fallo, std.sys.IoError } {
+    let idioma = testarudo.idioma.su_idioma(testarudo.idioma.pedido(args))
+    let dicho = std.text.join([a.clone() for a in args if !a.starts_with("--")], " ")
+    let mensaje = el_mensaje(testarudo.js.recorta(dicho), idioma)?
+    let i = testarudo.idioma.tabla(idioma)
     let r = sin_abrir(testarudo.enganos.Mensajes.new(), testarudo.enganos.Sitios.new(), mensaje, i)?
     std.sys.Stdio.write_out("${en_texto(r.resultado, i)}\n\n${hasta_donde_llega(idioma)}\n")?
     for a in args { if a.starts_with(PAGINA) { guarda(r, idioma, a[PAGINA.len()..].clone())? } }
@@ -25,12 +49,12 @@ pub fn orden(args: Vec<str>) -> u8
 priv fn guarda(r: SinAbrir, idioma: str, f: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let ahora = std.sys.Clock.wall()
     let cuando = testarudo.js.en_iso(ahora.ns / 1_000_000)
-    let pagina = informe(r, testarudo.idioma.habla(idioma), el_reloj(ahora), cuando)
+    let pagina = informe(r, testarudo.idioma.habla(idioma), el_reloj_de_aqui(ahora), cuando)
     testarudo.datos.guarda_entero(f, pagina, 0o600)?
 }
 
 /// El reloj de aquí. Windows no guarda los suyos en archivos: se le pregunta cuánto se aparta ahora mismo de UTC.
-priv fn el_reloj(ahora: std.time.Timestamp) -> time.TimeZone needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+fn el_reloj_de_aqui(ahora: std.time.Timestamp) -> time.TimeZone needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
     if !std.os.windows() { return testarudo.js.zona_de_aqui() }
     time.TimeZone.fixed(((try std.sys.Clock.zone_offset(ahora)).ok() ?? 0).to_i32(), "")
 }

@@ -1,5 +1,4 @@
-/// La página que se guarda con lo que se ha visto de un mensaje, para enseñársela a alguien. Es `informeDe` cuando no
-/// se ha abierto ningún enlace: con fotos de la web solo la hace el JavaScript, que es quien tiene el navegador.
+/// La página que se guarda con lo que se ha visto de un mensaje, para enseñársela a alguien. Es `informeDe`.
 namespace testarudo.mefio
 
 /// La página entera. `cuando` es la hora como la escribe `toISOString`, y `z`, el reloj con el que se dice.
@@ -36,9 +35,13 @@ priv fn color_de(que: testarudo.enganos.Juicio) -> str {
     }
 }
 
-/// La web del primer enlace o, si no hay ninguno, «El mensaje».
+/// La web en la que acaba el primer enlace o, si no hay ninguno, «El mensaje».
 priv fn de_quien(r: SinAbrir, h: testarudo.idioma.Habla) -> str {
-    if r.enlaces.get_view(0) is .Some(u) && testarudo.datos.direccion(u) is .Some(d) { return d.host.clone() }
+    if r.enlaces.get_view(0) is .Some(u) {
+        let va = u.clone()
+        if r.resultado.abiertas.get_view(0) is .Some(a) && a.final is .Some(f) { va = f.clone() }
+        if testarudo.datos.direccion(va) is .Some(d) { return d.host.clone() }
+    }
     h.dice("El mensaje")
 }
 
@@ -58,8 +61,18 @@ priv fn lo_visto(r: SinAbrir, h: testarudo.idioma.Habla) -> str {
         let hueco = if graves.is_empty() { "0" } else { "2.5rem" }
         s.push("<h2 style=\"font-size:1.375rem;margin:$hueco 0 1rem\">${h.dice("Y además")}</h2><ul>${std.text.join(datos, "")}</ul>")
     }
-    s.push("</div>\n<aside class=\"vista\"></aside></section>")
+    s.push("</div>\n<aside class=\"vista\">${al_lado(r, h)}</aside></section>")
     s
+}
+
+/// La foto de lo que se ve o, si no la hay, por qué no se ha podido abrir.
+priv fn al_lado(r: SinAbrir, h: testarudo.idioma.Habla) -> str {
+    for a in r.resultado.abiertas {
+        let .Some(f) = (if a.movil is .Some(_) { a.movil.clone() } else { a.pc.clone() }) else { continue }
+        return "<figure><img src=\"$f\" alt=\"${testarudo.datos.seguro(h.dice("Lo que se ve al abrirlo"))}\"><figcaption>${testarudo.datos.seguro(h.dice("Lo que se ve al abrirlo. Lo he abierto yo en un navegador vacío: no he escrito ni pulsado nada."))}</figcaption></figure>"
+    }
+    if r.resultado.abiertas.get_view(0) is .Some(a) && !a.cae.is_empty() { return "<p>${testarudo.datos.seguro(a.cae)}</p>" }
+    if r.resultado.sin_abrir.is_empty() { "" } else { "<p>${testarudo.datos.seguro(r.resultado.sin_abrir)}</p>" }
 }
 
 priv fn un_hecho(x: testarudo.enganos.Hecho, h: testarudo.idioma.Habla) -> str {

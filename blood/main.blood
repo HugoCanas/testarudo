@@ -3,9 +3,12 @@
 namespace testarudo
 
 const AYUDA: str = """
-    testarudo-blood me-fio "TEXTO"   dice qué tiene de raro un mensaje o un enlace, sin abrirlo y sin Internet
+    testarudo-blood me-fio "TEXTO"   dice qué tiene de raro un mensaje o un enlace, y lo abre en un navegador aparte
                                      (también: testarudo-blood me-fio < mensaje.txt)
-                                     --informe=pagina.html guarda además una página para enseñarla
+                                     --sin-abrir mira solo cómo está escrito, sin Internet; --sin-ia, sin la IA
+                                     con --sin-abrir, --informe=pagina.html guarda una página para enseñarla
+    testarudo-blood avisa "cuando... web"  mira esa web y se queda pendiente (--cada=minutos)
+    testarudo-blood avisa            de qué está pendiente; --mira[=n] mira ahora, --quita=n lo deja
     testarudo-blood qr TEXTO         dibuja un código cuadrado para la cámara del móvil
     --idioma=en                      lo dice en inglés
 
@@ -14,7 +17,8 @@ const AYUDA: str = """
     """
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
+    let de_casa = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, http.DnsLookup, http.ClientFetch(de_casa), testarudo.ia.RedDeCasa(testarudo.ia.Esperas {}, testarudo.dicho.Idioma.tal_cual()), testarudo.ia.Nadie } {
         try { orden(std.os.args())? } catch {
             testarudo.js.Fallo { mensaje } => {
                 std.sys.Stdio.eprintln(mensaje)
@@ -34,7 +38,7 @@ pub fn main() -> u8 {
 
 /// Hace lo que se pide y contesta con el número con el que acaba el programa.
 priv fn orden(args: Vec<str>) -> u8
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Stdio }
+    needs { testarudo.mefio.Entera }
     fails { testarudo.js.Fallo, std.sys.IoError, std.io.TooLong } {
     if args.len() == 1 && args[0] == "--iguales" {
         contesta_todo()?
@@ -47,13 +51,32 @@ priv fn orden(args: Vec<str>) -> u8
     if args.get_view(0) is .Some(x) && (x == "me-fio" || x == "mefio") {
         return mirado([a.clone() for a in args.slice(1, args.len())])
     }
+    if args.get_view(0) is .Some(x) && x == "avisa" {
+        return avisado([a.clone() for a in args.slice(1, args.len())])
+    }
     std.sys.Stdio.write_out(AYUDA)?
     if args.is_empty() { 0 } else { 2 }
 }
 
+priv fn avisado(args: Vec<str>) -> u8 needs { testarudo.avisame.Fuera, std.sys.Random } {
+    try {
+        std.sys.Stdio.write_out("${testarudo.avisame.orden_avisa(args)?}\n")?
+        0
+    } catch {
+        testarudo.js.Fallo { mensaje } => {
+            std.sys.Stdio.eprintln(mensaje)
+            1
+        },
+        std.sys.IoError { path, kind } => {
+            std.sys.Stdio.eprintln("No he podido leer o guardar ($path): $kind")
+            1
+        },
+    }
+}
+
 /// Mira si un mensaje es de fiar. El 1 quiere decir «no te fíes»: si no se ha podido mirar, se acaba con un 2.
-priv fn mirado(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
-    try { testarudo.mefio.orden(args)? } catch {
+priv fn mirado(args: Vec<str>) -> u8 needs { testarudo.mefio.Entera } {
+    try { testarudo.mefio.orden_entera(args)? } catch {
         testarudo.js.Fallo { mensaje } => {
             std.sys.Stdio.eprintln(mensaje)
             2

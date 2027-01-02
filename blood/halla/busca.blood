@@ -1,7 +1,7 @@
 /// La mitad de halla.mjs que busca y lee: Wikipedia y DuckDuckGo, como mucho cinco páginas a la vez, y lo que se tenga
 /// al acabarse el tiempo. Todo lo pide el navegador, también Wikipedia, porque Blood no cifra por su cuenta.
 ///
-/// El navegador se abre con `de_fuera` (ver ../navegador/guarda.blood): sin imágenes ni descargas, y nada de este
+/// Quien lo llama abre el navegador detrás de la aduana (ver ../pregunta/main.blood): sin imágenes ni descargas, y nada de este
 /// ordenador ni de la red de casa. A lo que no deja entrar a los programas no se insiste.
 namespace testarudo.halla
 
