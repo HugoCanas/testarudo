@@ -49,6 +49,7 @@ on:
       - 'usado.mjs'
       - 'vista.html'
       - 'vistas.mjs'
+      - 'viva.mjs'
   workflow_dispatch:
 permissions:
   contents: read

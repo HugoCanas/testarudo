@@ -1,0 +1,20 @@
+/// La función de viva/ que se compara con la de viva.mjs.
+namespace testarudo.viva
+
+pub fn llama(f: str, a: std.json.Value) -> Option<std.json.Value> fails { testarudo.js.MalPedido } {
+    match f {
+        "viva.pesaMucho" => {
+            let o = testarudo.ficha.Ficha.de(a.at_view(1) ?? .Null)
+            let b = Boton {
+                enlace: o.cierto("enlace"),
+                busca: o.cierto("busca"),
+                manda: o.cierto("manda"),
+                post: o.cierto("post"),
+                cajas: o.entero("cajas") ?? 0,
+            }
+            let lleva = testarudo.ficha.es_cierto(a.at_view(2) ?? .Null)
+            .Some(std.json.Value.Bool(pesa_mucho(testarudo.js.texto_en(a, 0)?, b, lleva)))
+        },
+        _ => .None,
+    }
+}

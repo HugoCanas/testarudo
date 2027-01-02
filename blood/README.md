@@ -93,6 +93,7 @@ Algunos archivos los escribe un programa a partir del JavaScript: si cambian las
 | `servidor.mjs` | `servidor/` | La llave y la firma. Lo que contesta por la red está en `servicio/` | |
 | `usado.mjs` | `usado/` | Qué código no se usa | `vigila`: habla con el navegador |
 | `vistas.mjs` | `vistas/` | Lo que se manda a las pantallas del chat | |
+| `viva.mjs` | `viva/` | Si un botón de una web borra, compra o envía algo | Abrir la web y usarla, que es del navegador |
 
 Lo que no sale en la tabla no está pasado: [PENDIENTE.md](PENDIENTE.md) dice qué se puede pasar de cada archivo y qué no. Casi todo maneja el navegador (`motor.mjs`, `vistazo.mjs`, `ensena.mjs`, `dentro.mjs`…) o los programas de Windows.
 
