@@ -59,6 +59,7 @@ Algunos archivos los escribe un programa a partir del JavaScript: si cambian las
 | JavaScript | Blood | Qué hay | Qué no, y por qué |
 | --- | --- | --- | --- |
 | `actualiza.mjs` | `entra/falta.blood` | Qué archivos le faltan a una copia | Mirar en GitHub si hay otra versión, descargarla y cambiarla: va cifrado, y esa parte de Blood no la ha revisado nadie de fuera |
+| `aduana.mjs` | `aduana/` | De quién es una dirección de números: de la casa, de este ordenador o de Internet | La puerta por la que sale el navegador |
 | `apuntes.mjs` | `apuntes/` | Entero | |
 | `avisame.mjs` | `avisame/` | Entender lo que se pide, los precios, decidir si hay que avisar y lo guardado | Abrir la web, preguntar a una IA y avisar en la pantalla: necesitan el navegador o programas de cada sistema |
 | `casa.mjs` | `servicio/` | Quién puede entrar, el móvil, los avisos y las rutinas, también contestar a qué hora se quiere una | Los trabajos, el chat, ponerse al día y todo lo que abre un navegador: de los avisos y las rutinas dice que eso lo hace el de siempre, y lo demás contesta que no está |

@@ -1,0 +1,40 @@
+/// De quién es una dirección de números. Es `deQuien` de aduana.mjs; la puerta por la que sale el navegador es de
+/// quien lo maneja.
+namespace testarudo.aduana
+
+/// `'casa'`, de un aparato de la red; `'propia'`, de este ordenador; `'nada'`, la que dan los filtros de anuncios
+/// para que no se llegue. Si es de Internet, o no es una dirección, nada.
+pub fn de_quien(ip: str) -> Option<str> {
+    let x = testarudo.js.regla(r"^\[|\]$$|%.*$$", "").cambia_todo(ip, "")
+    match (try std.sys.IpAddr.parse(x)).ok()? {
+        .V4(a) => de_cuatro(a.addr.to_u64()),
+        .V6(a) => de_dieciseis(a.hi, a.lo),
+    }
+}
+
+/// Si empieza como `red`, en los `bits` primeros de 32.
+priv fn en_red(n: u64, red: u64, bits: u64) -> bool { (n >> (32 - bits)) == (red >> (32 - bits)) }
+
+priv fn de_cuatro(n: u64) -> Option<str> {
+    if en_red(n, 0x00000000, 8) { return .Some("nada") }
+    if en_red(n, 0x7f000000, 8) { return .Some("propia") }
+    let casa = en_red(n, 0x0a000000, 8) || en_red(n, 0x64400000, 10) || en_red(n, 0xa9fe0000, 16) || en_red(
+        n,
+        0xac100000,
+        12,
+    ) || en_red(n, 0xc0000000, 24) || en_red(n, 0xc0a80000, 16) || en_red(n, 0xe0000000, 4) || en_red(n, 0xf0000000, 4)
+    if casa { .Some("casa") } else { .None }
+}
+
+priv fn de_dieciseis(hi: u64, lo: u64) -> Option<str> {
+    // Una `::ffff:192.168.1.1` es la 192.168.1.1
+    if hi == 0 && (lo >> 32) == 0xffff { return de_cuatro(lo & 0xffffffff) }
+    // Las que llevan una de las de cuatro números dentro
+    if hi == 0x0064ff9b00000000 && (lo >> 32) == 0 { return de_cuatro(lo & 0xffffffff) }
+    if (hi >> 48) == 0x2002 { return de_cuatro((hi >> 16) & 0xffffffff) }
+    if hi == 0 && lo == 0 { return .Some("nada") }
+    if hi == 0 && lo == 1 { return .Some("propia") }
+    // fc00::/7, fe80::/10, fec0::/10 y ff00::/8
+    let casa = (hi >> 57) == (0xfc00 >> 9) || (hi >> 54) == (0xfe80 >> 6) || (hi >> 54) == (0xfec0 >> 6) || (hi >> 56) == 0xff
+    if casa { .Some("casa") } else { .None }
+}
