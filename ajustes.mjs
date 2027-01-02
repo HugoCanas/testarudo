@@ -33,11 +33,10 @@ export const PASO = process.env.HTTPS_PROXY || process.env.https_proxy; // en al
 const AQUI_MISMO = '<-loopback>,localhost,localhost.,*.localhost,*.localhost.,0.0.0.0,127.0.0.1,127.0.0.0/8,[::1],[::]'; // lo mismo que deCasa, en juzga.mjs. Lo que Playwright pide sin navegador no entiende el /8, y por eso va también el 127.0.0.1
 const NAVEGADORES = [undefined, 'chrome', 'msedge']; // el de Playwright y, si no está, el Chrome o el Edge que ya tenga el ordenador
 const POR_AHI = PASO && { proxy: { server: PASO, bypass: AQUI_MISMO } };
-/** El Chrome y el Edge de siempre ya no abren lo que va por http: ponen su aviso, y a un programa le dicen ERR_BLOCKED_BY_CLIENT. Aquí hay que verlo para poder contarlo, y solo cambia en el navegador aparte. De dos `--disable-features` Chrome hace caso al último: por eso se repiten los de Playwright. */
-function conHttp(o) {
-  let suyos = ['HttpsUpgrades']; try { const P = createRequire(pide.resolve('playwright')); suyos = P(join(dirname(P.resolve('playwright-core/package.json')), 'lib/server/chromium/chromiumSwitches.js')).chromiumSwitches().find((x) => x.startsWith('--disable-features=')).slice(19).split(','); } catch { /* otro Playwright, que los guarda en otro sitio */ }
-  return { ...o, args: [...(o.args ?? []), `--disable-features=${[...suyos, 'HttpsFirstBalancedMode', 'HttpsFirstBalancedModeAutoEnable', 'HttpsFirstModeIncognito'].join()}`] };
-}
+/** El Chrome y el Edge de siempre ya no abren lo que va por http: ponen su aviso, y a un programa le dicen ERR_BLOCKED_BY_CLIENT. Aquí hay que verlo para poder contarlo, y solo cambia en el navegador aparte. De dos `--disable-features` Chrome hace caso al último, y por eso van delante los de Playwright.
+ * shortcut: esa lista es la de Playwright 1.56; al subirlo, mirar la suya (chromiumSwitches) */
+const SIN = '--disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate,RenderDocument,HttpsFirstBalancedMode,HttpsFirstBalancedModeAutoEnable,HttpsFirstModeIncognito';
+const conHttp = (o) => ({ ...o, args: [...(o.args ?? []), SIN] });
 let vale;
 /** Abre un navegador sin ventana. Así se puede usar en un ordenador en el que no se ha bajado nada más. */
 export async function lanza(opciones = {}) {
