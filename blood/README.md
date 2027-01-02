@@ -84,6 +84,7 @@ Algunos archivos los escribe un programa a partir del JavaScript: si cambian las
 | `paradas.mjs` | `paradas/` | Entero | |
 | `paraia.mjs` | `paraia/` | Cómo ve una web una IA | `ofrecidas` y `queOfrece`: se ejecutan dentro de la página |
 | `planos.mjs` | `planos/` | Entero | |
+| `prueba.mjs` | `prueba/` | La prueba de Playwright que se hace con unos pasos | `pasa`, que lanza Playwright |
 | `qr.mjs` | `qr/` | Entero | |
 | `reloj.mjs` | `reloj/` | Qué habría que mandarle a cada sistema | Mandárselo y ver si ya está puesto: aquí no se toca ninguna tarea |
 | `rutinas.mjs` | `rutinas/` | Cuándo toca, qué hay nuevo, lo guardado, y preguntar si la hora parece cambiada | Hacerlas, y que dos programas no las hagan a la vez |

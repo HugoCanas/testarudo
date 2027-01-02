@@ -39,6 +39,7 @@ on:
       - 'paradas.mjs'
       - 'paraia.mjs'
       - 'planos.mjs'
+      - 'prueba.mjs'
       - 'qr.mjs'
       - 'reloj.mjs'
       - 'rutinas.mjs'
