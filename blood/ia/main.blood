@@ -7,21 +7,29 @@ const DIECISEIS_GB: f64 = 17179869184.0
 
 pub fn main() -> u8 {
     let de_casa = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
-    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(de_casa), RedDeCasa } {
-        try {
-            if std.os.args() == ["--ordenes"] { las_ordenes()? } else { cuales_hay()? }
-            0
-        } catch {
-            std.sys.IoError { path, kind } => {
-                std.sys.Stdio.eprintln("No he podido con «$path»: $kind")
-                1
-            },
-            std.io.TooLong { .. } => {
-                std.sys.Stdio.eprintln("Una de las líneas es demasiado larga")
-                1
-            },
+    provide { std.sys.Host, http.DnsLookup, http.ClientFetch(de_casa) } {
+    let e = esperas()
+        provide { RedDeCasa(e, testarudo.dicho.Idioma.tal_cual()), Nadie } {
+            try {
+                if std.os.args().len() > 0 && std.os.args()[0] == "--ordenes" { las_ordenes()? } else { cuales_hay()? }
+                0
+            } catch {
+                std.sys.IoError { path, kind } => {
+                    std.sys.Stdio.eprintln("No he podido con «$path»: $kind")
+                    1
+                },
+                std.io.TooLong { .. } => {
+                    std.sys.Stdio.eprintln("Una de las líneas es demasiado larga")
+                    1
+                },
+            }
         }
     }
+}
+
+/// Para comparar, las pruebas no esperan minutos a una IA parada.
+priv fn esperas() -> Esperas needs { std.sys.Env } {
+    if std.os.args() == ["--ordenes", "--cortas"] { Esperas { primera: 1000, entre: 1000, carga: 5000, reintenta: 50 } } else { Esperas {} }
 }
 
 priv fn cuales_hay() needs { Red, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {

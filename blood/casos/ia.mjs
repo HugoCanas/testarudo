@@ -14,6 +14,9 @@ const conPermiso = (f) => async (x, ...a) => { const { dejaFotos, ...y } = x; if
 const manda = conPermiso(async (x, m, mas) => { let va; await ia.turno(x, m, { ...mas, trae: async (url, cuerpo) => { va = [url, JSON.stringify(cuerpo)]; throw new Error('ya'); } }).catch((e) => { if (e.message !== 'ya') throw e; }); return va; });
 let carpeta; const registro = () => join(carpeta ??= mkdtempSync(join(tmpdir(), 'encarga-')), 'registro.txt');
 /** Un encargo entero, con una IA y unas manos de mentira. Se mira también lo que queda en el registro. Los tiempos no: nunca son iguales. */
+const FUENTE = readFileSync(new URL('../../ia.mjs', import.meta.url), 'utf8'), CORTADA = 'La IA se ha cortado a medias. Comprueba que su programa sigue abierto y vuelve a pedirlo; si se repite, elige un modelo más pequeño.';
+/** `monta` no se exporta: se saca de ia.mjs tal cual. Una línea que no se entiende corta la conversación, como en `charla`. */
+const monta = new Function('CORTADA', `${FUENTE.slice(FUENTE.indexOf('function monta('), FUENTE.indexOf('const CORTADA ='))}return monta;`)(() => CORTADA);
 export const suyas = {
   diceFotos: (de) => [ia.PREGUNTA_FOTO(de), `${ia.SIN_FOTO(de)} ${ia.CAMBIA_FOTO()}`],
   encarga: conPermiso(async (x, texto, turnos, { hechos, resumen, ...mas }, quedan) => {
@@ -34,6 +37,8 @@ async function fotos({ habia }, pasos) {
 }
 const enIngles = enIdioma('en', import.meta.url);
 export const funciones = {
+  monta: (trozos, sse) => { const pasos = [], j = monta((p) => pasos.push({ fase: p.fase, parte: p.parte ?? -1, texto: p.texto }));
+    try { for (const t of trozos) if (j.mete(t, sse)) break; const r = j.saca(sse); return [r.estado, JSON.parse(r.texto), pasos]; } catch { throw new Error(CORTADA); } },
   fotos, diceFotos: (idioma, de) => (idioma === 'en' ? enIngles('diceFotos', de) : suyas.diceFotos(de)),
   encarga: (x, texto, turnos, mas, quedan, idioma) => (idioma === 'en' ? enIngles('encarga', x, texto, turnos, mas, quedan) : suyas.encarga(x, texto, turnos, mas, quedan)),
   flojo: (t) => bien(ia.flojo(t)), leeJSON: (t) => bien(ia.leeJSON(t)), delTexto: (t, n) => bien(ia.delTexto(t, n)), endereza: (a, f) => bien(ia.endereza(a, f)), elige: ia.elige, prepara: ia.prepara, pequena: ia.pequena,
@@ -54,6 +59,23 @@ const ROTOS = ['{a:1}', "{'a': 'b',}", '{"a": True, "b": None, c: False}', '[1,2
 
 export function* casos({ elige, entero, uno, texto, varias }, cuantos) {
   const limpio = (t) => t.toWellFormed();
+  const lineas = (sse) => {
+    const pon = (x) => (sse ? `data: ${JSON.stringify(x)}` : JSON.stringify(x)), cacho = () => elige(['ho', 'la ', '<th', 'ink>', '</think>', '<think>', '<t', 'ñ😀', '', 'x', '\n', ' ']);
+    const llama = () => ({ ...(uno() < 0.5 && { index: entero(0, 2) }), ...(uno() < 0.6 && { id: elige(['a', 'b', '']) }), function: { ...(uno() < 0.5 && { name: elige(['usa', '']) }), ...(uno() < 0.8 && { arguments: elige(['{"a":', '1}', '', 'x']) }) } });
+    const parte = () => ({ ...(uno() < 0.6 && { content: elige([cacho(), null]) }), ...(uno() < 0.2 && { [elige(['reasoning_content', 'reasoning', 'thinking'])]: elige(['mm', '']) }), ...(uno() < 0.2 && { tool_calls: varias(entero(0, 2), sse ? llama : () => ({ function: { name: 'usa', arguments: { a: 1 } } })) }) });
+    return varias(entero(0, 9), () => elige([
+      () => pon(sse ? { choices: [{ delta: parte(), ...(uno() < 0.15 && { finish_reason: elige(['stop', 'length', null]) }) }] } : { model: 'q', message: parte(), done: false }),
+      () => pon(sse ? { choices: [{ delta: parte() }] } : { message: parte() }),
+      () => pon(sse ? { choices: [], prompt_progress: { total: elige([0, 10, 3]), processed: entero(0, 12) } } : { message: { content: '' }, prompt_progress: { total: 4, processed: 1 } }),
+      () => (uno() < 0.4 ? pon(sse ? { choices: [], usage: { prompt_tokens: 3 }, timings: { cache_n: 1 } } : { model: 'q', message: { content: '' }, done: true, done_reason: 'stop', eval_count: 4 }) : sse ? 'data: [DONE]' : ''),
+      () => (uno() < 0.1 ? elige(sse ? ['error: {"code": 503, "message": "Loading"}', 'data: {"error": {"code": "mal"}}', 'data: {mal'] : ['{"error": "no"}', '{mal']) : sse ? elige([': vivo', 'event: x', '']) : ''),
+    ])());
+  };
+  for (let i = 0; i < cuantos; i++) {
+    const sse = uno() < 0.6, todo = lineas(sse).map((l) => `${l}${elige(['\n', '\n', '\r\n', '\n\n'])}`).join('') + (uno() < 0.1 ? '{"a"' : '');
+    const cortes = [0, ...varias(entero(0, 4), () => entero(0, todo.length)).sort((a, b) => a - b), todo.length];
+    yield ['monta', cortes.slice(1).map((c, k) => todo.slice(cortes[k], c).toWellFormed()), sse];
+  }
   for (const i of ['es', 'en']) for (const de of ['api.uno.es', '192.168.1.5:11434', '']) yield ['diceFotos', i, de];
   const SITIOS = ['http://localhost:11434/v1', 'http://127.0.0.1:1234/v1/', 'http://[::1]:80/', 'https://api.uno.es/v1', 'https://api.uno.es/v1/', 'https://API.uno.es:443/v1//', 'https://api.uno.es/v1?clave=x#y', 'https://api.uno.es', 'https://api.uno.es/v2', 'http://api.uno.es/v1', 'https://api.uno.es:8443/v1', 'http://192.168.1.5:11434', 'https://ñandú.es/año', 'https://uno:dos@api.uno.es/v1', 'no es', '', 'http://mia.localhost:1234/v1', 'http://mia.LOCALHOST./v1'].flatMap((url) => [{ url }, { url, nube: 'ollama.com' }, { url, modelo: 'gpt-oss:120b-cloud' }, { url, modelo: 'cloudy' }]);
   const HABIA = [undefined, undefined, '{', 'null', '{}', '{"https://api.uno.es/v1":"si"}', '{"https://api.uno.es/v1":"no","otra":"si"}', '{"https://api.uno.es/v1":"quizá"}', '{"por ollama.com":"si","http://127.0.0.1:1234/v1":"no"}', '{"https://api.uno.es/v1":true,"https://api.uno.es":"si"}'];

@@ -22,6 +22,21 @@ layer RedDePrueba(quedan: Vec<std.json.Value>): testarudo.ia.Red {
 priv fn de_ia(f: str, a: std.json.Value) -> Option<std.json.Value>
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random } fails { testarudo.js.Fallo, testarudo.js.MalPedido } {
     match f {
+        "ia.monta" => {
+            let j = testarudo.ia.Junta.new()
+            let sse = testarudo.datos.es_cierto(dato_en(a, 1))
+            for t in testarudo.datos.textos_de(dato_en(a, 0)) { if j.mete(t, sse)? { break } }
+            let r = j.saca(sse)?
+            let pasos: Vec<std.json.Value> = []
+            for p in j.pasos {
+                let o = std.json.object()
+                testarudo.js.pon(mut o, "fase", testarudo.js.de_texto(p.fase))
+                testarudo.js.pon(mut o, "parte", testarudo.js.de_decimal(p.parte))
+                testarudo.js.pon(mut o, "texto", testarudo.js.de_texto(p.texto))
+                pasos.push(o.finish())
+            }
+            .Some(testarudo.js.de_lista([testarudo.js.de_decimal(r.estado.to_f64()), testarudo.datos.lee_json(r.texto) ?? .Null, testarudo.js.de_lista(move pasos)]))
+        },
         "ia.fotos" => .Some(las_fotos(a)?),
         "ia.diceFotos" => {
             let h = testarudo.idioma.habla(testarudo.js.texto_en(a, 0)?)

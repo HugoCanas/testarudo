@@ -323,7 +323,7 @@ priv fn contesta(i: Idioma, mia: str, args: Vec<str>) -> u8
     if con_ia && !en_json && r.claro {
         // Solo aquí se abre la red, y solo con este ordenador
         let de_casa = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
-        let d = provide { http.DnsLookup, http.ClientFetch(de_casa), testarudo.ia.RedDeCasa } { lo_dice_la_ia(pregunta, las_citas(r.aciertos)) }
+        let d = provide { http.DnsLookup, http.ClientFetch(de_casa), testarudo.ia.RedDeCasa(testarudo.ia.Esperas {}, testarudo.dicho.Idioma.tal_cual()), testarudo.ia.Nadie } { lo_dice_la_ia(pregunta, las_citas(r.aciertos)) }
         std.sys.Stdio.write_out(lo_dicho(i, d))?
     }
     if r.claro { 0 } else { 1 }

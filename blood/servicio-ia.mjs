@@ -4,6 +4,7 @@
 //   node servicio-ia.mjs
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
+import { setTimeout as duerme } from 'node:timers/promises';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { azar } from './azar.mjs';
@@ -31,15 +32,19 @@ async function mentira(rutas) {
   const s = createServer(async (q, r) => {
     let t = ''; q.setEncoding('utf8'); for await (const x of q) t += x;
     vistas.push([q.method, q.url, q.headers['content-type'], q.headers.authorization, t]); veces[q.url] = (veces[q.url] ?? 0) + 1;
-    const c = await (rutas[q.url]?.(t && JSON.parse(t), veces[q.url], q.headers.authorization) ?? { estado: 404, texto: 'not found' }); r.writeHead(c.estado, { 'content-type': 'application/json' }); r.end(c.texto);
+    const c = await (rutas[q.url]?.(t && JSON.parse(t), veces[q.url], q.headers.authorization) ?? { estado: 404, texto: 'not found' }); r.writeHead(c.estado, { 'content-type': c.tipo ?? 'application/json' });
+    if (!c.trozos) return r.end(c.texto);
+    for (const x of c.trozos) { r.write(x); await duerme(5); }
+    if (c.calla) return duerme(c.calla).then(() => r.end());
+    r.end();
   });
   await new Promise((ok) => { s.listen(0, '127.0.0.1', ok); });
   const { port } = s.address(); return { vistas, puerto: port, url: `http://127.0.0.1:${port}/v1`, quita: () => { vistas.length = 0; for (const k in veces) delete veces[k]; }, cierra: () => new Promise((ok) => { s.close(ok); s.closeAllConnections(); }) };
 }
 
 /** Un ia-blood abierto, al que se le van dando órdenes. */
-function abreBlood(env = {}) {
-  const p = spawn(fileURLToPath(new URL('salida/ia-blood', import.meta.url)), ['--ordenes'], { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'inherit'] }), esperan = [];
+function abreBlood(env = {}, ...mas) {
+  const p = spawn(fileURLToPath(new URL('salida/ia-blood', import.meta.url)), ['--ordenes', ...mas], { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'inherit'] }), esperan = [];
   createInterface({ input: p.stdout }).on('line', (l) => esperan.shift()(JSON.parse(l))); p.on('exit', (n) => { for (const x of esperan.splice(0)) x({ fallo: `ia-blood ha acabado con ${n}` }); });
   return { da: (o) => new Promise((ok) => { esperan.push(ok); p.stdin.write(`${JSON.stringify(o)}\n`); }), cierra: () => p.stdin.end() };
 }
@@ -74,6 +79,22 @@ try {
     const pon = (g) => (...a) => { quedan = [...contesta]; return g(...a); };
     await compara(`turno ${JSON.stringify(contesta).slice(0, 200)}`, [t], pon(() => ia.turno({ ...ya }, mensajes, resto)), { haz: 'turno', ia: ya, mensajes, ...resto }, { da: pon((o) => b.da(o)) });
   }
+  // Y lo que llega según se escribe: entero, cortado, con queja, cargando el modelo o parado a media respuesta
+  const sse = (...l) => ({ estado: 200, tipo: 'text/event-stream', trozos: l.map((x) => (typeof x === 'string' ? x : `data: ${JSON.stringify(x)}\n\n`)) }), di = (content, mas) => ({ choices: [{ delta: { content }, ...mas }] });
+  const lineas = (...l) => ({ estado: 200, tipo: 'application/x-ndjson', trozos: l.map((x) => `${JSON.stringify(x)}\n`) }), dice = (content, mas) => ({ message: { role: 'assistant', content }, done: false, ...mas });
+  const entero = sse(di('<think>a ver'), di('</think>Ho'), di('la ñ 😀'), { choices: [], usage: { prompt_tokens: 7, completion_tokens: 3 }, timings: { prompt_ms: 2, predicted_ms: 4 } }, di('', { finish_reason: 'stop' }), 'data: [DONE]\n\n');
+  const pide = sse({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'usa', arguments: '{"a":' } }] } }] }, { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '1}' } }] }, finish_reason: 'tool_calls' }] }, 'data: [DONE]\n\n');
+  const partido = { ...entero, trozos: entero.trozos.join('').match(/[\s\S]{1,7}/gu) };
+  const LLEGAN = { entero: [entero], partido: [partido], pide: [pide], aMedias: [sse(di('Ho'))], conError: [sse(di('Ho'), 'error: {"code": 500, "message": "se ha roto"}\n\n')], quejaDeStream: [{ estado: 400, texto: '{"error":"stream is not supported"}' }, { estado: 200, texto: '{"choices":[{"message":{"content":"vale"}}]}' }], cargando: [{ estado: 503, texto: '{"error":"Loading model"}' }, entero], parado: [{ ...sse(di('Ho')), calla: 2500 }] };
+  const OLLAMA = { entero: [lineas(dice('Ho'), dice('la'), dice('', { done: true, done_reason: 'stop', prompt_eval_count: 5, eval_count: 2, prompt_eval_duration: 3e6, eval_duration: 4e6 }))], aMedias: [lineas(dice('Ho'))] };
+  const t2 = await mentira({ '/v1/chat/completions': () => quedan.shift() ?? { estado: 418, texto: 'se acabó' }, '/api/chat': () => quedan.shift() ?? { estado: 418, texto: 'se acabó' } }); t2.enOrden = true;
+  const deprisa = abreBlood({}, '--cortas'), esperas = { primera: 1000, entre: 1000, carga: 5000, reintenta: 50 }, mensajes = [{ role: 'user', content: 'hola' }];
+  for (const [ollama, casosDe] of [[false, LLEGAN], [true, OLLAMA]]) for (const [nombre, contesta] of Object.entries(casosDe)) {
+    const ya = { url: t2.url, nombre: 'X', modelo: 'q', casa: true, ollama, memoria: 8192 };
+    const pon = (g) => (...a) => { quedan = [...contesta]; return g(...a); };
+    await compara(`${ollama ? 'ollama ' : ''}${nombre}`, [t2], pon(() => ia.turno({ ...ya, esperas }, mensajes, {})), { haz: 'turno', ia: ya, mensajes }, { da: pon((o) => deprisa.da(o)) });
+  }
+  deprisa.cierra(); await t2.cierra();
   await t.cierra();
 } finally { b.cierra(); conLlave.cierra(); for (const s of Object.values(casas)) await s.cierra(); }
 for (const x of mal.slice(0, 8)) console.log(`  ${x}`);

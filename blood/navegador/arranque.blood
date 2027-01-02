@@ -18,6 +18,11 @@ pub struct Opciones {
     pub tope_ms: u64 = 30_000,
     /// Hablar por la puerta de red y no por la tubería. En Windows es así siempre; en los demás, para probarlo.
     pub con_puerto: bool = false,
+    /// Para leer webs de cualquiera (lo usa `halla`): nada de este ordenador ni de la red de casa, ni por una
+    /// redirección ni por un nombre de fuera que lleve allí. Ver guarda.blood.
+    pub de_fuera: bool = false,
+    /// Con `de_fuera`, en qué lengua se piden las páginas: la española o, con esto, la inglesa.
+    pub ingles: bool = false,
 }
 
 /// El `sh` de en medio. `$0` es la carpeta y lo demás, el navegador con lo suyo: van como argumentos, así que nada de
@@ -85,7 +90,11 @@ priv fn sus_opciones(o: Opciones, carpeta: str) -> Vec<str> needs { std.sys.Env 
     if !o.visible { r.push("--headless=new") }
     // Su caja de seguridad no se quita salvo que se pida: como root o en un contenedor no arranca con ella
     if std.sys.Env.var_non_empty("TESTARUDO_SIN_CAJA") is .Some(_) { r.push("--no-sandbox") }
-    if std.sys.Env.var_non_empty("HTTPS_PROXY") is .Some(p) { r.push("--proxy-server=$p") }
+    if o.de_fuera {
+        for x in ordenes_de_fuera(o) { r.push(x.clone()) }
+    } else if std.sys.Env.var_non_empty("HTTPS_PROXY") is .Some(p) {
+        r.push("--proxy-server=$p")
+    }
     r.push("about:blank")
     r
 }

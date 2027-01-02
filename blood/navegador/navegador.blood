@@ -7,7 +7,7 @@
 namespace testarudo.navegador
 
 /// Todo lo de fuera que hace falta para llevarlo.
-pub bundle Mundo = { std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random }
+pub bundle Mundo = { std.os.Libc, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random }
 
 pub service Navegador {
     /// Abre una pestaña nueva, y el navegador si no lo estaba. Devuelve su número.
@@ -100,11 +100,13 @@ struct Estado {
     cola: Vec<str> = [],
     pestanas: Vec<Pestana> = [],
     van: u64 = 0,
+    /// Con `de_fuera`: lo que ya se ha mirado de cada nombre.
+    mirados: Mirados,
 }
 
 priv fn estado_nuevo(o: Opciones) -> Estado {
     let opciones = Opciones { con_puerto: o.con_puerto || std.os.target() is .Windows, ..o }
-    Estado { opciones, hijo: Vec.new_linear<std.sys.IoChild>(), puerta: Vec.new_linear<std.os.Fd>(), resto: std.bytes.Bytes.new() }
+    Estado { opciones, hijo: Vec.new_linear<std.sys.IoChild>(), puerta: Vec.new_linear<std.os.Fd>(), resto: std.bytes.Bytes.new(), mirados: Mirados.new() }
 }
 
 priv fn caja_nueva(o: Opciones) -> std.sync.Shared<std.sync.Mutex<Estado>> { std.sync.Shared.new_mutex<Estado>(estado_nuevo(o)) }
@@ -289,7 +291,11 @@ priv fn atiende(mut e: Estado, m: std.json.Value)
     match metodo {
         "Fetch.requestPaused" => {
             let id = testarudo.datos.texto_de(datos, "requestId") ?? ""
-            let _ = manda(mut e, sesion, "Fetch.failRequest", objeto([("requestId", texto(id)), ("errorReason", texto("BlockedByClient"))]))?
+            if e.opciones.de_fuera && puede_pedir(mut e.mirados, datos) {
+                let _ = manda(mut e, sesion, "Fetch.continueRequest", objeto([("requestId", texto(id))]))?
+            } else {
+                let _ = manda(mut e, sesion, "Fetch.failRequest", objeto([("requestId", texto(id)), ("errorReason", texto("BlockedByClient"))]))?
+            }
         },
         // Se contesta que no, salvo al salir de la página: ahí «no» sería no dejar irse
         "Page.javascriptDialogOpening" => {
@@ -406,6 +412,11 @@ priv fn abre_pestana(mut e: Estado) -> u64
     let _ = pide(mut e, sesion, "Inspector.enable", objeto([]))?
     // Ni imágenes, ni vídeo, ni letras: se paran antes de pedirlas y se contestan como bloqueadas
     let cortes = [objeto([("resourceType", texto(t))]) for t in ["Image", "Media", "Font"]]
+    // De fuera se mira todo lo que se pide, y se le quita a la página lo que no pasa por ahí
+    if e.opciones.de_fuera {
+        cortes = [objeto([("urlPattern", texto("*"))])]
+        let _ = pide(mut e, sesion, "Page.addScriptToEvaluateOnNewDocument", objeto([("source", texto(SIN_ATAJOS))]))?
+    }
     let _ = pide(mut e, sesion, "Fetch.enable", objeto([("patterns", testarudo.js.de_lista(move cortes))]))?
     e.van
 }

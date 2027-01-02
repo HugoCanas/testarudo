@@ -1,0 +1,478 @@
+/// La mitad de halla.mjs que busca y lee: Wikipedia y DuckDuckGo, como mucho cinco páginas a la vez, y lo que se tenga
+/// al acabarse el tiempo. Todo lo pide el navegador, también Wikipedia, porque Blood no cifra por su cuenta.
+///
+/// El navegador se abre con `de_fuera` (ver ../navegador/guarda.blood): sin imágenes ni descargas, y nada de este
+/// ordenador ni de la red de casa. A lo que no deja entrar a los programas no se insiste.
+namespace testarudo.halla
+
+/// Dónde se busca, cuánto se espera y en qué idioma.
+pub struct Busqueda {
+    pub wikipedia: str,
+    pub buscador: str,
+    pub hoy: str,
+    pub idioma: str,
+    pub tope_ms: u64 = 25000,
+}
+
+/// Lo normal: la Wikipedia del idioma y DuckDuckGo.
+pub fn Busqueda.new(idioma: str, hoy: str) -> Busqueda {
+    Busqueda {
+        wikipedia: "https://$idioma.wikipedia.org/w/api.php",
+        buscador: "https://duckduckgo.com/",
+        hoy: hoy.clone(),
+        idioma: idioma.clone(),
+    }
+}
+
+pub struct Cita { pub n: u64, pub texto: str, pub titulo: str, pub url: str, pub sitio: str }
+pub struct Fuente { pub n: u64, pub titulo: str, pub url: str, pub sitio: str }
+
+/// Lo que se ha hallado: trozos que contestan, precios, de dónde sale cada cosa, lo que no se ha podido y la dirección
+/// de la búsqueda, para que la persona la abra si no se ha encontrado bastante.
+pub struct Hallado {
+    pub citas: Vec<Cita>,
+    pub precios: Vec<Precio>,
+    pub fuentes: Vec<Fuente>,
+    pub fallos: Vec<str>,
+    pub buscar: str,
+}
+
+/// Una página leída. `mas` son los puntos de regalo del artículo de esta temporada.
+priv struct Leida { texto: str, titulo: str, url: str, sitio: str, mas: f64 }
+
+/// Lo que va pasando mientras se busca.
+priv struct Marcha {
+    reglas: Reglas,
+    casa: testarudo.enganos.Casa,
+    habla: testarudo.idioma.Habla,
+    /// El momento en el que hay que acabar, en milésimas.
+    hasta: u64,
+    leidas: Vec<Leida>,
+    fallos: Vec<str>,
+    /// Si se ha dejado algo a medias por falta de tiempo.
+    cortado: bool,
+}
+
+fn ahora_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
+
+/// Lo que queda, como mucho `tope` y nunca cero (que para el navegador sería no esperar).
+priv fn queda(hasta: u64, tope: u64) -> u64 needs { std.sys.Clock } {
+    let a = ahora_ms()
+    std.num.max(std.num.min(tope, if hasta > a { hasta - a } else { 0 }), 10)
+}
+
+priv fn fallo(m: str) -> testarudo.js.Fallo { testarudo.js.Fallo { mensaje: m.clone() } }
+
+priv fn primera_linea(t: str) -> str { t.split("\n")[0].clone() }
+
+/// `new URL(u).hostname.replace(/^www\./, '')`
+fn sitio_de(u: str) -> str {
+    let .Ok(x) = try testarudo.dicho.direccion(u) else { return "" }
+    if x.host.starts_with("www.") { x.host[4..].clone() } else { x.host.clone() }
+}
+
+/// Lo mismo que `URLSearchParams` (con `mas`, el hueco es un +) y `encodeURIComponent`.
+priv fn cifrado(t: str, mas: bool) -> str {
+    let r = ""
+    let sin = if mas { "*-._" } else { "-_.!~*'()" }
+    let b: [u8] = t.clone()
+    for i in 0..b.len() {
+        let c = b[i]
+        let uno = if c < 0x80 { std.text.from_utf8([c]) ?? "" } else { "" }
+        if testarudo.js.es_letra(c.to_u32()) && c < 0x80 || testarudo.js.es_cifra(c.to_u32()) || (!uno.is_empty() && sin.contains(uno)) {
+            r.push(uno)
+        } else if mas && c == ' ' {
+            r.push("+")
+        } else {
+            r.push("%${std.text.ascii_upper_str(std.enc.hex_str([c]))}")
+        }
+    }
+    r
+}
+
+// ───── Lo que se ejecuta en la página ─────
+
+priv fn evalua_texto(p: u64, codigo: str) -> str needs { testarudo.navegador.Navegador } fails { testarudo.js.Fallo } {
+    if testarudo.navegador.Navegador.evalua(p, codigo)? is .Str(s) { s.clone() } else { "" }
+}
+
+/// El código de respuesta de la página en la que se está.
+priv fn estado_de(p: u64) -> u64 needs { testarudo.navegador.Navegador } fails { testarudo.js.Fallo } {
+    let v = testarudo.navegador.Navegador.evalua(p, "performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0")?
+    (v.as_i64() ?? 0).to_u64()
+}
+
+/// Lo que se ve, para saber si pide comprobar que hay una persona: el principio y si hay algún recuadro de esos a la vista.
+priv fn pide_persona(m: Marcha, p: u64) -> bool needs { testarudo.navegador.Navegador } fails { testarudo.js.Fallo } {
+    let visto = testarudo.js.corta(evalua_texto(p, r"`$${document.title}\n$${document.body?.innerText ?? ''}`.slice(0, 1500)")?, 0, 1500)
+    if testarudo.js.largo(visto) >= 900 { return false }
+    if testarudo.js.regla(ROBOT, ROBOT_BANDERAS).prueba(visto) { return true }
+    let a_la_vista = "[...document.querySelectorAll(${std.json.encode<str>(PIDE_PERSONA)})].some((e) => { const c = e.getBoundingClientRect(); return c.width > 0 && c.height > 0 && getComputedStyle(e).visibility !== 'hidden'; })"
+    testarudo.navegador.Navegador.evalua(p, a_la_vista)? is .Bool { value: true }
+}
+
+// ───── Wikipedia ─────
+
+/// Lo que contesta una petición a Wikipedia, hecha desde una página suya.
+priv struct Contestado { estado: u64, texto: str, espera: str }
+
+priv fn pide_a(m: Marcha, p: u64, url: str) -> Contestado
+    needs { testarudo.navegador.Navegador, std.sys.Clock } fails { testarudo.js.Fallo } {
+    let codigo = "fetch(${std.json.encode<str>(url)}, { signal: AbortSignal.timeout(${queda(m.hasta, 7000)}) }).then(async (r) => [r.status, await r.text(), r.headers.get('retry-after') ?? '']).catch((e) => [0, e.name === 'TimeoutError' ? 'Timeout' : e.message, ''])"
+    let l = testarudo.datos.en_lista(testarudo.navegador.Navegador.evalua(p, codigo)?)
+    if l.len() != 3 { fail fallo("fetch failed") }
+    Contestado {
+        estado: (l[0].as_i64() ?? 0).to_u64(),
+        texto: l[1].as_str() ?? "",
+        espera: l[2].as_str() ?? "",
+    }
+}
+
+/// Una petición a Wikipedia. Si dice que se espere y cabe en el tiempo, se espera una vez; si no, se deja. Nada, si no
+/// existe.
+priv fn pide(m: Marcha, p: u64, url: str) -> Option<str>
+    needs { testarudo.navegador.Navegador, std.sys.Clock } fails { testarudo.js.Fallo } {
+    for vez in 0..2 {
+        let r = pide_a(m, p, url)?
+        if r.estado == 0 { fail fallo(if r.texto == "Timeout" { m.habla.dice("tarda demasiado en contestar") } else { "fetch failed" }) }
+        let bien = r.estado >= 200 && r.estado < 300
+        if bien && !r.texto.is_empty() { return .Some(r.texto.clone()) }
+        if r.estado == 404 { return .None }
+        let segundos = testarudo.dicho.numero_de(r.espera)
+        let espera = ((if segundos > 0.0 { segundos } else { 1.5 }) * 1000.0).to_u64()
+        if r.estado != 429 && !bien { fail fallo(m.habla.di("contesta con un error {0}", ["${r.estado}"])) }
+        if vez > 0 || ahora_ms() + espera + 3000 > m.hasta { break }
+        std.sys.Clock.sleep(std.time.millis(espera.to_i64()))
+    }
+    fail fallo(m.habla.dice("ahora mismo no deja pedirle más"))
+}
+
+/// El artículo, sin la cabecera ni el pie.
+priv fn lo_de_dentro(html: str) -> str {
+    let desde: u64 = 0
+    if testarudo.js.regla(r#"<[^<>]*id="mw-content-text""#, "u").busca(html) is .Some(h) { desde = h.desde }
+    html[desde..].clone().split("class=\"printfooter\"")[0].clone()
+}
+
+/// `que.replace(/(?<![\p{L}\d])\p{L}/gu, (c) => c.toUpperCase())`
+priv fn con_mayusculas(t: str) -> str {
+    let r = ""
+    let antes = false
+    for c: u32 in t.chars() {
+        let uno = ""
+        testarudo.js.pon_letra(mut uno, c)
+        r.push(if !antes && testarudo.js.es_letra(c) { testarudo.js.mayusculas(uno) } else { uno })
+        antes = testarudo.js.es_letra(c) || testarudo.js.es_cifra(c)
+    }
+    r
+}
+
+priv fn de_wikipedia(mut m: Marcha, b: Busqueda, que: str)
+    needs { testarudo.navegador.Navegador, std.sys.Clock } fails { testarudo.js.Fallo } {
+    let .Ok(donde) = try testarudo.dicho.direccion(b.wikipedia) else { fail fallo("Invalid URL") }
+    let origen: str = "${donde.protocolo}//${donde.sitio()}"
+    let p = testarudo.navegador.Navegador.abre()?
+    // Desde una página suya, lo que se le pida llega tal cual: el código, las letras y cuánto hay que esperar
+    let _ = testarudo.navegador.Navegador.ve_a(p, "$origen/robots.txt", queda(m.hasta, 8000))?
+    let listas: Vec<Vec<str>> = []
+    let no = ""
+    let q = variantes(m.reglas, que, b.hoy, b.idioma)
+    // De una en una, como pide Wikipedia, y si ya hay con qué seguir, se sigue
+    for busco in q {
+        let url = "${b.wikipedia}?format=json&formatversion=2&action=query&list=search&srsearch=${cifrado(busco, true)}&srlimit=8"
+        match try pide(m, p, url) {
+            .Ok(t) => {
+                let texto: str = t ?? "{}"
+                let .Some(j) = testarudo.datos.lee_json(texto) else {
+                    no = "SyntaxError"
+                    break
+                }
+                let hay = testarudo.datos.lista_de(testarudo.datos.copia_de(j, "query"), "search")
+                listas.push([testarudo.datos.texto_de(x, "title") ?? "" for x in hay])
+            },
+            .Err(x) => {
+                no = x.mensaje.clone()
+                break
+            },
+        }
+    }
+    // Si su buscador no deja, el artículo que se llame igual sí se puede leer
+    let titulos: Vec<str> = []
+    if listas.is_empty() {
+        let ultima: str = q[q.len() - 1].clone()
+        titulos.push(con_mayusculas(ultima))
+        if !titulos.contains(ultima) { titulos.push(ultima) }
+    } else {
+        titulos = mejores_titulos(m.reglas, listas, que, b.hoy)
+    }
+    let leidos: u64 = 0
+    let t = temporada(b.hoy)
+    for i in 0..std.num.min(titulos.len(), 3) {
+        let titulo: str = titulos[i].clone()
+        let .Ok(u) = try testarudo.dicho.direccion("$origen/wiki/${cifrado(titulo.replace(" ", "_"), false)}") else { continue }
+        let html: Option<str> = match try pide(m, p, u.toda) {
+            .Ok(h) => h,
+            .Err(x) => {
+                if no.is_empty() { no = x.mensaje.clone() }
+                break
+            },
+        }
+        let .Some(h) = html else { continue }
+        leidos += 1
+        let texto = testarudo.js.corta("## $titulo\n${de_html(lo_de_dentro(h))?}", 0, 300000)
+        let mas = if titulo.replace("–", "-").contains(t) { 3.0 } else { 0.0 }
+        m.leidas.push(Leida { texto, titulo: titulo.clone(), url: u.toda.clone(), sitio: sitio_de(u.toda), mas })
+    }
+    let _ = try testarudo.navegador.Navegador.cierra_pestana(p)
+    if !no.is_empty() && leidos == 0 { fail fallo(no) }
+}
+
+// ───── Las páginas ─────
+
+/// Una página que se está abriendo.
+priv struct Va {
+    pestana: u64,
+    url: str,
+    titulo: str,
+    /// Cuándo se ha pedido y, si ha llegado, cuándo.
+    desde: u64,
+    llego: u64 = 0,
+    hecha: bool = false,
+}
+
+/// Lo que dice el navegador de por qué no se ha podido, dicho para la persona.
+priv fn motivo(m: Marcha, dice: str) -> str {
+    if dice.contains("ERR_BLOCKED_BY_CLIENT") || dice.contains("ERR_NAME_NOT_RESOLVED") && dice.contains("localhost") {
+        return m.habla.dice("lleva a una dirección que no abro")
+    }
+    if dice.contains("ERR_TIMED_OUT") || dice.contains("no contesta a tiempo") { return m.habla.dice("tarda demasiado en contestar") }
+    primera_linea(dice)
+}
+
+priv fn pide_la(url: str, titulo: str) -> Va
+    needs { testarudo.navegador.Navegador, std.sys.Clock } fails { testarudo.js.Fallo } {
+    let p = testarudo.navegador.Navegador.abre()?
+    let _ = testarudo.navegador.Navegador.ve_a(p, url, 0)?
+    Va { pestana: p, url: url.clone(), titulo: titulo.clone(), desde: ahora_ms() }
+}
+
+/// Lo que saque `saca` de una página que ya ha llegado, si deja entrar.
+priv fn lee_la(m: Marcha, v: Va, saca: str) -> std.json.Value
+    needs { testarudo.navegador.Navegador } fails { testarudo.js.Fallo } {
+    let donde = testarudo.navegador.Navegador.url(v.pestana)?
+    if vedada(m.casa, donde) { fail fallo(m.habla.dice("lleva a una dirección que no abro")) }
+    let estado = estado_de(v.pestana)?
+    if estado == 401 || estado == 403 || estado == 418 || estado == 429 || donde.contains("static-pages") || donde.contains("home-error") {
+        fail fallo(m.habla.dice("no deja entrar a los programas, y eso no me lo salto"))
+    }
+    if estado >= 400 { fail fallo(m.habla.di("contesta con un error {0}", ["$estado"])) }
+    if pide_persona(m, v.pestana)? { fail fallo(m.habla.dice("pide comprobar que eres una persona, y eso no me lo salto")) }
+    testarudo.navegador.Navegador.evalua(v.pestana, saca)?
+}
+
+/// Si la página ya está para leerla: ha aparecido `antes` o, sin él, ha cargado del todo.
+priv fn esta_lista(v: Va, antes: str) -> bool
+    needs { testarudo.navegador.Navegador, std.sys.Clock } fails { testarudo.js.Fallo } {
+    let tope: u64 = if antes.is_empty() { 1500 } else { 5000 }
+    if ahora_ms() - v.llego >= tope { return true }
+    let codigo: str = if antes.is_empty() { "document.readyState === 'complete'" } else { "!!document.querySelector(${std.json.encode<str>(antes)})" }
+    testarudo.navegador.Navegador.evalua(v.pestana, codigo)? is .Bool { value: true }
+}
+
+/// Espera a que alguna de las que faltan esté para leer, y dice cuál y lo que ha dado (o por qué no). Nada si ya no
+/// falta ninguna o se ha acabado el tiempo.
+priv fn la_siguiente(mut m: Marcha, mut van: Vec<Va>, antes: str, saca: str) -> Option<(u64, Result<std.json.Value, testarudo.js.Fallo>)>
+    needs { testarudo.navegador.Navegador, std.sys.Clock } {
+    loop {
+        let faltan = false
+        for i in 0..van.len() {
+            if van[i].hecha { continue }
+            faltan = true
+            let visto: Result<Option<std.json.Value>, testarudo.js.Fallo> = try {
+                if van[i].llego == 0 {
+                    if testarudo.navegador.Navegador.espera(van[i].pestana, 10)? {
+                        van[i].llego = ahora_ms()
+                    } else if ahora_ms() >= van[i].desde + 8000 {
+                        fail fallo(m.habla.dice("tarda demasiado en contestar"))
+                    }
+                    .None
+                } else if esta_lista(van[i], antes)? {
+                    .Some(lee_la(m, van[i], saca)?)
+                } else {
+                    .None
+                }
+            }
+            match visto {
+                .Ok(.None) => {},
+                .Ok(.Some(v)) => {
+                    van[i].hecha = true
+                    return .Some((i, .Ok(v.clone())))
+                },
+                .Err(x) => {
+                    van[i].hecha = true
+                    return .Some((i, .Err(fallo(motivo(m, x.mensaje)))))
+                },
+            }
+        }
+        if !faltan { return .None }
+        if ahora_ms() >= m.hasta {
+            m.cortado = true
+            return .None
+        }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}
+
+/// Las páginas de los resultados que merece la pena leer: cinco como mucho, de sitios distintos, y para un precio, las
+/// que comparan primero.
+priv fn las_cinco(m: Marcha, hay: Vec<std.json.Value>, precio: bool) -> Vec<(str, str)> {
+    let no_leer = testarudo.js.regla(NO_LEER, NO_LEER_BANDERAS)
+    let comparan = testarudo.js.regla(COMPARAN, COMPARAN_BANDERAS)
+    let vistos: Vec<str> = []
+    let primero: Vec<(str, str)> = []
+    let despues: Vec<(str, str)> = []
+    for x in hay {
+        let url = testarudo.datos.texto_de(x, "url") ?? ""
+        if vedada(m.casa, url) { continue }
+        let s = sitio_de(url)
+        if no_leer.prueba(s) || vistos.contains(s) { continue }
+        vistos.push(s.clone())
+        let titulo = testarudo.datos.texto_de(x, "titulo") ?? ""
+        if precio && comparan.prueba(s) { primero.push((url, titulo)) } else { despues.push((url, titulo)) }
+    }
+    for x in despues { primero.push((x.0.clone(), x.1.clone())) }
+    primero.truncate(5)
+    primero
+}
+
+/// Los resultados del buscador ya pedido, las cinco páginas a la vez y, mientras cargan, Wikipedia.
+priv fn de_la_web(mut m: Marcha, b: Busqueda, que: str, precio: bool, move buscador: Va, avisa: str -> () from {})
+    needs { testarudo.navegador.Navegador, std.sys.Clock } fails { testarudo.js.Fallo } {
+    let uno: Vec<Va> = [buscador]
+    let hay: Vec<std.json.Value> = match la_siguiente(mut m, mut uno, "article[data-testid=result]", "($RESULTADOS)()") {
+        .Some((_, .Ok(v))) => testarudo.datos.en_lista(v),
+        .Some((_, .Err(x))) => {
+            m.fallos.push(m.habla.di("El buscador no me deja: {0}", [x.mensaje.clone()]))
+            []
+        },
+        .None => [],
+    }
+    let _ = try testarudo.navegador.Navegador.cierra_pestana(uno[0].pestana)
+    let cinco = las_cinco(m, hay, precio)
+    if cinco.is_empty() && !hay.is_empty() { m.fallos.push(m.habla.dice("El buscador no ha dado ninguna página.")) }
+    let van: Vec<Va> = []
+    if !cinco.is_empty() {
+        let sitios = std.text.join([sitio_de(x.0) for x in cinco], ", ")
+        avisa(if cinco.len() > 1 { m.habla.di("Leo {0} páginas: {1}…", ["${cinco.len()}", sitios]) } else { m.habla.di("Leo una página: {0}…", [sitios]) })
+        for x in cinco { van.push(pide_la(x.0, x.1)?) }
+    }
+    // Los precios no están en una enciclopedia
+    if !precio {
+        match try de_wikipedia(mut m, b, que) {
+            .Ok(_) => {},
+            .Err(x) => m.fallos.push(m.habla.di("No he podido buscar en {0}: {1}", ["Wikipedia", primera_linea(x.mensaje)])),
+        }
+    }
+    while la_siguiente(mut m, mut van, "", "($LEE)(200000)") is .Some((i, r)) {
+        let url: str = van[i].url.clone()
+        let sitio = sitio_de(url)
+        match r {
+            .Ok(v) => {
+                let titulo: str = if van[i].titulo.is_empty() { sitio.clone() } else { van[i].titulo.clone() }
+                m.leidas.push(Leida { texto: v.as_str() ?? "", titulo, url, sitio, mas: 0.0 })
+            },
+            .Err(x) => m.fallos.push(m.habla.di("No he podido leer {0}: {1}", [sitio, x.mensaje.clone()])),
+        }
+    }
+}
+
+/// La dirección de la búsqueda.
+priv fn la_busqueda(r: Reglas, b: Busqueda, que: str, precio: bool) -> str {
+    let es = b.idioma == "es"
+    let palabras_de = consulta(r, que)
+    if palabras_de.is_empty() { palabras_de = que.clone() }
+    if r.de_ahora.prueba(que) { palabras_de = "$palabras_de ${testarudo.js.corta(b.hoy, 0, 4)}" }
+    if precio { palabras_de = "$palabras_de ${if es { "precio comparador" } else { "price comparison" }}" }
+    "${b.buscador}?q=${cifrado(palabras_de, true)}&kl=${if es { "es-es" } else { "uk-en" }}"
+}
+
+/// La fuente de esa página: si no estaba, se numera ahora.
+priv fn numero_de(mut fuentes: Vec<Fuente>, p: Leida) -> u64 {
+    for f in fuentes { if f.url == p.url { return f.n } }
+    let n = fuentes.len() + 1
+    fuentes.push(Fuente { n, titulo: p.titulo.clone(), url: p.url.clone(), sitio: p.sitio.clone() })
+    n
+}
+
+/// Se juntan los trozos y los precios de todas, y se numeran solo las páginas que dicen algo.
+priv fn reune(mut m: Marcha, b: Busqueda, que: str, precio: bool, buscar: str) -> Hallado {
+    let trozos_de: Vec<str> = []
+    let de: Vec<u64> = []
+    let puntos: Vec<f64> = []
+    for i in 0..m.leidas.len() {
+        for t in trozos(m.reglas, m.leidas[i].texto, que, 2, b.hoy) {
+            trozos_de.push(t.texto.clone())
+            puntos.push(t.puntos + m.leidas[i].mas)
+            de.push(i)
+        }
+    }
+    let fuentes: Vec<Fuente> = []
+    let citas: Vec<Cita> = []
+    let cuantas: u64 = if precio { 4 } else { 8 }
+    for k in de_mas_a_menos(puntos) {
+        if citas.len() >= cuantas { break }
+        let n = numero_de(mut fuentes, m.leidas[de[k]])
+        let p = m.leidas[de[k]]
+        citas.push(Cita { n, texto: trozos_de[k].clone(), titulo: p.titulo.clone(), url: p.url.clone(), sitio: p.sitio.clone() })
+    }
+    let todos: Vec<Precio> = []
+    if precio {
+        for p in m.leidas {
+            for x in precios_de(m.reglas, p.texto, que) {
+                todos.push(Precio { nombre: x.nombre.clone(), precio: x.precio, moneda: x.moneda.clone(), url: p.url.clone(), sitio: p.sitio.clone() })
+            }
+        }
+    }
+    let precios = ordena(todos)
+    precios.truncate(15)
+    for x in precios {
+        for i in 0..m.leidas.len() {
+            if m.leidas[i].url == x.url {
+                let _ = numero_de(mut fuentes, m.leidas[i])
+                break
+            }
+        }
+    }
+    let fallos = [f.clone() for f in m.fallos]
+    Hallado { citas, precios, fuentes, fallos, buscar: buscar.clone() }
+}
+
+/// Busca `que` en Wikipedia y en el buscador, abre como mucho cinco páginas y da lo que contesta, con sus fuentes.
+/// Acaba en `b.tope_ms` con lo que tenga, y cierra el navegador. `avisa` va contando lo que hace.
+pub fn halla(b: Busqueda, que: str, precio: bool, avisa: str -> () from {}) -> Hallado
+    needs { testarudo.navegador.Navegador, std.sys.Clock } {
+    let m = Marcha {
+        reglas: Reglas.new(),
+        casa: testarudo.enganos.Casa.new(),
+        habla: testarudo.idioma.habla(b.idioma),
+        hasta: ahora_ms() + b.tope_ms,
+        leidas: [],
+        fallos: [],
+        cortado: false,
+    }
+    let buscar = la_busqueda(m.reglas, b, que, precio)
+    avisa(m.habla.di("Busco «{0}» en Internet…", [que.clone()]))
+    // El buscador se pide el primero, y mientras llega se hace lo demás
+    match try pide_la(buscar, "") {
+        .Ok(v) => {
+            match try de_la_web(mut m, b, que, precio, move v, avisa) {
+                .Ok(_) => {},
+                .Err(x) => m.fallos.push(m.habla.di("No he podido buscar en {0}: {1}", [sitio_de(b.buscador), primera_linea(x.mensaje)])),
+            }
+        },
+        .Err(x) => m.fallos.push(m.habla.di("No he podido buscar en {0}: {1}", [sitio_de(b.buscador), primera_linea(x.mensaje)])),
+    }
+    if m.cortado { m.fallos.push(m.habla.dice("Algunas páginas tardaban demasiado, y sigo con lo que tengo.")) }
+    testarudo.navegador.Navegador.cierra()
+    reune(mut m, b, que, precio, buscar)
+}

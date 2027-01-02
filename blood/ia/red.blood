@@ -1,28 +1,281 @@
 /// La red de verdad. Solo http, que es como hablan las IA de este ordenador: el cifrado de Blood no lo ha
 /// revisado nadie todavía, y por ahí iría la llave de la persona.
+///
+/// Habla HTTP a mano para recibir la respuesta según se escribe. No hay tope total en una conversación: mientras llegue
+/// algo, se sigue, y los silencios se miden como en ia.mjs.
 namespace testarudo.ia
 
 /// Lo que puede ocupar una respuesta: más de esto no es una conversación.
 const TOPE_RESPUESTA: u64 = 67108864
 
-pub layer RedDeCasa: Red needs { http.Client } {
+/// Lo que se espera a una IA que está contestando, en milésimas.
+@derive(Copy)
+pub struct Esperas {
+    pub conecta: u64 = 10000,
+    pub primera: u64 = 300000,
+    pub entre: u64 = 90000,
+    pub carga: u64 = 180000,
+    pub reintenta: u64 = 2000,
+}
+
+/// Quién mira la respuesta según llega. Por defecto, nadie.
+pub service AlPaso default Nadie {
+    fn paso(fase: str, parte: f64, texto: str)
+}
+
+pub layer Nadie: AlPaso {
+    fn paso(_fase: str, _parte: f64, _texto: str) {}
+}
+
+pub layer RedDeCasa(esperas: Esperas, habla: testarudo.dicho.Idioma): Red
+    needs { std.sys.Net, std.sys.Dns, std.sys.Clock, AlPaso } {
     fn pide(url: str, cuerpo: std.json.Value, llave: str, tope_ms: u64) -> Respuesta fails { testarudo.js.Fallo } {
         if !url.starts_with("http:") {
             fail testarudo.js.Fallo { mensaje: "Con las que van cifradas (https) todavía solo habla el Testarudo de siempre" }
         }
-        let espera = http.ClientTimeout { connect_ms: 0, headers_ms: 0, idle_ms: 0, total_ms: tope_ms }
-        let suya = la_peticion(url, cuerpo, llave) catch {
-            _ => fail testarudo.js.Fallo { mensaje: "Esa llave tiene letras que no pueden ir en una llave" }
+        let desde = ahora_ms()
+        loop {
+            let r = una_peticion(habla, esperas, url, cuerpo, llave, tope_ms)?
+            // Aún está cargando el modelo
+            if !(r.estado == 503 && testarudo.js.regla("load", "i").prueba(r.texto)) { return r }
+            if ahora_ms() - desde >= esperas.carga {
+                fail testarudo.js.Fallo { mensaje: habla.con_uno("La IA lleva {0} minutos encendiéndose y aún no está. Espera un poco y vuelve a pedirlo, o elige un modelo más pequeño.", "${(esperas.carga + 30000) / 60000}") }
+            }
+            AlPaso.paso("lee", -1.0, "")
+            std.sys.Clock.sleep(std.time.millis(esperas.reintenta.to_i64()))
         }
-        let r = http.Client.execute(suya.with_timeout(espera).with_max_response_bytes(TOPE_RESPUESTA)) catch {
-            e => fail testarudo.js.Fallo { mensaje: e.describe() }
-        }
-        Respuesta { estado: r.status, texto: r.body.clone().into_str_lossy() }
     }
 }
 
-priv fn la_peticion(url: str, cuerpo: std.json.Value, llave: str) -> http.ClientRequest fails { http.InvalidHeader } {
-    let q = http.ClientRequest.get(url).with_header("content-type", "application/json")?
-    if !testarudo.js.es_indefinido(cuerpo) { q = http.ClientRequest.post(url).with_json_body(testarudo.datos.en_json(cuerpo)) }
-    if llave.is_empty() { q } else { q.with_bearer(llave)? }
+fn ahora_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
+
+priv fn fallo(m: str) -> testarudo.js.Fallo { testarudo.js.Fallo { mensaje: m.clone() } }
+
+/// Hasta cuándo se puede seguir callado, y qué se dice si se pasa.
+priv struct Vigila { hasta: u64, dice: str }
+
+/// Cómo se va leyendo la respuesta.
+priv struct Lectura {
+    entra: std.bytes.Bytes,
+    /// De dónde de `entra` queda por mirar
+    visto: u64 = 0,
+    cabeza: bool = false,
+    estado: u16 = 0,
+    tipo: str = "",
+    /// `content-length`; -1 si no lo dice
+    largo: i64 = -1,
+    trozos: bool = false,
+    /// Lo del trozo que falta por llegar (solo con `chunked`)
+    falta: u64 = 0,
+    leido: u64 = 0,
+    /// El cuerpo ya sin envolver: lo que no va por líneas se guarda entero
+    cuerpo: Vec<u8> = [],
+    junta: Junta,
+    sse: bool = false,
+    lineas: bool = false,
+    acabado: bool = false,
+}
+
+priv fn una_peticion(habla: testarudo.dicho.Idioma, t: Esperas, url: str, cuerpo: std.json.Value, llave: str, tope_ms: u64) -> Respuesta
+    needs { std.sys.Net, std.sys.Dns, std.sys.Clock, AlPaso } fails { testarudo.js.Fallo } {
+    let .Some(u) = testarudo.datos.direccion(url) else { fail fallo("Invalid URL") }
+    let charla = !testarudo.js.es_indefinido(testarudo.datos.copia_de(cuerpo, "messages"))
+    let texto: str = if testarudo.js.es_indefinido(cuerpo) { "" } else { testarudo.datos.en_json(cuerpo) }
+    if llave.contains("\r") || llave.contains("\n") { fail fallo("Esa llave tiene letras que no pueden ir en una llave") }
+    let sitio = testarudo.datos.sitio_con_puerto(u)
+    let sin = habla.con_uno("No he podido conectar con la IA en {0}. Comprueba que su programa sigue abierto.", sitio)
+    // Ollama, y otros, no mandan nada mientras leen: a una conversación larga se le da más, hasta cuatro veces
+    let veces = std.f64.min(4.0, std.f64.max(1.0, testarudo.js.largo(texto).to_f64() / 9000.0))
+    let primera = (t.primera.to_f64() * veces).to_u64()
+    // Ollama no enseña lo que quiere hacer hasta que lo ha escrito entero: ahí el silencio no es que se haya parado
+    let entre = if url.ends_with("/api/chat") && !testarudo.js.es_indefinido(testarudo.datos.copia_de(cuerpo, "tools")) { primera } else { t.entre }
+    let callada = habla.con_uno("La IA lleva {0} minutos sin dar señales. Puede que el modelo sea demasiado grande para este ordenador: elige uno más pequeño.", "${(primera + 30000) / 60000}")
+    let parada = habla.con_uno("La IA se ha quedado parada a media respuesta: {0} segundos sin escribir nada. Vuelve a pedirlo; si se repite, elige un modelo más pequeño.", "${(entre + 500) / 1000}")
+    let fin_total = ahora_ms() + tope_ms
+    let total = habla.con_uno("La IA lleva {0} minutos sin contestar", "${(tope_ms + 30000) / 60000}")
+
+    let fd = conecta(u.host, u.port ?? 80, if charla { t.conecta } else { std.num.min(tope_ms, t.conecta) }, sin)?
+    defer std.sys.Net.close_quiet(move fd)
+    if (try std.sys.Net.set_nonblocking(fd, true)) is .Err(_) { fail fallo(sin) }
+    let camino: str = match u.query {
+        .Some(q) => "${u.path}?$q",
+        .None => u.path.clone(),
+    }
+    let cabeza = "${if testarudo.js.es_indefinido(cuerpo) { "GET" } else { "POST" }} ${if camino.is_empty() { "/" } else { camino }} HTTP/1.1\r\nhost: $sitio\r\nconnection: close\r\ncontent-type: application/json\r\n"
+    if !llave.is_empty() { cabeza.push("authorization: Bearer $llave\r\n") }
+    if !testarudo.js.es_indefinido(cuerpo) { cabeza.push("content-length: ${texto.len()}\r\n") }
+    cabeza.push("\r\n")
+    cabeza.push(texto)
+    manda(fd, std.bytes.Bytes.from_vec(std.bytes.of_str(cabeza)), ahora_ms() + primera, sin)?
+
+    let l = Lectura { entra: std.bytes.Bytes.new(), junta: Junta.new() }
+    let vigila = Vigila { hasta: ahora_ms() + primera, dice: callada.clone() }
+    let llegando = false
+    while !l.acabado {
+        let nuevo = std.bytes.Bytes.new()
+        match try std.sys.Net.recv_upto(fd, mut nuevo, 65536) {
+            .Ok(n) => {
+                if n == 0 { break }
+                llegando = true
+                l.entra.push_bytes(nuevo.view_of())
+                if l.entra.len() > TOPE_RESPUESTA || l.cuerpo.len() > TOPE_RESPUESTA { fail fallo("La IA contesta algo sin fin") }
+                desenvuelve(mut l)?
+                // En una conversación, cada cosa que llega da otro plazo
+                if charla { vigila = if l.junta.empezada { Vigila { hasta: ahora_ms() + entre, dice: parada.clone() } } else { Vigila { hasta: ahora_ms() + primera, dice: callada.clone() } } }
+                for p in l.junta.pasos { AlPaso.paso(p.fase, p.parte, p.texto) }
+                l.junta.pasos.clear()
+            },
+            .Err(x) => {
+                if !(x.kind is .WouldBlock) { fail corta_la() }
+                if charla && ahora_ms() >= vigila.hasta { fail fallo(vigila.dice) }
+                if !charla && ahora_ms() >= fin_total { fail fallo(total) }
+                std.sys.Clock.sleep(std.time.millis(5))
+            },
+        }
+    }
+    if !l.cabeza { fail if llegando { corta_la() } else { fallo(sin) } }
+    if l.estado >= 300 && l.estado < 400 && charla {
+        fail fallo(habla.con_uno("esa dirección lleva a otra, {0}, y ahí no mando nada. Si es la buena, pon esa.", l.tipo))
+    }
+    if l.lineas {
+        let r = l.junta.saca(l.sse)?
+        for p in l.junta.pasos { AlPaso.paso(p.fase, p.parte, p.texto) }
+        return r
+    }
+    // Sin líneas, lo que falte por llegar es una respuesta cortada
+    if (l.largo >= 0 && l.leido < l.largo.to_u64()) || (l.trozos && !l.acabado) { fail corta_la() }
+    Respuesta { estado: l.estado, texto: std.text.from_utf8_lossy(l.cuerpo) }
+}
+
+priv fn conecta(host: str, puerto: u16, tope_ms: u64, sin: str) -> std.os.Fd
+    needs { std.sys.Net, std.sys.Dns } fails { testarudo.js.Fallo } {
+    let nombre: str = if host.starts_with("[") { host[1..host.len() - 1].clone() } else { host.clone() }
+    let ips: Vec<str> = if (try std.sys.IpAddr.parse(nombre)).is_ok() {
+        [nombre.clone()]
+    } else {
+        match try std.sys.Dns.resolve(nombre) {
+            .Ok(x) => x,
+            .Err(_) => fail fallo(sin),
+        }
+    }
+    let espera = std.os.Timespec { sec: (tope_ms / 1000).to_i64(), nsec: (tope_ms % 1000).to_i64() * 1000000 }
+    for ip in ips {
+        let .Ok(a) = try std.sys.IpAddr.parse(ip) else { continue }
+        let donde: std.sys.SocketAddr = match a {
+            .V4(v) => std.sys.SocketAddr.V4 { ip: v, port: puerto },
+            .V6(v) => std.sys.SocketAddr.V6 { ip: v, port: puerto },
+        }
+        match try std.sys.Net.connect(donde, .Some(espera)) {
+            .Ok(fd) => return fd,
+            .Err(_) => {},
+        }
+    }
+    fail fallo(sin)
+}
+
+priv fn manda(fd: std.os.Fd, octetos: std.bytes.Bytes, hasta: u64, sin: str)
+    needs { std.sys.Net, std.sys.Clock } fails { testarudo.js.Fallo } {
+    let van: u64 = 0
+    while van < octetos.len() {
+        match try std.sys.Net.send_from(fd, octetos, van) {
+            .Ok(n) => van += n,
+            .Err(x) => {
+                if !(x.kind is .WouldBlock) || ahora_ms() >= hasta { fail fallo(sin) }
+                std.sys.Clock.sleep(std.time.millis(5))
+            },
+        }
+    }
+}
+
+/// Dónde empieza la siguiente línea, si está entera, y la línea sin su final.
+priv fn una_linea(b: std.bytes.Bytes, desde: u64) -> Option<(u64, str)> {
+    for i in desde..b.len() {
+        if b.byte(i) == '\n' {
+            let acaba = if i > desde && b.byte(i - 1) == '\r' { i - 1 } else { i }
+            return .Some((i + 1, std.text.from_utf8_lossy(b.view_of()[desde..acaba])))
+        }
+    }
+    .None
+}
+
+priv fn en_hexadecimal(t: str) -> Option<u64> {
+    if t.is_empty() || t.len() > 12 { return .None }
+    let n: u64 = 0
+    for i in 0..t.len() {
+        let .Some(v) = std.enc.hex_nibble(t.byte(i)) else { return .None }
+        n = n * 16 + v.to_u64()
+    }
+    .Some(n)
+}
+
+/// Lo nuevo: las cabeceras y, después, el cuerpo según vaya envuelto.
+priv fn desenvuelve(mut l: Lectura) fails { testarudo.js.Fallo } {
+    while !l.cabeza {
+        let .Some((sigue, x)) = una_linea(l.entra, l.visto) else { return }
+        l.visto = sigue
+        if l.estado == 0 {
+            let partes = x.split(" ")
+            let n: u64 = if partes.len() > 1 { std.num.parse_u64(partes[1]) ?? 0 } else { 0 }
+            if !x.starts_with("HTTP/") || n < 100 || n > 999 { fail corta_la() }
+            l.estado = n.to_u16()
+        } else if x.is_empty() {
+            l.cabeza = true
+            l.sse = l.tipo.contains("event-stream")
+        } else if x.contains(":") {
+            let i = x.find(":") ?? 0
+            let clave = std.text.ascii_lower_str(x[..i].clone())
+            let valor = testarudo.js.recorta(x[i + 1..].clone())
+            if clave == "content-type" { l.tipo = valor }
+            else if clave == "content-length" { l.largo = (std.num.parse_u64(valor) ?? 9223372036854775807).to_i64() }
+            else if clave == "transfer-encoding" { l.trozos = std.text.ascii_lower_str(valor).contains("chunked") }
+            // En una redirección, lo que interesa es adónde
+            else if clave == "location" && l.estado >= 300 && l.estado < 400 { l.tipo = valor }
+        }
+    }
+    loop {
+        if l.trozos {
+            if l.falta == 0 {
+                let .Some((sigue, x)) = una_linea(l.entra, l.visto) else { break }
+                l.visto = sigue
+                if x.is_empty() { continue }
+                let .Some(cuanto) = en_hexadecimal(x.split(";")[0].trim()) else { fail corta_la() }
+                if cuanto == 0 {
+                    l.acabado = true
+                    break
+                }
+                l.falta = cuanto
+            }
+            let hay = std.num.min(l.falta, l.entra.len() - l.visto)
+            if hay == 0 { break }
+            for b in l.entra.view_of()[l.visto..l.visto + hay] { l.cuerpo.push(b) }
+            l.visto += hay
+            l.falta -= hay
+        } else {
+            let hay = l.entra.len() - l.visto
+            if l.largo >= 0 { hay = std.num.min(hay, l.largo.to_u64() - l.leido) }
+            for b in l.entra.view_of()[l.visto..l.visto + hay] { l.cuerpo.push(b) }
+            l.visto += hay
+            l.leido += hay
+            if l.largo >= 0 && l.leido >= l.largo.to_u64() { l.acabado = true }
+            break
+        }
+    }
+    por_lineas(mut l)?
+}
+
+/// Si la respuesta va por líneas, las enteras pasan a juntarse.
+priv fn por_lineas(mut l: Lectura) fails { testarudo.js.Fallo } {
+    if l.estado >= 300 || l.cuerpo.is_empty() { return }
+    if !l.lineas {
+        let principio = testarudo.js.recorta_inicio(std.text.from_utf8_lossy(l.cuerpo[..std.num.min(l.cuerpo.len(), 64)]))
+        if principio.starts_with("data:") || principio.starts_with(":") { l.sse = true }
+        l.lineas = l.sse || l.tipo.contains("ndjson") || l.tipo.contains("jsonl")
+        if !l.lineas { return }
+    }
+    let hasta = l.cuerpo.len()
+    while hasta > 0 && l.cuerpo[hasta - 1] != '\n' { hasta -= 1 }
+    if hasta == 0 { return }
+    let t = std.text.from_utf8_lossy(l.cuerpo[..hasta])
+    l.cuerpo = l.cuerpo.slice(hasta, l.cuerpo.len())
+    if l.junta.mete(t, l.sse)? { l.acabado = true }
 }

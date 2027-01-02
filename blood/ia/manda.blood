@@ -19,7 +19,8 @@ priv fn sin_lo_quitado(ia: Ia, v: std.json.Value) -> std.json.Value {
     let o = std.json.object()
     if v is .Object { keys, values } {
         for i in 0..keys.len() {
-            if !ia.quita.contains(keys.get(i)) { testarudo.js.pon(mut o, keys.get(i), values.get(i).clone()) }
+            // «stream: false» se queda: Ollama, si no se le dice, manda a trozos
+            if keys.get(i) == "stream" || !ia.quita.contains(keys.get(i)) { testarudo.js.pon(mut o, keys.get(i), values.get(i).clone()) }
         }
     }
     o.finish()

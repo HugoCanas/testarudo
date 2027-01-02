@@ -1,0 +1,195 @@
+/// Lo que la IA manda según escribe, juntado en el mismo JSON que habría dado de una vez: `monta` de ia.mjs. Llega como
+/// SSE (`data: …`) o, en Ollama, un JSON por línea. No toca la red.
+namespace testarudo.ia
+
+/// En qué anda: `lee` (con lo que lleva leído, de 0 a 1, o -1 si no lo dice), `piensa` o `escribe`, y lo escrito.
+pub struct Paso { pub fase: str, pub parte: f64, pub texto: str }
+
+priv struct Pedazo { i: u64, id: std.json.Value, clase: std.json.Value, nombre: str, con: std.json.Value }
+
+pub struct Junta {
+    contenido: str,
+    llama: Vec<Pedazo>,
+    /// De las de Ollama, que vienen enteras
+    enteras: Vec<std.json.Value>,
+    extra: std.json.Value,
+    resto: str,
+    motivo: std.json.Value,
+    fin: bool,
+    fallo: std.json.Value,
+    pub empezada: bool,
+    /// Lo que ha ido pasando y aún no se ha contado
+    pub pasos: Vec<Paso>,
+}
+
+pub fn Junta.new() -> Junta {
+    Junta {
+        contenido: "",
+        llama: [],
+        enteras: [],
+        extra: std.json.object().finish(),
+        resto: "",
+        motivo: testarudo.js.indefinido(),
+        fin: false,
+        fallo: testarudo.js.indefinido(),
+        empezada: false,
+        pasos: [],
+    }
+}
+
+priv fn cierto(v: std.json.Value) -> bool { testarudo.datos.es_cierto(v) && !testarudo.js.es_indefinido(v) }
+
+priv fn corta_la() -> testarudo.js.Fallo {
+    testarudo.js.Fallo { mensaje: "La IA se ha cortado a medias. Comprueba que su programa sigue abierto y vuelve a pedirlo; si se repite, elige un modelo más pequeño." }
+}
+
+/// Lo escrito hasta ahora, sin lo pensado.
+priv fn cuenta(mut j: Junta, parte: f64, piensa: bool) {
+    let pensado = testarudo.js.regla(r"<think>[\s\S]*?(<\/think>|$)", "")
+    let t = pensado.cambia_todo(j.contenido, "")
+    t = testarudo.js.recorta(testarudo.js.regla(r"<(t(h(i(nk?)?)?)?)?$", "").cambia_todo(t, ""))
+    let pensando = piensa || testarudo.js.regla(r"<think>(?![\s\S]*<\/think>)", "").prueba(j.contenido)
+    let fase: str = if parte >= 0.0 { "lee" } else if pensando { "piensa" } else { "escribe" }
+    j.pasos.push(Paso { fase, parte, texto: t })
+}
+
+/// Un trozo de lo que quiere hacer, como lo manda OpenAI: el nombre una vez y los argumentos a cachos.
+priv fn apunta_llamada(mut j: Junta, y: std.json.Value) {
+    let largo: u64 = 0
+    for x in j.llama { if x.i + 1 > largo { largo = x.i + 1 } }
+    let id = testarudo.datos.copia_de(y, "id")
+    let i: u64 = match testarudo.datos.campo(y, "index") {
+        .Some(v) => (v.as_i64() ?? 0).to_u64(),
+        .None => {
+            let otra = cierto(id) && j.llama.any({ x => x.i + 1 == largo && testarudo.datos.en_json(x.id) != testarudo.datos.en_json(id) })
+            if otra { largo } else if largo == 0 { 0 } else { largo - 1 }
+        },
+    }
+    let k: u64 = match j.llama.find_index({ x => x.i == i }) {
+        .Some(k) => k,
+        .None => {
+            j.llama.push(Pedazo { i, id: id.clone(), clase: testarudo.js.de_texto("function"), nombre: "", con: testarudo.js.de_texto("") })
+            j.llama.len() - 1
+        },
+    }
+    if !cierto(j.llama[k].id) { j.llama[k].id = id }
+    let f = testarudo.datos.copia_de(y, "function")
+    if j.llama[k].nombre.is_empty() { j.llama[k].nombre = testarudo.datos.texto_de(f, "name") ?? "" }
+    let a = testarudo.datos.copia_de(f, "arguments")
+    if cierto(a) {
+        if a.as_str() is .Some(t) {
+            let antes = testarudo.datos.escrito(j.llama[k].con)
+            j.llama[k].con = testarudo.js.de_texto("$antes$t")
+        } else {
+            j.llama[k].con = a
+        }
+    }
+}
+
+priv fn linea(mut j: Junta, cruda: str, sse: bool) fails { testarudo.js.Fallo } {
+    let l: str = cruda.clone()
+    if sse {
+        let error = l.starts_with("error:")
+        if !error && !l.starts_with("data:") { return }
+        let d = testarudo.js.recorta_inicio(l[if error { 6 } else { 5 }..].clone())
+        if d == "[DONE]" {
+            j.fin = true
+            return
+        }
+        l = if error { "{\"error\":$d}" } else { d }
+    }
+    if testarudo.js.recorta(l).is_empty() { return }
+    let .Some(x) = testarudo.datos.lee_json(l) else { fail corta_la() }
+    if cierto(testarudo.datos.copia_de(x, "error")) {
+        j.fallo = x
+        return
+    }
+    let o = dato_en(testarudo.datos.copia_de(x, "choices"), 0)
+    let d = testarudo.datos.copia_de(if sse { o } else { x }, if sse { "delta" } else { "message" })
+    let piensa = ["reasoning_content", "reasoning", "thinking"].any({ k => cierto(testarudo.datos.copia_de(d, k)) })
+    let dice = testarudo.datos.texto_de(d, "content") ?? ""
+    j.contenido.push(dice)
+    let pide = testarudo.datos.lista_de(d, "tool_calls")
+    for y in pide {
+        if sse { apunta_llamada(mut j, y) } else { j.enteras.push(y.clone()) }
+    }
+    let motivo = testarudo.datos.copia_de(o, "finish_reason")
+    if !motivo.is_null() && !testarudo.js.es_indefinido(motivo) { j.motivo = motivo }
+    for k in ["usage", "timings"] {
+        let v = testarudo.datos.copia_de(x, k)
+        if cierto(v) { j.extra = testarudo.datos.con_campo(j.extra, k, v) }
+    }
+    if !sse && testarudo.datos.cierto(x, "done") {
+        if x is .Object { keys, values } {
+            for i in 0..keys.len() { j.extra = testarudo.datos.con_campo(j.extra, keys.get(i), values.get(i).clone()) }
+        }
+        j.fin = true
+    }
+    if !dice.is_empty() || piensa || !pide.is_empty() {
+        j.empezada = true
+        cuenta(mut j, -1.0, piensa && dice.is_empty())
+    } else {
+        let p = testarudo.datos.copia_de(x, "prompt_progress")
+        let total = testarudo.datos.numero_de(p, "total") ?? 0.0
+        if total != 0.0 { cuenta(mut j, std.f64.min(1.0, (testarudo.datos.numero_de(p, "processed") ?? 0.0) / total), false) }
+    }
+}
+
+/// Llega un trozo. Dice si ya no hay que esperar más.
+pub fn Junta.mete(mut j: Junta, t: str, sse: bool) -> bool fails { testarudo.js.Fallo } {
+    let todo = "${j.resto}$t"
+    let l = todo.split("\n")
+    j.resto = l[l.len() - 1].clone()
+    for i in 0..l.len() - 1 {
+        let x: str = l[i].clone()
+        if x.ends_with("\r") { x = x[..x.len() - 1].clone() }
+        linea(mut j, x, sse)?
+    }
+    j.fin || !testarudo.js.es_indefinido(j.fallo)
+}
+
+/// Lo juntado, como si hubiera llegado de una vez.
+pub fn Junta.saca(mut j: Junta, sse: bool) -> Respuesta fails { testarudo.js.Fallo } {
+    if !j.resto.is_empty() && !j.fin {
+        let queda: str = j.resto.clone()
+        // Se quedó a medias: se dice abajo
+        match try linea(mut j, queda, sse) {
+            .Ok(_) => {},
+            .Err(_) => {},
+        }
+    }
+    if !testarudo.js.es_indefinido(j.fallo) {
+        let code = testarudo.datos.numero_de(testarudo.datos.copia_de(j.fallo, "error"), "code") ?? 0.0
+        return Respuesta { estado: if code >= 300.0 && code < 65536.0 { code.to_u64().to_u16() } else { 500 }, texto: testarudo.datos.en_json(j.fallo) }
+    }
+    if !j.fin && !cierto(j.motivo) { fail corta_la() }
+    let m = std.json.object()
+    testarudo.js.pon(mut m, "role", testarudo.js.de_texto("assistant"))
+    testarudo.js.pon(mut m, "content", testarudo.js.de_texto(j.contenido))
+    let llama = [x.clone() for x in j.enteras]
+    if !j.llama.is_empty() {
+        let orden: Vec<u64> = [i for i in 0..j.llama.len()]
+        orden.sort_by({ (a: u64, b: u64) -> Ordering => j.llama[a].i.cmp(j.llama[b].i) })
+        for k in orden {
+            let f = std.json.object()
+            testarudo.js.pon(mut f, "name", testarudo.js.de_texto(j.llama[k].nombre))
+            testarudo.js.pon(mut f, "arguments", j.llama[k].con.clone())
+            let z = std.json.object()
+            testarudo.js.pon(mut z, "id", j.llama[k].id.clone())
+            testarudo.js.pon(mut z, "type", j.llama[k].clase.clone())
+            testarudo.js.pon(mut z, "function", f.finish())
+            llama.push(z.finish())
+        }
+    }
+    if !llama.is_empty() { testarudo.js.pon(mut m, "tool_calls", testarudo.js.de_lista(move llama)) }
+    let sale = j.extra.clone()
+    if sse {
+        let e = std.json.object()
+        testarudo.js.pon(mut e, "message", m.finish())
+        testarudo.js.pon(mut e, "finish_reason", j.motivo.clone())
+        sale = testarudo.datos.con_campo(sale, "choices", testarudo.js.de_lista([e.finish()]))
+    } else {
+        sale = testarudo.datos.con_campo(sale, "message", m.finish())
+    }
+    Respuesta { estado: 200, texto: testarudo.datos.en_json(sale) }
+}

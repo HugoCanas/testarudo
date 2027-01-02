@@ -55,16 +55,39 @@ pub struct Dicho {
 pub fn turno(mut ia: Ia, p: Peticion) -> Dicho needs { Red } fails { testarudo.js.Fallo } {
     loop {
         let (url, cuerpo) = lo_que_se_manda(ia, p)
-        let r = Red.pide(url, cuerpo, ia.dato("llave"), VEINTE_MINUTOS)?
+        let r = Red.pide(url, a_trozos(ia, cuerpo), ia.dato("llave"), VEINTE_MINUTOS)?
         if r.estado < 300 { return lo_que_ha_dicho(ia, p, r.texto)? }
         if !aprende(mut ia, p, cuerpo, r.texto) { fail testarudo.js.Fallo { mensaje: la_queja(ia, r) } }
     }
+}
+
+/// Se pide que conteste según escribe. Lo que se ha visto que no entiende, no se le pone.
+priv fn a_trozos(ia: Ia, cuerpo: std.json.Value) -> std.json.Value {
+    if ia.quita.contains("stream") { return cuerpo.clone() }
+    let si = testarudo.js.de_logico(true)
+    let c = testarudo.datos.con_campo(cuerpo, "stream", si.clone())
+    if ia.es_ollama() { return c }
+    if !ia.quita.contains("stream_options") {
+        let o = std.json.object()
+        testarudo.js.pon(mut o, "include_usage", si.clone())
+        c = testarudo.datos.con_campo(c, "stream_options", o.finish())
+    }
+    // Lo que lleva leído solo lo cuentan algunas, y solo se le pide a las de este ordenador
+    if testarudo.datos.cierto(ia.datos, "casa") && ia.dato("url").starts_with("http:") && !ia.quita.contains("return_progress") {
+        c = testarudo.datos.con_campo(c, "return_progress", si)
+    }
+    c
 }
 
 const QUITABLES: [str; 6] = ["chat_template_kwargs", "temperature", "max_tokens", "tool_choice", "think", "response_format"]
 
 /// Si se entiende de qué se queja, se apunta para no mandárselo más.
 priv fn aprende(mut ia: Ia, p: Peticion, cuerpo: std.json.Value, t: str) -> bool {
+    // Antes que lo de las herramientas: «cannot use tools with stream»
+    if !ia.quita.contains("stream") && testarudo.js.regla(r"\bstream\b", "i").prueba(t) {
+        ia.quita.push("stream")
+        return true
+    }
     let habla_de_manos = testarudo.js.regla("tool|function", "i").prueba(t)
         && testarudo.js.regla("support|unknown|enable|require|jinja", "i").prueba(t)
     if !ia.sin_manos && !p.herramientas.is_empty() && habla_de_manos {
@@ -79,6 +102,12 @@ priv fn aprende(mut ia: Ia, p: Peticion, cuerpo: std.json.Value, t: str) -> bool
     for k in QUITABLES {
         if testarudo.js.es_indefinido(testarudo.datos.copia_de(cuerpo, k)) { continue }
         if t.contains(k.replace("_kwargs", "")) {
+            ia.quita.push(k.clone())
+            return true
+        }
+    }
+    for k in ["return_progress", "stream_options"] {
+        if !ia.quita.contains(k) && t.contains(k) {
             ia.quita.push(k.clone())
             return true
         }

@@ -1,0 +1,66 @@
+/// Lo que se le pone al navegador para leer webs de cualquiera (`de_fuera`). halla.mjs sale por una «aduana» propia;
+/// aquí el navegador pregunta antes de cada cosa que pide, y se mira a dónde lleva.
+namespace testarudo.navegador
+
+/// Lo que no pasa por la mirada de arriba, fuera: las conexiones abiertas (WebSocket y demás), las ventanas nuevas y
+/// los trabajadores de fondo de las webs.
+const SIN_ATAJOS: str = r#"(() => {
+  class No extends EventTarget { constructor() { super(); this.readyState = 3; setTimeout(() => { const e = new Event('close'); this.onclose?.(e); this.dispatchEvent(e); }); } send() {} close() {} }
+  window.WebSocket = No; window.WebTransport = undefined; window.open = () => null;
+  if (window.ServiceWorkerContainer) ServiceWorkerContainer.prototype.register = () => Promise.reject(new Error('no'));
+})()"#
+
+/// Lo de cada nombre ya mirado, y cómo se reconoce lo de casa.
+priv struct Mirados {
+    casa: testarudo.enganos.Casa,
+    nombres: Vec<(str, bool)>,
+}
+
+fn Mirados.new() -> Mirados { Mirados { casa: testarudo.enganos.Casa.new(), nombres: [] } }
+
+priv fn ordenes_de_fuera(o: Opciones) -> Vec<str> needs { std.sys.Env } {
+    let paso = std.sys.Env.var_non_empty("HTTPS_PROXY") ?? ""
+    let r: Vec<str> = []
+    match try testarudo.mefio.para_fuera(paso) {
+        .Ok(p) => {
+            for x in p.ordenes { r.push(x.clone()) }
+            if p.servidor is .Some(s) {
+                r.push("--proxy-server=$s")
+                r.push("--proxy-bypass-list=${testarudo.mefio.SALTA}")
+            }
+        },
+        // Un paso mal escrito: el navegador no sale, que es mejor que salir sin cuidado
+        .Err(_) => r.push("--proxy-server=paso.invalid:1"),
+    }
+    r.push(if o.ingles { "--accept-lang=en-GB" } else { "--accept-lang=es-ES" })
+    r
+}
+
+/// Si lo que la página quiere pedir se puede pedir: nada de imágenes, vídeo ni letras, nada que no sea http o https, y
+/// ningún sitio de este ordenador ni de la red de casa.
+priv fn puede_pedir(mut m: Mirados, datos: std.json.Value) -> bool needs { std.sys.Dns, std.sys.Env } {
+    let clase = testarudo.datos.texto_de(datos, "resourceType") ?? ""
+    if clase == "Image" || clase == "Media" || clase == "Font" { return false }
+    let url = testarudo.datos.texto_de(testarudo.datos.copia_de(datos, "request"), "url") ?? ""
+    let .Ok(x) = try testarudo.dicho.direccion(url) else { return false }
+    if x.protocolo != "http:" && x.protocolo != "https:" { return false }
+    let nombre: str = x.host.clone()
+    if m.casa.es_dentro(nombre) || (testarudo.direcciones.de_casa(x.toda) ?? true) { return false }
+    for (n, v) in m.nombres { if n == nombre { return v } }
+    let bien = lleva_fuera(nombre)
+    m.nombres.push((nombre, bien))
+    bien
+}
+
+/// Con que una sola de sus direcciones sea de casa ya no se va: podría tocar esa.
+priv fn lleva_fuera(nombre: str) -> bool needs { std.sys.Dns, std.sys.Env } {
+    let pelado: str = if nombre.starts_with("[") { nombre[1..nombre.len() - 1].clone() } else { nombre.clone() }
+    if (try std.sys.IpAddr.parse(pelado)).is_ok() { return testarudo.aduana.de_quien(pelado) is .None }
+    let ips: Vec<str> = match try std.sys.Dns.resolve(pelado) {
+        .Ok(l) => l,
+        .Err(_) => [],
+    }
+    // Donde se sale por otro sitio, ese otro es el que busca los nombres: si aquí no salen, hay que creerle
+    if ips.is_empty() { return std.sys.Env.var_non_empty("HTTPS_PROXY") is .Some(_) }
+    !ips.any({ ip => testarudo.aduana.de_quien(ip) is .Some(_) })
+}
