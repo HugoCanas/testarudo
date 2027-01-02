@@ -1,0 +1,253 @@
+/// `pregunta "¿cuánto cuestan 32 GB de RAM?"`: lo que se contesta leyendo Internet, sin Node. Enseña enseguida lo
+/// hallado y, si hay una IA en el ordenador, su respuesta según la escribe. Con Ctrl+C se acaba al momento, y el
+/// navegador se cierra solo: lo vigila quien lo abrió (ver ../navegador/arranque.blood).
+namespace testarudo.pregunta
+
+/// Lo que hay escrito en la terminal.
+priv struct Consola {
+    delante: bool,
+    /// Lo último que se ha dicho que se está haciendo
+    van: str = "",
+    /// Lo que la IA lleva escrito en pantalla
+    escrito: str = "",
+    abierta: bool = false,
+}
+
+priv fn pon(t: str) needs { std.sys.Stdio } {
+    let _ = try std.sys.Stdio.write_out(t)
+}
+
+priv fn cierra(mut c: Consola) needs { std.sys.Stdio } {
+    if c.abierta { pon("\n") }
+    c.abierta = false
+}
+
+priv fn linea(mut c: Consola, t: str) needs { std.sys.Stdio } {
+    cierra(mut c)
+    pon("$t\n")
+}
+
+priv fn sin_cifras(t: str) -> str {
+    let r = ""
+    for c: u32 in t.chars() { if !testarudo.js.es_cifra(c) { testarudo.js.pon_letra(mut r, c) } }
+    r
+}
+
+/// Lo que se está haciendo: delante de alguien, pisando la línea.
+priv fn hace(mut c: Consola, h: str) needs { std.sys.Stdio } {
+    if !c.escrito.is_empty() || h == c.van || (!c.delante && sin_cifras(h) == sin_cifras(c.van)) { return }
+    c.van = h.clone()
+    if !c.delante {
+        linea(mut c, "   $h")
+        return
+    }
+    cierra(mut c)
+    pon("\r\u{1b}[K   $h")
+    c.abierta = true
+}
+
+/// Lo que la IA lleva escrito, según llega.
+priv fn escribe(mut c: Consola, t: str) needs { std.sys.Stdio } {
+    if !c.delante { return }
+    if !c.escrito.is_empty() && !t.starts_with(c.escrito) {
+        cierra(mut c)
+        c.escrito = ""
+    }
+    let mas: str = t[c.escrito.len()..].clone()
+    if mas.is_empty() { return }
+    if c.escrito.is_empty() {
+        cierra(mut c)
+        pon("\n")
+    }
+    pon(mas)
+    c.escrito = t.clone()
+    c.abierta = true
+}
+
+/// Lo que se dice al final. Si ya está escrito, no se repite.
+priv fn dice(mut c: Consola, t: str) needs { std.sys.Stdio } {
+    let ya = testarudo.js.recorta(c.escrito)
+    c.escrito = ""
+    cierra(mut c)
+    if t != ya { linea(mut c, "\n$t\n") }
+}
+
+/// Enseña la respuesta según llega, si no trae un precio que no está en lo hallado.
+layer EnPantalla(move consola: std.sync.Shared<std.sync.Mutex<Consola>>, habla: testarudo.idioma.Habla, hay: Vec<u64>, vale: Vec<f64>):
+    testarudo.ia.AlPaso needs { std.sys.Stdio } {
+    let suya: std.sync.Shared<std.sync.Mutex<Consola>> = move consola
+    defer suelta(move suya)
+
+    fn paso(fase: str, parte: f64, texto: str) {
+        let h: str = if fase == "lee" {
+            if parte < 0.0 { habla.dice("Leyendo…") } else { habla.di("Leyendo… {0} %", ["${testarudo.js.redondea(parte * 100.0).to_u64()}"]) }
+        } else {
+            habla.dice(if fase == "escribe" { "Escribiendo…" } else { "Pensando…" })
+        }
+        let t: str = if fase == "escribe" {
+            let t = sin_inventadas(texto, hay)
+            // La última palabra puede ir a medias, y con ella un precio
+            let sin = testarudo.js.regla(r"\S*$$", "").cambia_todo(t, "")
+            if es_ajeno(sin, vale) { "" } else { t }
+        } else {
+            ""
+        }
+        std.sync.Shared.with_mutex(suya, { mut c =>
+            hace(mut c, h)
+            if fase == "escribe" { escribe(mut c, t) }
+        })
+    }
+}
+
+/// Si nombra un precio que no está en lo hallado.
+fn es_ajeno(t: str, vale: Vec<f64>) -> bool { precios_en(t).any({ x => !vale.contains(x) }) }
+
+const NO_HAY: str = "No encuentro ninguna IA en marcha en este ordenador. La forma más fácil de tener una, gratis y sin cuenta:\n\n  1. Instala Ollama desde https://ollama.com y ábrelo.\n  2. En una terminal escribe:  ollama pull qwen3.5:4b   (3 GB; si tienes una tarjeta gráfica de 8 GB o más, qwen3.5:9b acierta bastante más)\n  3. Repite lo que estabas haciendo.\n\nTambién vale LM Studio (con su servidor encendido), llama.cpp, Jan o cualquiera que hable como OpenAI: --ia=http://localhost:1234/v1"
+
+fn bandera(args: Vec<str>, n: str) -> Option<str> {
+    let delante = "--$n="
+    for a in args { if a.starts_with(delante) { return .Some(a[delante.len()..].clone()) } }
+    .None
+}
+
+fn o_si_no(a: Option<str>, b: Option<str>) -> Option<str> {
+    match a {
+        .Some(x) => .Some(x.clone()),
+        .None => b.clone(),
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc } {
+        arranca()
+    }
+}
+
+priv fn arranca() -> u8 needs { testarudo.navegador.Mundo, std.sys.Stdio } {
+    let args = std.os.args()
+    let dicho = std.text.join([a.clone() for a in args if !a.starts_with("--")], " ")
+    let habla = testarudo.idioma.habla(testarudo.idioma.su_idioma(testarudo.idioma.pedido(args)))
+    let ingles = habla.lengua() == "en-GB"
+    if testarudo.js.recorta(dicho).is_empty() {
+        std.sys.Stdio.eprintln(if ingles { "Tell me what you want to know: pregunta \"how much do 32 GB of RAM cost?\"" } else { "Dime qué quieres saber: pregunta \"¿cuánto cuestan 32 GB de RAM?\"" })
+        return 2
+    }
+    let reglas = testarudo.halla.Reglas.new()
+    let .Some(saber) = testarudo.halla.quiere_saber(reglas, dicho) else {
+        std.sys.Stdio.eprintln(if ingles { "That is not answered just by reading the web. For anything else: testarudo pide" } else { "Eso no se contesta solo leyendo Internet. Para lo demás: testarudo pide" })
+        return 2
+    }
+    let linux = std.os.target() is .Linux
+    let pantalla = !linux || std.sys.Env.var_non_empty("DISPLAY") is .Some(_) || std.sys.Env.var_non_empty("WAYLAND_DISPLAY") is .Some(_)
+    let opciones = testarudo.navegador.Opciones { visible: pantalla, de_fuera: true, ingles }
+    provide { testarudo.navegador.DeVerdad(opciones) } {
+        contesta(move habla, dicho, saber)
+    }
+}
+
+priv fn contesta(move habla: testarudo.idioma.Habla, dicho: str, saber: testarudo.halla.Saber) -> u8
+    needs { testarudo.navegador.Navegador, std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio } {
+    let consola = std.sync.Shared.new_mutex<Consola>(Consola { delante: std.sys.Stdio.is_tty(1) })
+    defer suelta(move consola)
+    std.sync.Shared.with_mutex(consola, { mut c => hace(mut c, habla.dice("Buscando en Internet…")) })
+    let lengua: str = if habla.lengua() == "en-GB" { "en" } else { "es" }
+    let b = testarudo.halla.Busqueda.new(lengua, testarudo.js.en_iso(std.sys.Clock.wall().ns / 1_000_000)[..10].clone())
+    // Para probarlo con servidores de mentira
+    if std.sys.Env.var_non_empty("TESTARUDO_WIKIPEDIA") is .Some(u) { b.wikipedia = u }
+    if std.sys.Env.var_non_empty("TESTARUDO_BUSCADOR") is .Some(u) { b.buscador = u }
+    let h = testarudo.halla.halla(b, saber.que, saber.precio, { t =>
+        std.sync.Shared.with_mutex(consola, { mut c => hace(mut c, testarudo.js.recorta(t)) })
+    })
+    if h.citas.is_empty() && h.precios.is_empty() && h.fallos.is_empty() {
+        std.sync.Shared.with_mutex(consola, { mut c => dice(mut c, habla.dice("No lo encuentro de primeras.")) })
+        return 1
+    }
+    let hay_algo = !h.citas.is_empty() || !h.precios.is_empty()
+    // Si se ha podido leer poco, se ofrece buscarlo a mano
+    let enlace = h.buscar.starts_with("https://") && (!h.fallos.is_empty() || (h.precios.is_empty() && h.citas.len() < 3))
+    std.sync.Shared.with_mutex(consola, { mut c => linea(mut c, "\n${en_texto(habla, h, enlace)}") })
+    if !hay_algo {
+        let t = habla.dice(if enlace {
+            "No me han dejado leer nada de lo que he buscado. Puedes buscarlo tú en el navegador con el enlace."
+        } else {
+            "No me han dejado leer nada de lo que he buscado. Prueba otra vez dentro de un rato."
+        })
+        std.sync.Shared.with_mutex(consola, { mut c => dice(mut c, t) })
+        return 0
+    }
+    redacta(habla, consola, dicho, h)
+}
+
+/// La IA redacta la respuesta con lo hallado. Lo hallado ya está a la vista: si no puede, se dice y no pasa nada.
+priv fn redacta(habla: testarudo.idioma.Habla, consola: std.sync.Shared<std.sync.Mutex<Consola>>, dicho: str, h: testarudo.halla.Hallado) -> u8
+    needs { std.sys.Clock, std.sys.Dns, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio } {
+    let hay: Vec<u64> = [f.n for f in h.fuentes]
+    let vale: Vec<f64> = [testarudo.js.redondea(x.precio * 100.0) for x in h.precios]
+    let textos: Vec<str> = [dicho.clone()]
+    for c in h.citas { textos.push(c.texto.clone()) }
+    for x in precios_en(std.text.join(textos, "\n")) { vale.push(x) }
+    // Sin nada que llegue en tres minutos, se deja
+    let esperas = testarudo.ia.Esperas { primera: 180000 }
+    let frases = testarudo.dicho.Idioma.tal_cual()
+    let lengua: str = if habla.lengua() == "en-GB" { "en" } else { "es" }
+    let suya_habla = testarudo.idioma.habla(lengua)
+    provide {
+        testarudo.ia.RedDeCasa(esperas, frases),
+        EnPantalla(std.sync.Shared.share(consola), testarudo.idioma.habla(lengua), [n for n in hay], [x for x in vale])
+    } {
+        let r: Result<Option<testarudo.ia.Dicho>, testarudo.js.Fallo> = try {
+            let args = std.os.args()
+            let suya: std.json.Value = testarudo.datos.lee_json(std.sys.Fs.read_text("${std.sys.home_dir() ?? "."}/.testarudo.json") ?? "{}") ?? testarudo.js.indefinido()
+            let ficha = testarudo.ia.busca_ia(testarudo.ia.Busca {
+                pedida: o_si_no(bandera(args, "ia"), std.sys.Env.var_non_empty("TESTARUDO_IA")),
+                modelo: o_si_no(bandera(args, "modelo"), std.sys.Env.var_non_empty("TESTARUDO_MODELO")),
+                suya,
+                sitios: testarudo.ia.conocidas(),
+                tiene: testarudo.ia.memoria(),
+            })?
+            match ficha {
+                .Some(x) => {
+                    std.sync.Shared.with_mutex(consola, { mut c => hace(mut c, suya_habla.dice("Pensando…")) })
+                    let ia = testarudo.ia.Ia.new(testarudo.datos.con_campo(x, "piensa", testarudo.js.de_logico(false)), testarudo.dicho.Idioma.tal_cual())
+                    let ahora = std.sys.Clock.wall()
+                    let aqui = ahora.ns / 1_000_000 + ((try std.sys.Clock.zone_offset(ahora)).ok() ?? 0) * 1000
+                    let (sistema, suyo) = encargo(suya_habla, dicho, h, fecha_larga(suya_habla.lengua() == "en-GB", aqui.to_u64()))
+                    let p = testarudo.ia.Peticion { mensajes: [un_mensaje("system", sistema), un_mensaje("user", suyo)], herramientas: [], forma: testarudo.js.indefinido(), tope: 500.0, suelta: 0.2 }
+                    .Some(testarudo.ia.turno(mut ia, p)?)
+                },
+                .None => .None,
+            }
+        }
+        let final: str = match r {
+            .Ok(.None) => "${suya_habla.dice("Esto es lo que he encontrado. Para que te lo resuma en una respuesta me hace falta una IA.")}\n\n${suya_habla.dice(NO_HAY)}",
+            .Ok(.Some(d)) => {
+                let t = testarudo.js.recorta(sin_inventadas(d.dice, hay))
+                if t.is_empty() {
+                    suya_habla.dice("La IA no ha llegado a escribir nada. Lo que he encontrado se queda a la vista.")
+                } else if es_ajeno(t, vale) {
+                    suya_habla.dice("La IA daba un precio que no está en lo que he encontrado, así que no te enseño su respuesta. Fíate de lo que he encontrado, que se queda a la vista.")
+                } else {
+                    t
+                }
+            },
+            .Err(x) => {
+                let m: str = x.mensaje.clone()
+                while m.ends_with(".") { m = m[..m.len() - 1].clone() }
+                suya_habla.di("La IA no ha podido redactar la respuesta: {0}. Lo que he encontrado se queda a la vista.", [m])
+            },
+        }
+        std.sync.Shared.with_mutex(consola, { mut c => dice(mut c, final) })
+    }
+    0
+}
+
+priv fn suelta(move consola: std.sync.Shared<std.sync.Mutex<Consola>>) {
+    std.sync.Shared.release_mutex_with(move consola) { move _ => {} }
+}
+
+priv fn un_mensaje(de: str, texto: str) -> std.json.Value {
+    let o = std.json.object()
+    testarudo.js.pon(mut o, "role", testarudo.js.de_texto(de))
+    testarudo.js.pon(mut o, "content", testarudo.js.de_texto(texto))
+    o.finish()
+}

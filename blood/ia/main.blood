@@ -8,7 +8,7 @@ const DIECISEIS_GB: f64 = 17179869184.0
 pub fn main() -> u8 {
     let de_casa = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
     provide { std.sys.Host, http.DnsLookup, http.ClientFetch(de_casa) } {
-    let e = esperas()
+        let e = esperas()
         provide { RedDeCasa(e, testarudo.dicho.Idioma.tal_cual()), Nadie } {
             try {
                 if std.os.args().len() > 0 && std.os.args()[0] == "--ordenes" { las_ordenes()? } else { cuales_hay()? }

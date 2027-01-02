@@ -163,7 +163,7 @@ priv fn en_nombres(r: Reglas, tabla: str) -> str {
     std.text.join(sale, "; ")
 }
 
-fn recorta_a(t: str, n: u64) -> str {
+pub fn recorta_a(t: str, n: u64) -> str {
     if testarudo.js.largo(t) > n { "${testarudo.js.recorta_fin(testarudo.js.corta(t, 0, n.to_i64()))}…" } else { t.clone() }
 }
 

@@ -346,7 +346,7 @@ priv fn las_cinco(m: Marcha, hay: Vec<std.json.Value>, precio: bool) -> Vec<(str
 }
 
 /// Los resultados del buscador ya pedido, las cinco páginas a la vez y, mientras cargan, Wikipedia.
-priv fn de_la_web(mut m: Marcha, b: Busqueda, que: str, precio: bool, move buscador: Va, avisa: str -> () from {})
+priv fn de_la_web(mut m: Marcha, b: Busqueda, que: str, precio: bool, move buscador: Va, avisa: str -> ())
     needs { testarudo.navegador.Navegador, std.sys.Clock } fails { testarudo.js.Fallo } {
     let uno: Vec<Va> = [buscador]
     let hay: Vec<std.json.Value> = match la_siguiente(mut m, mut uno, "article[data-testid=result]", "($RESULTADOS)()") {
@@ -449,7 +449,7 @@ priv fn reune(mut m: Marcha, b: Busqueda, que: str, precio: bool, buscar: str) -
 
 /// Busca `que` en Wikipedia y en el buscador, abre como mucho cinco páginas y da lo que contesta, con sus fuentes.
 /// Acaba en `b.tope_ms` con lo que tenga, y cierra el navegador. `avisa` va contando lo que hace.
-pub fn halla(b: Busqueda, que: str, precio: bool, avisa: str -> () from {}) -> Hallado
+pub fn halla(b: Busqueda, que: str, precio: bool, avisa: str -> ()) -> Hallado
     needs { testarudo.navegador.Navegador, std.sys.Clock } {
     let m = Marcha {
         reglas: Reglas.new(),
